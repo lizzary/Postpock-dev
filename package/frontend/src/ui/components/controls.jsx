@@ -49,6 +49,24 @@ export function Switch({ checked, onChange, label, disabled, size = 'md', classN
   );
 }
 
+/** A number with − and + beside it. Typing works too, and counts on leaving the field or with Enter. */
+export function Stepper({ value, onChange, min = 1, max = 9999, label, className }) {
+  const [typed, setTyped] = useState(null);
+  const put = (n) => { const next = Math.min(max, Math.max(min, n)); if (next !== value) onChange(next); };
+  const done = () => { if (typed) put(Number(typed)); setTyped(null); };
+  const keys = { Enter: done, Escape: () => setTyped(null), ArrowUp: () => put(value + 1), ArrowDown: () => put(value - 1) };
+  return (
+    <span className={cx(s.stepper, className)}>
+      <button type="button" tabIndex={-1} aria-label="−" disabled={value <= min} onClick={() => put(value - 1)}><Icon name="minus" size={14} /></button>
+      <input inputMode="numeric" role="spinbutton" aria-label={label} aria-valuenow={value} aria-valuemin={min} aria-valuemax={max}
+        value={typed ?? value} style={{ width: `${Math.max(2, String(typed ?? value).length) + 0.6}ch` }}
+        onChange={(e) => setTyped(e.target.value.normalize('NFKC').replace(/\D/g, '').slice(0, String(max).length))} onFocus={(e) => e.target.select()} onBlur={done}
+        onKeyDown={(e) => { if (!keys[e.key] || (e.key === 'Escape' && typed == null)) return; e.preventDefault(); e.stopPropagation(); keys[e.key](); }} />
+      <button type="button" tabIndex={-1} aria-label="+" disabled={value >= max} onClick={() => put(value + 1)}><Icon name="plus" size={14} /></button>
+    </span>
+  );
+}
+
 /** The look of a checkbox without its input, for rows that handle selection themselves. */
 export function Tick({ state = 'off', size = 17 }) {
   return (

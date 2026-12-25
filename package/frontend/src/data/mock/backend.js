@@ -2,11 +2,13 @@
 // Methods return plain data (the API layer copies it and adds latency); changes are announced through onChange().
 import { kindOfExt } from '../domain/fileKinds.js';
 import { seedLibrary, buildPost, BUILTIN_PLATFORMS, daysAgo, isoOf } from './seed.js';
+import { DOCUMENT_TEXT } from './content.js';
 import { loadConfig, saveConfig, loadDbPrefs, saveDbPrefs, DEFAULT_DB_PATH } from './persist.js';
 import { customKeys, AGG_GROUPS, DATA_GROUPS, DATE_FORMAT_LABEL, pickLang } from '../domain/keys.js';
 import { selectFiles, planTree } from '../domain/exportPlan.js';
 import { searchLibrary, norm } from '../domain/search.js';
 import { languageOf, plainText } from '../domain/content.js';
+import { indexKindOf } from '../domain/indexing.js';
 import { hashString } from '../domain/random.js';
 
 // ------------------------------------------------------------------ change feed
@@ -77,10 +79,17 @@ const POST_FIELDS = ['title', 'subtitle', 'publishedAt', 'archivedAt'];
 const AUTHOR_FIELDS = ['platformId', 'name', 'handle', 'url', 'bio', 'avatar', 'banner', 'cover', 'coverFocus'];
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]]));
 function notePostEdit(L, p) {
-  if (!L.edits.posts.has(p.id)) L.edits.posts.set(p.id, { ...pick(p, [...POST_FIELDS, 'blocks', 'coverFileId']), files: L.filesByPost.get(p.id) ?? [] });
+  if (!L.edits.posts.has(p.id)) L.edits.posts.set(p.id, { ...pick(p, [...POST_FIELDS, 'blocks', 'coverFileId', 'version']), files: L.filesByPost.get(p.id) ?? [] });
 }
 function noteAuthorEdit(L, a) { if (!L.edits.authors.has(a.id)) L.edits.authors.set(a.id, pick(a, AUTHOR_FIELDS)); }
 export { newEdits };
+
+/** New posts, for the parts of the mock that act on them: fn(library, post, 'sync' | 'create'), before they show up. */
+const arrivals = new Set();
+export const onArrival = (fn) => { arrivals.add(fn); };
+const announce = (L, post, how) => { for (const fn of arrivals) fn(L, post, how); };
+/** What the text index of a post covers has changed (see mock/indexing.js). */
+const revise = (post) => { post.version = (post.version ?? 1) + 1; };
 
 // ------------------------------------------------------------------ views of the data
 /** Platforms in the user's order (set by dragging on the home page); ones never placed keep their default order. */
@@ -254,6 +263,7 @@ export function updateAuthor(id, patch) {
   const a = L.authorsById.get(id);
   if (!a) return null;
   noteAuthorEdit(L, a);
+  if ('name' in patch && patch.name !== a.name) L.postsByAuthor.get(id)?.forEach(revise);
   for (const k of AUTHOR_FIELDS) if (k in patch) a[k] = patch[k];
   indexLibrary(L);
   emit('library');
@@ -322,6 +332,7 @@ export function createPost(authorId, input) {
   setContent(L, post, input);
   L.posts.push(post);
   indexLibrary(L);
+  announce(L, post, 'create');
   emit('library');
   return postView(L, post);
 }
@@ -331,6 +342,7 @@ export function updatePost(id, patch) {
   const p = L.postsById.get(id);
   if (!p) return null;
   notePostEdit(L, p);
+  if (['title', 'subtitle', 'blocks'].some((k) => k in patch && patch[k] !== p[k])) revise(p);
   for (const k of POST_FIELDS) if (k in patch) p[k] = patch[k];
   if ('blocks' in patch || 'cover' in patch) setContent(L, p, { blocks: p.blocks, ...patch });
   indexLibrary(L);
@@ -360,14 +372,26 @@ export function getAuthorView(authorId) { return { ...DEFAULT_VIEW, ...(lib().pr
 export function saveAuthorView(authorId, view) { const L = lib(); L.prefs.views[authorId] = { ...getAuthorView(authorId), ...view }; savePrefs(L); }
 
 // ------------------------------------------------------------------ search
-function searchDocs(L) {
+/** What is written in a document. The Go service reads it out of the file; here an upload brings it, the rest is made up. */
+function documentText(f, lang) {
+  if (indexKindOf(f.ext) !== 'text') return '';
+  if (f.url) return f.text ?? '';
+  const bank = DOCUMENT_TEXT[lang], k = hashString(f.id);
+  return [0, 1, 2].map((i) => bank[(k + i * 2) % bank.length]).join('\n');
+}
+export function searchDocs(L) {
   if (L.docs) return L.docs;
   L.docs = L.posts.map((post) => {
     const body = plainText(post.blocks);
-    const imgs = (L.filesByPost.get(post.id) ?? []).filter((f) => f.resource === 'image' || f.resource === 'cover');
+    const own = L.filesByPost.get(post.id) ?? [];
+    const imgs = own.filter((f) => f.resource === 'image' || f.resource === 'cover');
     const imageNames = imgs.map((f) => `${f.name}.${f.ext}`).concat(imgs.map((f) => f.alt).filter(Boolean));
+    const files = own.filter((f) => !imgs.includes(f)).map((f) => {
+      const name = `${f.name}.${f.ext}`, text = documentText(f, post.lang);
+      return { id: f.id, name, kind: kindOfExt(f.ext), text, nName: norm(name), nText: norm(text) };
+    });
     const title = `${post.title} ${post.subtitle}`;
-    return { post, title, body, imageNames, nTitle: norm(title), nBody: norm(body), nImages: norm(imageNames.join(' ')) };
+    return { post, title, body, imageNames, files, nTitle: norm(title), nBody: norm(body), nImages: norm(imageNames.join(' ')) };
   });
   return L.docs;
 }
@@ -377,9 +401,11 @@ export function search(text, domains) {
   return {
     total: res.total,
     authors: res.authors.map((id) => authorView(L, L.authorsById.get(id))),
-    posts: res.posts.map((h) => ({ ...h, post: postView(L, L.postsById.get(h.postId)), author: authorChip(L, L.postsById.get(h.postId).authorId) })),
+    posts: res.posts.map((h) => ({ ...h, ...postOf(L, h.postId) })),
   };
 }
+/** A post and its author, as search results show them. */
+export function postOf(L, id) { const p = L.postsById.get(id); return { post: postView(L, p), author: authorChip(L, p.authorId) }; }
 
 // ------------------------------------------------------------------ connections
 export function getConnections() {
@@ -430,23 +456,28 @@ export function newTask(L, t) {
 const threads = () => config.syncThreads;
 export function finish(t, state, extra = {}) {
   Object.assign(t, { state, stage: state, finishedAt: nowIso() }, extra);
+  RUNNERS[t.type]?.ended?.(t);
   emit('tasks'); emit('checklists'); emit('library');
 }
 
-/** Other parts of the mock add task types: { firstStage, step(task) } — step is called whenever task.nextAt passes. */
+/**
+ * Other parts of the mock add task types: { lane, firstStage, step(task), ended?(task) } — step is called whenever
+ * task.nextAt passes, ended once the task is over, however it ended.
+ */
 const RUNNERS = {};
 export function registerTaskType(type, runner) { RUNNERS[type] = runner; }
 
-// Two lanes, one task at a time in each: library work (sync, checks, export) and snapshot work, which never waits
-// behind a long sync.
-const LANES = [(x) => !RUNNERS[x.type], (x) => !!RUNNERS[x.type]];
+// One task at a time in each lane, so that quick work never waits behind a long sync: library work (sync, checks,
+// export), snapshots, indexing, downloads.
+const LANES = ['library', 'snapshot', 'index', 'download'];
 function tick() {
-  for (const inLane of LANES) {
+  for (const lane of LANES) {
+    const inLane = (x) => (RUNNERS[x.type]?.lane ?? 'library') === lane;
     let t = tasks.find((x) => x.state === 'running' && inLane(x));
     if (!t) {
       t = tasks.find((x) => x.state === 'queued' && inLane(x));
       if (!t) continue;
-      const first = RUNNERS[t.type]?.firstStage ?? (t.type === 'export' ? 'preparing' : 'connecting');
+      const first = t.firstStage ?? RUNNERS[t.type]?.firstStage ?? (t.type === 'export' ? 'preparing' : 'connecting');
       Object.assign(t, { state: 'running', stage: first, startedAt: nowIso(), nextAt: Date.now() + (RUNNERS[t.type] ? 500 : 1100) });
       emit('tasks');
       continue;
@@ -529,6 +560,7 @@ function savePost(L, authorId, meta) {
   post.archivedAt = nowIso();
   L.posts.push(post); L.files.push(...files);
   indexLibrary(L);
+  announce(L, post, 'sync');
 }
 function refreshChecklist(L, authorId) {
   const remote = L.remote[authorId];
@@ -549,7 +581,7 @@ function taskView(t) {
   return {
     id: t.id, type: t.type, state: t.state, stage: t.stage, processed: t.processed, total: t.total,
     createdAt: t.createdAt, startedAt: t.startedAt ?? null, finishedAt: t.finishedAt ?? null,
-    label: t.label ?? null,
+    label: t.label ?? null, unit: t.unit ?? null,
     authors: (t.authorIds ?? []).map((id) => authorChip(L, id)).filter(Boolean),
     result: t.result ?? null, error: t.error ?? null,
   };

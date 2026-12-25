@@ -7,7 +7,7 @@ import { Icon } from '../../../icons/Icon.jsx';
 import { Picture } from '../../../components/media.jsx';
 import s from './LinkPicker.module.css';
 
-const BY_TITLE = { platforms: [], authors: [], title: true, body: false, image: false };
+const BY_TITLE = { platforms: [], authors: [], title: true, body: false, image: false, files: false };
 
 /**
  * Where a link leads: an address, or a post of the library found by its title (or pasted as an address too).

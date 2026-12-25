@@ -51,7 +51,12 @@
 .metaItem > svg { color: var(--ink-3); }
 .muted { gap: 14px; color: var(--ink-3); }
 .muted > span { display: inline-flex; align-items: center; gap: 5px; }
-.actions { display: flex; gap: 10px; margin-top: 28px; padding-bottom: 38px; border-bottom: 1px solid var(--line); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; padding-bottom: 38px; border-bottom: 1px solid var(--line); }
+.index { color: var(--ink-3); }
+.index[data-state='none'] svg, .index[data-state='partial'] svg, .index[data-state='queued'] svg { color: var(--star-ink); }
+.index[data-state='stale'] svg { color: var(--accent); }
+.index[data-state='failed'] svg { color: var(--danger); }
+.index[data-state='indexed'] svg { color: var(--ok); }
 /* the toolbar of the text takes the place of the line under the head */
 .editing { --editor-top: calc(var(--bar-h) + 10px); }
 .editing .head { margin-bottom: 34px; }

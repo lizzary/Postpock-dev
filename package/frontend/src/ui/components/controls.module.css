@@ -143,6 +143,17 @@
 :global(:root[data-theme='dark']) .swKnob { background: #c9c5ba; }
 :global(:root[data-theme='dark']) .swOn .swKnob { background: var(--on-primary); }
 
+/* ------------------------------------------------------------------ stepper */
+.stepper { display: inline-flex; align-items: center; height: 30px; padding: 0 2px; border-radius: var(--r-2); background: var(--field); box-shadow: 0 0 0 1px var(--line-2) inset; transition: box-shadow var(--dur-2), background-color var(--dur-2); }
+.stepper:hover { box-shadow: 0 0 0 1px var(--ink-4) inset; }
+.stepper:focus-within { background: var(--bg-raised); box-shadow: 0 0 0 1px var(--accent) inset, 0 0 0 3px var(--accent-soft); }
+.stepper button { display: grid; place-items: center; width: 24px; height: 26px; border-radius: 4px; color: var(--ink-3); transition: background-color var(--dur-1), color var(--dur-1); }
+.stepper button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.stepper button:active:not(:disabled) { background: var(--press); }
+.stepper button:disabled { opacity: 0.35; }
+.stepper input { padding: 0; border: 0; background: none; text-align: center; font-size: 14px; font-weight: 620; color: var(--ink); }
+.stepper input:focus-visible { box-shadow: none; }
+
 /* ------------------------------------------------------------------ segmented */
 .seg {
   position: relative;

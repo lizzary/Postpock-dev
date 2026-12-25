@@ -12,6 +12,7 @@ import { navigate, paths } from '../../../app/router.jsx';
 import { FolderPicker } from '../folders/FolderPicker.jsx';
 import { PasswordSetting, ServerSetting } from './AccessSettings.jsx';
 import { McpSetting } from './McpSettings.jsx';
+import { IndexSetting } from './IndexSettings.jsx';
 import s from './SettingsDialog.module.css';
 
 /** Swap the theme with a circle that grows from where it was asked for. */
@@ -37,6 +38,7 @@ function switchTheme(theme, from) {
 const SECTIONS = [
   { id: 'general', icon: 'sliders' },
   { id: 'data', icon: 'database' },
+  { id: 'index', icon: 'index' },
   { id: 'access', icon: 'lock' },
   { id: 'mcp', icon: 'mcp' },
 ];
@@ -94,6 +96,7 @@ export default function SettingsDialog({ open, onClose, section = 'general', foc
                 <ServerSetting onSuggestPassword={() => go('access', 'password')} />
               </>
             )}
+            {current === 'index' && <IndexSetting onOpen={() => handOff('index')} />}
             {current === 'mcp' && <McpSetting onManage={() => handOff('mcp')} />}
           </div>
         </div>

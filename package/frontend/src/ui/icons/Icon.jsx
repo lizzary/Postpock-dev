@@ -164,6 +164,15 @@ const I = {
   mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4.6 7.2 7.4 5.8 7.4-5.8"/>',
   /* MCP: one library, several assistants linked to it */
   mcp: '<circle cx="12" cy="12.6" r="2.6"/><circle cx="5.6" cy="6.2" r="1.9"/><circle cx="18.4" cy="6.2" r="1.9"/><circle cx="12" cy="20" r="1.5"/><path d="m7 7.6 3.1 3.1"/><path d="m17 7.6-3.1 3.1"/><path d="M12 15.2v3.3"/>',
+  /* indexing: an address book of stars, with its thumb index; what makes the index, and where it runs */
+  index: '<rect x="3.8" y="3.8" width="13" height="16.4" rx="2.2"/><path d="M16.8 6.6h2a1.4 1.4 0 0 1 1.4 1.4v1.2a1.4 1.4 0 0 1-1.4 1.4h-2"/><path d="M16.8 13.4h2a1.4 1.4 0 0 1 1.4 1.4V16a1.4 1.4 0 0 1-1.4 1.4h-2"/><path d="M10.3 7.9c.3 2.7 1.4 3.8 4.1 4.1-2.7.3-3.8 1.4-4.1 4.1-.3-2.7-1.4-3.8-4.1-4.1 2.7-.3 3.8-1.4 4.1-4.1Z"/>',
+  chip: '<rect x="6.4" y="6.4" width="11.2" height="11.2" rx="2.2"/><path d="M9.6 3.6v2.8M14.4 3.6v2.8M9.6 17.6v2.8M14.4 17.6v2.8M3.6 9.6h2.8M3.6 14.4h2.8M17.6 9.6h2.8M17.6 14.4h2.8"/><circle cx="12" cy="12" r="1.7"/>',
+  gpu: '<path d="M3.2 5.4v13.4"/><rect x="5.6" y="6.6" width="15.2" height="9.4" rx="2"/><circle cx="10" cy="11.3" r="2.3"/><circle cx="16.4" cy="11.3" r="2.3"/><path d="M8.6 16v2.6h5.8V16"/>',
+  bell: '<path d="M6.2 16.6c1.1-1.1 1.5-2.6 1.5-4.9v-.9a4.3 4.3 0 0 1 8.6 0v.9c0 2.3.4 3.8 1.5 4.9Z"/><path d="M12 6.5V4.6"/><path d="M10.2 19.3a2 2 0 0 0 3.6 0"/>',
+  'bell-off': '<path d="M8.2 8.8a4.3 4.3 0 0 0-.5 2v.9c0 2.3-.4 3.8-1.5 4.9h10.2"/><path d="M10 7a4.3 4.3 0 0 1 6.3 3.8v.9c0 .9.1 1.6.2 2.3"/><path d="M12 6.5V4.6"/><path d="M10.2 19.3a2 2 0 0 0 3.6 0"/><path d="m4.5 4.5 15 15"/>',
+  /* two ways to search: by what is close, and by a picture */
+  fuzzy: '<path d="M4 9.6c2.6-2.7 5.3-2.7 8 0s5.4 2.7 8 0"/><path d="M4 15.4c2.6-2.7 5.3-2.7 8 0s5.4 2.7 8 0"/>',
+  'image-search': '<path d="M20.5 10.2V6.7a2.2 2.2 0 0 0-2.2-2.2H5.7a2.2 2.2 0 0 0-2.2 2.2v10.6a2.2 2.2 0 0 0 2.2 2.2h3.8"/><path d="m3.8 16.4 4-4a1.4 1.4 0 0 1 2 0l1.3 1.3"/><circle cx="8.6" cy="8.6" r="1.4"/><circle cx="15.7" cy="15.2" r="3.6"/><path d="m18.4 17.9 2.5 2.5"/>',
 };
 
 export const ICON_NAMES = Object.keys(I);

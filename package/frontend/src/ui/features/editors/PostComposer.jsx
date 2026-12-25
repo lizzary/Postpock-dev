@@ -10,6 +10,7 @@ import { Button, IconButton } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { Picture } from '../../components/media.jsx';
 import { Sheet } from '../../components/overlay.jsx';
+import { AddOptionsButton } from '../indexing/AddOptions.jsx';
 import { CoverFrame, PostFields, useSaveKey } from './PostFields.jsx';
 import { RichEditor, toBlocks } from './richtext/index.js';
 import { isChanged, useDraft } from './useDraft.js';
@@ -81,6 +82,7 @@ function Composer({ open, onClose, authorId, nonce }) {
         <RichEditor key={draft.id} ref={text} saved={draft.saved.body} body={draft.body} onChange={(body) => change({ body })} label={t('editor.content')} lang={lang} />
       </div>
       <footer className={s.foot}>
+        <span className={s.index}><AddOptionsButton where="onCreate" placement="top-start" /></span>
         <Button variant="ghost" onClick={cancel}>{t('common.cancel')}</Button>
         <Button variant="primary" icon="plus" loading={saving} onClick={submit}>{t('editor.createPost')}</Button>
       </footer>

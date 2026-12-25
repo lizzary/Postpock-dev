@@ -260,7 +260,7 @@ export function createSnapshot(name, authorIds) {
 }
 
 registerTaskType('snapshot', {
-  firstStage: 'scanning',
+  lane: 'snapshot', firstStage: 'scanning',
   step(t) {
     if (t.stage === 'scanning') { t.stage = 'saving'; t.nextAt = Date.now() + 500; emit('tasks'); return; }
     t.processed = Math.min(t.total, t.processed + Math.max(1, Math.ceil(t.total / 26)));
@@ -345,7 +345,7 @@ export function exportSnapshots({ ids, dir }) {
   return { ok: true, taskId: t.id };
 }
 registerTaskType('snapshot-export', {
-  firstStage: 'packing',
+  lane: 'snapshot', firstStage: 'packing',
   step(t) {
     t.processed++;
     if (t.processed < t.total) { t.nextAt = Date.now() + 150; emit('tasks'); return; }
@@ -378,7 +378,7 @@ export function importArchive(path) {
   return { ok: true, taskId: t.id };
 }
 registerTaskType('snapshot-import', {
-  firstStage: 'reading',
+  lane: 'snapshot', firstStage: 'reading',
   step(t) {
     if (t.stage === 'reading') { t.stage = 'importing'; t.nextAt = Date.now() + 400; emit('tasks'); return; }
     t.processed++;

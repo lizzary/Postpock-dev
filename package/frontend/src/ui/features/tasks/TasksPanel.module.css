@@ -28,6 +28,11 @@
 }
 .task[data-state='running'] .typeIcon { color: var(--star-ink); background: var(--star-soft); }
 .task[data-state='running'] .typeIcon svg { animation: turn 2.6s linear infinite; }
+/* things that do not turn: a book of stars is read, a download comes down */
+.task[data-state='running'][data-type='index'] .typeIcon svg { animation: read 1.8s ease-in-out infinite; }
+.task[data-state='running'][data-type$='-download'] .typeIcon svg { animation: land 1.4s ease-in-out infinite; }
+@keyframes read { 50% { opacity: 0.45; } }
+@keyframes land { 0%, 100% { transform: translateY(-1.5px); } 50% { transform: translateY(1.5px); } }
 .task[data-state='failed'] .typeIcon { color: var(--warn); background: var(--warn-soft); }
 @keyframes turn { to { transform: rotate(360deg); } }
 .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }

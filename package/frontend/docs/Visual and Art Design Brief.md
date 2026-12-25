@@ -75,6 +75,8 @@ Semantic colour rules used across the app — keep them consistent in new featur
 - **Sync statuses**: synced `--ok`, not synced `--star`, updated `--accent`, unavailable `--ink-4` (struck through).
 - **Connection**: connected `--ok` dot with a soft halo; expired `--warn`; disconnected a hollow ink ring;
   awaiting / verifying `--accent` with a pulsing ring.
+- **Index statuses** follow the sync colours: indexed `--ok`, not indexed `--star`, needs update `--accent`, failed
+  `--danger`; partly indexed is half `--ok`, half `--star`; queued is `--star`, breathing.
 - **Changes** (snapshots): added `--ok`, edited `--accent`, removed `--danger` — as small square badges and tally dots.
 - **Weight of a permission**: granted permissions are star-tinted like any selection; a granted *delete* turns
   `--danger-soft` with a danger edge, so the heavier grants stand out without a warning text.
@@ -158,6 +160,8 @@ Tokens: `--ease-out` (default for everything entering or moving), `--ease-in-out
   (`Gate` in `App.jsx`). A window that belongs to it, such as the first-run setup, opens after it, over it.
 - **A window opens the same way every time**, the first time included: at once, with its entrance.
 - **Theme switch:** a circle grows from the toggle and reveals the new theme.
+- **Something that needs setting up first** (search by image, fuzzy search) stays in its place, dimmed. Its tooltip says
+  what is missing; pressing it says so again in the window, with the way there.
 - Loading: content keeps its place (transitions wait for data); progress uses calm bars and rings, spinners only
   as a last resort and after a short delay.
 - Respect `prefers-reduced-motion`: base styles already shorten all animations, and the painting stops moving.
@@ -247,6 +251,15 @@ app family, and check it in both themes next to real covers.
   dashed, showing how many changes are unsaved (its node pings while it waits); while a snapshot is written it fills
   with a progress bar. New snapshots slide out of *now*; deleted ones fold away. The card in Settings → Data repeats it
   in miniature: nodes placed by date, a bar per snapshot for how much it saved, and a ring for *now*.
+- **The rules' rulers** (automatic indexing, `features/indexing/AutoPane.jsx`): how things stand right now, on a line lit
+  up to that point. Its marks are where the rule speaks up, and the next one stands out, so "every 10 posts" can be seen
+  rather than explained.
+- **The graphics card** (GPU acceleration, `features/indexing/GpuArt.jsx`): a cream line drawing on a night band, dashed
+  at first. Each check that passes draws in its part (the card, one fan for CUDA, one for cuDNN, the gold contacts for the
+  components); switched on, the fans turn and the hubs light up.
+- **The index reminder** (`features/indexing/IndexReminder.jsx`): a card that hangs from the index button in the top bar,
+  with a small fan of the newest covers it is about. It takes no focus, waits while a window is open, and stays until it
+  is answered.
 - **The night window** (first-run dialog, `features/welcome/WelcomeArt.jsx`): a slice of sky in the painting's
   palette over the linen weave, with slow smooth swirls, a faint wind line and twinkling dots; one fine cream line
   drawing per step, each with a soft glow behind its subject (the moon kept in a pocket, a lit keyhole in an arched
@@ -282,6 +295,14 @@ Reuse before creating. All live in `src/ui/components/`:
 - `CoverFrame`, `PostFields` (features/editors/PostFields.jsx) — cover, title, subtitle and dates of a post while it is
   written, in the post page's own frame and type.
 - `FileDrop` (filedrop.jsx) — a dashed place for one file: click to choose it, or drop it there.
+- `Stepper` (controls.jsx) — a number with − and + beside it, for amounts inside a sentence or a setting.
+- `PostStrip` (PostStrip.jsx) — every post of an author on one line in the colours of their status; hovering names a
+  post, dragging picks a stretch of time. Lists of posts that are picked from use it with `lib/useRowPicking.js` (click,
+  shift, press-and-drag, tap), so that they all pick the same way.
+- `ModelLists` (features/indexing) — the index models with their lamps: dashed until downloaded, filling up while on the
+  way, lit when in use. The index page and the settings show the same one.
+- `AddOptionsButton` (features/indexing) — what gets indexed when posts arrive, as one quiet button for the places where
+  posts are synced or written.
 - `Switch` (controls.jsx) — on/off for settings that apply at once; small-radius track, square-ish knob that stretches
   while pressed. Not for choices between values (use `Segmented`).
 - `PasswordInput` (password.jsx) — a password field with show / hide.

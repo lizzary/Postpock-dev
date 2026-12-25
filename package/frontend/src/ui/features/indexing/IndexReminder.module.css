@@ -1,0 +1,38 @@
+/* over the page and its bar, under every window */
+.card {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  width: min(356px, calc(100vw - 20px));
+  padding: 16px 16px 14px;
+  border-radius: var(--r-4);
+  background: var(--bg-raised);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line), var(--shadow-3);
+  transform-origin: var(--origin-x, 80%) -12px;
+  transition: opacity 240ms var(--ease-out), transform 420ms var(--ease-out);
+}
+/* the point that ties it to its button */
+.card::before { content: ''; position: absolute; top: -5px; left: calc(var(--origin-x, 80%) - 6px); width: 12px; height: 12px; border-radius: 3px 0 0 0; background: inherit; box-shadow: -1px -1px 0 var(--line); transform: rotate(45deg); }
+.card[data-state='enter'] { opacity: 0; transform: translateY(-10px) scale(0.92); }
+.card[data-state='exit'] { opacity: 0; transform: translateY(-6px) scale(0.96); transition-duration: 200ms; pointer-events: none; }
+.main { display: flex; align-items: center; gap: 18px; padding-right: 20px; }
+.text { min-width: 0; }
+.text h4 { font-size: 15px; font-weight: 580; line-height: 1.4; }
+.text p { margin-top: 3px; font-size: 13px; line-height: 1.55; color: var(--ink-2); }
+.close { position: absolute; top: 9px; right: 9px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-2); color: var(--ink-3); }
+.close:hover { background: var(--hover); color: var(--ink); }
+
+/* the newest of the posts it is about, fanned out as the card arrives */
+.covers { position: relative; flex-shrink: 0; width: 84px; height: 62px; margin-left: 4px; }
+.covers > span { position: absolute; inset: 6px 9px; z-index: calc(3 - var(--k)); overflow: hidden; border-radius: 4px; background: var(--field); box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3px var(--line), 0 6px 12px -5px rgba(12, 18, 38, 0.4); transition: transform 620ms var(--ease-back) 140ms; }
+.covers img { width: 100%; height: 100%; object-fit: cover; }
+.covers > :nth-child(1) { transform: rotate(-2deg); }
+.covers > :nth-child(2) { transform: rotate(9deg) translate(9px, 1px); }
+.covers > :nth-child(3) { transform: rotate(-13deg) translate(-9px, 3px); }
+.card[data-state='enter'] .covers > span { transform: none; }
+
+.actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.mute { margin-left: -6px; padding: 4px 6px; border-radius: var(--r-1); font-size: 12.5px; color: var(--ink-3); }
+.mute:hover { background: var(--hover); color: var(--ink); }

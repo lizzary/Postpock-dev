@@ -16,7 +16,7 @@ export const DEFAULT_DB_PATH = 'D:\\PostPock\\data';
 
 /**
  * config.toml. The mock keeps the password itself so it can check it; the Go service stores only a hash.
- * `?first-run` in the address shows the first-launch setup again.
+ * `?first-run` in the address shows the first-launch setup again; `?no-models` starts without any index model.
  */
 export function loadConfig() {
   const sysDark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
@@ -26,10 +26,21 @@ export function loadConfig() {
     password: { enabled: false, secret: null, changedAt: null },
     server: { enabled: false },
     mcp: { enabled: false, keys: null },
+    index: {
+      models: { ready: ['qwen3-embedding-0.6b', 'bge-m3'], text: 'qwen3-embedding-0.6b', image: null },   // ready: on this computer; the others: in use
+      gpu: { checks: 0, checkedAt: null, runtime: false, enabled: false, devices: [] },
+      onSync: { enabled: false, text: true, image: true, files: true },
+      onCreate: { enabled: true, text: true, image: true, files: true },
+      auto: { enabled: true, rules: { count: { on: true, x: 10, remind: true, background: false }, age: { on: true, x: 168, remind: true, background: false } } },
+      remindersOff: false,
+    },
   });
-  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('first-run')) cfg.setupDone = false;
+  if (asked('first-run')) cfg.setupDone = false;
+  if (asked('no-models')) cfg.index = { ...cfg.index, models: { ready: [], text: null, image: null } };
   return cfg;
 }
+/** Words in the address that put the mock in a certain state, e.g. `?first-run`. */
+export const asked = (word) => typeof location !== 'undefined' && new URLSearchParams(location.search).has(word);
 export const saveConfig = (cfg) => write(CONFIG_KEY, cfg);
 
 /** Page settings, last export configurations and the last viewed post of one database. */

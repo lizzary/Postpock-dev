@@ -6,6 +6,7 @@ import { Link, paths } from '../../app/router.jsx';
 import { useT } from '../../i18n/index.jsx';
 import { useFormat } from '../lib/format.js';
 import { hostOf } from '../lib/address.js';
+import { tintOf } from '../lib/files.js';
 import { resolveArt } from '../art/banners/banners.js';
 import { Icon } from '../icons/Icon.jsx';
 import { Button, IconButton } from './controls.jsx';
@@ -191,8 +192,6 @@ export function AudioPlayer({ file, title }) {
 }
 
 // ------------------------------------------------------------------ attachments & link cards
-const EXT_TINT = { zip: '#c99a4a', rar: '#c99a4a', '7z': '#c99a4a', psd: '#4f7fbf', clip: '#5f9a78', pdf: '#c46a5e', mp4: '#8a6fc0', mp3: '#c0708f' };
-
 /** `bare`: without its actions (a file that is only just being added cannot be opened yet). */
 export function Attachment({ file, bare }) {
   const t = useT();
@@ -201,7 +200,7 @@ export function Attachment({ file, bare }) {
   const reveal = async () => { await libraryActions.revealFile(file.id); toast(t('post.revealed'), { tone: 'ok', icon: 'folder-open' }); };
   return (
     <div className={s.file}>
-      <span className={s.ext} style={{ '--tint': EXT_TINT[file.ext] ?? '#8a8f99' }}>
+      <span className={s.ext} style={{ '--tint': tintOf(file.ext) }}>
         <Icon name={file.ext === 'zip' ? 'archive' : 'file'} size={20} />
         <b>{file.ext}</b>
       </span>

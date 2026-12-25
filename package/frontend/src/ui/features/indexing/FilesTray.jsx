@@ -1,0 +1,43 @@
+import { useIndexFiles } from '../../../bridge/index.js';
+import { useT } from '../../../i18n/index.jsx';
+import { useFormat } from '../../lib/format.js';
+import { FILE_ICON, tintOf } from '../../lib/files.js';
+import { Icon } from '../../icons/Icon.jsx';
+import { Tick } from '../../components/controls.jsx';
+import { Picture } from '../../components/media.jsx';
+import s from './FilesTray.module.css';
+
+/**
+ * The files of a post as a contact sheet: pictures as pictures, the rest by type, each with its status. Those that can
+ * be indexed are chosen or left out one by one; the others are only there so that nothing seems to be missing.
+ */
+export function FilesTray({ post, picked, onPick }) {
+  const t = useT();
+  const fmt = useFormat();
+  const { data } = useIndexFiles(post.id);
+  // until the details are here the sheet already has its size: the number and the statuses are known
+  const files = data ?? [...post.files.map((f) => ({ ...f, name: '\u00a0', ext: '' })), ...Array.from({ length: post.others }, (_, i) => ({ id: `other-${i}`, kind: null, name: '\u00a0', ext: '' }))];
+  if (!files.length) return <p className={s.none}>{t('indexing.noFiles')}</p>;
+  return (
+    <div className={s.tray}>
+      {files.map((f) => {
+        const on = picked.has(f.id), status = f.kind && (post.files.find((x) => x.id === f.id)?.status ?? f.status);
+        const says = !f.kind ? t('indexing.unsupported') : status === 'failed' && f.error ? t(`indexing.errors.${f.error}`) : t(`indexing.states.${status}`);
+        const body = (
+          <>
+            <span className={s.pic}>
+              {f.url ? <Picture src={f.url} className={s.img} /> : f.ext && <span className={s.type} style={{ '--tint': tintOf(f.ext) }}><Icon name={FILE_ICON[f.type] ?? 'file'} size={20} /><b>{f.ext}</b></span>}
+              {f.kind && <span className={s.tick}><Tick state={on ? 'on' : 'off'} size={16} /></span>}
+            </span>
+            <span className={s.name}>{f.name}</span>
+            <span className={s.state} data-state={status ?? 'off'}><i />{says}</span>
+          </>
+        );
+        const title = f.size ? `${f.name} · ${fmt.bytes(f.size)}` : undefined;
+        return f.kind
+          ? <button key={f.id} type="button" role="checkbox" aria-checked={on} className={s.tile} title={title} onClick={() => onPick([f.id], !on)}>{body}</button>
+          : <div key={f.id} className={s.tile} data-off="" title={title}>{body}</div>;
+      })}
+    </div>
+  );
+}

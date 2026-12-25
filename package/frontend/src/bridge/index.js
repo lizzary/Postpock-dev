@@ -10,9 +10,9 @@ export const FILE_KINDS = api.FILE_KINDS;
 // Page data suspends (see useSuspenseQuery); smaller pieces load in place.
 const PAGE_DATA = {
   home: () => ['home', api.library.home, ['library', 'connections']],
-  author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connections', 'checklists']],
+  author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connections', 'checklists', 'index']],
   posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library']],
-  post: (id) => [`post:${id}`, () => api.library.post(id), ['library']],
+  post: (id) => [`post:${id}`, () => api.library.post(id), ['library', 'index']],
 };
 /** How an author's posts are listed until the reader turns a page or picks another order. */
 export const POSTS_QUERY = { page: 1, pageSize: 12, sort: 'published-desc' };
@@ -52,6 +52,7 @@ export const libraryActions = {
   setPlatformOrder: api.library.setPlatformOrder,
   saveHomeView: api.homeView.save,
   importImage: api.importImage,
+  releaseImage: api.releaseImage,
   importFile: api.importFile,
 };
 
@@ -76,12 +77,15 @@ export function useAuthorView(authorId) {
 
 // ------------------------------------------------------------------ search
 const EMPTY_RESULT = { authors: [], posts: [], total: 0 };
-export function useSearch(text, domains) {
+export function useSearch(text, domains, { fuzzy = false } = {}) {
   const q = useDebounced(text.trim(), 140);
-  const key = q ? `search:${q}:${JSON.stringify(domains)}` : null;
-  const res = useQuery(key, () => api.search.query(q, domains), ['library']);
+  const key = q ? `search:${fuzzy ? 'fuzzy:' : ''}${q}:${JSON.stringify(domains)}` : null;
+  const res = useQuery(key, () => api.search.query(q, domains, { fuzzy }), fuzzy ? ['library', 'index'] : ['library']);
   return { ...res, data: (q && res.data) || EMPTY_RESULT, settledText: q };
 }
+/** Pictures of the library that look like the one at `url` (from importImage), or `data` undefined without one. */
+export const useImageSearch = (url, { platforms, authors }) => useQuery(url ? `search-image:${url}:${platforms}:${authors}` : null,
+  () => api.search.byImage(url, { platforms, authors }), ['library', 'index']);
 
 // ------------------------------------------------------------------ live stores
 const useLive = (store) => useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -100,6 +104,32 @@ export const taskActions = { clearHistory: api.tasks.clearHistory, cancel: api.t
 export const useSettings = () => useLive(api.settings);
 export const settingsActions = { update: api.settings.update };
 export const folderActions = { roots: api.folders.roots, list: api.folders.list, create: api.folders.create };
+
+// ------------------------------------------------------------------ indexing
+export const useIndexing = () => useLive(api.indexing);
+/** Is anything being indexed, or waiting for its turn? */
+export const useIsIndexing = () => useSyncExternalStore(api.tasks.subscribe, () => api.tasks.getSnapshot().some((x) => x.type === 'index' && (x.state === 'running' || x.state === 'queued')));
+/** Every post and file with its status. Reads the whole library, so only the index page asks for it. */
+export const useIndexMap = () => useQuery('index-map', api.indexing.map, ['index', 'library']);
+export const useIndexCovers = (authorId) => useQuery(`index-covers:${authorId}`, () => api.indexing.covers(authorId), ['library']);
+export const useIndexFiles = (postId) => useQuery(`index-files:${postId}`, () => api.indexing.files(postId), ['index', 'library']);
+export const indexActions = {
+  submit: api.indexing.submit,
+  updateSettings: api.indexing.updateSettings,
+  dismissReminder: api.indexing.dismissReminder,
+  muteReminders: api.indexing.muteReminders,
+  downloadModel: api.indexing.downloadModel,
+  redownloadModel: api.indexing.redownloadModel,
+  cancelDownload: api.indexing.cancelDownload,
+  chooseModel: api.indexing.chooseModel,
+  deleteModel: api.indexing.deleteModel,
+  checkGpu: api.indexing.checkGpu,
+  installGpuComponents: api.indexing.installGpuComponents,
+  cancelGpuComponents: api.indexing.cancelGpuComponents,
+  setGpu: api.indexing.setGpu,
+};
+/** At which multiples the rule about posts without an index speaks up, for its x. */
+export const reminderStep = api.reminderStep;
 
 // ------------------------------------------------------------------ access: sign-in, server mode, MCP, first run
 export const useAccess = () => useLive(api.access);

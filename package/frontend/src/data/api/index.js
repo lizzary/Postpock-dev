@@ -1,11 +1,13 @@
 // The data layer's public API. The UI never talks to the backend directly: it goes through the bridge hooks,
-// which call these functions. Today they are served by the in-memory mock backend (backend · access · snapshots);
+// which call these functions. Today they are served by the in-memory mock backend (backend · access · snapshots · indexing);
 // replacing those modules with an HTTP/SSE client against the Go service keeps this surface unchanged.
 import * as backend from '../mock/backend.js';
 import * as accessBackend from '../mock/access.js';
 import * as snapshotBackend from '../mock/snapshots.js';
+import * as indexBackend from '../mock/indexing.js';
 import { stripIllegal, validateTemplate } from '../domain/filename.js';
 export { FILE_KINDS } from '../domain/fileKinds.js';
+export { reminderStep } from '../domain/indexing.js';
 
 const LATENCY = { read: [80, 200], write: [160, 320], auth: [420, 680], heavy: [1400, 2000] };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -14,7 +16,7 @@ const copy = (v) => (v == null ? v : structuredClone(v));
 
 async function call(kind, fn) {
   await wait(jitter(LATENCY[kind]));
-  return copy(fn());
+  return copy(await fn());
 }
 
 /** A pushed value (tasks, connections, settings): subscribe + current snapshot, for useSyncExternalStore. */
@@ -32,8 +34,33 @@ function live(topic, read) {
   };
 }
 
+/**
+ * A pushed value whose part `key` answers at once when it is changed: the change shows right away, over the value the
+ * backend has, until it is written and that value has caught up (or disagrees, and wins). One write at a time, so that
+ * quick changes arrive in order; what changes in the meantime goes out together with the next one.
+ */
+function optimistic(store, key, save) {
+  const over = (a, b) => ({ ...a, ...Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v && typeof v === 'object' && !Array.isArray(v) ? over(a?.[k], v) : v])) });
+  const subs = new Set();
+  let ahead = null, waiting = null, writing = false, shown = store.getSnapshot();
+  const show = () => { const now = store.getSnapshot(); shown = ahead ? { ...now, [key]: over(now[key], ahead) } : now; for (const fn of subs) fn(); };
+  store.subscribe(show);
+  return {
+    subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn); },
+    getSnapshot: () => shown,
+    async change(patch) {
+      ahead = over(ahead, patch);
+      waiting = over(waiting, patch);
+      show();
+      if (writing) return;
+      writing = true;
+      try { while (waiting) { const next = waiting; waiting = null; await save(next); } } finally { writing = false; waiting = null; ahead = null; show(); }
+    },
+  };
+}
+
 // ------------------------------------------------------------------ change notifications
-/** Topics: library · checklists · connections · tasks · settings · access · mcp · snapshots */
+/** Topics: library · checklists · connections · tasks · settings · access · mcp · snapshots · index · indexing */
 export const events = { subscribe: (fn) => backend.onChange(fn) };
 
 // ------------------------------------------------------------------ access: sign-in, server mode, MCP service, first run
@@ -103,9 +130,14 @@ export const library = {
   home: () => call('read', backend.getHome),
   platforms: () => call('read', backend.getPlatforms),
   authors: () => call('read', backend.listAuthors),
-  author: (id) => call('read', () => backend.getAuthor(id)),
+  /** stats.unindexed: posts that are not in the text index (0 while there is no model to index them) */
+  author: (id) => call('read', () => {
+    const a = backend.getAuthor(id);
+    return a && { ...a, stats: { ...a.stats, unindexed: indexBackend.countUnindexed(id) } };
+  }),
   posts: (authorId, query) => call('read', () => backend.listPosts(authorId, query)),
-  post: (id) => call('read', () => backend.getPost(id)),
+  /** index: how the post stands (see indexing.map), or null while nothing has ever been set up for indexing */
+  post: (id) => call('read', () => { const p = backend.getPost(id); return p && { ...p, index: indexBackend.getPostIndex(id) }; }),
   recordView: (postId) => call('write', () => backend.recordView(postId)),
   randomPost: (excludeId) => call('read', () => backend.randomPost(excludeId)),
   sampleCovers: (n) => call('read', () => backend.sampleCovers(n)),
@@ -121,7 +153,7 @@ export const library = {
    */
   createPost: (authorId, input) => call('write', () => backend.createPost(authorId, input)),
   /** patch: any of the above plus archivedAt; blocks replace the whole body. → the post as it is now */
-  updatePost: (id, patch) => call('write', () => backend.updatePost(id, patch)),
+  updatePost: (id, patch) => call('write', () => { const p = backend.updatePost(id, patch); return p && { ...p, index: indexBackend.getPostIndex(id) }; }),
   openFile: (fileId) => call('write', () => backend.openFile(fileId)),
   revealFile: (fileId) => call('write', () => backend.revealFile(fileId)),
   setPlatformOrder: (ids) => call('write', () => backend.setPlatformOrder(ids)),
@@ -138,8 +170,64 @@ export const homeView = {
   save: (view) => { call('write', () => backend.saveHomeView(view)).catch(() => {}); },
 };
 
+/**
+ * domains: { platforms: [id], authors: [id], title, body, image, files } — the places to look, taken together
+ * query → { authors, posts: [{ post, author, matched: ['title' | 'body' | 'image' | 'files'], titleRanges, snippet, image,
+ *           files: [{ id, name, kind, ranges, snippet }], similar }], total }
+ *   fuzzy: also the posts close in meaning, after the others and marked `similar`; needs a working text index model
+ * byImage → { searched (indexed pictures looked at), images: [{ id, url, name, post: { id, title }, author }] }, the most
+ *   alike first; needs a working image index model. platforms and authors, when given, are the only places it looks.
+ */
 export const search = {
-  query: (text, domains) => call('read', () => backend.search(text, domains)),
+  query: (text, domains, { fuzzy } = {}) => call('read', () => (fuzzy ? indexBackend.fuzzySearch(text, domains) : backend.search(text, domains))),
+  byImage: (url, domains) => call('read', () => indexBackend.searchByImage(url, domains)),
+};
+
+// ------------------------------------------------------------------ indexing
+/**
+ * Live: { lastIndexedAt, unindexed (posts that are not in the text index),
+ *         coverage: { posts, images, documents }, each { total, none, queued, stale, failed, indexed },
+ *         ready: { text, image } — the name of the working model of each kind, or null; fuzzy search needs the first,
+ *                                  search by image the second,
+ *         models: [{ id, kind: 'text' | 'image', name, size, pace: 'light' | 'balanced' | 'precise', gpu (recommended),
+ *                    state: 'none' | 'downloading' | 'failed' | 'ready', inUse, progress: { stage, done, total }, error,
+ *                    indexed (entries made with it) }],
+ *         gpu: { checkedAt, checking, steps: [{ id: 'card' | 'cuda' | 'cudnn' | 'components', state: 'todo' | 'waiting' |
+ *                        'checking' | 'available' | 'downloading' | 'failed' | 'ok', need (version), size, progress, error }],
+ *                cards: [{ id, name, memory, driver, cuda, cudnn, usable }], ready, enabled, devices: [card id] },
+ *         settings: { onSync, onCreate: { enabled, text, image, files },
+ *                     auto: { enabled, rules: { count, age: { on, x, remind, background } } }, remindersOff },
+ *         reminder: { rules: ['count' | 'age'], started (indexing began by itself), covers } | null }
+ * Statuses of a post or file: 'none' | 'queued' | 'stale' | 'failed' | 'indexed'. Whether an entry is still good is for
+ * the backend to say. A post as a whole can also be 'partial': indexed itself, but not all of its files.
+ */
+const { change: changeIndexSettings, ...indexingState } = optimistic(live('indexing', indexBackend.getIndexing), 'settings', (patch) => call('write', () => indexBackend.updateIndexSettings(patch)));
+export const indexing = {
+  ...indexingState,
+  /** Every post by author, newest first: [{ id, name, avatar, platformId, platform, posts: [{ id, title, publishedAt, status, files: [{ id, kind, status }], others (files that cannot be indexed), state }] }] */
+  map: () => call('read', indexBackend.getIndexMap),
+  /** → { [post id]: cover address } */
+  covers: (authorId) => call('read', () => indexBackend.getIndexCovers(authorId)),
+  /** → [{ id, name, ext, type (see FILE_KINDS), size, kind (null: cannot be indexed), url, status, error }] */
+  files: (postId) => call('read', () => indexBackend.getIndexFiles(postId)),
+  /** ids: posts and files. What is up to date is skipped unless `again`. → { accepted, skipped, blocked (no model for them) } */
+  submit: (ids, opts) => call('write', () => indexBackend.submitIndex(ids, opts)),
+  /** patch: any part of `settings`. Shows at once; saved in the background. */
+  updateSettings: (patch) => { changeIndexSettings(patch).catch(() => {}); },
+  dismissReminder: () => call('write', indexBackend.dismissReminder),
+  muteReminders: () => call('write', indexBackend.muteReminders),
+  downloadModel: (id) => call('write', () => indexBackend.downloadModel(id)),
+  /** Clears the model's files, then downloads them again. */
+  redownloadModel: (id) => call('write', () => indexBackend.downloadModel(id, { again: true })),
+  cancelDownload: (id) => call('write', () => indexBackend.cancelDownload(id)),
+  /** → { ok, outdated: entries that will have to be made again with this model } */
+  chooseModel: (id) => call('write', () => indexBackend.chooseModel(id)),
+  deleteModel: (id) => call('write', () => indexBackend.deleteModel(id)),
+  checkGpu: () => call('write', indexBackend.checkGpu),
+  installGpuComponents: () => call('write', indexBackend.installGpuComponents),
+  cancelGpuComponents: () => call('write', indexBackend.cancelGpuComponents),
+  /** change: any of { enabled, devices } */
+  setGpu: (change) => call('write', () => indexBackend.setGpu(change)),
 };
 
 // ------------------------------------------------------------------ connections
@@ -210,8 +298,13 @@ export async function importImage(file) {
   return { url, width, height, name, ext, size: file.size };
 }
 
+/** Forget an image that was brought in but is not going to be kept. */
+export const releaseImage = (url) => URL.revokeObjectURL(url);
+
 /** Bring any local file (audio, video, attachment) into the library. */
 export async function importFile(file) {
   const [name, ext] = splitName(file.name);
-  return { url: URL.createObjectURL(file), name, ext, size: file.size };
+  // the backend reads the text of documents; from a plain one the browser can hand it over
+  const text = ['txt', 'htm', 'html'].includes(ext) && file.size < 2e6 ? { text: await file.text() } : {};
+  return { url: URL.createObjectURL(file), name, ext, size: file.size, ...text };
 }

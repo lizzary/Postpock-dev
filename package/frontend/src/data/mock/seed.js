@@ -1,6 +1,7 @@
 // The generated library behind the mock backend. Deterministic: the same day always produces the same library.
 import { seeded } from '../domain/random.js';
-import { artwork, avatar } from './art.js';
+import { indexKindOf } from '../domain/indexing.js';
+import { artwork, avatar, toneOf } from './art.js';
 import { TITLES, SUBTITLES, PARAGRAPHS, LINK_TEXT, CAPTIONS } from './content.js';
 
 const L = (zh, en) => ({ 'zh-CN': zh, en });
@@ -199,7 +200,7 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
   const addFile = (f) => { const file = { id: nextFileId(), postId, ...f, indexInPost: ++indexInPost }; files.push(file); return file.id; };
 
   const [cw, ch] = COVER_DIMS[spec.platform] ?? [1200, 760];
-  const coverId = addFile({ name: 'cover', ext: 'jpg', size: r.int(180, 640) * 1024, resource: 'cover', width: cw, height: ch, url: artwork(`${meta.remoteId}-cover`, style, palette, cw, ch) });
+  const coverId = addFile({ name: 'cover', ext: 'jpg', size: r.int(180, 640) * 1024, resource: 'cover', width: cw, height: ch, tone: toneOf(style, palette), url: artwork(`${meta.remoteId}-cover`, style, palette, cw, ch) });
 
   const p = (k) => PARAGRAPHS[lang][(meta.i + k) % PARAGRAPHS[lang].length];
   const blocks = [{ type: 'paragraph', children: [{ text: p(0) }] }];
@@ -210,10 +211,11 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
   for (let k = 0; k < nImages; k++) {
     const [w, h] = r.pick(IMAGE_DIMS);
     const n = ++imageIndex;
+    const look = k % 2 && spec.styles.length > 1 ? spec.styles[(spec.styles.indexOf(style) + 1) % spec.styles.length] : style;
     const fileId = addFile({
       name: `${slug}_${String(n).padStart(2, '0')}`, ext: r.chance(0.75) ? 'png' : 'jpg', size: Math.round(w * h * r.range(0.35, 0.8)),
-      resource: 'image', width: w, height: h, imageIndex: n,
-      url: artwork(`${meta.remoteId}-img${n}`, k % 2 && spec.styles.length > 1 ? spec.styles[(spec.styles.indexOf(style) + 1) % spec.styles.length] : style, palette, w, h),
+      resource: 'image', width: w, height: h, imageIndex: n, tone: toneOf(look, palette),
+      url: artwork(`${meta.remoteId}-img${n}`, look, palette, w, h),
       alt: `${meta.title} · ${CAPTIONS[lang][k % CAPTIONS[lang].length]}`,
     });
     blocks.push({ type: 'image', fileId, caption: k > 0 && r.chance(0.4) ? CAPTIONS[lang][k % CAPTIONS[lang].length] : null });
@@ -230,7 +232,8 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
   }
   if (['psd_release', 'wallpaper', 'uniform_set', 'character_sheet'].includes(kind) || r.chance(0.22)) {
     const a = ['psd_release', 'character_sheet'].includes(kind) ? ATTACHMENTS[0] : kind === 'wallpaper' ? ATTACHMENTS[2] : r.pick(ATTACHMENTS);
-    const fileId = addFile({ name: `${slug}_${a.name}`, ext: a.ext, size: r.int(a.mb[0], a.mb[1]) * 1024 * 1024, resource: 'attachment', url: null });
+    const picture = indexKindOf(a.ext) === 'image' && { tone: toneOf(style, palette), url: artwork(`${meta.remoteId}-extra`, style, palette, 1600, 1200) };
+    const fileId = addFile({ name: `${slug}_${a.name}`, ext: a.ext, size: r.int(a.mb[0], a.mb[1]) * 1024 * 1024, resource: 'attachment', url: null, ...picture });
     blocks.push({ type: 'file', fileId });
     if (r.chance(0.3)) {
       const b = ATTACHMENTS[3];

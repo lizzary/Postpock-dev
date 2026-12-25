@@ -144,6 +144,7 @@ function PostView({ post }) {
               <div ref={actions} className={s.actions}>
                 <Button icon="edit" onClick={startEdit} loading={!!draft}>{t('post.edit')}</Button>
                 <Button icon="export" onClick={() => open('export', { scope: 'author', authorId: post.authorId, postId: post.id, postDay: post.publishedAt.slice(0, 10) })}>{t('bar.export')}</Button>
+                {post.index && <Button variant="ghost" icon="index" className={s.index} data-state={post.index} onClick={() => open('index', { authorId: post.authorId, postId: post.id })}>{t(`indexing.states.${post.index}`)}</Button>}
               </div>
             </>
           )}

@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { useRowPicking } from '../../lib/useRowPicking.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Chip, Tick } from '../../components/controls.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { Popover } from '../../components/overlay.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
+import { PostStrip } from '../../components/PostStrip.jsx';
+import { AddOptionsButton } from '../indexing/AddOptions.jsx';
 import { useStatusCounts, useSyncSubmit } from './syncHooks.js';
 import s from './SyncSheet.module.css';
 
@@ -29,14 +32,6 @@ export function Checklist({ lists, platforms }) {
   const [open, setOpen] = useState(() => new Set(lists.length <= 3 ? lists.map((l) => l.author.id) : []));
   const [picking, setPicking] = useState(false);
   const focusBtn = useRef(null);
-  const last = useRef(null);
-  const paint = useRef(null);
-
-  useEffect(() => {
-    const up = () => { paint.current = null; };
-    window.addEventListener('pointerup', up);
-    return () => window.removeEventListener('pointerup', up);
-  }, []);
 
   const byKey = useMemo(() => new Map(lists.flatMap((l) => l.items.map((i) => [i.key, i]))), [lists]);
   const q = query.trim().toLowerCase();
@@ -46,25 +41,11 @@ export function Checklist({ lists, platforms }) {
     .map((l) => ({ ...l, shown: l.items.filter((i) => (filter === 'all' || i.status === filter) && (!q || i.title.toLowerCase().includes(q))) }))
     .filter((g) => g.shown.length || (filter === 'all' && !q));
   const isOpen = (id) => open.has(id) || (narrowed && groups.length <= 6);
-  const order = groups.filter((g) => isOpen(g.author.id)).flatMap((g) => g.shown.map((i) => i.key));
   const allOpen = groups.length > 0 && groups.every((g) => isOpen(g.author.id));
 
   const setMany = (keys, on) => setSelected((cur) => { const n = new Set(cur); for (const k of keys) (on ? n.add(k) : n.delete(k)); return n; });
   const toggleOpen = (id) => setOpen((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const rowDown = (e, key) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    if (e.shiftKey && last.current && order.includes(last.current)) {
-      const a = order.indexOf(last.current), b = order.indexOf(key);
-      setMany(order.slice(Math.min(a, b), Math.max(a, b) + 1), true);
-    } else {
-      const on = !selected.has(key);
-      paint.current = { on };
-      setMany([key], on);
-    }
-    last.current = key;
-  };
-  const rowEnter = (key) => { if (paint.current) setMany([key], paint.current.on); };
+  const row = useRowPicking({ order: groups.filter((g) => isOpen(g.author.id)).flatMap((g) => g.shown.map((i) => i.key)), isOn: (key) => selected.has(key), set: setMany });
 
   const chosen = [...selected].map((k) => byKey.get(k)).filter(Boolean);
   const forSync = chosen.filter((i) => i.status === 'unsynced' || i.status === 'updated');
@@ -138,14 +119,12 @@ export function Checklist({ lists, platforms }) {
                   {un > 0 && <span className={s.badge}>{t('sync.unsyncedN', { n: un })}</span>}
                   <span>{filter === 'all' && !q ? g.items.length : `${g.shown.length}/${g.items.length}`}</span>
                 </span>
-                <Strip items={g.items} selected={selected} onRange={setMany} />
+                <PostStrip items={g.items} isOn={(key) => selected.has(key)} onRange={setMany} label={(st) => t(`sync.statuses.${st}`)} />
               </header>
               {opened && (
                 <div role="list" className={s.rows}>
                   {g.shown.map((i) => (
-                    <div key={i.key} role="checkbox" aria-checked={selected.has(i.key)} tabIndex={0} className={s.row} data-on={selected.has(i.key)} data-status={i.status}
-                      onPointerDown={(e) => rowDown(e, i.key)} onPointerEnter={() => rowEnter(i.key)}
-                      onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setMany([i.key], !selected.has(i.key)); last.current = i.key; } }}>
+                    <div key={i.key} role="checkbox" aria-checked={selected.has(i.key)} tabIndex={0} className={s.row} data-on={selected.has(i.key)} data-status={i.status} {...row(i.key)}>
                       <Tick state={selected.has(i.key) ? 'on' : 'off'} size={16} />
                       <span className={s.status} data-status={i.status}><i />{t(`sync.statuses.${i.status}`)}</span>
                       <span className={s.rowTitle}>{i.title}</span>
@@ -171,37 +150,11 @@ export function Checklist({ lists, platforms }) {
           {chosen.length > 0 && <Button variant="quiet" size="sm" onClick={() => setSelected(new Set())}>{t('common.clear')}</Button>}
         </div>
         <div className={s.go}>
+          <AddOptionsButton where="onSync" />
           <Button icon="layers" disabled={!forUpdate.length} onClick={() => run('update-check', forUpdate)}>{t('sync.updateN', { n: forUpdate.length })}</Button>
           <Button variant="primary" icon="sync" disabled={!forSync.length} onClick={() => run('sync', forSync)}>{t('sync.syncN', { n: forSync.length })}</Button>
         </div>
       </footer>
     </section>
-  );
-}
-
-/** Every post of an author on one line, oldest → newest. Drag along it to pick a stretch of time (Alt to unpick). */
-function Strip({ items, selected, onRange }) {
-  const fmt = useFormat();
-  const t = useT();
-  const ref = useRef(null);
-  const [drag, setDrag] = useState(null);
-  const [hover, setHover] = useState(null);
-  const sorted = useMemo(() => [...items].sort((a, b) => a.publishedAt.localeCompare(b.publishedAt)), [items]);
-  const at = (e) => { const r = ref.current.getBoundingClientRect(); return Math.max(0, Math.min(sorted.length - 1, Math.floor(((e.clientX - r.left) / r.width) * sorted.length))); };
-  const [lo, hi] = drag ? [Math.min(drag.a, drag.b), Math.max(drag.a, drag.b)] : [-1, -2];
-  const tip = hover != null ? sorted[hover] : null;
-  return (
-    <div ref={ref} className={s.strip} role="presentation" onClick={(e) => e.stopPropagation()}
-      onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const i = at(e); setDrag({ a: i, b: i, off: e.altKey }); }}
-      onPointerMove={(e) => { const i = at(e); setHover(i); if (drag) setDrag((d) => ({ ...d, b: i })); }}
-      onPointerLeave={() => setHover(null)}
-      onPointerUp={() => { if (drag) onRange(sorted.slice(lo, hi + 1).map((i) => i.key), !drag.off); setDrag(null); }}>
-      {sorted.map((i, k) => <span key={i.key} data-status={i.status} data-on={selected.has(i.key)} data-range={k >= lo && k <= hi} />)}
-      {tip && (
-        <span className={s.stripTip} style={{ left: `${((hover + 0.5) / sorted.length) * 100}%` }}>
-          <b>{tip.title}</b>{fmt.dateNum(tip.publishedAt)} · {t(`sync.statuses.${tip.status}`)}
-        </span>
-      )}
-    </div>
   );
 }

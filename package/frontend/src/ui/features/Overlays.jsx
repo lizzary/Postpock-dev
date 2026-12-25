@@ -14,6 +14,7 @@ const PANELS = {
   addPost: deferred(() => import('./editors/PostComposer.jsx')),
   backup: deferred(() => import('./backup/BackupSheet.jsx')),
   mcp: deferred(() => import('./mcp/McpSheet.jsx')),
+  index: deferred(() => import('./indexing/IndexSheet.jsx')),
   welcome: deferred(() => import('./welcome/WelcomeDialog.jsx')),
 };
 

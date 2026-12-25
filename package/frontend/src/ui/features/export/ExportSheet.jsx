@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FILE_KINDS, exportActions, useDayPosts, useExportOptions, useExportPreview, useLastExportConfig, usePlatforms } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { FILE_ICON } from '../../lib/files.js';
 import { dayKey, useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Checkbox, IconButton, TextInput, Tick } from '../../components/controls.jsx';
@@ -233,7 +234,6 @@ function DatesField({ cfg, set, marks }) {
   );
 }
 
-const KIND_ICON = { image: 'image', video: 'video', audio: 'audio', project: 'brush', document: 'file', archive: 'archive', other: 'file' };
 /** File types grouped by kind: one line per kind, its extensions unfold on demand. */
 function TypesField({ types, value, onChange }) {
   const t = useT();
@@ -262,7 +262,7 @@ function TypesField({ types, value, onChange }) {
               </button>
               <button type="button" className={s.kindMain} aria-expanded={expanded}
                 onClick={() => setOpen((cur) => { const x = new Set(cur); if (x.has(k)) x.delete(k); else x.add(k); return x; })}>
-                <Icon name={KIND_ICON[k]} size={15} className={s.kindIcon} />
+                <Icon name={FILE_ICON[k]} size={15} className={s.kindIcon} />
                 <span className={s.kindName}>{t(`export.kinds.${k}`)}</span>
                 <span className={`${s.kindMeta} num`}>
                   {exts.length > 1 ? t('export.kindTypes', { n, total: exts.length }) : `.${exts[0]}`} · {t('export.kindFiles', { n: fmt.number(files) })}

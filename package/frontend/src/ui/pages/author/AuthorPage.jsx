@@ -15,7 +15,7 @@ import s from './AuthorPage.module.css';
 
 /** The page of posts each author was left on; back / forward reopens it (a fresh visit starts at page 1). */
 const lastPage = new Map();
-const TASK_ICON = { export: 'export', snapshot: 'snapshot' };
+const TASK_ICON = { export: 'export', snapshot: 'snapshot', index: 'index' };
 
 export function AuthorPage({ id }) {
   const t = useT();
@@ -76,12 +76,17 @@ function Profile({ author }) {
         {author.bio && (
           <p className={`${s.bio} ${more ? '' : 'clamp-3'}`} onClick={() => setMore((m) => !m)}>{author.bio}</p>
         )}
-        {(author.stats.checkedAt || author.stats.unsynced > 0) && (
+        {(author.stats.checkedAt || author.stats.unsynced > 0 || author.stats.unindexed > 0) && (
           <div className={s.syncLine}>
             {author.stats.checkedAt && <span><Icon name="clock" size={14} />{t('author.checkedAt', { date: fmt.relative(author.stats.checkedAt) })}</span>}
             {author.stats.unsynced > 0 && (
               <button type="button" className={s.unsynced} onClick={() => open('sync', { scope: 'author', authorId: author.id })}>
                 {t('author.unsynced', { n: author.stats.unsynced })}<Icon name="arrow-right" size={14} />
+              </button>
+            )}
+            {author.stats.unindexed > 0 && (
+              <button type="button" className={s.unsynced} onClick={() => open('index', { authorId: author.id, filter: 'none' })}>
+                {t('author.unindexed', { n: author.stats.unindexed })}<Icon name="arrow-right" size={14} />
               </button>
             )}
           </div>
@@ -106,12 +111,12 @@ function ActiveTasks({ authorId }) {
   return (
     <div className={s.tasks}>
       {tasks.map((task) => (
-        <div key={task.id} className={s.task} data-state={task.state}>
+        <div key={task.id} className={s.task} data-state={task.state} data-type={task.type}>
           <Icon name={TASK_ICON[task.type] ?? 'sync'} size={16} className={s.taskIcon} />
           <span className={s.taskName}>{t(`tasks.types.${task.type}`)}</span>
           <span className={s.taskStage}>{t(`tasks.stages.${task.stage}`)}</span>
           {task.state === 'running' && task.total > 0 && task.stage !== 'connecting' && <span className={`${s.taskCount} num`}>{fmt.number(task.processed)} / {fmt.number(task.total)}</span>}
-          <ProgressBar value={task.processed} max={task.total || 1} indeterminate={task.state === 'queued' || task.stage === 'connecting'} className={s.taskBar} />
+          <ProgressBar value={task.processed} max={task.total || 1} indeterminate={task.state === 'queued' || task.stage === 'connecting' || task.stage === 'loading-model'} className={s.taskBar} />
           {task.authors.length > 1 && <span className={s.taskScope}>{text.scope(task)}</span>}
         </div>
       ))}

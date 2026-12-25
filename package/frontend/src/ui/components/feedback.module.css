@@ -10,7 +10,7 @@
 @keyframes slide { from { translate: -100% 0; } to { translate: 320% 0; } }
 
 .ring { position: relative; display: inline-grid; place-items: center; flex-shrink: 0; }
-.ring svg { position: absolute; inset: 0; }
+.ring > svg { position: absolute; inset: 0; }
 .ringArc { transition: stroke-dashoffset 500ms var(--ease-out); }
 .ringIn { position: relative; display: grid; place-items: center; }
 

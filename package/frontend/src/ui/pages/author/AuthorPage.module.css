@@ -73,7 +73,7 @@
 }
 .task[data-state='queued'] { background: var(--field); }
 .taskIcon { color: var(--star-ink); }
-.task[data-state='running'] .taskIcon { animation: turn 2.4s linear infinite; }
+.task[data-state='running']:not([data-type='index']) .taskIcon { animation: turn 2.4s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .taskName { font-weight: 600; }
 .taskStage { color: var(--ink-2); }
@@ -150,6 +150,7 @@
   .stats > div:first-child { padding-left: 0; }
 }
 @media (max-width: 760px) {
+  .toolbar { flex-wrap: wrap; gap: 10px 20px; }
   .double { grid-template-columns: 1fr; }
   .single .card { flex-direction: column; align-items: stretch; }
   .single .coverWrap { width: 100%; }

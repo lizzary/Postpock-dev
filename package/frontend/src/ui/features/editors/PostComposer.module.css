@@ -7,6 +7,7 @@
 /* the page of the post, in the sheet */
 .paper { --editor-top: 12px; flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable both-edges; padding: 30px 44px 0; }
 .fields { margin: 22px auto 30px; }
+.index { flex: 1; min-width: 0; display: flex; }
 .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--bg-raised); }
 
 @media (max-width: 760px) { .paper { padding: 20px 16px 0; } }

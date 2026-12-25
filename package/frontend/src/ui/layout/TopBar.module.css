@@ -182,6 +182,15 @@
   .word { display: none; }
   .search { width: auto; flex: 1; }
 }
+/* a phone: every entry as an icon, so that the last of them is still on the screen */
+@media (max-width: 600px) {
+  .inner { gap: 4px; }
+  .search { flex: 0 0 auto; width: 36px; height: 36px; padding: 0; justify-content: center; }
+  .searchText, .divider, .dots, .connName, .taskNum, .taskMore { display: none; }
+  .right { gap: 0; flex: 0 0 auto; }
+  .action, .iconBtn, .right > button { width: 36px; padding: 0; justify-content: center; }
+  .conn { gap: 5px; }
+}
 
 /* switching pages: the bar takes its new look at once (see TopBar) */
 .bar[data-instant], .bar[data-instant] * { transition: none !important; }

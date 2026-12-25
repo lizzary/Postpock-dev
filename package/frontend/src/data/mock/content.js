@@ -93,3 +93,55 @@ export const CAPTIONS = {
   zh: ['差分 A', '差分 B', '线稿', '草稿', '纯背景', '表情差分', '完成版'],
   en: ['Alternate A', 'Alternate B', 'Lineart', 'Rough', 'Background only', 'Expressions', 'Final'],
 };
+
+/** What is written in the attached documents (notes, stories, novels). */
+export const DOCUMENT_TEXT = {
+  ja: [
+    '第一章。灯台守の娘は、毎晩ひとつだけ星の名前を覚えることにしていた。',
+    '使用したブラシの一覧です。鉛筆は不透明度80%、仕上げに水彩境界を少しだけ使っています。',
+    '登場人物の設定メモ。身長、好きな飲み物、苦手な天気、鞄の中身まで書いてあります。',
+    '図書館の閉館を知らせる鐘が鳴っても、二人は同じ頁を読み続けていた。',
+    '印刷するときはA4、350dpiを想定しています。個人での利用にとどめてください。',
+    '駅前の時計は五分遅れている。それを知っているのは、この町では猫だけだった。',
+  ],
+  zh: [
+    '第一章。守灯塔的女儿每天晚上只记一颗星星的名字。',
+    '这里列出了用到的笔刷：铅笔不透明度 80%，最后用了一点水彩边缘。',
+    '人物设定笔记，写了身高、喜欢的饮料、讨厌的天气，还有包里装着什么。',
+    '闭馆的钟声已经响过，两个人还停在同一页上。',
+    '打印请使用 A4、350dpi，仅供个人使用。',
+    '车站前的时钟慢了五分钟，这个镇上只有猫知道这件事。',
+  ],
+  en: [
+    "Chapter one. The lighthouse keeper's daughter learned the name of one star every night.",
+    'Brush list: the pencil sits at 80% opacity, with a touch of watercolour edge at the end.',
+    'Character notes, down to their height, favourite drink, least favourite weather and what they carry in their bag.',
+    'The closing bell had rung, and the two of them were still on the same page.',
+    'Made to be printed on A4 at 350 dpi, for personal use only.',
+    'The station clock runs five minutes late, and in this town only the cats know it.',
+  ],
+};
+
+/** Words close in meaning to each title, in any language: what a text index model would have learned. */
+export const KIN = {
+  rainy_library: 'rain umbrella book reading quiet 下雨 雨伞 书 阅读 安静 傘 本 読書 静か', summer_dress: 'august heat clothes skirt 夏天 裙子 衣服 夏 スカート 服',
+  cat_nap: 'kitten kitty sleep sleepy dream 小猫 睡觉 犯困 梦 ねこ 眠い 夢', star_pickers: 'sky night galaxy constellation universe 星空 夜空 银河 星座 銀河 宇宙',
+  hydrangea: 'flower rain june garden path 花 雨 六月 小路 梅雨 花道', winter_prep: 'snow cold coat scarf 下雪 冬天 冷 围巾 雪 寒い マフラー',
+  uniform_set: 'school clothes student 校服 学生 学校 衣服 服', sketch_dump: 'rough drawing drafts practice 草图 练习 线稿 落書き 練習',
+  seaside: 'beach ocean sea waves summer 海 大海 海滩 沙滩 夏天 砂浜 波', maid_day_off: 'holiday rest apron cleaning 假期 休息 围裙 打扫 休み 掃除 エプロン',
+  moon_tea: 'night drink party moonlight 晚上 喝茶 月亮 月光 お茶 夜 パーティー', new_year: 'january holiday greeting festival 春节 元旦 祝福 正月 祝日 挨拶',
+  process: 'tutorial steps making of how to 教程 步骤 画法 講座 手順 描き方', psd_release: 'layers source file download 图层 源文件 下载 レイヤー 素材 ダウンロード',
+  unused_ideas: 'scrapped drafts unfinished 草稿 没用上 未完成 未使用 下書き', autumn_uniform: 'fall leaves school clothes 秋天 落叶 校服 学生 紅葉 学校 服',
+  cherry_ribbon: 'pink spring blossom bow 粉色 春天 樱花 蝴蝶结 桜 春 ピンク', forest_spirit: 'woods trees fairy elf nature 树林 妖精 大自然 树 木 妖精 自然',
+  lantern_festival: 'light river night summer festival 灯笼 河 夜晚 节日 祭り 川 灯り', train_window: 'sunset evening travel railway 傍晚 夕阳 旅行 火车 電車 夕方 旅',
+  bakery: 'bread breakfast food cooking 早餐 面包 吃的 料理 朝食 食べ物 パン', swimsuit: 'pool beach summer soda 泳池 海边 夏天 汽水 プール 海 夏',
+  halloween: 'october costume pumpkin magic 十月 南瓜 魔法 变装 かぼちゃ 魔法 仮装', snow_globe: 'winter glass christmas 冬天 玻璃 圣诞 冬 ガラス クリスマス',
+  qa: 'questions answers ask faq 问答 问题 回答 質問 答え', wallpaper: 'desktop phone background download 桌面 手机 背景 下载 背景 スマホ',
+  kimono: 'traditional clothes shrine japan 传统 和服 神社 衣服 伝統 神社 着物', rooftop: 'school sky wait meeting 学校 天空 等待 约会 学校 空 約束',
+  study_night: 'school exam homework student late 学习 考试 作业 熬夜 勉強 宿題 夜更かし', garden: 'plants flowers glass afternoon 植物 花 玻璃 下午 植物 花 昼',
+  idol: 'singer concert music stage clothes 歌手 演唱会 音乐 舞台 歌 ライブ 音楽', fireworks: 'summer festival night light 夏天 节日 夜晚 烟花 夏 祭り 夜',
+  cafe: 'coffee tea drink cake 咖啡 喝茶 蛋糕 コーヒー お茶 ケーキ', mermaid: 'sea ocean fish singing underwater 大海 鱼 唱歌 海 魚 歌',
+  character_sheet: 'design profile reference oc 设计 资料 人设 设定 設定 資料 デザイン', timelapse: 'video recording process speedpaint 录像 视频 过程 録画 動画',
+  voice_drama: 'audio story listen acting 声音 故事 听 配音 音声 物語 声', bgm: 'music sound song listen work 音乐 歌曲 听 音楽 曲',
+  comic: 'manga strip funny story 漫画 搞笑 故事 漫画 面白い', birthday: 'cake party celebration present 蛋糕 庆祝 礼物 ケーキ お祝い プレゼント',
+};

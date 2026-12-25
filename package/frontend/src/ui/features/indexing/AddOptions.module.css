@@ -1,0 +1,14 @@
+.options { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.missing { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: color-mix(in srgb, var(--warn) 85%, var(--ink)); }
+.missing svg { flex-shrink: 0; }
+.missing button { flex-shrink: 0; font-weight: 600; color: var(--accent); }
+.missing button:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.button { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 36px; padding: 0 10px; border-radius: var(--r-2); font-size: 13px; color: var(--ink-3); transition: background-color var(--dur-1), color var(--dur-1); }
+.button:hover, .button[aria-expanded='true'] { background: var(--hover); color: var(--ink); }
+.button svg { flex-shrink: 0; }
+.button[data-on='true'] { color: var(--ink-2); }
+.button[data-on='true'] > svg:first-child { color: var(--star-ink); }
+.says { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop { display: flex; flex-direction: column; gap: 12px; max-width: min(400px, calc(100vw - 40px)); padding: 14px 16px 16px; }
+.popHead { display: flex; align-items: center; justify-content: space-between; gap: 24px; font-size: 14px; font-weight: 560; }

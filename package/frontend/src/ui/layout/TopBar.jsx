@@ -12,6 +12,7 @@ import { StatusDot } from '../components/feedback.jsx';
 import { TasksPanel } from '../features/tasks/TasksPanel.jsx';
 import { ConnectionsPanel } from '../features/connections/ConnectionsPanel.jsx';
 import { ServerPanel } from '../features/server/ServerPanel.jsx';
+import { IndexReminder } from '../features/indexing/IndexReminder.jsx';
 import s from './TopBar.module.css';
 
 /** Pages that open under artwork (the bar sits on it until scrolled past). */
@@ -86,6 +87,7 @@ export function TopBar({ route }) {
             <Icon name="export" size={18} /><span>{t('bar.export')}</span>
           </button>
           <span className={s.divider} />
+          <IndexButton art={art} />
           <ServerButton art={art} />
           <TasksButton art={art} />
           <ConnectionButton art={art} platformId={meta.scope === 'home' ? null : meta.platformId} />
@@ -93,6 +95,19 @@ export function TopBar({ route }) {
         </div>
       </div>
     </header>
+  );
+}
+
+/** The way to the index page. Reminders about posts that are not indexed hang from it. */
+function IndexButton({ art }) {
+  const t = useT();
+  const { open } = useOverlays();
+  const ref = useRef(null);
+  return (
+    <>
+      <IconButton ref={ref} icon="index" label={t('indexing.title')} tone={art ? 'art' : undefined} onClick={() => open('index')} />
+      <IndexReminder anchor={ref} />
+    </>
   );
 }
 
@@ -131,6 +146,7 @@ function TasksButton({ art }) {
   const active = running.length + tasks.filter((x) => x.state === 'queued').length;
   const cur = running[0];
   const p = cur ? (cur.total ? cur.processed / cur.total : 0) : 0;
+  const figure = !cur ? '' : cur.unit === 'bytes' ? `${Math.floor(p * 100)}%` : `${cur.processed}/${cur.total}`;
   return (
     <>
       <Tooltip label={active ? t('bar.running', { n: active }) : t('bar.tasks')}>
@@ -140,7 +156,7 @@ function TasksButton({ art }) {
             className={`${s.taskPill} ${art ? s.taskPillArt : ''} ${open ? s.iconOn : ''}`} onClick={() => setOpen((o) => !o)}>
             <span className={s.taskFill} data-indeterminate={!cur.total} />
             <Icon name="tasks" size={16} className={s.taskSpin} />
-            <span className={`${s.taskNum} num`}>{cur.total ? `${cur.processed}/${cur.total}` : t(`tasks.stages.${cur.stage}`)}</span>
+            <span className={`${s.taskNum} num`}>{cur.total ? figure : t(`tasks.stages.${cur.stage}`)}</span>
             {active > 1 && <span className={`${s.taskMore} num`}>+{active - 1}</span>}
           </button>
         ) : (

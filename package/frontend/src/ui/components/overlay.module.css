@@ -93,6 +93,8 @@
   overflow: hidden;
   transition: transform 460ms var(--ease-out), opacity 280ms var(--ease-out);
 }
+/* a window that takes the focus as a whole does not need a ring around it */
+.dialog:focus-visible, .sheet:focus-visible { box-shadow: var(--shadow-3); }
 .layer[data-state='enter'] .sheet { transform: translateY(24px) scale(0.985); opacity: 0; }
 .layer[data-state='exit'] .sheet { transform: translateY(14px) scale(0.99); opacity: 0; transition-duration: 260ms; }
 

@@ -7,8 +7,11 @@ import { ProgressBar, toast } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
 import s from './TasksPanel.module.css';
 
-const TYPE_ICON = { 'status-check': 'refresh', sync: 'sync', 'update-check': 'layers', export: 'export', snapshot: 'snapshot', 'snapshot-export': 'export', 'snapshot-import': 'import' };
-const WAITING = new Set(['connecting', 'preparing', 'scanning', 'reading']);
+const TYPE_ICON = {
+  'status-check': 'refresh', sync: 'sync', 'update-check': 'layers', export: 'export', snapshot: 'snapshot', 'snapshot-export': 'export', 'snapshot-import': 'import',
+  index: 'index', 'model-download': 'download', 'gpu-download': 'download',
+};
+const WAITING = new Set(['connecting', 'preparing', 'scanning', 'reading', 'loading-model', 'clearing', 'verifying']);
 
 export function useTaskText() {
   const t = useT();
@@ -30,6 +33,8 @@ export function useTaskText() {
       if (task.type === 'snapshot') return t('tasks.result.snapshot', { changes: fmt.number(r.changes) });
       if (task.type === 'snapshot-export') return t('tasks.result.snapshot-export', { count: r.count, file: r.file.slice(r.file.lastIndexOf('\\') + 1) });
       if (task.type === 'snapshot-import') return t('tasks.result.snapshot-import', r) + (r.skipped ? t('tasks.result.importSkipped', r) : '');
+      if (task.type === 'index') return t('tasks.result.index', { posts: fmt.number(r.posts), files: fmt.number(r.files) }) + (r.failed ? t('tasks.result.indexFailed', { failed: fmt.number(r.failed) }) : '');
+      if (task.unit === 'bytes') return fmt.bytes(r.bytes);
       return t('tasks.result.status-check', r);
     },
     error: (task) => t(`tasks.errors.${task.error?.code}`, { platform: platformName(task.error?.platformId) }),
@@ -47,8 +52,9 @@ export function TasksPanel() {
 
   const clear = async () => { await taskActions.clearHistory(); toast(t('tasks.cleared'), { tone: 'ok' }); };
 
+  const amount = (task) => (task.unit === 'bytes' ? fmt.bytes(task.processed) : fmt.number(task.processed));
   const row = (task, i) => (
-    <li key={task.id} className={s.task} data-state={task.state}>
+    <li key={task.id} className={s.task} data-state={task.state} data-type={task.type}>
       <span className={s.typeIcon}><Icon name={TYPE_ICON[task.type]} size={17} /></span>
       <div className={s.body}>
         <div className={s.line}>
@@ -62,7 +68,7 @@ export function TasksPanel() {
           <>
             <div className={s.meta}>
               <span className={s.stage}>{t(`tasks.stages.${task.stage}`)}</span>
-              {task.total > 0 && <span className="num">{fmt.number(task.processed)} / {fmt.number(task.total)}</span>}
+              {task.total > 0 && <span className="num">{amount(task)} / {amount({ ...task, processed: task.total })}</span>}
             </div>
             <ProgressBar value={task.processed} max={task.total || 1} indeterminate={WAITING.has(task.stage)} className={s.bar} />
           </>

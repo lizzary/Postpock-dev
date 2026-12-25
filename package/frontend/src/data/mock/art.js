@@ -18,6 +18,9 @@ export const PALETTES = {
   deep: { sky: ['#16324f', '#2c5576'], layers: ['#2e5b78', '#234a66', '#173750', '#0e263a'], sun: '#f3e6c0', accent: '#f0b36b', paper: '#e5ebef', ink: '#0c1d2c' },
 };
 
+/** The palette a picture is really painted in: night scenes keep to the night, whatever their author's colours are. */
+export const toneOf = (style, palette) => (style === 'moonlit' || style === 'town' ? 'night' : palette);
+
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Catmull-Rom → cubic Bézier path through pts. */
