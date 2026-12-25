@@ -1,0 +1,31 @@
+/* ------------------------------------------------------------------ what to index when posts are added */
+.line { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 92px) 40px; align-items: center; gap: 4px; min-height: 42px; }
+.line[data-head='true'] { align-items: end; min-height: 30px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.title { font-size: 15px; font-weight: 560; }
+.column { text-align: center; font-size: 12.5px; line-height: 1.35; color: var(--ink-3); }
+.name { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.name svg { flex-shrink: 0; color: var(--ink-3); }
+.cell { justify-self: center; padding: 8px; }
+.line > [role='switch'] { justify-self: end; }
+.missing { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+
+/* ------------------------------------------------------------------ the graphics card */
+.check { flex-shrink: 0; margin-top: 4px; }
+.gpuBody { margin-top: 16px; }
+.again { margin: 8px 0 0 -8px; }
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.step { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-right: 10px; line-height: 1.4; }
+.step:not(:last-child)::before { content: ''; position: absolute; top: 13px; left: 34px; right: 6px; height: 2px; border-radius: 1px; background: var(--line-2); transition: background-color var(--dur-3); }
+.step[data-state='ok']:not(:last-child)::before { background: color-mix(in srgb, var(--ok) 50%, transparent); }
+.stepName { margin-top: 8px; font-size: 13px; font-weight: 560; }
+.step[data-state='waiting'] .stepName, .step[data-state='todo'] .stepName { color: var(--ink-3); }
+.stepResult { min-height: 18px; font-size: 12.5px; color: var(--ink-3); }
+.step[data-state='ok'] .stepResult { color: var(--ok); }
+.step[data-state='failed'] .stepResult { color: var(--warn); }
+
+@media (max-width: 760px) {
+  .line { grid-template-columns: minmax(0, 1fr) repeat(3, 50px) 40px; }
+  .title { font-size: 14px; }
+  .column { font-size: 11.5px; }
+  .name svg { display: none; }
+}

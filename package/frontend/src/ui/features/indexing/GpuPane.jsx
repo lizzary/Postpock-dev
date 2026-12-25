@@ -14,6 +14,17 @@ const GET = { card: 'https://www.nvidia.com/drivers/', cuda: 'https://developer.
 /** "RTX 4070 SUPER": a card's name without its maker, where there is little room. */
 export const shortName = (card) => card?.name.replace(/^NVIDIA (GeForce )?/, '') ?? '';
 
+/** Whether this computer has been looked at, or is being looked at now. */
+export const wasChecked = (gpu) => gpu.steps.some((x) => x.state !== 'todo' && x.state !== 'waiting');
+/** What came of a step, in a word or two. */
+export function stepResult(t, gpu, { id, state }) {
+  if (state === 'checking') return t('indexing.gpu.checking');
+  if (id === 'components') return state === 'ok' ? t('indexing.gpu.components.found') : '';
+  if (state === 'failed') return t(`indexing.gpu.${id}.missing`);
+  if (state !== 'ok') return '';
+  return id === 'card' ? t('indexing.gpu.card.found', { n: gpu.cards.length }) : gpu.cards.find((c) => c[id])?.[id];
+}
+
 /**
  * Running the models on an NVIDIA card. A checklist leads there: a card, CUDA and cuDNN (looked for by the backend),
  * then the components PostPock needs (downloaded here). A step that is not met says what to do. Only when all of them
@@ -23,9 +34,7 @@ export function GpuPane() {
   const t = useT();
   const { gpu } = useIndexing();
   const [on, setOn] = useOptimisticToggle(gpu.enabled, (enabled) => indexActions.setGpu({ enabled }));
-  const step = Object.fromEntries(gpu.steps.map((x) => [x.id, x]));
   const met = Object.fromEntries(gpu.steps.map((x) => [x.id, x.state === 'ok']));
-  const checked = gpu.steps.some((x) => x.state !== 'todo' && x.state !== 'waiting');
   return (
     <section className={frame.page}>
       <div className={s.band}>
@@ -37,19 +46,18 @@ export function GpuPane() {
               <span>{t('indexing.gpu.enable')}</span>
             </label>
           ) : (
-            <Button variant="primary" tone="art" icon="refresh" loading={gpu.checking} onClick={indexActions.checkGpu}>{t(gpu.checking ? 'indexing.gpu.checking' : checked ? 'indexing.gpu.checkAgain' : 'indexing.gpu.check')}</Button>
+            <Button variant="primary" tone="art" icon="refresh" loading={gpu.checking} onClick={indexActions.checkGpu}>{t(gpu.checking ? 'indexing.gpu.checking' : wasChecked(gpu) ? 'indexing.gpu.checkAgain' : 'indexing.gpu.check')}</Button>
           )}
         </div>
         <GpuArt on={met} busy={gpu.steps.find((x) => x.state === 'checking' || x.state === 'downloading')?.id} running={on} />
       </div>
 
       <ol className={s.steps}>
-        <Step n={1} step={step.card} found={gpu.cards.length > 0 && step.card.state !== 'checking' && t('indexing.gpu.card.found', { n: gpu.cards.length })}>
-          {step.card.state === 'ok' && <Cards gpu={gpu} />}
-        </Step>
-        <Step n={2} step={step.cuda} found={gpu.cards.find((c) => c.cuda)?.cuda} />
-        <Step n={3} step={step.cudnn} found={gpu.cards.find((c) => c.cudnn)?.cudnn} />
-        <Components n={4} step={step.components} />
+        {gpu.steps.map((step, i) => (
+          <Step key={step.id} n={i + 1} step={step} result={stepResult(t, gpu, step)}>
+            {step.id === 'components' ? <ComponentsWork step={step} /> : step.state === 'failed' ? <Guide step={step} /> : step.id === 'card' && step.state === 'ok' && <Cards gpu={gpu} />}
+          </Step>
+        ))}
       </ol>
       {gpu.ready && !gpu.checking && <Button variant="quiet" size="sm" icon="refresh" className={s.recheck} onClick={indexActions.checkGpu}>{t('indexing.gpu.checkAgain')}</Button>}
     </section>
@@ -57,36 +65,44 @@ export function GpuPane() {
 }
 
 const MARK = { ok: 'check', failed: 'close' };
-/** One line of the checklist: what is needed and what for, what was found, and how to get it when it was not. */
-function Step({ n, step, found, children }) {
+export function StepMark({ n, state }) {
+  return <span className={s.mark} data-state={state}>{state === 'checking' || state === 'downloading' ? <Spinner size={16} /> : MARK[state] ? <Icon name={MARK[state]} size={14} stroke={2.4} /> : n}</span>;
+}
+
+/** One line of the checklist: what is needed and what for, what came of it, and what there is to do about it. */
+function Step({ n, step: { id, state }, result, children }) {
   const t = useT();
-  const { id, state } = step;
   return (
     <li className={s.step} data-state={state}>
-      <span className={s.mark}>{state === 'checking' || state === 'downloading' ? <Spinner size={16} /> : MARK[state] ? <Icon name={MARK[state]} size={14} stroke={2.4} /> : n}</span>
+      <StepMark n={n} state={state} />
       <div className={s.body}>
         <div className={s.stepHead}>
           <h4>{t(`indexing.gpu.${id}.title`)}</h4>
-          <span className={`${s.result} num`} role="status">{state === 'ok' ? found : state === 'failed' ? t(`indexing.gpu.${id}.missing`) : state === 'checking' ? t('indexing.gpu.checking') : ''}</span>
+          <span className={`${s.result} num`} role="status">{result}</span>
         </div>
         <p className={s.desc}>{t(`indexing.gpu.${id}.desc`)}</p>
-        {state === 'failed' && (
-          <div className={s.guide}>
-            <ol>{[1, 2, 3].map((k) => <li key={k}>{t(`indexing.gpu.${id}.how${k}`, { v: step.need })}</li>)}</ol>
-            <div className={s.guideActions}>
-              <a className={s.get} href={GET[id]} target="_blank" rel="noreferrer">{t(`indexing.gpu.${id}.get`)}<Icon name="arrow-up-right" size={14} /></a>
-              <Button size="sm" icon="refresh" onClick={indexActions.checkGpu}>{t('indexing.gpu.checkAgain')}</Button>
-            </div>
-          </div>
-        )}
         {children}
       </div>
     </li>
   );
 }
 
+/** How to get what a step did not find. */
+export function Guide({ step: { id, need } }) {
+  const t = useT();
+  return (
+    <div className={s.guide}>
+      <ol>{[1, 2, 3].map((k) => <li key={k}>{t(`indexing.gpu.${id}.how${k}`, { v: need })}</li>)}</ol>
+      <div className={s.guideActions}>
+        <a className={s.get} href={GET[id]} target="_blank" rel="noreferrer">{t(`indexing.gpu.${id}.get`)}<Icon name="arrow-up-right" size={14} /></a>
+        <Button size="sm" icon="refresh" onClick={indexActions.checkGpu}>{t('indexing.gpu.checkAgain')}</Button>
+      </div>
+    </div>
+  );
+}
+
 /** The cards that were found. Once everything is ready, this is also where to choose the ones to use. */
-function Cards({ gpu }) {
+export function Cards({ gpu }) {
   const t = useT();
   const fmt = useFormat();
   const choosing = gpu.ready && !gpu.checking;
@@ -115,23 +131,20 @@ function Cards({ gpu }) {
   );
 }
 
-function Components({ n, step }) {
+/** Getting the components: the button to start with, how far it is, or trying again. */
+export function ComponentsWork({ step }) {
   const t = useT();
   const fmt = useFormat();
   const p = step.progress;
-  return (
-    <Step n={n} step={step.state === 'failed' ? { ...step, state: 'available' } : step} found={t('indexing.gpu.components.found')}>
-      {step.state === 'available' && <Button size="sm" icon="download" className={s.get2} onClick={indexActions.installGpuComponents}>{t('indexing.gpu.components.get', { size: fmt.bytes(step.size) })}</Button>}
-      {step.state === 'failed' && (
-        <div className={s.retry}><span><Icon name="alert" size={14} />{t(`tasks.errors.${step.error}`)}</span><Button size="sm" icon="refresh" onClick={indexActions.installGpuComponents}>{t('common.retry')}</Button></div>
-      )}
-      {p && (
-        <div className={s.loading}>
-          <ProgressBar value={p.done} max={p.total} indeterminate={p.stage !== 'downloading'} />
-          <span className="num">{p.stage === 'downloading' ? t('indexing.models.progress', { done: fmt.bytes(p.done), total: fmt.bytes(p.total) }) : t(`tasks.stages.${p.stage}`)}</span>
-          <Button variant="ghost" size="sm" onClick={indexActions.cancelGpuComponents}>{t('common.cancel')}</Button>
-        </div>
-      )}
-    </Step>
+  if (p) return (
+    <div className={s.loading}>
+      <ProgressBar value={p.done} max={p.total} indeterminate={p.stage !== 'downloading'} />
+      <span className="num">{p.stage === 'downloading' ? t('indexing.models.progress', { done: fmt.bytes(p.done), total: fmt.bytes(p.total) }) : t(`tasks.stages.${p.stage}`)}</span>
+      <Button variant="ghost" size="sm" onClick={indexActions.cancelGpuComponents}>{t('common.cancel')}</Button>
+    </div>
+  );
+  if (step.state === 'available') return <Button size="sm" icon="download" className={s.get2} onClick={indexActions.installGpuComponents}>{t('indexing.gpu.components.get', { size: fmt.bytes(step.size) })}</Button>;
+  return step.state === 'failed' && (
+    <div className={s.retry}><span><Icon name="alert" size={14} />{t(`tasks.errors.${step.error}`)}</span><Button size="sm" icon="refresh" onClick={indexActions.installGpuComponents}>{t('common.retry')}</Button></div>
   );
 }

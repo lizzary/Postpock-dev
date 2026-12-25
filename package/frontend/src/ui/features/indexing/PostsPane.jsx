@@ -9,6 +9,7 @@ import { Popover } from '../../components/overlay.jsx';
 import { Empty, Spinner, toast } from '../../components/feedback.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
 import { AuthorGroup } from './AuthorGroup.jsx';
+import { Reach } from './Reach.jsx';
 import { STATES, countUp, idsOf, isLacking, partsOf } from './parts.js';
 import s from './PostsPane.module.css';
 
@@ -124,12 +125,7 @@ export function PostsPane({ hidden, start, onModels }) {
   return (
     <section className={s.pane} hidden={hidden}>
       <div className={s.top}>
-        {!ready.text && (
-          <p className={s.notice}><Icon name="alert" size={16} /><span>{t('indexing.needsTextModel')}</span><button type="button" onClick={onModels}>{t('indexing.chooseModel')}</button></p>
-        )}
-        <div className={s.coverage}>
-          {['posts', 'images', 'documents'].map((k) => <Coverage key={k} kind={k} of={counts.coverage[k]} noModel={k === 'images' && !ready.image} onModels={onModels} />)}
-        </div>
+        <Reach coverage={counts.coverage} ready={ready} onModels={onModels} />
         <div className={s.filters}>
           {['all', ...STATES].map((st) => (st === 'all' || counts[st] > 0 || filter === st) && (
             <Chip key={st} selected={filter === st} onClick={() => setFilter(st)} count={fmt.number(counts[st])}>
@@ -182,23 +178,5 @@ export function PostsPane({ hidden, start, onModels }) {
         </Button>
       </footer>
     </section>
-  );
-}
-
-/** How much of one kind of thing is indexed. Rounded down: 100% means all of it. */
-function Coverage({ kind, of, noModel, onModels }) {
-  const t = useT();
-  const fmt = useFormat();
-  return (
-    <div className={s.cover}>
-      <span className={`${s.share} kai`}>{of.total ? Math.floor((of.indexed / of.total) * 100) : 0}<small>%</small></span>
-      <span className={s.coverText}>
-        <span className={s.coverName}>
-          {t(`indexing.kinds.${kind}`)}
-          {noModel && of.total > 0 && <button type="button" className={s.noModel} onClick={onModels} title={t('indexing.noModel')}><Icon name="alert" size={13} /><span>{t('indexing.noModel')}</span></button>}
-        </span>
-        <span className={`${s.coverCount} num`}>{t('indexing.coverage', { n: fmt.number(of.indexed), total: fmt.number(of.total) })}</span>
-      </span>
-    </div>
   );
 }

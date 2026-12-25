@@ -8,14 +8,17 @@ import { Dialog } from '../../components/overlay.jsx';
 import { ProgressBar, ProgressRing, toast } from '../../components/feedback.jsx';
 import s from './ModelLists.module.css';
 
-const KINDS = [['text', 'fuzzy'], ['image', 'image-search']];
+export const KINDS = [['text', 'fuzzy'], ['image', 'image-search']];
 
-/** The index models, one list per kind: getting them, choosing one, starting one over. Shown here and in the settings. */
-export function ModelLists() {
+/** "1.2 GB · Light": what to know about a model before choosing it. */
+export const aboutModel = (t, fmt, m) => [fmt.bytes(m.size), t(`indexing.models.pace.${m.pace}`), m.gpu && t('indexing.models.gpu')].filter(Boolean).join(' · ');
+
+/** Changing to a model, and asking before one is cleared: { use(m), ask('again' | 'delete', m), dialog }. Says when one has arrived. */
+export function useModelActions() {
   const t = useT();
   const fmt = useFormat();
   const { models } = useIndexing();
-  const [ask, setAsk] = useState({ open: false });          // { open, what: 'again' | 'delete', model }
+  const [asked, setAsked] = useState({ open: false });      // { open, what, model }
   const use = async (m) => {
     const { ok, outdated } = await indexActions.chooseModel(m.id);
     if (ok) toast(outdated ? t('indexing.models.nowUsedOld', { name: m.name, n: fmt.number(outdated) }) : t('indexing.models.nowUsed', { name: m.name }), { tone: 'ok', icon: 'chip' });
@@ -30,8 +33,31 @@ export function ModelLists() {
     }
   }, [models]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { model } = ask, again = ask.what === 'again';
-  const close = () => setAsk((a) => ({ ...a, open: false }));
+  const { model } = asked, again = asked.what === 'again';
+  const close = () => setAsked((a) => ({ ...a, open: false }));
+  const dialog = (
+    <Dialog open={asked.open} onClose={close} size="sm" title={t(again ? 'indexing.models.againTitle' : 'indexing.models.deleteTitle')}
+      footer={<>
+        <Button variant="ghost" onClick={close}>{t('common.cancel')}</Button>
+        <Button variant={again ? 'primary' : 'danger'} icon={again ? 'refresh' : 'trash'} data-autofocus
+          onClick={() => { close(); if (again) indexActions.redownloadModel(model.id); else indexActions.deleteModel(model.id); }}>{t(again ? 'indexing.models.againConfirm' : 'common.delete')}</Button>
+      </>}>
+      {model && (
+        <div className={s.ask}>
+          <p>{t(again ? 'indexing.models.againBody' : 'indexing.models.deleteBody', { name: model.name, size: fmt.bytes(model.size) })}</p>
+          {model.inUse && <p>{t(`indexing.models.${model.kind}.${again ? 'offWhile' : 'offUntil'}`)}</p>}
+        </div>
+      )}
+    </Dialog>
+  );
+  return { use, ask: (what, m) => setAsked({ open: true, what, model: m }), dialog };
+}
+
+/** The index models, one list per kind: getting them, choosing one, starting one over. */
+export function ModelLists() {
+  const t = useT();
+  const { models } = useIndexing();
+  const { use, ask, dialog } = useModelActions();
   return (
     <div className={s.frame}>
       <div className={s.lists}>
@@ -45,44 +71,32 @@ export function ModelLists() {
               </div>
             </header>
             <ul className={s.list}>
-              {models.filter((m) => m.kind === kind).map((m) => <Model key={m.id} m={m} onUse={() => use(m)} onAsk={(what) => setAsk({ open: true, what, model: m })} />)}
+              {models.filter((m) => m.kind === kind).map((m) => <Model key={m.id} m={m} onUse={() => use(m)} onAsk={(what) => ask(what, m)} />)}
             </ul>
           </section>
         ))}
       </div>
-
-      <Dialog open={ask.open} onClose={close} size="sm" title={t(again ? 'indexing.models.againTitle' : 'indexing.models.deleteTitle')}
-        footer={<>
-          <Button variant="ghost" onClick={close}>{t('common.cancel')}</Button>
-          <Button variant={again ? 'primary' : 'danger'} icon={again ? 'refresh' : 'trash'} data-autofocus
-            onClick={() => { close(); if (again) indexActions.redownloadModel(model.id); else indexActions.deleteModel(model.id); }}>{t(again ? 'indexing.models.againConfirm' : 'common.delete')}</Button>
-        </>}>
-        {model && (
-          <div className={s.ask}>
-            <p>{t(again ? 'indexing.models.againBody' : 'indexing.models.deleteBody', { name: model.name, size: fmt.bytes(model.size) })}</p>
-            {model.inUse && <p>{t(`indexing.models.${model.kind}.${again ? 'offWhile' : 'offUntil'}`)}</p>}
-          </div>
-        )}
-      </Dialog>
+      {dialog}
     </div>
   );
 }
 
-function Model({ m, onUse, onAsk }) {
+/** One model. pick: the whole line chooses it, for a list that is opened to choose from. */
+export function Model({ m, pick, onUse, onAsk }) {
   const t = useT();
   const fmt = useFormat();
   const p = m.progress, share = p?.total ? p.done / p.total : 0;
   const waiting = p?.stage === 'queued';
-  const about = [fmt.bytes(m.size), t(`indexing.models.pace.${m.pace}`), m.gpu && t('indexing.models.gpu')].filter(Boolean).join(' · ');
+  const picks = pick && m.state === 'ready' && !m.inUse;
   return (
-    <li className={s.model} data-state={m.inUse ? 'inUse' : m.state}>
+    <li className={s.model} data-pick={picks} data-state={m.inUse ? 'inUse' : m.state}>
       <span className={s.lamp} aria-hidden="true">
         {p ? <ProgressRing value={share} size={34} stroke={2}><Icon name={p.stage === 'verifying' ? 'check' : 'download'} size={14} /></ProgressRing>
           : <Icon name={m.inUse ? 'sparkle' : m.state === 'failed' ? 'alert' : m.state === 'ready' ? 'check' : 'chip'} size={16} />}
       </span>
       <div className={s.text}>
         <div className={s.name}>
-          <span>{m.name}</span>
+          {picks ? <button type="button" className={s.pick} title={t('indexing.models.use')} onClick={onUse}>{m.name}</button> : <span>{m.name}</span>}
           {m.inUse ? <i className={s.tag} data-tone="ok">{t('indexing.models.inUse')}</i> : m.state === 'ready' && <i className={s.tag}>{t('indexing.models.downloaded')}</i>}
         </div>
         {p ? (
@@ -90,7 +104,7 @@ function Model({ m, onUse, onAsk }) {
         ) : m.state === 'failed' ? (
           <div className={s.meta} data-tone="danger">{t(`tasks.errors.${m.error}`)}</div>
         ) : (
-          <div className={`${s.meta} num`}>{about}</div>
+          <div className={`${s.meta} num`}>{aboutModel(t, fmt, m)}</div>
         )}
         {!m.inUse && !p && m.indexed > 0 && <div className={`${s.meta} num`} data-tone="accent">{t('indexing.models.already', { n: fmt.number(m.indexed) })}</div>}
       </div>
@@ -101,7 +115,7 @@ function Model({ m, onUse, onAsk }) {
         )}
         {m.state === 'ready' && (
           <>
-            {!m.inUse && <Button size="sm" onClick={onUse}>{t('indexing.models.use')}</Button>}
+            {!m.inUse && !pick && <Button size="sm" onClick={onUse}>{t('indexing.models.use')}</Button>}
             <IconButton icon="refresh" size="sm" label={t('indexing.models.again')} onClick={() => onAsk('again')} />
             <IconButton icon="trash" size="sm" label={t('indexing.models.deleteTitle')} className={s.delete} onClick={() => onAsk('delete')} />
           </>

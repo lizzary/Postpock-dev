@@ -1,0 +1,31 @@
+.form { display: flex; flex-direction: column; gap: 14px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); align-items: start; gap: 8px 16px; }
+.label { display: flex; align-items: center; gap: 12px; min-height: 50px; font-size: 14.5px; line-height: 1.4; }
+.label svg { flex-shrink: 0; color: var(--ink-3); }
+.label small { display: block; font-size: 12.5px; color: var(--ink-3); }
+.side { min-width: 0; }
+.field { display: flex; align-items: center; gap: 12px; width: 100%; height: 50px; padding: 0 14px; border-radius: var(--r-2); background: var(--field); box-shadow: 0 0 0 1px var(--line-2) inset; text-align: left; transition: background-color var(--dur-1), box-shadow var(--dur-1); }
+.field:hover { background: var(--field-hover); }
+.field[aria-expanded='true'] { box-shadow: 0 0 0 1px var(--accent) inset, 0 0 0 3px var(--accent-soft); }
+.field > svg { flex-shrink: 0; color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
+.field[aria-expanded='true'] > svg { transform: rotate(180deg); }
+.value { flex: 1; min-width: 0; line-height: 1.4; }
+.value b, .value small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.value b { font-size: 14px; font-weight: 560; }
+.value small { font-size: 12px; color: var(--ink-3); }
+.field[data-empty='true'] .value b { font-weight: 450; color: var(--ink-2); }
+.field[data-empty='true'] .value small { color: var(--warn); }
+.list { container-type: inline-size; width: min(450px, calc(100vw - 22px)); max-height: min(350px, calc(100vh - 24px)); overflow: auto; }
+
+.list:focus-visible { box-shadow: none; }
+
+.arriving { position: relative; display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 2px 0 6px 14px; font-size: 12.5px; }
+.arrivingName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.arrivingState { flex-shrink: 0; margin-left: auto; color: var(--ink-3); }
+.arriving[data-failed='true'] .arrivingState { color: var(--danger); }
+.bar { position: absolute; left: 14px; right: 0; bottom: 0; }
+
+@media (max-width: 760px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .label { min-height: 0; }
+}

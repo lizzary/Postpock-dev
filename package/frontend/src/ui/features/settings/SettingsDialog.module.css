@@ -125,7 +125,6 @@
 .keysIcon { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: var(--r-3); background: var(--accent-soft); color: var(--accent); }
 .keysCard[data-off='true'] .keysIcon { background: var(--field); color: var(--ink-3); }
 .indexRing { color: var(--star-ink); }
-.modelLists { margin-top: 28px; }
 
 /* ------------------------------------------------------------------ setting blocks */
 .block { padding: 18px 0; }

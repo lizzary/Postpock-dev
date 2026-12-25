@@ -45,11 +45,11 @@
 .step:not(:last-child)::before { content: ''; position: absolute; top: 30px; bottom: 2px; left: 13px; width: 2px; border-radius: 1px; background: var(--line-2); transition: background-color var(--dur-3); }
 .step[data-state='ok']:not(:last-child)::before { background: color-mix(in srgb, var(--ok) 50%, transparent); }
 .mark { display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--bg-raised); box-shadow: 0 0 0 1.4px var(--line-2) inset; font-size: 12.5px; font-weight: 650; color: var(--ink-3); transition: background-color var(--dur-3), color var(--dur-3), box-shadow var(--dur-3); }
-.step[data-state='ok'] .mark { background: var(--ok); color: #fffaf0; box-shadow: none; }
-.step[data-state='failed'] .mark { background: var(--warn); color: #fffaf0; box-shadow: none; }
-.step[data-state='checking'] .mark, .step[data-state='downloading'] .mark { color: var(--star-ink); box-shadow: 0 0 0 1.4px var(--star) inset, 0 0 0 4px var(--star-soft); }
-.step[data-state='available'] .mark { background: var(--primary); color: var(--on-primary); box-shadow: none; }
-:global(:root[data-theme='dark']) .step[data-state='ok'] .mark, :global(:root[data-theme='dark']) .step[data-state='failed'] .mark { color: #12161e; }
+.mark[data-state='ok'] { background: var(--ok); color: #fffaf0; box-shadow: none; }
+.mark[data-state='failed'] { background: var(--warn); color: #fffaf0; box-shadow: none; }
+.mark[data-state='checking'], .mark[data-state='downloading'] { color: var(--star-ink); box-shadow: 0 0 0 1.4px var(--star) inset, 0 0 0 4px var(--star-soft); }
+.mark[data-state='available'] { background: var(--primary); color: var(--on-primary); box-shadow: none; }
+:global(:root[data-theme='dark']) .mark[data-state='ok'], :global(:root[data-theme='dark']) .mark[data-state='failed'] { color: #12161e; }
 .body { flex: 1; min-width: 0; padding-top: 3px; }
 .stepHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .stepHead h4 { font-size: 14.5px; font-weight: 580; }

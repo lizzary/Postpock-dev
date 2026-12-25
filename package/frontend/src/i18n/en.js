@@ -99,7 +99,10 @@ export default {
       noPosts: 'No posts yet', notIndexed: { one: '{n} post not indexed', other: '{n} posts not indexed' }, allIndexed: 'Every post is indexed',
       reminds: 'Reminds you', background: 'Runs by itself', both: 'Reminds, and runs by itself', off: 'Off', bothModels: 'Text and images', textModel: 'Text only', imageModel: 'Images only', notSetUp: 'Not set up',
     },
-    kinds: { posts: 'Posts', images: 'Images', documents: 'Documents' }, coverage: '{n} of {total}',
+    reach: {
+      text: 'Fuzzy search', image: 'Search by image', finds: 'Finds {what}.', both: '{posts} and {documents}', all: { posts: 'all {n} posts', images: 'all {n} images', documents: 'all {n} documents' }, some: { posts: '{n} of {total} posts', images: '{n} of {total} images', documents: '{n} of {total} documents' },
+      imagesWait: '{n} images are indexed, but no image index model is in use.', noImageModel: 'No image index model is in use.', noImages: 'There are no images yet.',
+    },
     states: { all: 'All', none: 'Not indexed', partial: 'Partly indexed', stale: 'Needs update', failed: 'Failed', queued: 'Queued', indexed: 'Indexed' },
     errors: { encrypted: 'Password protected', damaged: 'Can’t be read' }, unsupported: 'Can’t be indexed', noFiles: 'This post has no files', showFiles: 'Files in this post',
     nNone: '{n} not indexed', nFailed: '{n} failed', nPosts: { one: '{n} post', other: '{n} posts' }, nFiles: { one: '{n} file', other: '{n} files' },
@@ -134,7 +137,7 @@ export default {
       components: { title: 'GPU components', desc: 'What PostPock needs to run the index models on the card.', found: 'Installed and verified', get: 'Download ({size})' },
     },
     reminder: { age: { one: 'Last indexed {n} hour ago', other: 'Last indexed {n} hours ago' }, why: 'Fuzzy search can’t find them until they are.', ageWhy: 'Index what has been added or changed since.', started: 'Indexing has started in the background.', open: 'Go to indexing', progress: 'See progress', never: 'Don’t remind me again' },
-    settings: { card: 'What is indexed', meta: '{n} of {total} posts indexed' },
+    settings: { card: 'What is indexed', meta: '{n} of {total} posts indexed', textModel: 'Text index model', imageModel: 'Image index model' },
   },
   connections: {
     title: 'Connections', signIn: 'Sign in to {platform}', signInAgain: 'Sign in again', awaiting: 'We opened {platform} in your browser. Come back here once you’ve signed in.',

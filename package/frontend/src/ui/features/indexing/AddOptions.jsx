@@ -7,7 +7,7 @@ import { Chip, Switch } from '../../components/controls.jsx';
 import { Popover, Tooltip } from '../../components/overlay.jsx';
 import s from './AddOptions.module.css';
 
-const WHAT = [['text', 'text'], ['image', 'image'], ['files', 'file']];
+export const WHAT = [['text', 'text'], ['image', 'image'], ['files', 'file']];
 
 /** What to index when posts arrive. where: 'onSync' | 'onCreate' (see settings in the indexing API) */
 export function AddOptions({ where }) {
@@ -36,7 +36,7 @@ export function useMissingModels(...places) {
 export function MissingModels({ kinds, onModels }) {
   const t = useT();
   return kinds.map((k) => (
-    <p key={k} className={s.missing}><Icon name="alert" size={14} /><span>{t(`indexing.add.missing.${k}`)}</span><button type="button" onClick={onModels}>{t('indexing.chooseModel')}</button></p>
+    <p key={k} className={s.missing}><Icon name="alert" size={14} /><span>{t(`indexing.add.missing.${k}`)}</span><button type="button" onClick={() => onModels(k)}>{t('indexing.chooseModel')}</button></p>
   ));
 }
 

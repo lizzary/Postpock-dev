@@ -1,0 +1,20 @@
+.reach { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding: 2px 4px 4px; }
+.way { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
+.text { min-width: 0; }
+.text h3 { font-size: 14px; font-weight: 580; line-height: 1.5; }
+.text p { font-size: 13px; line-height: 1.55; color: var(--ink-3); text-wrap: pretty; }
+.text button { font-weight: 600; white-space: nowrap; color: var(--accent); }
+.text button:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.art { flex-shrink: 0; width: 88px; height: 55px; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ink { stroke: var(--ink-4); }
+.word { stroke: var(--star); stroke-width: 2.2; }
+.thread { stroke: var(--star); stroke-width: 1.2; }
+.moon { fill: var(--star); }
+.way[data-on='false'] .art path, .way[data-on='false'] .art rect { stroke: var(--ink-4); stroke-width: 1.4; stroke-dasharray: 1.5 4; }
+.way[data-on='false'] .moon { fill: none; }
+.way[data-busy='true'] .word, .way[data-busy='true'] .moon { animation: arriving 1.6s ease-in-out infinite; }
+@keyframes arriving { 50% { opacity: 0.35; } }
+
+@media (max-width: 1120px) { .reach { gap: 14px; } .way { gap: 12px; } .art { width: 66px; height: 42px; } }
+@media (max-width: 700px) { .reach { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 0; } .art { width: 56px; height: 36px; } }

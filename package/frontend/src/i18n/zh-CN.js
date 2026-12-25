@@ -99,7 +99,10 @@ export default {
       noPosts: '还没有文章', notIndexed: '{n} 篇文章未索引', allIndexed: '所有文章都已索引',
       reminds: '弹窗提醒', background: '后台自动索引', both: '提醒并在后台索引', off: '已关闭', bothModels: '文本与图像', textModel: '仅文本', imageModel: '仅图像', notSetUp: '未配置',
     },
-    kinds: { posts: '文章', images: '图片', documents: '文档' }, coverage: '{n} / {total}',
+    reach: {
+      text: '模糊搜索', image: '以图搜图', finds: '可以找到{what}。', both: '{posts}和{documents}', all: { posts: '全部 {n} 篇文章', images: '全部 {n} 张图片', documents: '全部 {n} 个文档' }, some: { posts: ' {total} 篇文章中的 {n} 篇', images: ' {total} 张图片中的 {n} 张', documents: ' {total} 个文档中的 {n} 个' },
+      imagesWait: '已有 {n} 张图片建立了索引，但没有使用中的图索引模型。', noImageModel: '没有使用中的图索引模型。', noImages: '还没有图片。',
+    },
     states: { all: '全部', none: '未索引', partial: '部分已索引', stale: '需要更新', failed: '索引失败', queued: '排队中', indexed: '已索引' },
     errors: { encrypted: '文件有密码保护', damaged: '无法读取' }, unsupported: '不支持索引', noFiles: '这篇文章没有文件', showFiles: '文章内的文件',
     nNone: '{n} 篇未索引', nFailed: '{n} 篇失败', nPosts: '{n} 篇文章', nFiles: '{n} 个文件',
@@ -134,7 +137,7 @@ export default {
       components: { title: 'GPU 推理依赖', desc: 'PostPock 在显卡上运行索引模型所需的组件。', found: '已安装并通过校验', get: '下载（{size}）' },
     },
     reminder: { age: '上次索引为 {n} 小时前', why: '完成索引后才能通过模糊搜索找到它们。', ageWhy: '可以为之后新增和修改的内容建立索引。', started: '已在后台开始索引。', open: '前往索引页', progress: '查看进度', never: '不再提醒' },
-    settings: { card: '索引状态', meta: '已索引 {n} / {total} 篇文章' },
+    settings: { card: '索引状态', meta: '已索引 {n} / {total} 篇文章', textModel: '文本索引模型', imageModel: '图索引模型' },
   },
   connections: {
     title: '连接管理', signIn: '登录 {platform}', signInAgain: '重新登录', awaiting: '已在浏览器中打开 {platform}，完成登录后回到这里。',
