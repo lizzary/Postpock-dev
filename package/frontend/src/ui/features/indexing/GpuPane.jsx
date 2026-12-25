@@ -30,7 +30,6 @@ export function GpuPane() {
     <section className={frame.page}>
       <div className={s.band}>
         <div className={s.words}>
-          <h3>{t('indexing.parts.gpu')}</h3>
           <p>{t('indexing.gpu.desc')}</p>
           {gpu.ready && !gpu.checking ? (
             <label className={s.power}>

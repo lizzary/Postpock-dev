@@ -30,12 +30,12 @@ export function AutoPane({ onModels }) {
       <div className={s.missing}><MissingModels kinds={missing} onModels={onModels} /></div>
 
       <div className={s.autoHead}>
-        <h3 className={s.heading}>{t('indexing.auto.title')}</h3>
+        <h3 className={s.heading}>{t('indexing.auto.rules')}</h3>
         <Switch checked={auto.enabled} label={t('indexing.auto.title')} onChange={(enabled) => setAuto({ enabled })} />
       </div>
       <div className={s.rules} data-off={!auto.enabled} inert={!auto.enabled}>
-        <Rule id="count"><CountNow x={auto.rules.count.x} /></Rule>
-        <Rule id="age"><AgeNow x={auto.rules.age.x} /></Rule>
+        <Rule id="count"><CountNow {...auto.rules.count} /></Rule>
+        <Rule id="age"><AgeNow {...auto.rules.age} /></Rule>
       </div>
       {auto.enabled && remindersOff && (
         <p className={s.muted}><Icon name="bell-off" size={16} /><span>{t('indexing.auto.muted')}</span><button type="button" onClick={() => indexActions.updateSettings({ remindersOff: false })}>{t('indexing.auto.unmute')}</button></p>
@@ -74,45 +74,45 @@ function Rule({ id, children }) {
   );
 }
 
-/** Posts without an index right now, on a ruler whose marks are where the rule speaks up. */
-function CountNow({ x }) {
+/** A fact about a rule in words, its number set large. */
+function Fact({ name, text, value, note }) {
+  return (
+    <div className={s.fact}>
+      <dt>{name}</dt>
+      <dd>{value == null ? text : <Sentence text={text}><b className="kai">{value}</b></Sentence>}</dd>
+      {note && <dd className={s.note}>{note}</dd>}
+    </div>
+  );
+}
+
+/** Posts without an index right now, and at how many the rule acts next. */
+function CountNow({ x, on }) {
   const t = useT();
   const fmt = useFormat();
   const { unindexed } = useIndexing();
-  const step = reminderStep(x), next = (Math.floor(unindexed / step) + 1) * step, first = Math.max(0, next - 4 * step);
+  const step = reminderStep(x), next = (Math.floor(unindexed / step) + 1) * step;
   return (
-    <div className={s.now}>
-      <p className={s.live}><Sentence text={t('indexing.auto.count.now', { n: unindexed })}><b>{fmt.number(unindexed)}</b></Sentence></p>
-      <Ruler from={first} to={next} at={unindexed} marks={Array.from({ length: (next - first) / step + 1 }, (_, i) => first + i * step).map((v) => ({ at: v, label: fmt.number(v), next: v === next }))} />
-      <p className={`${s.note} num`}>{x < step ? t('indexing.auto.count.least', { n: step }) : t('indexing.auto.count.next', { n: fmt.number(next) })}</p>
-    </div>
+    <dl className={s.now}>
+      <Fact name={t('indexing.auto.now')} text={t('indexing.auto.count.now', { n: unindexed })} value={fmt.number(unindexed)} />
+      {on && <Fact name={t('indexing.auto.next')} text={t('indexing.auto.count.next', { n: next })} value={fmt.number(next)} note={x < step && t('indexing.auto.count.least', { n: step })} />}
+    </dl>
   );
 }
 
-/** Hours since the last index, on the way to the rule's x. */
-function AgeNow({ x }) {
+/** Hours since the last index, and how long until the rule acts. */
+function AgeNow({ x, on }) {
   const t = useT();
   const fmt = useFormat();
   const { lastIndexedAt } = useIndexing();
-  const h = useHoursSince(lastIndexedAt), over = h > x, to = over && h < Infinity ? h * 1.12 : x;
-  const text = !lastIndexedAt ? t('indexing.never') : h < 1 ? t('indexing.lastIndexed', { time: t('indexing.underAnHour') }) : t('indexing.auto.age.now', { n: Math.floor(h) });
+  const h = useHoursSince(lastIndexedAt), over = h > x, left = Math.max(1, Math.ceil(x - h));
   return (
-    <div className={s.now}>
-      <p className={s.live}><Sentence text={text}><b>{fmt.number(Math.floor(h))}</b></Sentence></p>
-      <Ruler from={0} to={to} at={h} marks={[{ at: 0, label: '0' }, { at: x, label: t('indexing.auto.age.hours', { n: fmt.number(x) }), next: true }]} over={over} />
-      <p className={s.note}>{t('indexing.auto.age.note')}</p>
-    </div>
-  );
-}
-
-/** A line with marks on it, lit up to where things stand. marks: [{ at, label, next }] */
-function Ruler({ from, to, at, marks, over }) {
-  const x = (v) => `${((Math.min(to, Math.max(from, v)) - from) / (to - from)) * 100}%`;
-  return (
-    <div className={s.ruler} data-over={!!over} aria-hidden="true">
-      <span className={s.lit} style={{ width: x(at) }} />
-      {marks.map((m) => <span key={m.at} className={`${s.mark} num`} data-passed={m.at <= at} data-next={!!m.next} style={{ left: x(m.at) }}>{m.label}</span>)}
-      <span className={s.here} style={{ left: x(at) }} />
-    </div>
+    <dl className={s.now}>
+      {h === Infinity ? <Fact name={t('indexing.auto.age.last')} text={t('indexing.never')} />
+        : h < 1 ? <Fact name={t('indexing.auto.age.last')} text={t('indexing.underAnHour')} />
+          : <Fact name={t('indexing.auto.age.last')} text={t('indexing.auto.age.now', { n: Math.floor(h) })} value={fmt.number(Math.floor(h))} />}
+      {on && (over
+        ? <Fact name={t('indexing.auto.age.repeats')} text={t('indexing.auto.age.every')} value={24} note={t('indexing.auto.age.until')} />
+        : <Fact name={t('indexing.auto.next')} text={t('indexing.auto.age.next', { n: left })} value={fmt.number(left)} note={t('indexing.auto.age.note')} />)}
+    </dl>
   );
 }

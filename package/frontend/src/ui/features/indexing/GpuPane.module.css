@@ -14,8 +14,7 @@
     repeating-linear-gradient(90deg, rgba(4, 8, 22, 0.2) 0 1px, transparent 1px 3px),
     linear-gradient(112deg, #142a4f 0%, #1d2f6b 52%, #22357a 78%, #1a2950 100%);
 }
-.words h3 { font-size: 22px; font-weight: 560; letter-spacing: -0.01em; }
-.words p { max-width: 430px; margin: 8px 0 18px; font-size: 14px; line-height: 1.7; color: rgba(246, 240, 222, 0.8); }
+.words p { max-width: 430px; margin-bottom: 20px; font-size: 16px; line-height: 1.75; color: rgba(246, 240, 222, 0.92); }
 .power { display: inline-flex; align-items: center; gap: 12px; min-height: 36px; font-size: 14.5px; font-weight: 560; cursor: pointer; }
 .power [role='switch'] { background: rgba(246, 240, 222, 0.24); }
 .power [role='switch'] > span { background: #f6f0de; }

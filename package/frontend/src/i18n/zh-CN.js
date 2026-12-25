@@ -99,7 +99,7 @@ export default {
       noPosts: '还没有文章', notIndexed: '{n} 篇文章未索引', allIndexed: '所有文章都已索引',
       reminds: '弹窗提醒', background: '后台自动索引', both: '提醒并在后台索引', off: '已关闭', bothModels: '文本与图像', textModel: '仅文本', imageModel: '仅图像', notSetUp: '未配置',
     },
-    kinds: { posts: '文章', images: '图片', documents: '文档' }, coverage: '{kind}：已索引 {n} / {total}',
+    kinds: { posts: '文章', images: '图片', documents: '文档' }, coverage: '{n} / {total}',
     states: { all: '全部', none: '未索引', partial: '部分已索引', stale: '需要更新', failed: '索引失败', queued: '排队中', indexed: '已索引' },
     errors: { encrypted: '文件有密码保护', damaged: '无法读取' }, unsupported: '不支持索引', noFiles: '这篇文章没有文件', showFiles: '文章内的文件',
     nNone: '{n} 篇未索引', nFailed: '{n} 篇失败', nPosts: '{n} 篇文章', nFiles: '{n} 个文件',
@@ -112,9 +112,9 @@ export default {
       short: { text: '文本', image: '图片', files: '文件' }, does: '索引{what}', doesNot: '不索引',
     },
     auto: {
-      title: '自动索引', then: '处理方式', remind: '弹窗提醒', background: '后台自动索引', nothing: '请选择处理方式，否则这条规则不会生效。', muted: '已关闭弹窗提醒', unmute: '重新开启',
-      count: { name: '未索引的文章数', when: '未索引的文章达到 {x} 篇时', now: '当前有 {x} 篇文章未索引', next: '下次触发：{n} 篇', least: '至少每隔 {n} 篇触发一次' },
-      age: { name: '距离上次索引的小时数', when: '距离上次索引超过 {x} 小时时', now: '上次索引为 {x} 小时前', hours: '{n} 小时', note: '超过之后每 24 小时触发一次' },
+      title: '自动索引', rules: '规则', now: '当前', next: '下次触发', then: '处理方式', remind: '弹窗提醒', background: '后台自动索引', nothing: '请选择处理方式，否则这条规则不会生效。', muted: '已关闭弹窗提醒', unmute: '重新开启',
+      count: { name: '未索引的文章数', when: '未索引的文章达到 {x} 篇时', now: '{x} 篇未索引', next: '达到 {x} 篇时', least: '至少每隔 {n} 篇触发一次' },
+      age: { name: '距离上次索引的小时数', when: '距离上次索引超过 {x} 小时时', last: '上次索引', now: '{x} 小时前', next: '{x} 小时后', note: '之后每 24 小时触发一次', repeats: '已超过，重复触发', every: '每 {x} 小时一次', until: '直到有内容完成索引' },
     },
     models: {
       text: { title: '文本索引模型', desc: '用于模糊搜索：标题、作者名、正文和文档。', offWhile: '下载完成之前无法使用模糊搜索。', offUntil: '在使用其他文本索引模型之前，无法使用模糊搜索。' },

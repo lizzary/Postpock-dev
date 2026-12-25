@@ -12,6 +12,7 @@ import { PostsPane } from './PostsPane.jsx';
 import { AutoPane } from './AutoPane.jsx';
 import { ModelLists } from './ModelLists.jsx';
 import { GpuPane, shortName } from './GpuPane.jsx';
+import { Sky } from './Sky.jsx';
 import s from './IndexSheet.module.css';
 
 const PARTS = [['posts', 'index'], ['auto', 'bolt'], ['models', 'chip'], ['gpu', 'gpu']];
@@ -32,13 +33,12 @@ export default function IndexSheet({ open, onClose, part = 'posts', nonce, ...st
   return (
     <Sheet open={open} onClose={onClose} label={t('indexing.title')}>
       <div className={s.sheet}>
+        <Rail ref={rail} current={current} onPick={setCurrent} />
         <header className={s.head}>
-          <span className={s.mark}><Icon name="index" size={19} /></span>
-          <h2 className={s.title}>{t('indexing.title')}</h2>
+          <h2 key={current} className={`${s.title} kai`}>{t(`indexing.parts.${current}`)}</h2>
           <IconButton icon="close" label={t('common.close')} onClick={onClose} />
         </header>
         <div className={s.main}>
-          <Rail ref={rail} current={current} onPick={setCurrent} />
           {/* the posts stay as they are while another part is open: what was chosen there is still chosen on the way back */}
           <PostsPane key={nonce} hidden={current !== 'posts'} start={start} onModels={toModels} />
           {current === 'auto' && <AutoPane onModels={toModels} />}
@@ -74,6 +74,8 @@ function Rail({ ref, current, onPick }) {
   };
   return (
     <nav className={s.rail} aria-label={t('indexing.title')}>
+      <Sky total={coverage.posts.total} indexed={coverage.posts.total - unindexed} queued={Math.min(coverage.posts.queued, unindexed)} />
+      <p className={`${s.name} kai`}><Icon name="index" size={20} />{t('indexing.title')}</p>
       <ul ref={ref}>
         {PARTS.map(([id, icon]) => (
           <li key={id}>

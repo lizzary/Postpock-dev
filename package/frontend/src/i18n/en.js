@@ -99,7 +99,7 @@ export default {
       noPosts: 'No posts yet', notIndexed: { one: '{n} post not indexed', other: '{n} posts not indexed' }, allIndexed: 'Every post is indexed',
       reminds: 'Reminds you', background: 'Runs by itself', both: 'Reminds, and runs by itself', off: 'Off', bothModels: 'Text and images', textModel: 'Text only', imageModel: 'Images only', notSetUp: 'Not set up',
     },
-    kinds: { posts: 'Posts', images: 'Images', documents: 'Documents' }, coverage: '{kind}: {n} of {total} indexed',
+    kinds: { posts: 'Posts', images: 'Images', documents: 'Documents' }, coverage: '{n} of {total}',
     states: { all: 'All', none: 'Not indexed', partial: 'Partly indexed', stale: 'Needs update', failed: 'Failed', queued: 'Queued', indexed: 'Indexed' },
     errors: { encrypted: 'Password protected', damaged: 'Can’t be read' }, unsupported: 'Can’t be indexed', noFiles: 'This post has no files', showFiles: 'Files in this post',
     nNone: '{n} not indexed', nFailed: '{n} failed', nPosts: { one: '{n} post', other: '{n} posts' }, nFiles: { one: '{n} file', other: '{n} files' },
@@ -112,9 +112,9 @@ export default {
       short: { text: 'text', image: 'images', files: 'files' }, does: 'Index {what}', doesNot: 'Don’t index',
     },
     auto: {
-      title: 'Automatic indexing', then: 'Then', remind: 'Remind me', background: 'Index in the background', nothing: 'Choose what should happen, or this rule does nothing.', muted: 'Reminders are off', unmute: 'Turn on again',
-      count: { name: 'Posts that are not indexed', when: 'When {x} or more posts are not indexed', now: { one: '{x} post is not indexed right now', other: '{x} posts are not indexed right now' }, next: 'Next time at {n} posts', least: 'At most once every {n} posts' },
-      age: { name: 'Hours since the last index', when: 'When the last index is more than {x} hours old', now: { one: 'Last indexed {x} hour ago', other: 'Last indexed {x} hours ago' }, hours: '{n} h', note: 'After that, again every 24 hours' },
+      title: 'Automatic indexing', rules: 'Rules', now: 'Right now', next: 'Next time', then: 'Then', remind: 'Remind me', background: 'Index in the background', nothing: 'Choose what should happen, or this rule does nothing.', muted: 'Reminders are off', unmute: 'Turn on again',
+      count: { name: 'Posts that are not indexed', when: 'When {x} or more posts are not indexed', now: { one: '{x} post not indexed', other: '{x} posts not indexed' }, next: 'at {x} posts', least: 'At most once every {n} posts' },
+      age: { name: 'Hours since the last index', when: 'When the last index is more than {x} hours old', last: 'Last indexed', now: { one: '{x} hour ago', other: '{x} hours ago' }, next: { one: 'in {x} hour', other: 'in {x} hours' }, note: 'Then again every 24 hours', repeats: 'Past due, repeats', every: 'every {x} hours', until: 'Until something is indexed' },
     },
     models: {
       text: { title: 'Text index models', desc: 'For fuzzy search: titles, author names, text and documents.', offWhile: 'Fuzzy search won’t be available until it’s done.', offUntil: 'Fuzzy search won’t be available until another text index model is in use.' },

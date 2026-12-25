@@ -185,20 +185,20 @@ export function PostsPane({ hidden, start, onModels }) {
   );
 }
 
+/** How much of one kind of thing is indexed. Rounded down: 100% means all of it. */
 function Coverage({ kind, of, noModel, onModels }) {
   const t = useT();
   const fmt = useFormat();
-  const w = (n) => ({ width: `${of.total ? (n / of.total) * 100 : 0}%` });
   return (
     <div className={s.cover}>
-      <div className={s.coverHead}>
-        <span className={s.coverName}>{t(`indexing.kinds.${kind}`)}</span>
-        {noModel && of.total > 0 && <button type="button" className={s.noModel} onClick={onModels} title={t('indexing.noModel')}><Icon name="alert" size={13} /><span>{t('indexing.noModel')}</span></button>}
-        <span className={`${s.coverCount} num`}><b>{fmt.number(of.indexed)}</b> / {fmt.number(of.total)}</span>
-      </div>
-      <div className={s.bar} role="img" aria-label={t('indexing.coverage', { kind: t(`indexing.kinds.${kind}`), n: fmt.number(of.indexed), total: fmt.number(of.total) })}>
-        {['indexed', 'stale', 'failed', 'queued'].map((k) => <span key={k} data-state={k} style={w(of[k])} />)}
-      </div>
+      <span className={`${s.share} kai`}>{of.total ? Math.floor((of.indexed / of.total) * 100) : 0}<small>%</small></span>
+      <span className={s.coverText}>
+        <span className={s.coverName}>
+          {t(`indexing.kinds.${kind}`)}
+          {noModel && of.total > 0 && <button type="button" className={s.noModel} onClick={onModels} title={t('indexing.noModel')}><Icon name="alert" size={13} /><span>{t('indexing.noModel')}</span></button>}
+        </span>
+        <span className={`${s.coverCount} num`}>{t('indexing.coverage', { n: fmt.number(of.indexed), total: fmt.number(of.total) })}</span>
+      </span>
     </div>
   );
 }
