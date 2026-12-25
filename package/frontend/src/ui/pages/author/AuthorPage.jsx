@@ -1,5 +1,5 @@
 import { ViewTransition, useLayoutEffect, useRef, useState, useTransition } from 'react';
-import { useAuthor, useAuthorView, usePosts, useTasks } from '../../../bridge/index.js';
+import { POSTS_QUERY, useAuthor, useAuthorView, usePosts, useTasks } from '../../../bridge/index.js';
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
 import { Link, cameBack, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -13,7 +13,6 @@ import { NotFound } from '../../layout/PageStates.jsx';
 import { useTaskText } from '../../features/tasks/TasksPanel.jsx';
 import s from './AuthorPage.module.css';
 
-const PAGE_SIZE = 12;
 /** The page of posts each author was left on; back / forward reopens it (a fresh visit starts at page 1). */
 const lastPage = new Map();
 const TASK_ICON = { export: 'export', snapshot: 'snapshot' };
@@ -140,9 +139,9 @@ function Posts({ author }) {
     io.observe(sentinel.current);
     return () => io.disconnect();
   }, []);
-  const sort = view?.sort ?? 'published-desc';
+  const sort = view?.sort ?? POSTS_QUERY.sort;
   const columns = view?.columns ?? 2;
-  const data = usePosts(author.id, { page, pageSize: PAGE_SIZE, sort });
+  const data = usePosts(author.id, { ...POSTS_QUERY, page, sort });
 
   const go = (p) => {
     startTransition(() => { setPage(p); setQuiet(false); });

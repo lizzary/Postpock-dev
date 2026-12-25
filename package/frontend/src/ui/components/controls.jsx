@@ -128,7 +128,7 @@ export function Select({ value, onChange, options, label, className, placeholder
   const listId = useId();
   const cur = options.find((o) => o.value === value);
   useEffect(() => { if (open) setHi(Math.max(0, options.findIndex((o) => o.value === value))); }, [open, options, value]);
-  const choose = (o) => { onChange(o.value); setOpen(false); anchor.current?.focus(); };
+  const choose = (o) => { setOpen(false); anchor.current?.focus(); onChange(o.value); };
   const onKey = (e) => {
     if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setOpen(true); return; }
     if (!open) return;

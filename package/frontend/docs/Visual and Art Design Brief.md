@@ -107,6 +107,10 @@ Only three typefaces exist in the product, self-hosted from `public/fonts/` (no 
   **Consequence:** hierarchy comes from size, colour and spacing, not boldness. For headings that can contain user
   content in any script (titles, names) use weight **540**, so Latin parts don't outweigh CJK. Use 600–720 only for
   Latin-only labels (platform names, the wordmark).
+- **Bold inside posts is the exception.** What people write must look bold when they make it bold, in any script. Text in
+  a post body (`.text strong`) therefore uses `--font-bold`, which declares the CJK file at its one real weight so that
+  the browser may thicken it. Do not use it for UI.
+- Code in posts is set in the app's own faces with tabular figures, on a `--field` ground: there is no monospaced face.
 - Use WenKai sparingly — at most one accent element per screen. Accent text is revealed only after its font has
   loaded (see `useFontReady` in `HomeHero.jsx`), so it never visibly swaps.
 - Chinese text uses slightly open tracking (≈ 0.02 em); Latin text is tight (0 to 0.005 em). Use `:lang(en)` to
@@ -147,6 +151,12 @@ Tokens: `--ease-out` (default for everything entering or moving), `--ease-in-out
 - **Page navigation:** React `<ViewTransition>` — pages cross-fade and rise; covers **morph** into the next page's
   banner/cover using shared names (`author-art-<id>`, `post-art-<id>`). New pages that show an item's artwork must
   reuse the same naming so the morph continues to work.
+- **What stays in front:** during a page transition the top bar stays above the pages, and windows, menus and toasts
+  above both. Everything that floats over the page must be rendered with `Portal` (into `#layers`) for this to hold; see
+  the page-transition block in `base.css`.
+- **Opening the app** is not a page change: the first page is loaded before it is shown and fades in as a whole
+  (`Gate` in `App.jsx`). A window that belongs to it, such as the first-run setup, opens after it, over it.
+- **A window opens the same way every time**, the first time included: at once, with its entrance.
 - **Theme switch:** a circle grows from the toggle and reveals the new theme.
 - Loading: content keeps its place (transitions wait for data); progress uses calm bars and rings, spinners only
   as a last resort and after a short delay.
@@ -264,6 +274,14 @@ Reuse before creating. All live in `src/ui/components/`:
   features that pick authors or platforms should reuse it rather than list them as chips.
 - `FolderPicker` (features/folders) — the in-app folder browser; every "choose a folder" action goes through it.
   With `accept` (extensions) it also lists those files and picks a file (snapshot archives).
+- `components/content.jsx` — everything a post is made of (text blocks, figures, players, files, link cards). The post
+  page and the editor render the same pieces with the same styles; a new kind of block is added here once.
+- `RichEditor` (features/editors/richtext) — the one text editor. Quiet by design: a single toolbar that stays in reach,
+  a "/" menu, a "+" beside an empty line, and tools on a picture or card only while it is hovered or selected. Fields
+  inside the text (captions, card titles) look like the text they will become until they are pointed at.
+- `CoverFrame`, `PostFields` (features/editors/PostFields.jsx) — cover, title, subtitle and dates of a post while it is
+  written, in the post page's own frame and type.
+- `FileDrop` (filedrop.jsx) — a dashed place for one file: click to choose it, or drop it there.
 - `Switch` (controls.jsx) — on/off for settings that apply at once; small-radius track, square-ish knob that stretches
   while pressed. Not for choices between values (use `Segmented`).
 - `PasswordInput` (password.jsx) — a password field with show / hide.

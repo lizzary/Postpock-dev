@@ -3,11 +3,15 @@ import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, u
 import { Icon } from '../icons/Icon.jsx';
 import s from './overlay.module.css';
 
-export const Portal = ({ children }) => createPortal(children, document.body);
+/** Everything that floats over the page lives in #layers, which page transitions keep in front (see base.css). */
+export const Portal = ({ children }) => createPortal(children, document.getElementById('layers'));
 
-/** Keep something mounted while it animates out. state: 'enter' → 'open' → 'exit' → unmounted. */
+/**
+ * Keep something mounted while it animates out. state: 'enter' → 'open' → 'exit' → unmounted.
+ * Mounted already open is an arrival like any other, so that starts from 'enter' too.
+ */
 export function usePresence(open, ms = 240) {
-  const [state, setState] = useState(open ? 'open' : 'closed');
+  const [state, setState] = useState(open ? 'enter' : 'closed');
   useEffect(() => {
     if (open) {
       setState((cur) => (cur === 'open' ? cur : 'enter'));
@@ -33,6 +37,7 @@ export function useScrollLock(active) {
 }
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
+/** `active` only once the element is mounted, which is one render after it was told to open. */
 function useFocusTrap(ref, active, initial) {
   useEffect(() => {
     if (!active) return undefined;
@@ -116,7 +121,7 @@ export function Popover({ open, onClose, anchor, placement = 'bottom-end', offse
   const { mounted, state } = usePresence(open, 200);
   useAnchored(anchor, ref, { placement, offset, active: mounted, matchWidth });
   useEscape(open, onClose);
-  useFocusTrap(ref, open && trapFocus);
+  useFocusTrap(ref, open && mounted && trapFocus);
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (e) => {
@@ -149,7 +154,7 @@ export function Dialog({ open, onClose, title, label, children, footer, size = '
   const { mounted, state } = usePresence(open, 260);
   useScrollLock(mounted);
   useEscape(open && dismissible, onClose);
-  useFocusTrap(ref, open, initialFocus);
+  useFocusTrap(ref, open && mounted, initialFocus);
   if (!mounted) return null;
   return (
     <Portal>
@@ -181,7 +186,7 @@ export function Sheet({ open, onClose, children, label, className }) {
   const { mounted, state } = usePresence(open, 420);
   useScrollLock(mounted);
   useEscape(open, onClose);
-  useFocusTrap(ref, open);
+  useFocusTrap(ref, open && mounted);
   if (!mounted) return null;
   return (
     <Portal>

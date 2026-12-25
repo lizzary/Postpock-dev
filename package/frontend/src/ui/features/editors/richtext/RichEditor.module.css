@@ -1,0 +1,119 @@
+.editor { position: relative; }
+
+/* ------------------------------------------------------------------ toolbar
+   It stays in reach while a long text scrolls under it; --editor-top is where it stops. */
+.toolbar {
+  position: sticky;
+  top: var(--editor-top, 0px);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 26px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--line), var(--shadow-2);
+}
+.toolbar > * { flex-shrink: 0; }
+.tool[aria-pressed='true'] { background: var(--star-soft); color: var(--star-ink); }
+.tool:disabled { opacity: 0.3; }
+.style, .size { box-shadow: none; background: none; }
+.style:hover, .size:hover { box-shadow: none; background: var(--hover); }
+.style { width: 118px; }
+.size { width: 112px; }
+.sep { width: 1px; height: 18px; margin: 0 5px; background: var(--line-2); }
+
+.outline { min-width: 220px; max-width: min(380px, calc(100vw - 32px)); max-height: min(420px, 60vh); padding: 6px; overflow: auto; }
+.outlineItem { display: block; width: 100%; padding: 6px 10px; padding-left: calc(10px + var(--depth) * 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--r-2); font-size: 13.5px; text-align: left; color: var(--ink-2); }
+.outlineItem:hover { background: var(--hover); color: var(--ink); }
+
+/* ------------------------------------------------------------------ the text */
+.page { position: relative; }
+.surface { min-height: max(240px, 38vh); padding-bottom: 60px; outline: none; }
+.surface:focus-visible { box-shadow: none; }
+.surface > * { width: min(100%, 720px); margin-inline: auto !important; }
+.surface > .unitWide { width: min(100%, 1060px); }
+.surface > :is(ul, ol) { display: flow-root; }      /* margins stay inside, as they do in the reader's flex column */
+.surface :is(h2, h3, h4) { scroll-margin-top: calc(var(--editor-top, 0px) + 72px); }
+.surface a { cursor: text; }
+/* a line of its own, so it cannot push the text around */
+.hintEmpty::before, :global(.ProseMirror-focused) .hintLine::before { float: left; height: 0; color: var(--ink-3); pointer-events: none; }
+.hintEmpty::before { content: var(--hint-empty); }
+:global(.ProseMirror-focused) .hintLine::before { content: var(--hint-line); }
+.kept { background: color-mix(in srgb, var(--star) 24%, transparent); }
+.dropLine { background: var(--star); }
+:global(.ProseMirror-gapcursor)::after { border-top-color: var(--ink); }
+.surface :global(.ProseMirror-selectednode) { outline: 2px solid var(--star); }
+
+.add { position: absolute; left: max(0px, calc(50% - 360px - 40px)); display: flex; align-items: center; height: 33px; }
+.add button { color: var(--ink-3); }
+
+/* ------------------------------------------------------------------ units: pictures, players, files, cards */
+.unit { position: relative; display: flow-root; }
+.framed { position: relative; display: flow-root; }
+.framedCard { width: min(100%, 580px); margin: 0 auto; }
+/* the ring goes on the thing itself (picture, player, file, card), not on the room around it */
+.unitSelected { outline: none; }
+.unitSelected :is(.picture, .framed:not(.framedCard) > :first-child, .framedCard > :first-child > *) { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--star); }
+.picture { cursor: default; }
+
+.tools {
+  position: absolute;
+  top: 24px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--line), var(--shadow-2);
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity var(--dur-2), transform var(--dur-2) var(--ease-out);
+}
+.picture > .tools { top: 10px; }
+.unit:hover .tools, .unit:focus-within .tools, .unitSelected .tools { opacity: 1; transform: none; }
+@media (hover: none) { .tools { opacity: 1; transform: none; } }
+.grip { display: grid; place-items: center; width: 24px; height: 30px; color: var(--ink-3); cursor: grab; }
+.grip:active { cursor: grabbing; }
+
+/* fields that read as the text they will become until they are pointed at */
+.bare, .caption, .language { border: 0; border-radius: var(--r-1); background: none; color: inherit; font: inherit; letter-spacing: inherit; transition: background-color var(--dur-1), box-shadow var(--dur-1); }
+.bare { width: 100%; padding: 0; resize: none; }
+.bare:hover, .caption:hover { background: var(--hover); box-shadow: 0 0 0 4px var(--hover); }
+.bare:focus, .bare:focus-visible, .caption:focus, .caption:focus-visible { background: var(--field); box-shadow: 0 0 0 4px var(--field); }
+.caption { display: block; width: min(100%, 480px); margin-inline: auto; padding: 0; font-size: 13px; line-height: 1.55; color: var(--ink-3); }
+.caption:focus { color: var(--ink); }
+
+.language { position: absolute; top: 7px; right: 8px; width: 110px; padding: 3px 8px; font-size: 12px; line-height: 1.5; text-align: right; color: var(--ink-3); }
+.language::placeholder { opacity: 0; transition: opacity var(--dur-2); }
+.language:hover::placeholder, .language:focus::placeholder { opacity: 1; }
+.language:hover { background: var(--hover); }
+.language:focus, .language:focus-visible { background: var(--bg-raised); box-shadow: 0 0 0 1px var(--accent) inset; color: var(--ink); }
+
+.cardEdit, .cardEdit:hover { transform: none; overflow: visible; }
+.cardImage { flex-shrink: 0; width: 172px; min-height: 112px; border-radius: var(--r-3) 0 0 var(--r-3); border-width: 0 1.5px 0 0; background: var(--field); }
+.cardTitle { font-size: 15.5px; font-weight: 540; }
+.cardText { font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+.cardForm { width: min(100%, 580px); padding: 6px 12px 12px; scroll-margin: calc(var(--editor-top, 0px) + 70px) 0 100px; border-radius: var(--r-3); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line), var(--shadow-1); }
+.cardHead { display: flex; align-items: center; gap: 8px; height: 38px; font-size: 13px; color: var(--ink-2); }
+.cardHead > button { margin-left: auto; margin-right: -6px; }
+
+/* ------------------------------------------------------------------ menus */
+.menu { width: 232px; max-height: min(516px, 52vh); padding: 5px; overflow: auto; }
+.menuItem { display: flex; align-items: center; gap: 11px; padding: 7px 10px; border-radius: var(--r-2); font-size: 14px; color: var(--ink-2); cursor: pointer; }
+.menuItem svg { color: var(--ink-3); }
+.menuItem[data-on='true'] { background: var(--hover); color: var(--ink); }
+.linkWindow { width: min(420px, calc(100vw - 24px)); padding: 10px; }
+.linkActions { display: flex; gap: 4px; margin: 8px -4px -4px; }
+
+@media (max-width: 860px) {
+  .toolbar { width: 100%; }
+  .add { display: none; }
+}

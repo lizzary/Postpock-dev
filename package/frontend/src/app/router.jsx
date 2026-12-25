@@ -9,6 +9,8 @@ function parse(hash) {
   return { name: 'home' };
 }
 const keyOf = (r) => (r.name === 'home' ? 'home' : `${r.name}:${r.id}`);
+/** The page in the address bar: { name, id? }. */
+export const currentRoute = () => parse(location.hash);
 
 // Scroll positions per entry: a new navigation starts at the top, back/forward returns where you were.
 // The app restores them itself: the browser's own restoration would scroll the page being left (to wherever the
@@ -31,7 +33,7 @@ export function navigate(path) {
 }
 
 export function useRoute() {
-  const [route, setRoute] = useState(() => ({ ...parse(location.hash), key: keyOf(parse(location.hash)), scroll: 0 }));
+  const [route, setRoute] = useState(() => { const r = currentRoute(); return { ...r, key: keyOf(r), scroll: 0 }; });
   useEffect(() => {
     const onChange = () => {
       if (!pushing) scrolls.set(current, window.scrollY);
@@ -39,7 +41,7 @@ export function useRoute() {
       returned = !pushing;
       pushing = false;
       current = location.hash || '#/';
-      const r = parse(location.hash);
+      const r = currentRoute();
       startTransition(() => setRoute({ ...r, key: keyOf(r), scroll }));
     };
     window.addEventListener('hashchange', onChange);

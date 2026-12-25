@@ -279,7 +279,12 @@ function restore(L, s) {
   const kept = { posts: new Set(), authors: new Set(), platforms: new Set() };
   for (const x of B.snapshots) for (const k of Object.keys(kept)) for (const id of x[k]) kept[k].add(id);
 
-  for (const [id, before] of L.edits.posts) { const p = L.postsById.get(id); if (p) Object.assign(p, before); }
+  for (const [id, { files: hadFiles, ...before }] of L.edits.posts) {
+    const p = L.postsById.get(id);
+    if (!p) continue;
+    Object.assign(p, before);
+    if (hadFiles) L.filesByPost.set(id, hadFiles);
+  }
   for (const [id, before] of L.edits.authors) { const a = L.authorsById.get(id); if (a) Object.assign(a, before); }
   L.edits = newEdits();
 

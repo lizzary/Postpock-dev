@@ -1,40 +1,36 @@
-// Every overlay of the app, loaded on first use.
-import { Component, Suspense, lazy, useEffect } from 'react';
+// Every overlay of the app. Their code loads in the background, apart from the page's.
+import { Component, useEffect } from 'react';
 import { useOverlays } from '../../app/shell.jsx';
+import { deferred, useDeferred, warm } from '../lib/deferred.js';
 
-const load = {
-  search: () => import('./search/SearchPalette.jsx'),
-  export: () => import('./export/ExportSheet.jsx'),
-  sync: () => import('./sync/SyncSheet.jsx'),
-  settings: () => import('./settings/SettingsDialog.jsx'),
-  newAuthor: () => import('./editors/AuthorDialog.jsx'),
-  newPlatform: () => import('./editors/PlatformDialog.jsx'),
-  editPlatform: () => import('./editors/PlatformDialog.jsx'),
-  addPost: () => import('./editors/PostComposer.jsx'),
-  backup: () => import('./backup/BackupSheet.jsx'),
-  mcp: () => import('./mcp/McpSheet.jsx'),
-  welcome: () => import('./welcome/WelcomeDialog.jsx'),
+const PANELS = {
+  search: deferred(() => import('./search/SearchPalette.jsx')),
+  export: deferred(() => import('./export/ExportSheet.jsx')),
+  sync: deferred(() => import('./sync/SyncSheet.jsx')),
+  settings: deferred(() => import('./settings/SettingsDialog.jsx')),
+  newAuthor: deferred(() => import('./editors/AuthorDialog.jsx')),
+  newPlatform: deferred(() => import('./editors/PlatformDialog.jsx')),
+  editPlatform: deferred(() => import('./editors/PlatformDialog.jsx')),
+  addPost: deferred(() => import('./editors/PostComposer.jsx')),
+  backup: deferred(() => import('./backup/BackupSheet.jsx')),
+  mcp: deferred(() => import('./mcp/McpSheet.jsx')),
+  welcome: deferred(() => import('./welcome/WelcomeDialog.jsx')),
 };
-const PANELS = Object.fromEntries(Object.entries(load).map(([k, fn]) => [k, lazy(() => fn().then((m) => ({ default: m.default })))]));
 
 export function Overlays() {
   const { stack, close } = useOverlays();
-  // warm the chunks once the page has settled, so the first open is instant
-  useEffect(() => {
-    const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 1500));
-    const id = idle(() => Object.values(load).forEach((fn) => fn()));
-    return () => (window.cancelIdleCallback ?? clearTimeout)(id);
-  }, []);
-  return Object.entries(stack).map(([name, entry]) => {
-    const Panel = PANELS[name];
-    return (
-      <OverlayBoundary key={name} onError={() => close(name)} resetKey={entry.nonce}>
-        <Suspense fallback={null}>
-          <Panel open={entry.open} onClose={() => close(name)} {...entry.props} nonce={entry.nonce} />
-        </Suspense>
-      </OverlayBoundary>
-    );
-  });
+  useEffect(() => warm(Object.values(PANELS)), []);
+  return Object.entries(stack).map(([name, entry]) => (
+    <OverlayBoundary key={name} onError={() => close(name)} resetKey={entry.nonce}>
+      <Slot panel={PANELS[name]} open={entry.open} onClose={() => close(name)} {...entry.props} nonce={entry.nonce} />
+    </OverlayBoundary>
+  ));
+}
+
+/** A window, as soon as its code is here: normally at once, and when opened very early the moment it arrives. */
+function Slot({ panel, ...props }) {
+  const Panel = useDeferred(panel)?.default;
+  return Panel && <Panel {...props} />;
 }
 
 /** A failing overlay closes itself instead of taking the page down with it. */

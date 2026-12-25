@@ -15,7 +15,7 @@ npm run build    # 产物在 dist/，放到 .exe 同级的 frontend/ 目录即�
 | `src/ui/` | 只做界面与交互：页面（home / author / post / login）、浮层（search / export / sync / settings / editors / backup / mcp / welcome）、组件、图标、星月夜画作 |
 | `src/bridge/` | 中间层：React hooks（Suspense 页面数据、带主题失效的缓存、实时任务/连接/设置 store、乐观的页面设置） |
 | `src/data/api/` | 数据层对外 API，UI 只经由 bridge 调用这里 |
-| `src/data/domain/` | 业务规则：导出文件名模板校验与展开、目录树规划、搜索（各搜索域取并集） |
+| `src/data/domain/` | 业务规则：正文的数据结构（`content.js`）、导出文件名模板校验与展开、目录树规划、搜索（各搜索域取并集） |
 | `src/data/mock/` | 本轮的模拟后端（硬编码、可确定生成的数据、任务模拟器）：`backend.js`（文章库、连接、任务、同步、导出、文件夹、设置）、`access.js`（密码登录、服务器模式、MCP 密钥、首次启动）、`snapshots.js`（数据备份快照）。接入 Go 服务时把 `data/api` 引用的这三个模块换成 HTTP/SSE 客户端即可，每个接口的数据结构写在 `data/api/index.js` 的注释里 |
 
 ## 其他约定
@@ -24,10 +24,27 @@ npm run build    # 产物在 dist/，放到 .exe 同级的 frontend/ 目录即�
 - 字体只使用 `public/fonts/` 中的三款 TTF；图标全部来自 `src/ui/icons/Icon.jsx`，禁止 emoji。
 - 首页星月夜：`src/ui/art/starry/`（厚涂引擎移植自 The Pelican Test 第 12 幕，MIT）。在 Web Worker 中绘制并缓存到 IndexedDB，之后访问直接解码。
 - 文案在 `src/i18n/`（简体中文 / English）。
-- 模拟数据层用浏览器存储保存设置、各作者的页面设置与上次导出配置（对应后端的 config.toml / sqlite）；新增的作者与文章只保存在内存中，刷新后回到样例库。
+- 模拟数据层用浏览器存储保存设置、各作者的页面设置与上次导出配置（对应后端的 config.toml / sqlite）；新增的作者与文章、对文章的修改只保存在内存中，刷新后回到样例库。
+- 单独加载的代码（各窗口、正文编辑器）一律用 `src/ui/lib/deferred.js`，不用 `React.lazy`：后者即使代码早已下载完，首次渲染仍会挂起，React 会再推迟约 300 ms 才显示。
 - 首页每个平台标题右侧（悬停时出现）有“编辑平台”，可修改名称、颜色、图标（A–Z 字母或图形）与链接；内置平台的修改只覆盖显示信息，连接器不变。新增与修改都只保存在模拟层内存中。
 - 设置里把数据库路径改为其他目录会切换到一个空库，可用来查看空状态；改回默认路径即恢复样例库。
 - 同步清单目前一次渲染全部条目（按作者分组并使用 `content-visibility`），数百到一两千条没有问题；若单次检查达到上万条，建议给列表加虚拟滚动。
+
+## 正文编辑器
+
+“添加文章”和文章页的“编辑”使用同一个编辑器（`src/ui/features/editors/richtext/`，基于 [ProseMirror](https://prosemirror.net)），排版与阅读时共用一份样式（`src/ui/components/content.*`），所见即所得。
+
+| 文件 | 内容 |
+| --- | --- |
+| `schema.js` / `blocks.js` | 编辑器文档的结构，以及它与正文数据（`data/domain/content.js`）之间的互相转换 |
+| `commands.js` / `items.js` | 所有格式与插入操作；工具栏和“/”菜单共用同一份清单，新增一种内容时从这里开始 |
+| `typing.js` / `markdown.js` | 输入时的 Markdown 与快捷键；粘贴 Markdown、把所选内容复制为 Markdown |
+| `units.jsx` / `views.js` | 图片、视频、音频、文件、链接卡在正文中的样子与就地编辑 |
+| `session.js` / `RichEditor.jsx` | 编辑器实例与对外的 React 组件 |
+
+- 输入 `/`（中文键盘在空行输入 `、`）打开插入菜单；图片和文件也可以直接粘贴或拖入。链接与链接卡既可以填地址，也可以按标题搜索库内文章。
+- 未保存的内容会作为草稿保留到关闭页面为止（`useDraft.js`）：关闭“添加文章”或离开正在编辑的文章都不会丢失，放弃后也可以撤销。
+- 保存正文时，不再使用的文件会从文章中移除，导出用的序号按新的顺序重新编排。
 
 ## 访问、备份与 MCP
 

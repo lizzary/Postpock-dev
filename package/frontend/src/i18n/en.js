@@ -48,10 +48,17 @@ export default {
   editor: {
     newAuthor: 'New author', createAuthor: 'Create author', authorCreated: 'Added “{name}”',
     newPlatform: 'New custom platform', createPlatform: 'Create platform', platformCreated: 'Added “{name}”', editPlatform: 'Edit platform', platformSaved: 'Platform saved',
-    addPost: 'Add post', createPost: 'Add', postCreated: 'Post added',
-    content: 'Content', addBlock: 'Add content', blocks: { paragraph: 'Text', image: 'Image', video: 'Video', audio: 'Audio', file: 'File', linkCard: 'Link card' },
-    textPlaceholder: 'Write something…', insertLink: 'Insert link', linkUrl: 'Link address', linkText: 'Link text', cardUrl: 'Web address or a post link', cardTitle: 'Card title', cardDesc: 'Summary',
-    choose: 'Choose file', drop: 'Drop a file or click to choose', moveUp: 'Move up', moveDown: 'Move down', required: '{field} is required',
+    addPost: 'Add post', createPost: 'Add', postCreated: 'Post added', addCover: 'Add a cover', removeCover: 'Remove cover', required: '{field} is required',
+    content: 'Content', hintEmpty: 'Write something, or type / to insert', hintLine: 'Type / to insert',
+    format: 'Formatting', style: 'Text style', size: 'Font size', sizeDefault: 'Default', clearFormat: 'Clear formatting', redo: 'Redo', outline: 'Outline', insert: 'Insert',
+    marks: { bold: 'Bold', italic: 'Italic', underline: 'Underline', strike: 'Strikethrough', code: 'Inline code' },
+    items: {
+      text: 'Text', heading1: 'Heading 1', heading2: 'Heading 2', heading3: 'Heading 3', bulletList: 'Bulleted list', orderedList: 'Numbered list', quote: 'Quote', codeBlock: 'Code block', divider: 'Divider',
+      image: 'Image', video: 'Video', audio: 'Audio', file: 'File', linkCard: 'Link card',
+    },
+    link: 'Link', linkHint: 'Paste an address, or search your posts', changeLink: 'Change link', removeLink: 'Remove link', toCard: 'Turn into a card',
+    cardTitle: 'Card title', cardDesc: 'Summary', cardImage: 'Card image', caption: 'Caption', language: 'Language', notPicture: 'This picture can’t be shown', moveUp: 'Move up', moveDown: 'Move down',
+    draftKept: 'Draft kept', draftDiscarded: 'Draft discarded', changesKept: 'Unsaved changes are kept', changesDiscarded: 'Changes discarded', resume: 'Continue editing',
   },
   search: {
     placeholder: 'Search titles, text, authors…', domains: 'Search in', title: 'Title', body: 'Text', author: 'Authors', image: 'Images',

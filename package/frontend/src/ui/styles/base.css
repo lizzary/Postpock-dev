@@ -48,12 +48,26 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
 .clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
+/* the library coming on when the app opens (see Gate in App.jsx) */
+.fade-in { animation: pp-fade-in 520ms var(--ease-out) backwards; }
+@keyframes pp-fade-in { from { opacity: 0; } }
+
 /* page transitions (React <ViewTransition>) */
 ::view-transition-group(*) { animation-duration: 460ms; animation-timing-function: var(--ease-out); }
 ::view-transition-old(.page-out) { animation: 260ms var(--ease-in-out) both pp-page-out; }
 ::view-transition-new(.page-in) { animation: 520ms var(--ease-out) 60ms both pp-page-in; }
 ::view-transition-group(.morph) { animation-duration: 560ms; animation-timing-function: var(--ease-out); }
 ::view-transition-old(.morph), ::view-transition-new(.morph) { height: 100%; object-fit: cover; }
+/* What stays in front while pages change: the top bar, then windows, menus and toasts. Left to itself the browser
+   stacks the page coming in over everything it already had a picture of. #layers takes the whole viewport and its name
+   only while a transition runs: without a box it would not be pictured, and a name cuts off the backdrop filters with
+   which the scrims blur the page. */
+::view-transition-group(topbar) { z-index: 1; }
+::view-transition-group(layers) { z-index: 2; animation: none; }
+::view-transition-old(layers) { display: none; }
+::view-transition-new(layers) { animation: none; }
+:root:active-view-transition:not(.vt-theme) #layers { position: fixed; inset: 0; z-index: 100; pointer-events: none; view-transition-name: layers; }
+:where(#layers > *) { pointer-events: auto; }
 /* theme switch: the new theme is revealed by a growing circle (see SettingsDialog) */
 :root.vt-theme::view-transition-old(root), :root.vt-theme::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 :root.vt-theme [data-vt-name] { view-transition-name: none !important; }

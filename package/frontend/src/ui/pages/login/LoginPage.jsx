@@ -2,7 +2,8 @@
 // password field where the cards will be. Signing in settles the painting into the home page's frame, so the
 // library opens underneath without a cut.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { accessActions, preloadHome } from '../../../bridge/index.js';
+import { accessActions, preloadPage } from '../../../bridge/index.js';
+import { currentRoute } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { StarryNight } from '../../art/starry/StarryNight.jsx';
 import { Icon } from '../../icons/Icon.jsx';
@@ -14,7 +15,6 @@ import bar from '../../layout/TopBar.module.css';
 import s from './LoginPage.module.css';
 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const routeIsHome = () => !/^#\/(author|post)\//.test(location.hash);
 
 export function LoginPage({ opening, onOpened }) {
   const t = useT();
@@ -34,10 +34,10 @@ export function LoginPage({ opening, onOpened }) {
   useEffect(() => {
     if (!opening) return undefined;
     let alive = true;
-    const home = routeIsHome();
+    const route = currentRoute();
     const quick = reducedMotion();
-    const settle = setTimeout(() => setStage(home ? 'settle' : 'leave'), quick ? 0 : 280);
-    Promise.all([home ? preloadHome() : null, new Promise((r) => setTimeout(r, quick ? 0 : 1040))]).then(() => {
+    const settle = setTimeout(() => setStage(route.name === 'home' ? 'settle' : 'leave'), quick ? 0 : 280);
+    Promise.all([preloadPage(route), new Promise((r) => setTimeout(r, quick ? 0 : 1040))]).then(() => {
       if (!alive) return;
       const root = document.documentElement;
       root.dataset.arrive = '';

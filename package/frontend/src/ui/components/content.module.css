@@ -1,8 +1,63 @@
+/* The reader (.text .body) and the editor (.text .surface) share everything but the outer layout. Text blocks keep
+   their distance with a bottom margin, and with padding above where they need more room: the reader's column is a flex
+   box, the editor's is not, and only margins that never meet come out the same in both. */
 .body { display: flex; flex-direction: column; align-items: center; }
 .body > * { width: min(100%, 720px); }
 
-.p { margin: 0 0 1.3em; font-size: 17px; line-height: 1.95; letter-spacing: 0.02em; color: var(--ink); }
-.body:lang(en) .p { line-height: 1.78; letter-spacing: 0; }
+/* ------------------------------------------------------------------ text */
+/* on the text blocks, not on .text itself: players, files and cards keep the app's own type */
+.text > :is(p, ul, ol, blockquote) { font-size: 17px; line-height: 1.95; letter-spacing: 0.02em; }
+.text:lang(en) > :is(p, ul, ol, blockquote) { line-height: 1.78; letter-spacing: 0; }
+.text :is(p, h2, h3, h4) { white-space: pre-wrap; overflow-wrap: break-word; }
+.text p { margin: 0 0 22px; }
+.text p:empty::before { content: '\200b'; }
+.text h2, .text h3, .text h4 { font-weight: 540; letter-spacing: -0.005em; }
+.text h2 { margin: 0 0 14px; padding-top: 22px; font-size: 27px; line-height: 1.4; }
+.text h3 { margin: 0 0 10px; padding-top: 14px; font-size: 22px; line-height: 1.45; }
+.text h4 { margin: 0 0 8px; padding-top: 8px; font-size: 18.5px; line-height: 1.5; }
+.text > :is(h2, h3, h4):first-child { padding-top: 0; }
+/* bold uses the CJK face declared at its one real weight, so that the browser thickens it (see tokens.css) */
+.text strong { font-family: var(--font-bold); font-weight: 700; }
+.text em { font-style: italic; }
+.text u { text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.text s { color: var(--ink-2); }
+.text code { padding: 0.12em 0.4em; border-radius: 4px; background: var(--field); box-shadow: 0 0 0 1px var(--line) inset; font-family: var(--font-sans); font-size: 0.9em; font-variant-numeric: tabular-nums; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+.text ul, .text ol { margin: 0 0 22px; padding-left: 1.6em; }
+.text ul { list-style: disc; }
+.text ul ul { list-style: circle; }
+.text ol { list-style: decimal; font-variant-numeric: tabular-nums; }
+.text li { padding-left: 0.2em; }
+.text li::marker { color: var(--ink-3); }
+.text li > * { margin-bottom: 6px; }
+.text li > :is(ul, ol) { margin-bottom: 0; }
+
+.text blockquote { margin: 0 0 22px; padding: 2px 0 2px 20px; box-shadow: 2px 0 0 var(--star) inset; color: var(--ink-2); }
+.text blockquote > :last-child { margin-bottom: 0; }
+
+.text hr { height: 33px; margin: 0 0 22px; border: 0; background: linear-gradient(var(--line-2), var(--line-2)) center / 100% 1px no-repeat; }
+
+.codeBlock { position: relative; margin: 0 0 22px; }
+.text pre {
+  margin: 0;
+  padding: 14px 18px 15px;
+  overflow-x: auto;
+  border-radius: var(--r-3);
+  background: var(--field);
+  box-shadow: 0 0 0 1px var(--line) inset;
+  font: 400 14.5px/1.75 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  white-space: pre;
+  tab-size: 2;
+}
+.text pre code { padding: 0; border-radius: 0; background: none; box-shadow: none; font-size: inherit; }
+.codeTools { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; gap: 4px; padding-left: 10px; border-radius: var(--r-2); background: var(--field); line-height: 1.5; }
+.codeLang { font-size: 12px; color: var(--ink-3); }
+.codeCopy { opacity: 0; transition: opacity var(--dur-2), background-color var(--dur-1), color var(--dur-1); }
+.codeBlock:hover .codeCopy, .codeCopy:focus-visible { opacity: 1; }
+@media (hover: none) { .codeCopy { opacity: 1; } }
+
 .inLink {
   color: var(--accent);
   background-image: linear-gradient(var(--star-soft), var(--star-soft));
@@ -17,6 +72,7 @@
 .exLink:hover { text-decoration-color: var(--accent); }
 .exLink svg { display: inline; margin-left: 2px; vertical-align: -1px; }
 
+/* ------------------------------------------------------------------ pictures */
 .figure { margin: 14px 0 34px; }
 .body > .wide, .body > .video { width: min(100%, 1060px); }
 .imgBtn {

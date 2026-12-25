@@ -1,21 +1,23 @@
-import { ViewTransition, useEffect, useRef, useState } from 'react';
+import { ViewTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { libraryActions, usePost } from '../../../bridge/index.js';
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
-import { Link, paths } from '../../../app/router.jsx';
+import { Link, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { deferred, useDeferred, warm } from '../../lib/deferred.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { Button, TextArea } from '../../components/controls.jsx';
-import { DateField } from '../../components/calendar.jsx';
+import { Button } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { Portal } from '../../components/overlay.jsx';
+import { CoverFrame, PostFields, useSaveKey } from '../../features/editors/PostFields.jsx';
+import { isChanged, useDraft } from '../../features/editors/useDraft.js';
 import { NotFound } from '../../layout/PageStates.jsx';
 import { PostBody } from './PostBody.jsx';
 import s from './PostPage.module.css';
 
-const withDay = (iso, day) => `${day}${iso.slice(10)}`;
+const richText = deferred(() => import('../../features/editors/richtext/index.js'));
 
 export function PostPage({ id }) {
   const t = useT();
@@ -29,53 +31,94 @@ export function PostPage({ id }) {
   return <PostView key={id} post={post} />;
 }
 
+/** The post, to read or (with a draft open) to edit as a whole, in the same place. */
 function PostView({ post }) {
   const t = useT();
   const fmt = useFormat();
   const { open } = useOverlays();
-  const [draft, setDraft] = useState(null);
+  const { draft, begin, change, drop, close, restore, isKept } = useDraft(`post:${post.id}`);
+  const editor = useDeferred(richText, !!draft);
+  const editing = !!(draft && editor);
   const [saving, setSaving] = useState(false);
-  const file = useRef(null);
-  const editing = draft != null;
-  const cur = draft ?? post;
-  const cover = draft?.cover ?? post.cover;
+  const page = useRef(null);
+  const title = useRef(null);
+  const text = useRef(null);
+  const [actions, actionsAway] = useOutOfView();
+  useEffect(() => warm([richText]), []);
 
-  const titleBlock = useRef(null);
+  // ---------------------------------------------------------------- between reading and editing
+  // the two modes are not equally tall: what was at the top of the view is put back there after the switch
+  const place = useRef(null);
+  const keepPlace = () => { place.current = placeOf(page.current); };
   const startEdit = () => {
-    setDraft({ title: post.title, subtitle: post.subtitle, publishedAt: post.publishedAt, archivedAt: post.archivedAt, cover: null });
-    requestAnimationFrame(() => titleBlock.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    keepPlace();
+    begin({ title: post.title, subtitle: post.subtitle, publishedAt: post.publishedAt, archivedAt: post.archivedAt, cover: undefined, body: post.blocks });
+  };
+  const was = useRef(editing);
+  useLayoutEffect(() => {
+    if (was.current === editing) return;
+    was.current = editing;
+    const at = place.current;
+    place.current = null;
+    // the editor's pictures and players are filled in right after this commit, and only then is the text as tall as it
+    // will be; a microtask comes after that, and still before anything is drawn
+    queueMicrotask(() => {
+      if (!page.current) return;
+      if (editing && at) text.current.focus(at.index);
+      else if (editing) {
+        title.current.focus({ preventScroll: true });
+        title.current.setSelectionRange(-1, -1);
+        title.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      if (at) window.scrollBy(0, (bodyOf(page.current).children[at.index]?.getBoundingClientRect().top ?? at.top) - at.top);
+    });
+  }, [editing]);
+
+  const cancel = () => {
+    keepPlace();
+    if (isChanged(draft)) toast(t('editor.changesDiscarded'), { icon: 'undo', action: { label: t('common.undo'), onClick: () => {
+      if (page.current) keepPlace(); else navigate(paths.post(post.id));      // still here, or gone on in the meantime
+      restore(draft);
+    } } });
+    drop(); close();
   };
   const save = async () => {
-    if (!draft.title.trim()) return;
-    setSaving(true);
-    const patch = { title: draft.title.trim(), subtitle: draft.subtitle.trim(), publishedAt: draft.publishedAt, archivedAt: draft.archivedAt };
-    if (draft.cover) patch.cover = draft.cover;
-    await libraryActions.updatePost(post.id, patch);
-    setSaving(false);
-    setDraft(null);
-    toast(t('post.saved'), { tone: 'ok' });
+    if (saving || !draft.title.trim()) return;
+    if (isChanged(draft)) {
+      setSaving(true);
+      let saved = null;
+      try {
+        saved = await libraryActions.updatePost(post.id, {
+          title: draft.title.trim(), subtitle: draft.subtitle.trim(), publishedAt: draft.publishedAt, archivedAt: draft.archivedAt, cover: draft.cover,
+          ...(draft.body === draft.saved.body ? {} : { blocks: editor.toBlocks(draft.body) }),
+        });
+      } finally { setSaving(false); }
+      if (!saved) { toast(t('post.notFound'), { tone: 'warn' }); return; }       // the draft stays
+      toast(t('post.saved'), { tone: 'ok' });
+    }
+    keepPlace(); drop(); close();
   };
-  const pickCover = async (f) => { if (f) { const img = await libraryActions.importImage(f); setDraft((d) => ({ ...d, cover: img })); } };
+  useSaveKey(editing ? save : null);
+  // leaving with unsaved changes loses nothing: they wait for the reader to come back
+  useEffect(() => {
+    if (!editing) return undefined;
+    const onLeave = () => { if (isKept()) toast(t('editor.changesKept'), { icon: 'edit', action: { label: t('editor.resume'), onClick: () => navigate(paths.post(post.id)) } }); };
+    window.addEventListener('hashchange', onLeave);
+    return () => window.removeEventListener('hashchange', onLeave);
+  }); // every render: isKept and t are those of the moment
 
+  const cover = editing && draft.cover !== undefined ? draft.cover : post.cover;
   const c = post.counts;
   return (
-    <div className={`${s.page} ${editing ? s.editing : ''}`}>
+    <div ref={page} className={`${s.page} ${editing ? s.editing : ''}`} inert={saving}>
       <header className={s.head}>
-        {cover && (
-          <div className={s.coverFrame} style={{ '--ratio': cover.width && cover.height ? cover.width / cover.height : 1.9 }}>
-            <ViewTransition name={`post-art-${post.id}`} share="morph">
-              <Picture src={cover.url} ratio={`${cover.width || 19} / ${cover.height || 10}`} className={s.cover} eager />
-            </ViewTransition>
-            {editing && (
-              <button type="button" className={s.coverEdit} onClick={() => file.current.click()}>
-                <Icon name="image" size={17} />{t('post.changeCover')}
-              </button>
-            )}
-            <input ref={file} type="file" accept="image/*" hidden onChange={(e) => pickCover(e.target.files?.[0])} />
-          </div>
-        )}
+        <CoverFrame cover={cover} onChange={editing ? (next) => change({ cover: next }) : undefined} picture={cover && (
+          <ViewTransition name={`post-art-${post.id}`} share="morph">
+            <Picture src={cover.url} ratio={`${cover.width || 19} / ${cover.height || 10}`} className={s.cover} eager />
+          </ViewTransition>
+        )} />
 
-        <div ref={titleBlock} className={s.titleBlock}>
+        <div className={s.titleBlock}>
           <div className={s.byline}>
             <Link to={paths.author(post.authorId)} className={s.author}>
               <Avatar src={post.author.avatar} name={post.author.name} size={26} />
@@ -83,48 +126,35 @@ function PostView({ post }) {
             </Link>
             <span className={s.platform}><PlatformMark platform={post.platform} size={16} />{post.platform.name}</span>
           </div>
-
-          {editing
-            ? <TextArea className={s.titleInput} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder={t('fields.title')} rows={1} data-autofocus />
-            : <h1 className={s.title}>{post.title}</h1>}
-          {editing
-            ? <TextArea className={s.subtitleInput} value={draft.subtitle} onChange={(e) => setDraft({ ...draft, subtitle: e.target.value })} placeholder={t('fields.subtitle')} rows={1} />
-            : post.subtitle && <p className={s.subtitle}>{post.subtitle}</p>}
-
-          <div className={s.meta}>
-            <span className={s.metaItem}>
-              {!editing && <Icon name="calendar" size={15} />}
-              {editing ? <><span>{t('fields.published')}</span><DateField value={cur.publishedAt} label={t('fields.published')} onChange={(d) => setDraft({ ...draft, publishedAt: withDay(draft.publishedAt, d) })} /></>
-                : t('post.published', { date: fmt.date(post.publishedAt) })}
-            </span>
-            <span className={s.metaItem}>
-              {!editing && <Icon name="archive" size={15} />}
-              {editing ? <><span>{t('fields.archived')}</span><DateField value={cur.archivedAt} label={t('fields.archived')} onChange={(d) => setDraft({ ...draft, archivedAt: withDay(draft.archivedAt, d) })} /></>
-                : t('post.archived', { date: fmt.date(post.archivedAt) })}
-            </span>
-            {!editing && (
-              <span className={`${s.metaItem} ${s.muted}`}>
-                {c.images > 0 && <span><Icon name="image" size={14} />{c.images}</span>}
-                {c.videos > 0 && <span><Icon name="video" size={14} />{c.videos}</span>}
-                {c.audio > 0 && <span><Icon name="audio" size={14} />{c.audio}</span>}
-                {c.files > 0 && <span><Icon name="file" size={14} />{c.files}</span>}
-                <span className="num">{fmt.bytes(post.size)}</span>
-              </span>
-            )}
-          </div>
-
-          {!editing && (
-            <div className={s.actions}>
-              <Button icon="edit" onClick={startEdit}>{t('post.edit')}</Button>
-              <Button icon="export" onClick={() => open('export', { scope: 'author', authorId: post.authorId, postId: post.id, postDay: post.publishedAt.slice(0, 10) })}>{t('bar.export')}</Button>
-            </div>
+          {editing ? <PostFields ref={title} draft={draft} onChange={change} onDone={() => text.current.focus()} invalid={!draft.title.trim()} /> : (
+            <>
+              <h1 className={s.title}>{post.title}</h1>
+              {post.subtitle && <p className={s.subtitle}>{post.subtitle}</p>}
+              <div className={s.meta}>
+                <span className={s.metaItem}><Icon name="calendar" size={15} />{t('post.published', { date: fmt.date(post.publishedAt) })}</span>
+                <span className={s.metaItem}><Icon name="archive" size={15} />{t('post.archived', { date: fmt.date(post.archivedAt) })}</span>
+                <span className={`${s.metaItem} ${s.muted}`}>
+                  {c.images > 0 && <span><Icon name="image" size={14} />{c.images}</span>}
+                  {c.videos > 0 && <span><Icon name="video" size={14} />{c.videos}</span>}
+                  {c.audio > 0 && <span><Icon name="audio" size={14} />{c.audio}</span>}
+                  {c.files > 0 && <span><Icon name="file" size={14} />{c.files}</span>}
+                  <span className="num">{fmt.bytes(post.size)}</span>
+                </span>
+              </div>
+              <div ref={actions} className={s.actions}>
+                <Button icon="edit" onClick={startEdit} loading={!!draft}>{t('post.edit')}</Button>
+                <Button icon="export" onClick={() => open('export', { scope: 'author', authorId: post.authorId, postId: post.id, postDay: post.publishedAt.slice(0, 10) })}>{t('bar.export')}</Button>
+              </div>
+            </>
           )}
         </div>
       </header>
 
-      <PostBody post={post} />
+      {editing
+        ? <editor.RichEditor key={draft.id} ref={text} saved={draft.saved.body} body={draft.body} onChange={(body) => change({ body })} label={t('editor.content')} lang={post.lang === 'zh' ? 'zh-CN' : post.lang} />
+        : <PostBody post={post} />}
 
-      {(post.newer || post.older) && (
+      {!editing && (post.newer || post.older) && (
         <nav className={s.neighbors}>
           {[['newer', post.newer, 'arrow-left'], ['older', post.older, 'arrow-right']].map(([k, p, icon]) => (p ? (
             <Link key={k} to={paths.post(p.id)} className={`${s.neighbor} ${s[k]}`}>
@@ -139,15 +169,41 @@ function PostView({ post }) {
         </nav>
       )}
 
-      {editing && (
+      {editing ? (
         <Portal>
           <div className={s.saveBar}>
             <span className={s.saveLabel}><Icon name="edit" size={15} />{t('post.edit')}</span>
-            <Button variant="ghost" onClick={() => setDraft(null)}>{t('common.cancel')}</Button>
+            <Button variant="ghost" onClick={cancel} disabled={saving}>{t('common.cancel')}</Button>
             <Button variant="primary" icon="check" loading={saving} disabled={!draft.title.trim()} onClick={save}>{t('common.save')}</Button>
           </div>
         </Portal>
+      ) : actionsAway && (
+        // further down a long post the edit button comes along, and starts at the place that is being read
+        <Portal><Button className={s.editHere} icon="edit" onClick={startEdit} loading={!!draft}>{t('post.edit')}</Button></Portal>
       )}
     </div>
   );
+}
+
+/** The element that holds the blocks of the body: the article, or the editor's text. */
+const bodyOf = (page) => page.querySelector('article, [role="textbox"][contenteditable]');
+/** The block at the top of the view and where it stands, or null while the head of the page is still in view. */
+function placeOf(page) {
+  const line = 170, blocks = [...bodyOf(page).children];
+  const index = blocks.findIndex((el) => el.getBoundingClientRect().bottom > line);
+  return index < 0 || blocks[0].getBoundingClientRect().top > line ? null : { index, top: blocks[index].getBoundingClientRect().top };
+}
+
+/** → [ref, isAbove]: has the element been scrolled out over the top of the window? */
+function useOutOfView() {
+  const [el, ref] = useState(null);
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    if (!el) { setAway(false); return undefined; }
+    // everything below the window counts as in view, so that a jump past the element is noticed as well
+    const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting), { rootMargin: '0px 0px 1000000px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [el]);
+  return [ref, away];
 }

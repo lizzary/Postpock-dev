@@ -11,14 +11,15 @@
 }
 /* no entrance of its own: arriving from a card the cover morphs into place, and otherwise the page rises in whole */
 .cover { width: 100%; }
-.coverEdit {
-  position: absolute;
-  right: 14px;
-  bottom: 14px;
+/* while editing: what can be done with the cover, on smoked glass, and where one can be added */
+.coverFrame[data-over='true'] { box-shadow: 0 0 0 3px var(--star); }
+.coverTools { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 6px; animation: rise 360ms var(--ease-out) both; }
+.coverTools button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 14px;
+  height: 36px;
+  padding: 0 14px;
   border-radius: var(--r-2);
   background: rgba(12, 18, 38, 0.62);
   color: #f6f1e4;
@@ -26,9 +27,11 @@
   font-weight: 560;
   backdrop-filter: blur(8px);
   transition: background-color var(--dur-1);
-  animation: rise 360ms var(--ease-out) both;
 }
-.coverEdit:hover { background: rgba(12, 18, 38, 0.8); }
+.coverTools button:last-child { padding: 0 10px; }
+.coverTools button:hover { background: rgba(12, 18, 38, 0.8); }
+.coverAdd { width: 100%; max-width: 820px; height: 116px; margin: 0 auto; }
+.coverAdd > span { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; }
 
 .titleBlock { max-width: 820px; margin: 42px auto 0; animation: rise 760ms var(--ease-out) 80ms both; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
@@ -41,6 +44,7 @@
 .titleInput, .subtitleInput { display: block; width: calc(100% + 24px); margin-left: -12px; min-height: 0; padding: 6px 12px; }
 .titleInput { margin-top: 12px; font-size: clamp(30px, 3.3vw, 46px); font-weight: 540; line-height: 1.22; letter-spacing: -0.02em; }
 .subtitleInput { margin-top: 10px; font-size: 19px; line-height: 1.72; }
+.titleError { margin-top: 8px; font-size: 13px; color: var(--danger); }
 
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 24px; font-size: 13.5px; color: var(--ink-2); }
 .metaItem { display: inline-flex; align-items: center; gap: 8px; }
@@ -48,7 +52,9 @@
 .muted { gap: 14px; color: var(--ink-3); }
 .muted > span { display: inline-flex; align-items: center; gap: 5px; }
 .actions { display: flex; gap: 10px; margin-top: 28px; padding-bottom: 38px; border-bottom: 1px solid var(--line); }
-.editing .meta { padding-bottom: 38px; border-bottom: 1px solid var(--line); }
+/* the toolbar of the text takes the place of the line under the head */
+.editing { --editor-top: calc(var(--bar-h) + 10px); }
+.editing .head { margin-bottom: 34px; }
 
 .neighbors { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; max-width: 1060px; margin: 72px auto 0; padding-top: 40px; border-top: 1px solid var(--line); }
 .neighbor { display: flex; align-items: center; gap: 18px; min-width: 0; padding: 12px; border-radius: var(--r-3); transition: background-color var(--dur-2); }
@@ -78,6 +84,10 @@
 }
 @keyframes barIn { from { opacity: 0; transform: translate(-50%, 16px); } }
 .saveLabel { display: inline-flex; align-items: center; gap: 8px; margin-right: 14px; font-size: 13.5px; font-weight: 560; color: var(--ink-2); }
+
+/* quiet, in the corner of a long post */
+.editHere { position: fixed; right: 28px; bottom: 28px; z-index: 40; box-shadow: 0 0 0 1px var(--line-2) inset, var(--shadow-2); animation: hereIn 360ms var(--ease-out) both; }
+@keyframes hereIn { from { opacity: 0; transform: translateY(10px); } }
 
 @media (max-width: 760px) {
   .neighbors { grid-template-columns: 1fr; }

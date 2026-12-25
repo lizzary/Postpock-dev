@@ -1,8 +1,8 @@
 import { Suspense, ViewTransition, useEffect, useLayoutEffect, useState } from 'react';
-import { useAccess, useSettings } from '../bridge/index.js';
+import { preloadPage, useAccess, useSettings } from '../bridge/index.js';
 import { I18nProvider } from '../i18n/index.jsx';
 import { OverlayProvider, PageMetaProvider, useOverlays } from './shell.jsx';
-import { useRoute } from './router.jsx';
+import { currentRoute, useRoute } from './router.jsx';
 import { TopBar } from '../ui/layout/TopBar.jsx';
 import { PageErrorBoundary, PageFallback } from '../ui/layout/PageStates.jsx';
 import { Toaster } from '../ui/components/feedback.jsx';
@@ -30,27 +30,37 @@ export function App() {
 }
 
 /**
+ * What stands between opening the app and the library. Its first page is loaded before it is shown, so it arrives
+ * whole and simply fades in: revealed by Suspense instead, it would run a page transition with no page to leave.
  * With password login on, the library opens only for a signed-in session. After a successful sign-in the login page
  * stays a moment longer to settle into the home page (`opening`), then hands over.
  */
 function Gate() {
   const { locked } = useAccess();
-  const [phase, setPhase] = useState(locked ? 'login' : 'library');
+  const [phase, setPhase] = useState(locked ? 'login' : 'loading');     // loading → loaded · login → entered
   if (locked && phase !== 'login') setPhase('login');
-  if (phase === 'login') return <LoginPage opening={!locked} onOpened={() => setPhase('library')} />;
-  return <Library />;
+  useEffect(() => {
+    if (phase !== 'loading') return undefined;
+    let alive = true;
+    preloadPage(currentRoute()).then(() => { if (alive) setPhase('loaded'); });
+    return () => { alive = false; };
+  }, [phase]);
+  if (phase === 'loading') return <PageFallback />;
+  if (phase === 'login') return <LoginPage opening={!locked} onOpened={() => setPhase('entered')} />;
+  return <Library fadeIn={phase === 'loaded'} />;
 }
 
-function Library() {
+function Library({ fadeIn }) {
   // one route for the bar and the page: they change in the same commit, so the page transition sees both new
   const route = useRoute();
   return (
     <OverlayProvider>
       <PageMetaProvider>
         <Shortcuts />
-        <FirstRun />
-        <TopBar route={route} />
-        <Pages route={route} />
+        <div className={fadeIn ? 'fade-in' : undefined}>
+          <TopBar route={route} />
+          <Pages route={route} />
+        </div>
         <Overlays />
       </PageMetaProvider>
     </OverlayProvider>
@@ -69,12 +79,13 @@ function Pages({ route }) {
             {route.name === 'post' && <PostPage id={route.id} />}
           </main>
         </ViewTransition>
+        <FirstRun />
       </Suspense>
     </PageErrorBoundary>
   );
 }
 
-/** The first launch walks through the setup before anything else. */
+/** The first launch walks through the setup. Rendered with the page, so that it opens over it, not before it. */
 function FirstRun() {
   const { firstRun } = useAccess();
   const { open } = useOverlays();
@@ -82,11 +93,12 @@ function FirstRun() {
   return null;
 }
 
-/** Ctrl/Cmd K or "/" opens search anywhere. */
+/** Ctrl/Cmd K or "/" opens search anywhere (except where they mean something else, as in the text editor). */
 function Shortcuts() {
   const { open } = useOverlays();
   useEffect(() => {
     const onKey = (e) => {
+      if (e.defaultPrevented) return;
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
       if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) { e.preventDefault(); open('search'); }
     };

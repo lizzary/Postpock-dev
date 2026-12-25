@@ -48,13 +48,14 @@ export function useQuery(key, fetcher, topics = []) {
 // ------------------------------------------------------------------ suspense queries (page data)
 // Pages read their data through Suspense, so a navigation inside startTransition keeps the current page on screen
 // until the next one is ready — and the view transition can morph between two complete pages.
-const suspended = new Map();      // key → { status, data, error, promise, fetcher, listeners }
+const suspended = new Map();      // key → { status, data, error, promise, fetcher, listeners, ahead }
 
 events.subscribe((topic) => {
   for (const [key, e] of suspended) {
     const topics = key.split('|')[0].split(',');
     if (topic !== 'settings' && !topics.includes(topic)) continue;
-    if (!e.listeners.size) { suspended.delete(key); continue; }
+    // what no page shows is read again when one does; what was loaded ahead for a page about to open is kept fresh
+    if (!e.listeners.size && !e.ahead) { suspended.delete(key); continue; }
     e.fetcher().then((data) => { e.data = data; e.status = 'done'; for (const fn of e.listeners) fn(); }, () => {});
   }
 });
@@ -76,7 +77,17 @@ function suspenseEntry(full, fetcher) {
 
 /** Start a page's data early; resolves once it is in the cache (a later useSuspenseQuery then renders at once). */
 export function preloadSuspense(key, fetcher, topics = []) {
-  return suspenseEntry(`${topics.join(',')}|${key}`, fetcher).promise.then(() => undefined, () => undefined);
+  const e = suspenseEntry(`${topics.join(',')}|${key}`, fetcher);
+  e.ahead = true;
+  return e.promise.then(() => undefined, () => undefined);
+}
+
+/** Show `data` in place of what a page has now (the answer to a save), instead of the old data until the next refresh. */
+export function replaceSuspense(key, topics, data) {
+  const e = suspended.get(`${topics.join(',')}|${key}`);
+  if (e?.status !== 'done') return;
+  e.data = data;
+  for (const fn of e.listeners) fn();
 }
 
 /** useSuspenseQuery(key, fetcher, topics) → data. Suspends until the first load; later refreshes are silent. */
@@ -88,6 +99,7 @@ export function useSuspenseQuery(key, fetcher, topics = []) {
     const entry = suspended.get(full) ?? e;
     if (!suspended.has(full)) suspended.set(full, entry);
     entry.listeners.add(rerender);
+    entry.ahead = false;
     return () => entry.listeners.delete(rerender);
   }, [full, e]);
   use(e.promise);

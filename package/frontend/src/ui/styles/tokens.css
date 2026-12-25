@@ -13,6 +13,13 @@
   font-weight: 100 900;
   font-display: block;
 }
+/* …except where people set text in bold: the same file at its one real weight, which the browser may thicken. */
+@font-face {
+  font-family: 'PP Rounded Bold';
+  src: url('/fonts/ResourceHanRoundedCN-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: block;
+}
 @font-face {
   font-family: 'PP WenKai';
   src: url('/fonts/LXGWWenKai-Regular.ttf') format('truetype');
@@ -23,6 +30,7 @@
 :root {
   color-scheme: light;
   --font-sans: 'PP Jakarta', 'PP Rounded', sans-serif;
+  --font-bold: 'PP Jakarta', 'PP Rounded Bold', sans-serif;
   --font-kai: 'PP WenKai', 'PP Rounded', serif;
 
   --bg: #f3efe7;

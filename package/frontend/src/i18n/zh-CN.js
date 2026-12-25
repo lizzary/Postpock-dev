@@ -48,10 +48,17 @@ export default {
   editor: {
     newAuthor: '新增作者', createAuthor: '创建作者', authorCreated: '已新增作者「{name}」',
     newPlatform: '新增自定义平台', createPlatform: '创建平台', platformCreated: '已新增平台「{name}」', editPlatform: '编辑平台', platformSaved: '已保存平台信息',
-    addPost: '添加文章', createPost: '添加', postCreated: '已添加文章',
-    content: '正文', addBlock: '添加内容', blocks: { paragraph: '文本', image: '图片', video: '视频', audio: '音频', file: '文件', linkCard: '链接卡' },
-    textPlaceholder: '写点什么…', insertLink: '插入链接', linkUrl: '链接地址', linkText: '链接文字', cardUrl: '链接地址或站内文章链接', cardTitle: '卡片标题', cardDesc: '简介',
-    choose: '选择文件', drop: '拖入或点击选择', moveUp: '上移', moveDown: '下移', required: '请填写{field}',
+    addPost: '添加文章', createPost: '添加', postCreated: '已添加文章', addCover: '添加封面', removeCover: '移除封面', required: '请填写{field}',
+    content: '正文', hintEmpty: '写点什么，或输入 / 插入内容', hintLine: '输入 / 插入内容',
+    format: '格式', style: '文本样式', size: '字号', sizeDefault: '默认', clearFormat: '清除格式', redo: '重做', outline: '大纲', insert: '插入',
+    marks: { bold: '加粗', italic: '斜体', underline: '下划线', strike: '删除线', code: '行内代码' },
+    items: {
+      text: '文本', heading1: '标题 1', heading2: '标题 2', heading3: '标题 3', bulletList: '无序列表', orderedList: '有序列表', quote: '引用', codeBlock: '代码块', divider: '分割线',
+      image: '图片', video: '视频', audio: '音频', file: '文件', linkCard: '链接卡',
+    },
+    link: '链接', linkHint: '粘贴地址，或搜索库内文章', changeLink: '更改链接', removeLink: '移除链接', toCard: '转为链接卡',
+    cardTitle: '卡片标题', cardDesc: '简介', cardImage: '卡片图片', caption: '图片说明', language: '语言', notPicture: '无法显示这张图片', moveUp: '上移', moveDown: '下移',
+    draftKept: '草稿已保留', draftDiscarded: '已放弃草稿', changesKept: '未保存的修改已保留', changesDiscarded: '已放弃修改', resume: '继续编辑',
   },
   search: {
     placeholder: '搜索标题、正文、作者…', domains: '搜索范围', title: '标题', body: '正文', author: '作者', image: '图像',

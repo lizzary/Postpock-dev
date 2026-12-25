@@ -6,6 +6,7 @@ import { loadConfig, saveConfig, loadDbPrefs, saveDbPrefs, DEFAULT_DB_PATH } fro
 import { customKeys, AGG_GROUPS, DATA_GROUPS, DATE_FORMAT_LABEL, pickLang } from '../domain/keys.js';
 import { selectFiles, planTree } from '../domain/exportPlan.js';
 import { searchLibrary, norm } from '../domain/search.js';
+import { languageOf, plainText } from '../domain/content.js';
 import { hashString } from '../domain/random.js';
 
 // ------------------------------------------------------------------ change feed
@@ -68,14 +69,17 @@ const savePrefs = (L) => { L.edits.prefs = true; saveDbPrefs(L.path, L.prefs); }
 export { lib as currentLibrary, indexLibrary as reindex };
 
 /**
- * What changed since the library last matched a snapshot: the earlier values of edited posts and authors, and
- * whether page settings changed. Added and removed items are found by comparing with the snapshot itself.
+ * What changed since the library last matched a snapshot: the earlier values of edited posts (with their files) and
+ * authors, and whether page settings changed. Added and removed items are found by comparing with the snapshot itself.
  */
 function newEdits() { return { posts: new Map(), authors: new Map(), prefs: false }; }
 const POST_FIELDS = ['title', 'subtitle', 'publishedAt', 'archivedAt'];
 const AUTHOR_FIELDS = ['platformId', 'name', 'handle', 'url', 'bio', 'avatar', 'banner', 'cover', 'coverFocus'];
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]]));
-function noteEdit(map, item, fields) { if (!map.has(item.id)) map.set(item.id, pick(item, fields)); }
+function notePostEdit(L, p) {
+  if (!L.edits.posts.has(p.id)) L.edits.posts.set(p.id, { ...pick(p, [...POST_FIELDS, 'blocks', 'coverFileId']), files: L.filesByPost.get(p.id) ?? [] });
+}
+function noteAuthorEdit(L, a) { if (!L.edits.authors.has(a.id)) L.edits.authors.set(a.id, pick(a, AUTHOR_FIELDS)); }
 export { newEdits };
 
 // ------------------------------------------------------------------ views of the data
@@ -110,7 +114,7 @@ function postView(L, p) {
   const count = (r) => files.filter((f) => f.resource === r).length;
   return {
     id: p.id, authorId: p.authorId, platformId: p.platformId, remoteId: p.remoteId,
-    title: p.title, subtitle: p.subtitle, publishedAt: p.publishedAt, archivedAt: p.archivedAt,
+    title: p.title, subtitle: p.subtitle, summary: p.subtitle || plainText(p.blocks).slice(0, 80), publishedAt: p.publishedAt, archivedAt: p.archivedAt,
     cover: cover ? { url: cover.url, width: cover.width, height: cover.height } : null,
     counts: { images: count('image'), videos: count('video'), audio: count('audio'), files: count('attachment') },
   };
@@ -126,9 +130,8 @@ function resolveBlocks(L, post) {
     if (b.type === 'linkCard' && b.postId) {
       const target = L.postsById.get(b.postId);
       if (!target) return { type: 'linkCard', postId: b.postId, missing: true };
-      const cover = L.filesById.get(target.coverFileId);
-      const text = target.blocks.find((x) => x.type === 'paragraph')?.children.map((c) => c.text).join('') ?? '';
-      return { type: 'linkCard', postId: target.id, title: target.title, description: target.subtitle || text.slice(0, 80), image: cover?.url ?? null };
+      const { id, title, summary, cover } = postView(L, target);
+      return { type: 'linkCard', postId: id, title, description: summary, image: cover?.url ?? null };
     }
     return b;
   });
@@ -250,7 +253,7 @@ export function updateAuthor(id, patch) {
   const L = lib();
   const a = L.authorsById.get(id);
   if (!a) return null;
-  noteEdit(L.edits.authors, a, AUTHOR_FIELDS);
+  noteAuthorEdit(L, a);
   for (const k of AUTHOR_FIELDS) if (k in patch) a[k] = patch[k];
   indexLibrary(L);
   emit('library');
@@ -280,34 +283,44 @@ export function updatePlatform(id, patch) {
   return platformView(L, platformById(L, id));
 }
 
-/** A post added by hand: blocks may carry new files ({ upload: { url, name, ext, size, width, height } }). */
+/**
+ * Give a post its body and cover (shapes: see api.library). Files no block uses any more go, and the numbers exports
+ * go by follow the new order. Nothing is changed in place: the earlier blocks and files may be kept by L.edits.
+ */
+function setContent(L, post, { blocks, cover }) {
+  const files = [];
+  const use = ({ fileId, upload }, resource) => {
+    if (fileId && files.some((f) => f.id === fileId)) return fileId;                  // shown twice, kept once
+    const saved = L.filesById.get(fileId);
+    const file = saved?.postId === post.id
+      ? { ...saved }
+      : { ...(saved ?? { ...upload, alt: upload.name }), id: L.nextFileId(), postId: post.id, resource };
+    files.push(file);
+    return file.id;
+  };
+  const shown = L.filesById.get(post.coverFileId);
+  const own = cover ? use({ upload: cover }, 'cover') : cover === undefined && shown?.resource === 'cover' ? use({ fileId: shown.id }) : null;
+  post.blocks = blocks.map(({ upload, ...b }) => (b.fileId || upload ? { ...b, fileId: use({ fileId: b.fileId, upload }, b.type === 'file' ? 'attachment' : b.type) } : b));
+  let pictures = 0;
+  files.forEach((f, i) => { f.indexInPost = i + 1; if (f.resource === 'image') f.imageIndex = ++pictures; });
+  // without a cover of its own a post shows one of its pictures: the one it already had, else the first
+  const images = files.filter((f) => f.resource === 'image');
+  post.coverFileId = own ?? (images.find((f) => cover === undefined && f.id === shown?.id) ?? images[0])?.id ?? null;
+  L.files = L.files.filter((f) => f.postId !== post.id).concat(files);
+}
+
 export function createPost(authorId, input) {
   const L = lib();
   const a = L.authorsById.get(authorId);
   if (!a) return null;
   const id = L.nextPostId();
-  const files = [];
-  let indexInPost = 0, imageIndex = 0;
-  const add = (u, resource) => {
-    const f = { id: L.nextFileId(), postId: id, name: u.name, ext: u.ext, size: u.size, url: u.url, resource, width: u.width, height: u.height, indexInPost: ++indexInPost, alt: u.name };
-    if (resource === 'image') f.imageIndex = ++imageIndex;
-    files.push(f);
-    return f.id;
-  };
-  const coverFileId = input.cover ? add(input.cover, 'cover') : null;
-  const blocks = input.blocks.map((b) => {
-    if (b.type === 'paragraph') return { type: 'paragraph', children: b.children };
-    if (b.type === 'linkCard') return { type: 'linkCard', href: b.href || undefined, postId: b.postId || undefined, title: b.title, description: b.description, image: b.image?.url ?? null };
-    const resource = b.type === 'file' ? 'attachment' : b.type;
-    return { type: b.type, fileId: add(b.upload, resource), caption: b.caption || null, title: b.title };
-  });
-  const firstImage = files.find((f) => f.resource === 'image');
   const post = {
-    id, authorId, platformId: a.platformId, remoteId: input.remoteId || id.slice(2),
-    title: input.title.trim(), subtitle: (input.subtitle || '').trim(), publishedAt: input.publishedAt, archivedAt: nowIso(),
-    coverFileId: coverFileId ?? firstImage?.id ?? null, custom: { agg: {}, data: {} }, blocks, lang: 'zh',
+    id, authorId, platformId: a.platformId, remoteId: id.slice(2),
+    title: input.title.trim(), subtitle: input.subtitle.trim(), publishedAt: input.publishedAt, archivedAt: nowIso(),
+    custom: { agg: {}, data: {} }, lang: languageOf(`${input.title}${plainText(input.blocks)}`),
   };
-  L.posts.push(post); L.files.push(...files);
+  setContent(L, post, input);
+  L.posts.push(post);
   indexLibrary(L);
   emit('library');
   return postView(L, post);
@@ -317,14 +330,9 @@ export function updatePost(id, patch) {
   const L = lib();
   const p = L.postsById.get(id);
   if (!p) return null;
-  noteEdit(L.edits.posts, p, POST_FIELDS);
+  notePostEdit(L, p);
   for (const k of POST_FIELDS) if (k in patch) p[k] = patch[k];
-  if (patch.cover) {
-    const f = { id: L.nextFileId(), postId: id, name: patch.cover.name, ext: patch.cover.ext, size: patch.cover.size, url: patch.cover.url, resource: 'cover', width: patch.cover.width, height: patch.cover.height, indexInPost: 0 };
-    L.files = L.files.filter((x) => x.id !== p.coverFileId || x.resource !== 'cover');
-    L.files.push(f);
-    p.coverFileId = f.id;
-  }
+  if ('blocks' in patch || 'cover' in patch) setContent(L, p, { blocks: p.blocks, ...patch });
   indexLibrary(L);
   emit('library');
   return getPost(id);
@@ -355,7 +363,7 @@ export function saveAuthorView(authorId, view) { const L = lib(); L.prefs.views[
 function searchDocs(L) {
   if (L.docs) return L.docs;
   L.docs = L.posts.map((post) => {
-    const body = post.blocks.filter((b) => b.type === 'paragraph').map((b) => b.children.map((c) => c.text).join('')).join(' ');
+    const body = plainText(post.blocks);
     const imgs = (L.filesByPost.get(post.id) ?? []).filter((f) => f.resource === 'image' || f.resource === 'cover');
     const imageNames = imgs.map((f) => `${f.name}.${f.ext}`).concat(imgs.map((f) => f.alt).filter(Boolean));
     const title = `${post.title} ${post.subtitle}`;

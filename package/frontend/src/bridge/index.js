@@ -1,23 +1,34 @@
 // The bridge: React hooks and actions over the data layer. UI components import from here and nowhere else.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as api from '../data/api/index.js';
-import { useQuery, useSuspenseQuery, useDebounced, preloadSuspense } from './query.js';
+import { useQuery, useSuspenseQuery, useDebounced, preloadSuspense, replaceSuspense } from './query.js';
 
 export { useDebounced };
 export const FILE_KINDS = api.FILE_KINDS;
 
 // ------------------------------------------------------------------ library
 // Page data suspends (see useSuspenseQuery); smaller pieces load in place.
-export const useHome = () => useSuspenseQuery('home', api.library.home, ['library', 'connections']);
-/** Start loading the home page before it is shown (after signing in), so it opens without a placeholder. */
-export const preloadHome = () => preloadSuspense('home', api.library.home, ['library', 'connections']);
-export const useAuthor = (id) => useSuspenseQuery(`author:${id}`, () => api.library.author(id), ['library', 'connections', 'checklists']);
-export const usePost = (id) => useSuspenseQuery(`post:${id}`, () => api.library.post(id), ['library']);
-export function usePosts(authorId, { page, pageSize, sort }) {
-  return useSuspenseQuery(`posts:${authorId}:${page}:${pageSize}:${sort}`, () => api.library.posts(authorId, { page, pageSize, sort }), ['library']);
-}
+const PAGE_DATA = {
+  home: () => ['home', api.library.home, ['library', 'connections']],
+  author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connections', 'checklists']],
+  posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library']],
+  post: (id) => [`post:${id}`, () => api.library.post(id), ['library']],
+};
+/** How an author's posts are listed until the reader turns a page or picks another order. */
+export const POSTS_QUERY = { page: 1, pageSize: 12, sort: 'published-desc' };
+export const useHome = () => useSuspenseQuery(...PAGE_DATA.home());
+export const useAuthor = (id) => useSuspenseQuery(...PAGE_DATA.author(id));
+export const usePosts = (authorId, query) => useSuspenseQuery(...PAGE_DATA.posts(authorId, query));
+export const usePost = (id) => useSuspenseQuery(...PAGE_DATA.post(id));
+/** Load a page's data before it is shown, so that it opens whole (the first page of a visit, or after signing in). */
+export const preloadPage = ({ name, id }) => Promise.all([
+  preloadSuspense(...PAGE_DATA[name](id)),
+  name === 'author' && preloadSuspense(...PAGE_DATA.posts(id, POSTS_QUERY)),
+]);
 export const usePlatforms = () => useQuery('platforms', api.library.platforms, ['library', 'connections']);
 export const useAuthorList = () => useQuery('authors', api.library.authors, ['library']);
+/** One post by its id, for showing where a link leads. `data` is null when there is no such post. */
+export const useFoundPost = (id) => useQuery(id ? `found-post:${id}` : null, () => api.library.post(id), ['library']);
 
 export const libraryActions = {
   recordView: api.library.recordView,
@@ -27,8 +38,15 @@ export const libraryActions = {
   updateAuthor: api.library.updateAuthor,
   createPlatform: api.library.createPlatform,
   updatePlatform: api.library.updatePlatform,
+  findPost: api.library.post,
   createPost: api.library.createPost,
-  updatePost: api.library.updatePost,
+  /** Saves, and has the page show the saved post by the time this resolves. → the post, or null if it is gone */
+  updatePost: async (id, patch) => {
+    const post = await api.library.updatePost(id, patch);
+    const [key, , topics] = PAGE_DATA.post(id);
+    if (post) replaceSuspense(key, topics, post);
+    return post;
+  },
   openFile: api.library.openFile,
   revealFile: api.library.revealFile,
   setPlatformOrder: api.library.setPlatformOrder,

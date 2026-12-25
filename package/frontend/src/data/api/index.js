@@ -114,7 +114,13 @@ export const library = {
   createPlatform: (input) => call('write', () => backend.createPlatform(input)),
   /** patch: any of { name, color, icon, site, authorUrl }; icon is null (the name's initial), 'letter:X' or an icon name */
   updatePlatform: (id, patch) => call('write', () => backend.updatePlatform(id, patch)),
+  /**
+   * input: { title, subtitle, publishedAt, cover, blocks }. Blocks are described in domain/content.js; one that shows a
+   * file names it ({ fileId }) or brings a new one ({ upload }, from importImage / importFile). cover: an upload, or
+   * null for the first picture.
+   */
   createPost: (authorId, input) => call('write', () => backend.createPost(authorId, input)),
+  /** patch: any of the above plus archivedAt; blocks replace the whole body. → the post as it is now */
   updatePost: (id, patch) => call('write', () => backend.updatePost(id, patch)),
   openFile: (fileId) => call('write', () => backend.openFile(fileId)),
   revealFile: (fileId) => call('write', () => backend.revealFile(fileId)),

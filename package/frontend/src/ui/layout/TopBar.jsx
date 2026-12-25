@@ -3,6 +3,7 @@ import { useAccess, useConnections, useTasks } from '../../bridge/index.js';
 import { useOverlays, usePageMetaValue } from '../../app/shell.jsx';
 import { Link, paths } from '../../app/router.jsx';
 import { useT } from '../../i18n/index.jsx';
+import { shortcut } from '../lib/keys.js';
 import { Icon } from '../icons/Icon.jsx';
 import { LogoMark } from '../icons/Logo.jsx';
 import { IconButton } from '../components/controls.jsx';
@@ -12,8 +13,6 @@ import { TasksPanel } from '../features/tasks/TasksPanel.jsx';
 import { ConnectionsPanel } from '../features/connections/ConnectionsPanel.jsx';
 import { ServerPanel } from '../features/server/ServerPanel.jsx';
 import s from './TopBar.module.css';
-
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** Pages that open under artwork (the bar sits on it until scrolled past). */
 const OVER_ART = { home: true, author: true, post: false };
@@ -76,7 +75,7 @@ export function TopBar({ route }) {
         <button type="button" className={s.search} onClick={() => open('search', { authorId: meta.scope === 'home' ? null : meta.authorId })}>
           <Icon name="search" size={17} />
           <span className={s.searchText}>{t('bar.searchHint')}</span>
-          <kbd className={s.kbd}>{isMac ? 'Cmd K' : 'Ctrl K'}</kbd>
+          <kbd className={s.kbd}>{shortcut('K')}</kbd>
         </button>
 
         <div className={s.right}>
