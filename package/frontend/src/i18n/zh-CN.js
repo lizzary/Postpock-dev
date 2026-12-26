@@ -4,7 +4,7 @@ export default {
     retry: '重试', loading: '正在载入', selectAll: '全选', selectNone: '全不选', invert: '反选', clear: '清除', browse: '浏览',
     open: '打开', apply: '应用', reset: '恢复默认', upload: '上传图片', replace: '更换', remove: '移除', add: '添加',
     prev: '上一页', next: '下一页', pages: '分页', more: '更多', optional: '可选', and: '、',
-    copy: '复制', copied: '已复制', skip: '跳过', undo: '撤销', delete: '删除', stepNext: '下一步', stepBack: '上一步', manage: '管理',
+    copy: '复制', copied: '已复制', skip: '跳过', undo: '撤销', undoLate: '已经无法撤销', delete: '删除', stepNext: '下一步', stepBack: '上一步', manage: '管理',
     download: '下载', downloadFailed: '下载失败',
   },
   status: {
@@ -31,7 +31,7 @@ export default {
     statPosts: '文章', statFiles: '文件', statSize: '占用空间', posts: '文章', postCount: '{n} 篇文章', files: '{n} 个文件 · {size}', checkedAt: '{date}检查过同步状态', unsynced: '{n} 篇未同步', unindexed: '{n} 篇未索引',
     sort: { label: '排序', 'published-desc': '最新发布', 'published-asc': '最早发布', 'archived-desc': '最近存档', title: '按标题' },
     layout: { label: '排列', single: '单列', double: '双列' },
-    addPost: '添加文章', editProfile: '编辑资料', openOn: '在 {platform} 打开', running: '正在同步', notFound: '没有找到这位作者',
+    addPost: '添加文章', select: '选择文章', selectAll: '全选 {n} 篇', editProfile: '编辑资料', openOn: '在 {platform} 打开', running: '正在同步', notFound: '没有找到这位作者',
     emptyTitle: '还没有文章', emptyBody: '同步这位作者的文章，或者手动添加一篇。',
     edit: { banner: '更换头图', avatar: '更换头像', saved: '资料已保存' },
   },
@@ -44,6 +44,12 @@ export default {
     banner: '头图', avatar: '头像', cover: '封面', coverAuto: '从头图裁剪', coverHint: '拖动选框调整裁剪位置', name: '名字', platform: '平台', handle: '平台 ID',
     url: '主页链接', bio: '简介', builtIn: '默认头图', title: '标题', subtitle: '副标题 / 简介', published: '发布日期', archived: '存档日期',
     platformName: '平台名称', color: '颜色', icon: '图标', iconLetters: '字母', iconSymbols: '图形', iconInitial: '使用名称的首字', site: '网址', authorUrl: '作者主页格式',
+  },
+  deletion: {
+    post: '删除文章', author: '删除作者', platform: '删除平台', done: '已删除「{name}」', posts: '已删除 {n} 篇文章',
+    all: '将一并删除 {what}。', size: '{what}（{size}）', signedOut: '{name} 的登录也会退出。',
+    safe: '全部内容都已保存在快照「{name}」中，载入该快照即可恢复。', unsaved: '其中有 {n} 处更改尚未保存到快照，删除后无法恢复。', noSnapshot: '还没有快照，删除后无法恢复。',
+    snapshotFirst: '先创建快照', snapshotName: '删除「{name}」之前', busy: '正在创建另一个快照，请在完成后重试。',
   },
   editor: {
     newAuthor: '新增作者', createAuthor: '创建作者', authorCreated: '已新增作者「{name}」',
@@ -91,6 +97,12 @@ export default {
     selectStatus: '选中全部{status}', submittedSync: '已提交同步任务，共 {n} 篇', submittedUpdate: '已提交更新检查，共 {n} 篇', nothing: '所选文章中没有可以处理的条目',
     pickHint: '先选择作者，再检查同步状态', emptyList: '检查同步状态后，这里会列出作者的全部文章', dragHint: '按住拖动可以连续勾选',
     noneInFilter: '这个筛选下没有文章', authorProgress: '{done}/{total} 位作者', unsyncedN: '{n} 未同步', expandAll: '全部展开', collapseAll: '全部收起',
+    modified: '已修改', modifiedHere: '本地已修改', substatuses: { synced: '本地已修改，无需更新', updated: '本地已修改，有可用更新' },
+    changed: '修改了{parts} · {date}', parts: { title: '标题', subtitle: '简介', published: '发布日期', cover: '封面', body: '正文' },
+    overwrite: {
+      title: '覆盖本地修改', body: '以下 {n} 篇文章在本地修改过。同步会用平台上的版本覆盖它们，本地的修改将会丢失。',
+      yes: '覆盖', no: '保留本地版本', run: '覆盖 {n} 篇', runMore: '覆盖 {n} 篇并同步其余文章',
+    },
   },
   multimedia: {
     title: '多媒体', has: '共有 {what}，来自 {authors}。', hasOnly: '共有 {what}。', authors: '{n} 位作者',
@@ -275,7 +287,8 @@ export default {
     load: '载入此快照', loadTitle: '载入快照', loadWarn: '载入后，所有尚未保存到快照的更改都会丢失。',
     loadPending: '当前有 {n} 处更改尚未保存到快照。', loadClean: '当前没有未保存的更改。', saveFirst: '载入前先为当前状态创建快照',
     loading: '正在载入快照', loaded: '已载入「{name}」', loadAction: '载入', busy: '正在创建快照，请稍候',
-    delete: '删除', deleteTitle: '删除快照', deleteBody: '删除「{name}」后，它将从时间线中移除。', deleted: '已删除快照', cantDeleteCurrent: '当前状态基于这个快照，不能删除',
+    delete: '删除',
+    last: { title: '删除最后一个快照', body: '「{name}」是最后一个快照。删除它会清除全部快照记录，包括之前删除的快照，并且无法撤销。', stays: '将释放 {size}，库中的内容不受影响。', confirm: '清除快照记录', busy: '正在创建、导出或导入快照，请在完成后重试。', done: '已清除快照记录' },
     export: '导出快照', exportOne: '导出', exportPick: '要导出的快照', exportTo: '导出到', chooseDir: '选择文件夹', exportStart: '导出 {n} 个快照', exportStarted: '正在导出 {n} 个快照',
     import: '导入快照', importPick: '选择快照文件', importChange: '换一个文件', importContains: '包含 {n} 个快照', importPresent: '已在时间线上',
     importStart: '导入 {n} 个快照', importNone: '这些快照都已在时间线上', importStarted: '正在导入快照', notArchive: '无法读取这个文件',
@@ -312,7 +325,7 @@ export default {
     types: { 'status-check': '同步状态检查', sync: '同步', 'update-check': '更新检查', export: '导出', snapshot: '创建快照', 'snapshot-export': '导出快照', 'snapshot-import': '导入快照', index: '索引', 'model-download': '下载模型', 'gpu-download': '下载 GPU 推理依赖' },
     stages: { queued: '排队中', connecting: '检查连接', listing: '获取文章列表', comparing: '比对本地记录', downloading: '下载中', hashing: '比对内容', preparing: '准备文件', archiving: '打包文件', done: '已完成', failed: '失败', canceled: '已取消', scanning: '检查更改', saving: '写入快照', packing: '打包快照', reading: '读取文件', importing: '导入快照', 'loading-model': '载入模型', 'indexing-text': '索引文本', 'indexing-images': '索引图片', clearing: '清理旧文件', verifying: '校验文件' },
     result: {
-      'status-check': '{synced} 篇已同步 · {unsynced} 篇未同步 · {expired} 篇已失效', sync: '已保存 {saved} 篇', syncFailed: '，{failed} 篇失败',
+      'status-check': '{synced} 篇已同步 · {unsynced} 篇未同步 · {expired} 篇已失效', sync: '已保存 {saved} 篇', syncFailed: '，{failed} 篇失败', syncKept: '，{kept} 篇因本地修改而保留',
       'update-check': '{updated} 篇有更新 · {unchanged} 篇无变化', missing: ' · {missing} 篇未获取', export: '{files} 个文件 · {size}',
       snapshot: '保存了 {changes} 个文件的更改', 'snapshot-export': '{count} 个快照 · {file}', 'snapshot-import': '导入了 {added} 个快照', importSkipped: '，{skipped} 个已存在',
       index: '{posts} 篇文章 · {files} 个文件', indexFailed: ' · {failed} 项失败',

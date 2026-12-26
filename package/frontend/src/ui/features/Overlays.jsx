@@ -12,6 +12,7 @@ const PANELS = {
   newPlatform: deferred(() => import('./editors/PlatformDialog.jsx')),
   editPlatform: deferred(() => import('./editors/PlatformDialog.jsx')),
   addPost: deferred(() => import('./editors/PostComposer.jsx')),
+  delete: deferred(() => import('./deletion/DeleteDialog.jsx')),
   backup: deferred(() => import('./backup/BackupSheet.jsx')),
   mcp: deferred(() => import('./mcp/McpSheet.jsx')),
   index: deferred(() => import('./indexing/IndexSheet.jsx')),

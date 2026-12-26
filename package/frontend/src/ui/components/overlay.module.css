@@ -20,6 +20,7 @@
   inset: 0;
   z-index: 100;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);      /* never wider than the window, whatever is in it */
   place-items: center;
   padding: 24px;
 }

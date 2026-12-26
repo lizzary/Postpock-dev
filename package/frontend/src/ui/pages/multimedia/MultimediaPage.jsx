@@ -17,9 +17,9 @@ import { columnsFor, filesOn, firstFiles, isNarrowed, layPage, likelyWidth, most
 import { useInMidst, useStill } from './useStill.js';
 import { arrive, arrived, keep } from './ways.js';
 import { Arrivals } from './Arrivals.jsx';
+import { ChosenFiles } from './ChosenFiles.jsx';
 import { Parts } from './Parts.jsx';
 import { Room } from './Room.jsx';
-import { SelectionBar } from './SelectionBar.jsx';
 import { Tools } from './Tools.jsx';
 import { Section } from './Section.jsx';
 import s from './MultimediaPage.module.css';
@@ -235,7 +235,7 @@ function Multimedia({ part, address, state, setState, author }) {
         </div>
       </div>
 
-      <SelectionBar picked={picked} ids={found.ids} get={get} onAll={() => setPicked(new Set(found.ids))} onDone={stopSelecting} />
+      <ChosenFiles picked={picked} ids={found.ids} get={get} onAll={() => setPicked(new Set(found.ids))} onDone={stopSelecting} />
       {intake.over && <Portal><div className={s.drop} data-refused={!can.image}><Icon name={can.image ? 'image-search' : 'alert'} size={28} />{t(can.image ? 'search.drop' : 'search.imageNeeds')}</div></Portal>}
     </div>
   );

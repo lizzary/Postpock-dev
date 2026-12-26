@@ -6,7 +6,7 @@ import s from './PostStrip.module.css';
 /**
  * Every post of an author on one line, oldest → newest, each in the colour of its status. Drag along it to pick a
  * stretch of time (Alt to unpick).
- * items: [{ key, title, publishedAt, status }] · isOn(key) · onRange(keys, on) · label(status)
+ * items: [{ key, title, publishedAt, status, modified (drawn as a dashed line) }] · isOn(key) · onRange(keys, on) · label(item): its status in words
  */
 export function PostStrip({ items, isOn, onRange, label }) {
   const fmt = useFormat();
@@ -27,11 +27,11 @@ export function PostStrip({ items, isOn, onRange, label }) {
       onPointerMove={(e) => { const to = at(e); setHover(to); if (drag) setDrag((d) => ({ ...d, b: to.i })); }}
       onPointerLeave={() => setHover(null)} onPointerCancel={() => { setDrag(null); setHover(null); }}
       onPointerUp={() => { if (drag) onRange(sorted.slice(lo, hi + 1).map((i) => i.key), !drag.off); setDrag(null); }}>
-      {sorted.map((i, k) => <span key={i.key} data-status={i.status} data-on={isOn(i.key)} data-range={k >= lo && k <= hi} />)}
+      {sorted.map((i, k) => <span key={i.key} data-status={i.status} data-modified={!!i.modified} data-on={isOn(i.key)} data-range={k >= lo && k <= hi} />)}
       {tip && (
         <Portal>
           <div className={s.tip} style={{ '--x': `${hover.x}px`, top: hover.y }} aria-hidden="true">
-            <b>{tip.title}</b><span className="num">{fmt.dateNum(tip.publishedAt)} · {label(tip.status)}</span>
+            <b>{tip.title}</b><span className="num">{fmt.dateNum(tip.publishedAt)} · {label(tip)}</span>
           </div>
         </Portal>
       )}

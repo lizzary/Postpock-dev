@@ -1,19 +1,21 @@
 import { ViewTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { libraryActions, usePost } from '../../../bridge/index.js';
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
-import { Link, navigate, paths } from '../../../app/router.jsx';
+import { Link, leave, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { deferred, useDeferred, warm } from '../../lib/deferred.js';
 import { useFormat } from '../../lib/format.js';
+import { useKept } from '../../lib/useKept.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { Portal } from '../../components/overlay.jsx';
+import { useDeletePosts } from '../../features/deletion/useDeletePosts.js';
 import { usePostLightbox } from '../../features/lightbox/usePostLightbox.js';
 import { CoverFrame, PostFields, useSaveKey } from '../../features/editors/PostFields.jsx';
-import { isChanged, useDraft } from '../../features/editors/useDraft.js';
+import { draftKey, isChanged, useDraft } from '../../features/editors/useDraft.js';
 import { NotFound } from '../../layout/PageStates.jsx';
 import { PostBody } from './PostBody.jsx';
 import s from './PostPage.module.css';
@@ -22,22 +24,23 @@ const richText = deferred(() => import('../../features/editors/richtext/index.js
 
 export function PostPage({ id }) {
   const t = useT();
-  const post = usePost(id);
+  const [deleting, setDeleting] = useState(false);
+  const post = useKept(usePost(id), deleting);
   usePageMeta(post
     ? { scope: 'author', authorId: post.authorId, platformId: post.platformId, postId: id, postDay: post.publishedAt.slice(0, 10), overArt: false, artHeight: 0,
         crumbs: [{ label: post.platform.name }, { label: post.author.name, to: paths.author(post.authorId) }] }
     : { scope: 'home', overArt: false, artHeight: 0 });
   useEffect(() => { if (post) libraryActions.recordView(id); }, [id, post]);
   if (!post) return <NotFound title={t('post.notFound')} />;
-  return <PostView key={id} post={post} />;
+  return <PostView key={id} post={post} deleting={deleting} onDeleting={setDeleting} />;
 }
 
 /** The post, to read or (with a draft open) to edit as a whole, in the same place. */
-function PostView({ post }) {
+function PostView({ post, deleting, onDeleting }) {
   const t = useT();
   const fmt = useFormat();
   const { open } = useOverlays();
-  const { draft, begin, change, drop, close, restore, isKept } = useDraft(`post:${post.id}`);
+  const { draft, begin, change, drop, close, restore, isKept } = useDraft(draftKey(post.authorId, post.id));
   const editor = useDeferred(richText, !!draft);
   const editing = !!(draft && editor);
   const [saving, setSaving] = useState(false);
@@ -108,11 +111,20 @@ function PostView({ post }) {
     return () => window.removeEventListener('hashchange', onLeave);
   }); // every render: isKept and t are those of the moment
 
+  const deletePosts = useDeletePosts();
+  /** Deleted, there is nothing here any more: back to where the post was opened from. Undone, it is opened again. */
+  const remove = async () => {
+    let done = false;
+    onDeleting(true);
+    try { done = await deletePosts([post], () => navigate(paths.post(post.id))); } finally { if (!done) onDeleting(false); }
+    if (done) leave(paths.author(post.authorId), () => true);
+  };
+
   const view = usePostLightbox(post.id);
   const cover = editing && draft.cover !== undefined ? draft.cover : post.cover;
   const c = post.counts;
   return (
-    <div ref={page} className={`${s.page} ${editing ? s.editing : ''}`} inert={saving}>
+    <div ref={page} className={`${s.page} ${editing ? s.editing : ''}`} inert={saving || deleting}>
       <header className={s.head}>
         <CoverFrame cover={cover} onChange={editing ? (next) => change({ cover: next }) : undefined} picture={cover && (
           <ViewTransition name={`post-art-${post.id}`} share="morph">
@@ -147,6 +159,7 @@ function PostView({ post }) {
                 <Button icon="edit" onClick={startEdit} loading={!!draft}>{t('post.edit')}</Button>
                 <Button icon="export" onClick={() => open('export', { scope: 'author', authorId: post.authorId, postId: post.id, postDay: post.publishedAt.slice(0, 10) })}>{t('bar.export')}</Button>
                 {post.index && <Button variant="ghost" icon="index" className={s.index} data-state={post.index} onClick={() => open('index', { authorId: post.authorId, postId: post.id })}>{t(`indexing.states.${post.index}`)}</Button>}
+                <Button variant="ghost" icon="trash" className={s.delete} loading={deleting} onClick={remove}>{t('common.delete')}</Button>
               </div>
             </>
           )}

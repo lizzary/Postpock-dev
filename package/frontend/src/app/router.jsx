@@ -42,11 +42,23 @@ export function navigate(path, { to = null } = {}) {
   location.hash = path;
 }
 
+/**
+ * Leave a page whose subject is gone. Back to where it was opened from, which is found as it was left, if that `fits`;
+ * otherwise to `path`, in place of this page, so that no way leads back to it.
+ */
+export function leave(path, fits = (from) => from === path) {
+  const from = history.state?.from;
+  if (from && fits(from)) { history.back(); return; }
+  pushing = true;
+  target = null;
+  location.replace(`#${path}`);
+}
+
 export function useRoute() {
   const [route, setRoute] = useState(() => { const r = currentRoute(); return { ...r, key: keyOf(r), scroll: 0 }; });
   useEffect(() => {
     const onChange = () => {
-      if (!pushing) scrolls.set(current, window.scrollY);
+      if (!pushing) scrolls.set(current, window.scrollY); else history.replaceState({ from: current.slice(1) }, '');
       const r = currentRoute(), key = keyOf(r), stays = key === keyOf(parse(current));
       // the statistics stay where they are for every part; each part of the multimedia page is another wall, and is found again where it was left
       const scroll = stays && !target && (pushing || r.name !== 'multimedia') ? null : pushing ? 0 : scrolls.get(location.hash || '#/') ?? 0, to = pushing && target !== 'top' ? target ?? r.to : null;

@@ -122,11 +122,19 @@ export const mcp = {
 export const backup = {
   overview: () => call('read', snapshotBackend.getBackup),
   changes: (id) => call('read', () => snapshotBackend.getChanges(id)),
-  /** authorIds: whose changes the snapshot saves (required). */
+  /** authorIds: whose changes the snapshot saves. Can only be empty when all that has changed belongs to the whole library (`shared`). */
   create: (name, authorIds) => call('write', () => snapshotBackend.createSnapshot(name, authorIds)),
   load: (id, opts) => call('heavy', () => snapshotBackend.loadSnapshot(id, opts)),
-  remove: (id) => call('write', () => snapshotBackend.hideSnapshot(id)),
-  restore: (id) => call('write', () => snapshotBackend.unhideSnapshot(id)),
+  /**
+   * Any snapshot can be deleted. It only leaves the timeline and stays in the history, so that `restore` brings it back. When it
+   * is the `head`, the one before it on the timeline takes that place, and what only it had saved is pending again.
+   * With the last one the history itself is deleted, for good and with everything that was deleted from the timeline before.
+   * That is only done with `last`: true. → { ok, erased (was that it) } | { ok: false, error: 'last' (it is the last one, and nobody said so) |
+   *   'busy' (snapshots are being created, exported or imported; only matters for the last one) | 'gone' }
+   */
+  remove: (id, opts) => call('write', () => snapshotBackend.deleteSnapshot(id, opts)),
+  /** → { ok }. Not ok once the history is gone */
+  restore: (id) => call('write', () => snapshotBackend.restoreSnapshot(id)),
   exportTo: (input) => call('write', () => snapshotBackend.exportSnapshots(input)),
   inspect: (path) => call('read', () => snapshotBackend.inspectArchive(path)),
   importFrom: (path) => call('write', () => snapshotBackend.importArchive(path)),
@@ -162,7 +170,40 @@ export const library = {
   /** patch: any of the above plus archivedAt; blocks replace the whole body. → the post as it is now */
   updatePost: (id, patch) => call('write', () => { const p = backend.updatePost(id, patch); return p && { ...p, index: indexBackend.getPostIndex(id) }; }),
   setPlatformOrder: (ids) => call('write', () => backend.setPlatformOrder(ids)),
+
+  /** The ids of all posts of an author, for choosing every one of them. */
+  postIds: (authorId) => call('read', () => backend.getPostIds(authorId)),
+  /**
+   * → { deleted (how many), undo }. Posts go at once, with their files, notes and index entries. For ten minutes `undo` brings them
+   * back as they were. One that came from a platform is 'unsynced' in the checklists again, and can be synced anew.
+   */
+  deletePosts: (ids) => call('write', () => backend.deletePosts(ids)),
+  /** → { ok }. Not ok: it is too late, or their author is gone by now */
+  restorePosts: (undo) => call('write', () => backend.restorePosts(undo)),
+  /**
+   * What is deleted together with an author ({ authorId }) or a platform ({ platformId }), to be shown before it is:
+   *   { authors, posts, files, bytes, looks: [{ id, cover, avatar }] (a few of the posts, or of the authors on a platform; those have an avatar),
+   *     account: the one that is signed in to the platform, or null,
+   *     snapshot: { id, name, createdAt } that it can be brought back from, or null, unsaved: how many changes of these authors are not in it }
+   */
+  wouldDelete: (part) => call('read', () => {
+    const space = statsBackend.getSpace(part);
+    if (!space) return null;
+    const { authors, posts, files, bytes } = space.sum;
+    return { authors, posts, files, bytes, looks: space.parts.slice(0, 5).map(({ id, cover, avatar = null }) => ({ id, cover, avatar })), account: part.platformId ? backend.getAccount(part.platformId) : null, ...snapshotBackend.savedOf(authorIdsOf(part)) };
+  }),
+  /**
+   * An author goes with all posts, files, notes, index entries and page settings, and a platform with all its authors. This
+   * can't be undone. Tasks that have nothing else to do are canceled. A platform with a connector can be used again afterwards: only
+   * its sign-in and the changes to its looks are deleted with it.
+   * snapshot: the name of a snapshot to create first, with everything that is deleted. → { ok } | { ok: false, error: 'busy' }
+   *   (another snapshot is being created; nothing was deleted)
+   */
+  deleteAuthor: (id, opts) => deleteWith({ authorId: id }, opts, () => backend.deleteAuthor(id)),
+  deletePlatform: (id, opts) => deleteWith({ platformId: id }, opts, () => backend.deletePlatform(id)),
 };
+const authorIdsOf = ({ authorId, platformId }) => (authorId ? [authorId] : backend.authorsOn(platformId));
+const deleteWith = (part, { snapshot } = {}, run) => call(snapshot ? 'heavy' : 'write', () => (snapshot && !snapshotBackend.saveNow(snapshot, authorIdsOf(part)) ? { ok: false, error: 'busy' } : run()));
 
 /** Per-author page settings (sort, columns). Saved optimistically: callers never wait for the write. */
 export const views = {
@@ -371,11 +412,26 @@ export const tasks = {
 };
 
 // ------------------------------------------------------------------ sync
+/**
+ * There can be three versions of a post (see domain/versions.js): the remote original, which the platform has now; the local
+ * original, which it had when the post was last synced; and the post in the library, which somebody may have changed since.
+ *
+ * checklists → [{ author, checkedAt, items: [{ key, authorId, remoteId, title (on the platform), publishedAt, plan, postId, status, modified }] }]
+ *   status: 'unsynced' | 'synced' (both originals are the same) | 'updated' (they are not: there is an update) | 'expired'.
+ *     An update check compares the two originals, and nothing else.
+ *   modified: divides 'synced' and 'updated' further. null, or what somebody has changed since the post was synced:
+ *     { at, parts: any of 'title' | 'subtitle' | 'published' | 'cover' | 'body', title, cover (as they are in the library) }
+ */
 export const sync = {
   scope: () => call('read', backend.getSyncScope),
   checklists: (authorIds) => call('read', () => backend.getChecklists(authorIds)),
   checkStatus: (authorIds) => call('write', () => backend.checkStatus(authorIds)),
-  /** type: 'sync' | 'update-check'; items: [{ authorId, remoteId }] */
+  /**
+   * type: 'sync' | 'update-check'; items: [{ authorId, remoteId, overwrite }] → { taskId, accepted, skipped }
+   * Syncing puts the remote original in the place of the post. What was changed in a modified post is lost with that, so it is
+   * only synced with `overwrite`: true, and skipped without. One that is modified while the task is already under way is kept
+   * too (`kept` in the result of the task). Notes on files stay as long as the file is still in the post.
+   */
   submit: (type, items) => call('write', () => backend.submitSync(type, items)),
 };
 

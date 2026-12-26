@@ -1,7 +1,7 @@
 // Who may open the library, and from where: password login, server mode, MCP keys and the first-run setup.
 // The Go service keeps these in config.toml (the password and keys only as hashes) and checks the session cookie;
 // the mock keeps them in the browser. Changes are announced on the 'access' and 'mcp' topics.
-import { emit, getConfig, patchConfig, currentLibrary } from './backend.js';
+import { emit, getConfig, onDeparture, patchConfig, currentLibrary } from './backend.js';
 import { hasSession, setSession } from './persist.js';
 import { daysAgo, isoOf } from './seed.js';
 import { hashString } from '../domain/random.js';
@@ -123,6 +123,12 @@ const clean = (input) => ({
     ...Object.entries(PERMISSIONS).flatMap(([cat, list]) => list.filter((p) => input.permissions?.[cat]?.[p]).map((p) => `${cat}.${p}`)),
     ...(input.permissions?.export ? ['export'] : []),
   ]),
+});
+
+/** Nobody can be let in to an author who is deleted. */
+onDeparture((L, { authors }) => {
+  const gone = new Set(authors.map((a) => a.id)), lets = (k) => k.scope.authorIds.some((id) => gone.has(id));
+  if (mcpKeys().some(lets)) saveKeys(mcpKeys().map((k) => (lets(k) ? { ...k, scope: { ...k.scope, authorIds: k.scope.authorIds.filter((id) => !gone.has(id)) } } : k)));
 });
 
 export const listKeys = () => mcpKeys().map(keyView);

@@ -2,7 +2,7 @@
 import { seeded } from '../domain/random.js';
 import { mediaKindOf } from '../domain/media.js';
 import { artwork, avatar, toneOf } from './art.js';
-import { TITLES, SUBTITLES, PARAGRAPHS, LINK_TEXT, CAPTIONS, SAMPLE_NOTES } from './content.js';
+import { ADDITIONS, CAPTIONS, LINK_TEXT, PARAGRAPHS, SAMPLE_NOTES, SAMPLE_VERSIONS, SUBTITLES, TITLES, TRANSLATION } from './content.js';
 
 const L = (zh, en) => ({ 'zh-CN': zh, en });
 
@@ -136,8 +136,11 @@ const ATTACHMENTS = [
 ];
 
 /**
- * Build one author's library.
- * Returns { author, posts (local, full), remote (metadata of every post on the platform), checklist }.
+ * One author, and what there is of them on the platform.
+ * → { author, remote: the metadata of every post there, saved: those of them that are in the library, checklist: the last
+ *     status check, if there was one }
+ * metadata: { remoteId, title, publishedAt, plan, …; revision: the version the platform has now, seen: the one it had when
+ *   somebody last looked, gone: it can't be opened there any more, postId: the post in the library }
  */
 function buildAuthor(spec, index) {
   const r = seeded(`author|${spec.key}`);
@@ -180,16 +183,18 @@ function buildAuthor(spec, index) {
   left = spec.expired;
   while (left > 0) { const k = r.int(Math.floor(total / 3), total - 1); if (status[k] === 'synced') { status[k] = 'expired'; left--; } }
 
-  const remote = metas.map((m, k) => ({ ...m, status: status[k] }));
+  const remote = metas.map((m, k) => ({ ...m, revision: 1, seen: 1, gone: status[k] === 'expired' }));
   const checkedAt = spec.checked == null ? null : daysAgo(spec.checked, 21, 40);
-  const checklist = checkedAt ? {
-    authorId: id, checkedAt,
-    items: remote.filter((m) => m.publishedAt <= checkedAt).map((m) => ({ remoteId: m.remoteId, title: m.title, publishedAt: m.publishedAt, status: m.status, plan: m.plan })),
-  } : null;
-  return { author, spec, remote, checklist };
+  return {
+    author, remote, saved: remote.filter((_, k) => status[k] === 'synced'),
+    checklist: checkedAt && { checkedAt, items: remote.filter((m) => m.publishedAt <= checkedAt) },
+  };
 }
 
-/** Full content of a post (deterministic from its metadata). Files are returned alongside the post. */
+/** What a version of a post has at its end that an earlier one did not have yet. The first version is 1. */
+export const additionsTo = (lang, from, to) => Array.from({ length: Math.max(0, to - from) }, (_, k) => ({ type: 'paragraph', children: [{ text: ADDITIONS[lang][(from + k - 1) % ADDITIONS[lang].length] }] }));
+
+/** A post as the platform has it now, with everything in it (deterministic from its metadata). Files are returned alongside the post. */
 export function buildPost(spec, author, meta, postId, nextFileId) {
   const r = seeded(`${spec.key}|post|${meta.remoteId}`);
   const lang = spec.lang;
@@ -254,10 +259,11 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
     }
   }
   if (r.chance(0.35)) blocks.push({ type: 'paragraph', children: [{ text: p(6) }] });
+  blocks.push(...additionsTo(lang, 1, meta.revision));
 
   return {
     post: {
-      id: postId, authorId: author.id, platformId: author.platformId, remoteId: meta.remoteId,
+      id: postId, authorId: author.id, platformId: author.platformId, remoteId: meta.remoteId, revision: meta.revision,
       title: meta.title,
       subtitle: r.chance(0.62) ? SUBTITLES[lang][(meta.i + 2) % SUBTITLES[lang].length] : '',
       publishedAt: meta.publishedAt,
@@ -317,7 +323,23 @@ function addSampleNotes(posts, files, language) {
   });
 }
 
-/** The whole seeded library. language: that of the notes in it */
+/** See SAMPLE_VERSIONS. A post that was modified keeps the version it was synced as in `original`, as it does in mock/backend.js. */
+function addSampleVersions({ posts, files, remote }, language) {
+  const wanted = language === 'zh-CN' ? 'zh' : 'en';
+  for (const { author, post: k, modified, updated } of SAMPLE_VERSIONS) {
+    const post = posts.filter((p) => p.authorId === `a_${author}`)[k], meta = remote[`a_${author}`].find((m) => m.postId === post?.id);
+    if (!meta) continue;
+    if (updated) { meta.revision++; meta.seen = meta.revision; }
+    if (!modified) continue;
+    const { title, subtitle, publishedAt, coverFileId, blocks } = post, said = PARAGRAPHS[wanted][meta.i % PARAGRAPHS[wanted].length];
+    post.original = { title, subtitle, publishedAt, coverFileId, blocks, files: files.filter((f) => f.postId === post.id) };
+    post.modifiedAt = daysAgo(modified.days, 21, 8);
+    if (modified.title) post.title = wanted === 'zh' ? `${title}（${meta.titleRef.zh}）` : `${title} (${meta.titleRef.en})`;
+    if (modified.text) post.blocks = blocks.toSpliced(1, 0, { type: 'quote', blocks: [{ type: 'paragraph', children: [{ text: `${TRANSLATION[language]}${said}` }] }] });
+  }
+}
+
+/** The whole seeded library. language: that of the notes in it, and of what was added to some posts */
 export function seedLibrary(language) {
   let postSeq = 1000, fileSeq = 1;
   const nextPostId = () => `p_${++postSeq}`;
@@ -330,8 +352,7 @@ export function seedLibrary(language) {
     remote[built.author.id] = built.remote;
     if (built.checklist) checklists[built.author.id] = built.checklist;
     const mine = [];
-    for (const meta of built.remote) {
-      if (meta.status !== 'synced') continue;
+    for (const meta of built.saved) {
       const id = nextPostId();
       meta.postId = id;
       const { post, files: fs } = buildPost(spec, built.author, meta, id, nextFileId);
@@ -341,6 +362,7 @@ export function seedLibrary(language) {
     posts.push(...mine);
   });
   addSampleNotes(posts, files, language);
+  addSampleVersions({ posts, files, remote }, language);
   return {
     platforms: [...CUSTOM_PLATFORMS],
     authors, posts, files, remote, checklists, specs,

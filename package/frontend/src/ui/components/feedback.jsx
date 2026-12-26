@@ -72,34 +72,67 @@ export function StatusDot({ status, className }) {
 let toasts = [];
 let seq = 0;
 const subs = new Set();
-const publish = () => { for (const fn of subs) fn(); };
+const set = (next) => { toasts = next; for (const fn of subs) fn(); };
+const clocks = new Map();        // toast → { timer, until, left (ms, while it is stopped) }
+const run = (id, ms) => clocks.set(id, { timer: setTimeout(() => dismiss(id), ms), until: Date.now() + ms, left: null });
+/** A toast stays while it is pointed at, or its button is focused. */
+const stop = (id) => { const c = clocks.get(id); if (c && c.left == null) { clearTimeout(c.timer); c.left = Math.max(1600, c.until - Date.now()); } };
+const goOn = (id) => { const c = clocks.get(id); if (c?.left != null) run(id, c.left); };
+/** Those of the same pile that lie under a toast, the uppermost first. */
+const under = (t) => (t.undo ? toasts.filter((x) => x.undo && x.state === 'in' && x.id < t.id).reverse() : []);
+
+/** action: { label, onClick }: what can be done about it */
 export function toast(message, { tone = 'info', icon, action, duration = 3800 } = {}) {
   const id = ++seq;
-  toasts = [...toasts, { id, message, tone, icon, action, state: 'in' }];
-  publish();
-  setTimeout(() => dismiss(id), duration);
+  set([...toasts, { id, message, tone, icon, action, state: 'in' }]);
+  run(id, duration);
   return id;
 }
-function dismiss(id) {
-  toasts = toasts.map((t) => (t.id === id ? { ...t, state: 'out' } : t));
-  publish();
-  setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); publish(); }, 260);
+/**
+ * Something was done without asking first, and for a while it can be undone; a line shows how much of that is left. These lie
+ * on a pile: only the last one is seen, and once it was undone, the one before.
+ */
+export function undoToast(message, { icon, label, onUndo, lasts = 10_000 }) {
+  const id = ++seq;
+  for (const x of toasts) if (x.undo) clearTimeout(clocks.get(x.id)?.timer);
+  set([...toasts, { id, message, tone: 'info', icon, action: { label, onClick: onUndo }, undo: lasts, state: 'in' }]);
+  run(id, lasts);
+}
+/** acted: its button was pressed, so what is under it has its turn; otherwise that goes as well */
+function dismiss(id, acted) {
+  const it = toasts.find((t) => t.id === id);
+  if (it?.state !== 'in') return;
+  const [next, ...rest] = under(it), gone = new Set([id, ...(acted ? [] : [next, ...rest].filter(Boolean).map((t) => t.id))]);
+  for (const x of gone) { clearTimeout(clocks.get(x)?.timer); clocks.delete(x); }
+  if (acted && next) run(next.id, next.undo);
+  set(toasts.map((t) => (gone.has(t.id) ? { ...t, state: 'out' } : t)));
+  setTimeout(() => set(toasts.filter((t) => !gone.has(t.id))), 260);
 }
 const TONE_ICON = { info: 'info', ok: 'check-circle', warn: 'alert', error: 'x-circle' };
 
 export function Toaster() {
   const list = useSyncExternalStore((fn) => { subs.add(fn); return () => subs.delete(fn); }, () => toasts);
+  const top = list.findLast((t) => t.undo && t.state === 'in');
+  const single = list.filter((t) => !t.undo), pile = list.filter((t) => t.undo && (t === top || (t.state === 'out' && t.id > (top?.id ?? 0))));
   return (
     <Portal>
       <div className={s.toasts} aria-live="polite">
-        {list.map((t) => (
-          <div key={t.id} className={`${s.toast} ${s[`toast_${t.tone}`]}`} data-state={t.state}>
-            <Icon name={t.icon ?? TONE_ICON[t.tone]} size={18} className={s.toastIcon} />
-            <span className={s.toastMsg}>{t.message}</span>
-            {t.action && <button type="button" className={s.toastAction} onClick={() => { t.action.onClick(); dismiss(t.id); }}>{t.action.label}</button>}
-          </div>
-        ))}
+        {pile.length > 0 && <div className={s.pile}>{pile.slice(-2).map((t) => <Toast key={t.id} t={t} more={Math.min(2, under(t).length)} />)}</div>}
+        {single.map((t) => <Toast key={t.id} t={t} />)}
       </div>
     </Portal>
+  );
+}
+/** Pressing it anywhere else than on its button puts it away. */
+function Toast({ t, more }) {
+  const { id, action } = t;
+  return (
+    <div className={`${s.toast} ${s[`toast_${t.tone}`]}`} data-state={t.state} data-more={more} inert={t.state === 'out'} onClick={() => dismiss(id)}
+      onPointerEnter={() => stop(id)} onPointerLeave={() => goOn(id)} onFocus={() => stop(id)} onBlur={() => goOn(id)}>
+      <Icon name={t.icon ?? TONE_ICON[t.tone]} size={18} className={s.toastIcon} />
+      <span className={s.toastMsg}>{t.message}</span>
+      {action && <button type="button" className={s.toastAction} onClick={(e) => { e.stopPropagation(); action.onClick(); dismiss(id, true); }}>{action.label}</button>}
+      {t.undo && <i className={s.toastTime} style={{ animationDuration: `${t.undo}ms` }} />}
+    </div>
   );
 }

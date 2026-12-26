@@ -57,6 +57,8 @@ export const preloadPage = ({ name, id, ...scope }) => Promise.all([
 ]);
 export const usePlatforms = () => useQuery(...PLATFORMS);
 export const useAuthorList = () => useQuery(...AUTHORS);
+/** What goes when an author ({ authorId }) or a platform ({ platformId }) is deleted, see api.library.wouldDelete. */
+export const useWouldDelete = (part) => useQuery(part && `would-delete:${JSON.stringify(part)}`, () => api.library.wouldDelete(part), ['library', 'snapshots', 'connections']);
 /** One post by its id, for showing where a link leads. `data` is null when there is no such post. */
 export const useFoundPost = (id) => useQuery(id ? `found-post:${id}` : null, () => api.library.post(id), ['library']);
 
@@ -78,6 +80,11 @@ export const libraryActions = {
     return post;
   },
   setPlatformOrder: api.library.setPlatformOrder,
+  postIds: api.library.postIds,
+  deletePosts: api.library.deletePosts,
+  restorePosts: api.library.restorePosts,
+  deleteAuthor: api.library.deleteAuthor,
+  deletePlatform: api.library.deletePlatform,
   saveHomeView: api.homeView.save,
   importImage: api.importImage,
   releaseImage: api.releaseImage,

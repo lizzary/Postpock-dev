@@ -47,11 +47,13 @@
   align-items: center;
   gap: 10px;
   transform: translateX(-50%);
+  transition: bottom var(--dur-3) var(--ease-out);
   pointer-events: none;
 }
-/* over what the lightbox has at its lower edge */
-:global(:root[data-dark]) .toasts { bottom: 86px; }
+/* over what the lightbox has at its lower edge, or a bar for things that are chosen */
+:global(:root[data-dark]) .toasts, :global(:root[data-choosing]) .toasts { bottom: 86px; }
 .toast {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -66,6 +68,12 @@
   pointer-events: auto;
   animation: toast-in 420ms var(--ease-out) both;
 }
+/* the last of several that can be undone; the edges of the others look out under it */
+.pile { display: grid; justify-items: center; }
+.pile > .toast { grid-area: 1 / 1; }
+.pile > .toast::before, .pile > .toast::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -4px; height: 12px; border-radius: 0 0 var(--r-3) var(--r-3); background: color-mix(in srgb, var(--ink) 74%, var(--bg)); clip-path: inset(8px 0 0); opacity: 0; transition: opacity var(--dur-2); }
+.pile > .toast::after { left: 16px; right: 16px; bottom: -8px; background: color-mix(in srgb, var(--ink) 52%, var(--bg)); }
+.pile > .toast[data-state='in']:is([data-more='1'], [data-more='2'])::before, .pile > .toast[data-state='in'][data-more='2']::after { opacity: 1; }
 .toast[data-state='out'] { animation: toast-out 240ms var(--ease-in-out) both; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(0.96); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
@@ -83,3 +91,8 @@
   background: color-mix(in srgb, var(--bg) 14%, transparent);
 }
 .toastAction:hover { background: color-mix(in srgb, var(--bg) 22%, transparent); }
+/* the time that is left, running out along the lower edge */
+.toastTime { position: absolute; left: 14px; right: 14px; bottom: 4px; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--star) 80%, var(--bg)); transform-origin: 0 50%; animation: time-out linear forwards; }
+.toast:hover .toastTime, .toast:focus-within .toastTime { animation-play-state: paused; }
+@keyframes time-out { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .toastTime { display: none; } }

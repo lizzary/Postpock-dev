@@ -1,25 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { indexActions } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { download } from '../../lib/files.js';
 import { useFormat } from '../../lib/format.js';
-import { Button, IconButton } from '../../components/controls.jsx';
+import { Button } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
-import { Portal, usePresence } from '../../components/overlay.jsx';
-import s from './SelectionBar.module.css';
+import { SelectionBar } from '../../components/SelectionBar.jsx';
 
 /** What can be done with the files that are chosen. picked: a Set of ids · ids: everything that is found */
-export function SelectionBar({ picked, ids, get, onAll, onDone }) {
+export function ChosenFiles({ picked, ids, get, onAll, onDone }) {
   const t = useT();
   const fmt = useFormat();
   const { open } = useOverlays();
-  const { mounted, state } = usePresence(picked.size > 0, 260);
   const [busy, setBusy] = useState(null);
-  const count = useRef(0);                         // still said while the bar goes
-  if (picked.size) count.current = picked.size;
   useEffect(() => { if (!picked.size) setBusy(null); }, [picked]);
-  if (!mounted) return null;
   const known = [...picked].map(get), bytes = known.every(Boolean) ? known.reduce((sum, f) => sum + f.size, 0) : null;
 
   const index = async () => {
@@ -40,15 +35,10 @@ export function SelectionBar({ picked, ids, get, onAll, onDone }) {
     if (ok) onDone();
   };
   return (
-    <Portal>
-      <div className={s.bar} data-state={state} role="region" aria-label={t('multimedia.select')}>
-        <span className={`${s.count} num`} role="status">{t('multimedia.selected', { n: fmt.number(count.current) })}{bytes > 0 && <span>{fmt.bytes(bytes)}</span>}</span>
-        {picked.size < ids.length && <Button variant="quiet" size="sm" onClick={onAll}>{t('multimedia.selectAll', { n: fmt.number(ids.length) })}</Button>}
-        <span className={s.sep} />
-        <Button variant="ghost" size="sm" icon="index" className={s.act} loading={busy === 'index'} disabled={!!busy} onClick={index}>{t('multimedia.indexFiles')}</Button>
-        <Button variant="ghost" size="sm" icon="download" className={s.act} loading={busy === 'download'} disabled={!!busy} onClick={save}>{t('common.download')}</Button>
-        <IconButton icon="close" size="sm" label={t('common.selectNone')} placement="top" onClick={onDone} />
-      </div>
-    </Portal>
+    <SelectionBar count={picked.size} says={(n) => t('multimedia.selected', { n: fmt.number(n) })} detail={bytes > 0 && fmt.bytes(bytes)} label={t('multimedia.select')} onDone={onDone}
+      all={picked.size < ids.length && { label: t('multimedia.selectAll', { n: fmt.number(ids.length) }), onClick: onAll }}>
+      <Button variant="ghost" size="sm" icon="index" loading={busy === 'index'} disabled={!!busy} onClick={index}>{t('multimedia.indexFiles')}</Button>
+      <Button variant="ghost" size="sm" icon="download" loading={busy === 'download'} disabled={!!busy} onClick={save}>{t('common.download')}</Button>
+    </SelectionBar>
   );
 }

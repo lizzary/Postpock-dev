@@ -83,7 +83,7 @@ function AuthorHead({ author, shown, picked, open, onToggle, setPosts }) {
         {none > 0 && <span className={s.badge}>{t('indexing.nNone', { n: none })}</span>}
         {failed > 0 && <span className={s.badge} data-tone="danger">{t('indexing.nFailed', { n: failed })}</span>}
       </span>
-      <PostStrip items={items} isOn={(id) => picked.has(id)} onRange={setPosts} label={(st) => t(`indexing.states.${st}`)} />
+      <PostStrip items={items} isOn={(id) => picked.has(id)} onRange={setPosts} label={(p) => t(`indexing.states.${p.status}`)} />
     </header>
   );
 }

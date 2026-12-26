@@ -38,8 +38,6 @@
 .headNote { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 8px 10px; border-radius: var(--r-2); background: var(--star-soft); color: var(--star-ink); font-size: 12.5px; }
 .aboutActions { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 20px; }
 .deleteBtn:hover:not(:disabled) { color: var(--danger); background: var(--danger-soft); }
-.disabledWrap { display: inline-flex; border-radius: var(--r-2); }
-.disabledWrap button:disabled { pointer-events: none; }
 
 .changes { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .changesWait { display: grid; place-items: center; color: var(--ink-3); }
@@ -117,7 +115,6 @@ a.post:hover .cover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--l
 .saveFirst { font-size: 14px; }
 .loadingBox { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--r-3); background: var(--field); font-size: 13.5px; color: var(--ink-2); }
 .loadingBox span { display: inline-flex; align-items: center; gap: 8px; }
-.deleteBody { display: flex; align-items: center; gap: 16px; font-size: 14px; line-height: 1.65; color: var(--ink-2); }
 
 .miniActions { display: inline-flex; gap: 2px; }
 .miniActions button { padding: 2px 7px; border-radius: var(--r-1); font-size: 12px; color: var(--ink-3); }
@@ -152,4 +149,17 @@ a.post:hover .cover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--l
 
 @media (max-width: 1100px) {
   .detail { grid-template-columns: 270px minmax(0, 1fr); }
+}
+/* the snapshot and what changed in it follow each other, and scroll as one */
+@media (max-width: 760px) {
+  .head { padding: 10px 8px 10px 16px; }
+  .head > button { padding-inline: 8px; }
+  .head > button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .detail { display: block; overflow: auto; }
+  .about { overflow: visible; padding: 18px 20px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .changesHead { flex-wrap: wrap; }
+  .groups, .files { overflow: visible; }
+  .foot { flex-wrap: wrap; gap: 8px 16px; padding: 10px 16px; }
+  .dbPath { display: none; }
+  .foot > button { flex: 1 0 auto; }
 }

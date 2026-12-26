@@ -82,6 +82,13 @@ export const PARAGRAPHS = {
   ],
 };
 
+/** What an author adds to a post on the platform later on: a sentence for every new version of it. */
+export const ADDITIONS = {
+  ja: ['追記：コメントでいただいた質問にお答えしました。', '追記：使用したブラシの名前を書き足しました。', '追記：来月の更新予定を書き足しました。'],
+  zh: ['更新：回答了评论里的几个问题。', '更新：补充了用到的笔刷名称。', '更新：补充了下个月的更新安排。'],
+  en: ['Edit: answered a few questions from the comments.', 'Edit: added the names of the brushes I used.', 'Edit: added the schedule for next month.'],
+};
+
 export const LINK_TEXT = {
   ja: { prev: '前回の線画はこちら', ext: '作品ポートフォリオ' },
   zh: { prev: '上一篇的线稿在这里', ext: '作品集网站' },
@@ -149,6 +156,23 @@ export const SAMPLE_NOTES = [
     { at: 20.4, title: ['可以从这里循环', 'Loops well from here'], zh: '', en: '' },
   ] },
 ];
+
+/**
+ * What the sample library knows about some of its synced posts: the n-th newest of an author. modified: somebody has changed
+ * it here, so many days ago, by adding a translation to its title or its text (in the language the app is set to) · updated:
+ * the last update check found another version of it on the platform
+ */
+export const SAMPLE_VERSIONS = [
+  { author: 'kotori', post: 5, modified: { days: 1, title: true } },
+  { author: 'kotori', post: 6, modified: { days: 2, title: true, text: true }, updated: true },
+  { author: 'kotori', post: 14, updated: true },
+  { author: 'kotori', post: 31, updated: true },
+  { author: 'noa', post: 3, modified: { days: 9, text: true } },
+  { author: 'hiyori', post: 2, modified: { days: 12, title: true } },
+  { author: 'hiyori', post: 11, updated: true },
+];
+/** Before a translation that was added to a text. */
+export const TRANSLATION = { 'zh-CN': '译文：', en: 'Translation: ' };
 
 /** Words close in meaning to each title, in any language: what a text index model would have learned. */
 export const KIN = {

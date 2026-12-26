@@ -4,11 +4,11 @@ import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
-import { Sheet, Tooltip } from '../../components/overlay.jsx';
-import { Spinner, toast } from '../../components/feedback.jsx';
+import { Sheet } from '../../components/overlay.jsx';
+import { Spinner, toast, undoToast } from '../../components/feedback.jsx';
 import { Timeline, snapshotTitle } from './Timeline.jsx';
 import { Changes } from './Changes.jsx';
-import { CreateDialog, DeleteDialog, ExportDialog, ImportFlow, LoadDialog } from './BackupDialogs.jsx';
+import { CreateDialog, ExportDialog, ImportFlow, LastDialog, LoadDialog } from './BackupDialogs.jsx';
 import s from './BackupSheet.module.css';
 
 /** Data security: the snapshot timeline, what changed, and taking, loading, exporting and importing snapshots. */
@@ -18,12 +18,14 @@ export default function BackupSheet({ open, onClose, nonce }) {
   const { data } = useBackup();
   const tasks = useTasks();
   const [selected, setSelected] = useState('now');
-  const [dialog, setDialog] = useState(null);         // { kind: 'load' | 'delete' | 'export' | 'import', snap? }
+  const [dialog, setDialog] = useState(null);         // { kind: 'load' | 'last' | 'export' | 'import', snap? }
   const [naming, setNaming] = useState(false);
   const [leaving, setLeaving] = useState(null);
   const [fresh, setFresh] = useState(() => new Set());
   const known = useRef(null);
   const watching = useRef(null);
+  const timeline = useRef(null);
+  const returning = useRef(null);                     // a deleted snapshot that is on its way back
 
   useEffect(() => { if (open) { setSelected('now'); setDialog(null); known.current = null; } }, [open, nonce]);
 
@@ -36,6 +38,7 @@ export default function BackupSheet({ open, onClose, nonce }) {
     if (!before) return undefined;
     const added = ids.filter((id) => !before.has(id));
     if (!added.length) return undefined;
+    if (added.includes(returning.current)) { setSelected(returning.current); returning.current = null; }
     setFresh(new Set(added));
     const id = setTimeout(() => setFresh(new Set()), 1600);
     return () => clearTimeout(id);
@@ -64,15 +67,44 @@ export default function BackupSheet({ open, onClose, nonce }) {
     const res = await backupActions.create(name, authorIds);
     if (!res.ok && res.error === 'nothing') toast(t('backup.nothingForAuthors'), { tone: 'warn' });
   };
-  const remove = async (target) => {
-    setDialog(null);
+  /** Take a snapshot off the timeline: its card folds up, and the one that takes its place is chosen, so that several can be deleted in a row. */
+  const takeAway = async (target) => {
+    const i = snaps.indexOf(target), next = (snaps[i + 1] ?? snaps[i - 1]).id;
     setLeaving(target.id);
-    await new Promise((r) => setTimeout(r, 460));
-    const res = await backupActions.remove(target.id);
+    setSelected(next);
+    timeline.current.hold();
+    timeline.current.focus(next);
+    const [res] = await Promise.all([backupActions.remove(target.id), new Promise((r) => { setTimeout(r, 420); })]);
     setLeaving(null);
-    if (!res.ok) return;
+    if (!res.ok) setSelected(target.id);
+    return res;
+  };
+  /** Deleting can be undone, so nobody is asked about it, except for the last one: that takes the whole history with it. */
+  const remove = async (target) => {
+    if (leaving) return;
+    if (snaps.length === 1) { setDialog({ kind: 'last', snap: target }); return; }
+    const { ok, error } = await takeAway(target);
+    // on another device the others have been deleted in the meantime
+    if (error === 'last') setDialog({ kind: 'last', snap: target });
+    if (ok) offerBack(target);
+  };
+  const offerBack = (target) => {
+    const takeBack = async () => {
+      returning.current = target.id;
+      timeline.current?.hold();
+      if (!(await backupActions.restore(target.id)).ok) toast(t('common.undoLate'), { tone: 'warn' });
+    };
+    undoToast(t('deletion.done', { name: snapshotTitle(t, fmt, target) }), { icon: 'trash', label: t('common.undo'), onUndo: takeBack });
+  };
+  /** → are other snapshots in the way right now? */
+  const removeLast = async (target) => {
+    const { ok, erased, error } = await backupActions.remove(target.id, { last: true });
+    if (error === 'busy') return true;
+    setDialog(null);
     setSelected('now');
-    toast(t('backup.deleted'), { tone: 'ok', icon: 'trash', action: { label: t('common.undo'), onClick: () => backupActions.restore(target.id) } });
+    // it is no longer the last one when another device has created one in the meantime
+    if (erased) toast(t('backup.last.done'), { icon: 'trash' }); else if (ok) offerBack(target);
+    return false;
   };
 
   const index = snap ? snaps.indexOf(snap) : -1;
@@ -90,7 +122,7 @@ export default function BackupSheet({ open, onClose, nonce }) {
 
         <div className={s.wall}>
           {data ? (
-            <Timeline snapshots={snaps} head={data.head} pending={pending} selected={selected} onSelect={setSelected}
+            <Timeline ref={timeline} snapshots={snaps} head={data.head} pending={pending} selected={selected} onSelect={setSelected} onDelete={remove}
               developing={developing} fresh={fresh} leaving={leaving} />
           ) : <div className={s.wallWait}><Spinner size={20} /></div>}
           {data && !snaps.length && !developing && (
@@ -123,13 +155,7 @@ export default function BackupSheet({ open, onClose, nonce }) {
                 <div className={s.aboutActions}>
                   <Button icon="history" disabled={busy} onClick={() => setDialog({ kind: 'load', snap })}>{t('backup.load')}</Button>
                   <Button variant="ghost" icon="export" onClick={() => setDialog({ kind: 'export', snap })}>{t('backup.exportOne')}</Button>
-                  {snap.id === data.head ? (
-                    <Tooltip label={t('backup.cantDeleteCurrent')}>
-                      <span className={s.disabledWrap} tabIndex={0}><Button variant="ghost" icon="trash" disabled>{t('backup.delete')}</Button></span>
-                    </Tooltip>
-                  ) : (
-                    <Button variant="ghost" icon="trash" className={s.deleteBtn} onClick={() => setDialog({ kind: 'delete', snap })}>{t('backup.delete')}</Button>
-                  )}
+                  <Button variant="ghost" icon="trash" className={s.deleteBtn} disabled={!!leaving} onClick={() => remove(snap)}>{t('backup.delete')}</Button>
                 </div>
               </>
             )}
@@ -155,7 +181,7 @@ export default function BackupSheet({ open, onClose, nonce }) {
       <CreateDialog open={naming} onClose={() => setNaming(false)} pending={data?.pending} onCreate={create} />
       <LoadDialog snap={dialog?.kind === 'load' ? dialog.snap : null} pending={pending} onClose={() => setDialog(null)}
         onLoaded={(x) => { setDialog(null); setSelected(x.id); toast(t('backup.loaded', { name: snapshotTitle(t, fmt, x) }), { tone: 'ok', icon: 'history' }); }} />
-      <DeleteDialog snap={dialog?.kind === 'delete' ? dialog.snap : null} onClose={() => setDialog(null)} onConfirm={remove} />
+      <LastDialog snap={dialog?.kind === 'last' ? dialog.snap : null} storage={data?.storage} onClose={() => setDialog(null)} onConfirm={removeLast} />
       <ExportDialog open={dialog?.kind === 'export'} initial={dialog?.snap?.id} snapshots={snaps} onClose={() => setDialog(null)}
         onStarted={(n) => toast(t('backup.exportStarted', { n }), { tone: 'ok', icon: 'export' })} />
       <ImportFlow open={dialog?.kind === 'import'} onClose={() => setDialog(null)} onStarted={() => toast(t('backup.importStarted'), { tone: 'ok', icon: 'import' })} />

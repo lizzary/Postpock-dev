@@ -9,6 +9,15 @@ window.addEventListener('beforeunload', (e) => { if (kept.size) e.preventDefault
 const FIELDS = ['title', 'subtitle', 'publishedAt', 'archivedAt', 'cover', 'body'];
 export const isChanged = (draft) => FIELDS.some((k) => draft[k] !== draft.saved[k]);
 
+/** What a draft is kept as: that of a post, or of a new one (no postId). */
+export const draftKey = (authorId, postId = 'new') => `${authorId}/${postId}`;
+/** Put drafts away, those of single posts or all of an author ('…/'): what they were for is deleted. → put them back */
+export function putAway(keys) {
+  const had = [...kept].filter(([key]) => keys.some((k) => key === k || (k.endsWith('/') && key.startsWith(k))));
+  for (const [key] of had) kept.delete(key);
+  return () => { for (const [key, draft] of had) kept.set(key, draft); };
+}
+
 /**
  * draft: { id, saved, title, subtitle, publishedAt, archivedAt, cover, body } | null, where `saved` holds the same fields
  * as they were at the start. cover is undefined until it is changed: an upload replaces it, null removes it. body is

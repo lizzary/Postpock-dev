@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { backupActions, useAuthorDirectory } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { useKept } from '../../lib/useKept.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Checkbox, Field, TextInput } from '../../components/controls.jsx';
 import { Dialog } from '../../components/overlay.jsx';
@@ -24,10 +25,27 @@ export function Thumb({ snap, size = 'md' }) {
   );
 }
 
+/** The snapshot a dialog is about. */
+function SnapCard({ snap }) {
+  const t = useT();
+  const fmt = useFormat();
+  return (
+    <div className={s.snapCard}>
+      <Thumb snap={snap} size="lg" />
+      <div className={s.snapCardText}>
+        <div className={s.snapCardTitle}>{snapshotTitle(t, fmt, snap)}</div>
+        <div className={`${s.snapCardMeta} num`}>{fmt.dateTime(snap.createdAt)}</div>
+        <div className={`${s.snapCardMeta} num`}>{t('backup.contains', { authors: fmt.number(snap.totals.authors), posts: fmt.number(snap.totals.posts) })}</div>
+      </div>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ create
 /**
  * Name the snapshot and choose whose changes it saves. Authors with unsaved changes start chosen; the count below
- * follows the choice (platforms and page settings belong to the whole library and always go in).
+ * follows the choice (platforms, page settings and deleted authors belong to the whole library and always go in). When
+ * nothing else has changed, nobody has to be chosen.
  */
 export function CreateDialog({ open, onClose, pending, onCreate }) {
   const t = useT();
@@ -40,8 +58,9 @@ export function CreateDialog({ open, onClose, pending, onCreate }) {
   const changes = new Map((pending?.authors ?? []).map((a) => [a.id, a.changes]));
   const changed = [...changes.keys()];
   useEffect(() => { if (open) { setName(''); setIds(changed); setTried(false); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  const total = ids.reduce((n, id) => n + (changes.get(id) ?? 0), 0) + (ids.length ? pending?.shared ?? 0 : 0);
-  const problem = !ids.length ? t('backup.needAuthors') : !total ? t('backup.nothingForAuthors') : null;
+  const shared = pending?.shared ?? 0, needed = changed.length > 0 || !shared;
+  const total = ids.reduce((n, id) => n + (changes.get(id) ?? 0), 0) + (ids.length || !needed ? shared : 0);
+  const problem = needed && !ids.length ? t('backup.needAuthors') : !total ? t('backup.nothingForAuthors') : null;
   const submit = async () => {
     setTried(true);
     if (problem) return;
@@ -108,14 +127,7 @@ export function LoadDialog({ snap, pending, onClose, onLoaded }) {
       </>}>
       {shown && (
         <div className={s.dialogBody}>
-          <div className={s.snapCard}>
-            <Thumb snap={shown} size="lg" />
-            <div className={s.snapCardText}>
-              <div className={s.snapCardTitle}>{snapshotTitle(t, fmt, shown)}</div>
-              <div className={`${s.snapCardMeta} num`}>{fmt.dateTime(shown.createdAt)}</div>
-              <div className={`${s.snapCardMeta} num`}>{t('backup.contains', { authors: fmt.number(shown.totals.authors), posts: fmt.number(shown.totals.posts) })}</div>
-            </div>
-          </div>
+          <SnapCard snap={shown} />
           {loading ? (
             <div className={s.loadingBox}>
               <span><Spinner size={15} />{t('backup.loading')}</span>
@@ -139,22 +151,35 @@ export function LoadDialog({ snap, pending, onClose, onLoaded }) {
   );
 }
 
-// ------------------------------------------------------------------ delete
-export function DeleteDialog({ snap, onClose, onConfirm }) {
+// ------------------------------------------------------------------ deleting the last one
+/** The one deletion that can't be undone. storage: what all snapshots take up · onConfirm(snap) → does it have to wait for other work on snapshots? */
+export function LastDialog({ snap, storage, onClose, onConfirm }) {
   const t = useT();
   const fmt = useFormat();
-  const [shown, setShown] = useState(snap);
-  useEffect(() => { if (snap) setShown(snap); }, [snap]);
+  const shown = useKept(snap, !snap), size = useKept(storage, !snap);
+  const [busy, setBusy] = useState(false);
+  const [waits, setWaits] = useState(false);
+  useEffect(() => { if (snap) { setBusy(false); setWaits(false); } }, [snap]);
+  const run = async () => {
+    setBusy(true);
+    try { setWaits(await onConfirm(shown)); } finally { setBusy(false); }
+  };
   return (
-    <Dialog open={!!snap} onClose={onClose} size="sm" title={t('backup.deleteTitle')}
+    <Dialog open={!!snap} onClose={onClose} dismissible={!busy} title={t('backup.last.title')}
       footer={<>
-        <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="danger" icon="trash" onClick={() => onConfirm(shown)} data-autofocus>{t('backup.delete')}</Button>
+        <Button variant="ghost" disabled={busy} onClick={onClose} data-autofocus>{t('common.cancel')}</Button>
+        <Button variant="danger" icon="trash" loading={busy} onClick={run}>{t('backup.last.confirm')}</Button>
       </>}>
       {shown && (
-        <div className={s.deleteBody}>
-          <Thumb snap={shown} />
-          <p>{t('backup.deleteBody', { name: snapshotTitle(t, fmt, shown) })}</p>
+        <div className={s.dialogBody}>
+          <SnapCard snap={shown} />
+          <div className={s.warn} role="alert">
+            <Icon name="alert" size={18} />
+            <div>
+              <p className={s.warnTitle}>{waits ? t('backup.last.busy') : t('backup.last.body', { name: snapshotTitle(t, fmt, shown) })}</p>
+              {!waits && <p className={`${s.warnBody} num`}>{t('backup.last.stays', { size: fmt.bytes(size) })}</p>}
+            </div>
+          </div>
         </div>
       )}
     </Dialog>

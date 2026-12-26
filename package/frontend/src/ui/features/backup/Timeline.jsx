@@ -1,9 +1,10 @@
 // The snapshot timeline: oldest on the left, one card per snapshot standing on a time axis, ending in "now" —
 // the database folder as it is, not yet saved. The stretch of axis from the snapshot the library is based on to
 // "now" is lit: that is what a new snapshot would save.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { useGlide } from '../../lib/useGlide.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Tooltip } from '../../components/overlay.jsx';
 import s from './Timeline.module.css';
@@ -14,12 +15,15 @@ export function snapshotTitle(t, fmt, snap) {
   return snap.name || t('backup.untitled', { date: fmt.dateSmart(snap.createdAt) });
 }
 
-export function Timeline({ snapshots, head, pending, selected, onSelect, developing, fresh, leaving }) {
+/** ref: { focus(id | 'now'), hold (see useGlide) } · onDelete(snapshot): also with the Delete key */
+export function Timeline({ ref, snapshots, head, pending, selected, onSelect, onDelete, developing, fresh, leaving }) {
   const t = useT();
   const fmt = useFormat();
   const scroller = useRef(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   const headIndex = snapshots.findIndex((x) => x.id === head);
+  const hold = useGlide(scroller, '[data-id]', snapshots.map((x) => x.id).join());
+  useImperativeHandle(ref, () => ({ hold, focus: (id) => scroller.current?.querySelector(`[data-id="${id}"]`)?.focus({ preventScroll: true }) }), [hold]);
 
   const measure = () => {
     const el = scroller.current;
@@ -74,7 +78,7 @@ export function Timeline({ snapshots, head, pending, selected, onSelect, develop
             return (
               <Entry key={snap.id} snap={snap} order={snapshots.length - i} on={selected === snap.id} head={snap.id === head}
                 month={showMonth ? fmt.month(new Date(`${snap.createdAt.slice(0, 10)}T00:00`)) : null}
-                fresh={fresh.has(snap.id)} leaving={leaving === snap.id} onSelect={() => onSelect(snap.id)} />
+                fresh={fresh.has(snap.id)} leaving={leaving === snap.id} onSelect={() => onSelect(snap.id)} onDelete={() => onDelete(snap)} />
             );
           })}
           <Now on={selected === 'now'} pending={pending} developing={developing} onSelect={() => onSelect('now')} />
@@ -96,14 +100,14 @@ function Delta({ changes }) {
   );
 }
 
-function Entry({ snap, order, on, head, month, fresh, leaving, onSelect }) {
+function Entry({ snap, order, on, head, month, fresh, leaving, onSelect, onDelete }) {
   const t = useT();
   const fmt = useFormat();
   const title = snapshotTitle(t, fmt, snap);
   const node = <span className={s.node} data-head={head} />;
   return (
-    <button type="button" role="option" aria-selected={on} className={s.entry} data-on={on} data-fresh={fresh} data-leaving={leaving}
-      style={{ '--i': order }} onClick={onSelect} aria-label={`${title} · ${fmt.dateTime(snap.createdAt)}`}>
+    <button type="button" role="option" aria-selected={on} className={s.entry} data-id={snap.id} data-on={on} data-fresh={fresh} data-leaving={leaving}
+      style={{ '--i': order }} onClick={onSelect} onKeyDown={(e) => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); onSelect(); onDelete(); } }} aria-label={`${title} · ${fmt.dateTime(snap.createdAt)}`}>
       <span className={s.card}>
         <span className={s.strip} data-n={Math.min(3, snap.previews.length)}>
           {snap.previews.slice(0, 3).map((url, k) => <img key={k} src={url} alt="" draggable={false} loading="lazy" />)}
@@ -128,7 +132,7 @@ function Now({ on, pending, developing, onSelect }) {
   const fmt = useFormat();
   const p = developing ? (developing.total ? developing.processed / developing.total : 0) : 0;
   return (
-    <button type="button" role="option" aria-selected={on} className={`${s.entry} ${s.now}`} data-on={on} data-pending={pending > 0}
+    <button type="button" role="option" aria-selected={on} className={`${s.entry} ${s.now}`} data-id="now" data-on={on} data-pending={pending > 0}
       data-developing={!!developing} style={{ '--i': 0, '--p': p }} onClick={onSelect}>
       <span className={s.card}>
         {developing ? (

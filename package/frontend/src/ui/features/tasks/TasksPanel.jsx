@@ -28,7 +28,7 @@ export function useTaskText() {
     result: (task) => {
       const r = task.result;
       if (!r) return '';
-      if (task.type === 'sync') return t('tasks.result.sync', r) + (r.failed ? t('tasks.result.syncFailed', r) : '');
+      if (task.type === 'sync') return t('tasks.result.sync', r) + (r.kept ? t('tasks.result.syncKept', r) : '') + (r.failed ? t('tasks.result.syncFailed', r) : '');
       if (task.type === 'update-check') return t('tasks.result.update-check', r) + (r.missing ? t('tasks.result.missing', r) : '');
       if (task.type === 'export') return t('tasks.result.export', { files: fmt.number(r.files), size: fmt.bytes(r.bytes) });
       if (task.type === 'snapshot') return t('tasks.result.snapshot', { changes: fmt.number(r.changes) });

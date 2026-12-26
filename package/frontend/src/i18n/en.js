@@ -4,7 +4,7 @@ export default {
     retry: 'Retry', loading: 'Loading', selectAll: 'Select all', selectNone: 'Select none', invert: 'Invert', clear: 'Clear', browse: 'Browse',
     open: 'Open', apply: 'Apply', reset: 'Reset to default', upload: 'Upload image', replace: 'Replace', remove: 'Remove', add: 'Add',
     prev: 'Previous page', next: 'Next page', pages: 'Pages', more: 'More', optional: 'Optional', and: ', ',
-    copy: 'Copy', copied: 'Copied', skip: 'Skip', undo: 'Undo', delete: 'Delete', stepNext: 'Next', stepBack: 'Back', manage: 'Manage',
+    copy: 'Copy', copied: 'Copied', skip: 'Skip', undo: 'Undo', undoLate: 'This can’t be undone any more', delete: 'Delete', stepNext: 'Next', stepBack: 'Back', manage: 'Manage',
     download: 'Download', downloadFailed: 'The download didn’t work',
   },
   status: {
@@ -31,7 +31,7 @@ export default {
     statPosts: 'Posts', statFiles: 'Files', statSize: 'On disk', posts: 'Posts', postCount: { one: '{n} post', other: '{n} posts' }, files: '{n} files · {size}', checkedAt: 'Sync status checked {date}', unsynced: '{n} not synced', unindexed: '{n} not indexed',
     sort: { label: 'Sort', 'published-desc': 'Newest first', 'published-asc': 'Oldest first', 'archived-desc': 'Recently saved', title: 'Title' },
     layout: { label: 'Layout', single: 'Single column', double: 'Two columns' },
-    addPost: 'Add post', editProfile: 'Edit profile', openOn: 'Open on {platform}', running: 'Syncing', notFound: 'This author could not be found',
+    addPost: 'Add post', select: 'Select posts', selectAll: 'Select all {n}', editProfile: 'Edit profile', openOn: 'Open on {platform}', running: 'Syncing', notFound: 'This author could not be found',
     emptyTitle: 'No posts yet', emptyBody: 'Sync this author’s posts, or add one by hand.',
     edit: { banner: 'Change banner', avatar: 'Change avatar', saved: 'Profile saved' },
   },
@@ -44,6 +44,12 @@ export default {
     banner: 'Banner', avatar: 'Avatar', cover: 'Cover', coverAuto: 'Cropped from the banner', coverHint: 'Drag the frame to choose the crop', name: 'Name', platform: 'Platform', handle: 'Platform ID',
     url: 'Profile link', bio: 'Bio', builtIn: 'Built-in banners', title: 'Title', subtitle: 'Subtitle / summary', published: 'Published', archived: 'Saved',
     platformName: 'Platform name', color: 'Colour', icon: 'Icon', iconLetters: 'Letters', iconSymbols: 'Symbols', iconInitial: 'Use the name’s first letter', site: 'Website', authorUrl: 'Author page pattern',
+  },
+  deletion: {
+    post: 'Delete post', author: 'Delete author', platform: 'Delete platform', done: 'Deleted “{name}”', posts: { one: 'Deleted {n} post', other: 'Deleted {n} posts' },
+    all: 'This also deletes {what}.', size: '{what} ({size})', signedOut: 'You will be signed out of {name}.',
+    safe: 'All of it is in the snapshot “{name}”, and loading that brings it back.', unsaved: { one: '{n} change is in no snapshot yet and can’t be brought back.', other: '{n} changes are in no snapshot yet and can’t be brought back.' }, noSnapshot: 'There is no snapshot to bring anything back from.',
+    snapshotFirst: 'Create a snapshot first', snapshotName: 'Before deleting “{name}”', busy: 'Another snapshot is being created. Try again when it’s done.',
   },
   editor: {
     newAuthor: 'New author', createAuthor: 'Create author', authorCreated: 'Added “{name}”',
@@ -91,6 +97,12 @@ export default {
     selectStatus: 'Select all {status}', submittedSync: { one: 'Sync started for {n} post', other: 'Sync started for {n} posts' }, submittedUpdate: { one: 'Update check started for {n} post', other: 'Update check started for {n} posts' }, nothing: 'None of the selected posts can be processed',
     pickHint: 'Choose authors, then check their sync status', emptyList: 'Check the sync status to list every post of these authors', dragHint: 'Press and drag to tick several at once',
     noneInFilter: 'No posts under this filter', authorProgress: '{done} of {total} authors', unsyncedN: '{n} new', expandAll: 'Expand all', collapseAll: 'Collapse all',
+    modified: 'Modified', modifiedHere: 'Locally modified', substatuses: { synced: 'Locally modified, no update needed', updated: 'Locally modified, update available' },
+    changed: 'Changed {parts} · {date}', parts: { title: 'title', subtitle: 'summary', published: 'date', cover: 'cover', body: 'text' },
+    overwrite: {
+      title: 'Overwrite local changes', body: { one: 'This post was modified locally. Syncing replaces it with the version on the platform, and the local changes are lost.', other: 'These posts were modified locally. Syncing replaces them with the versions on the platform, and the local changes are lost.' },
+      yes: 'Overwrite', no: 'Keep local version', run: { one: 'Overwrite {n} post', other: 'Overwrite {n} posts' }, runMore: 'Overwrite {n} and sync the rest',
+    },
   },
   multimedia: {
     title: 'Multimedia', has: '{what}, by {authors}.', hasOnly: '{what}.', authors: { one: '{n} author', other: '{n} authors' },
@@ -275,7 +287,8 @@ export default {
     load: 'Load this snapshot', loadTitle: 'Load snapshot', loadWarn: 'Loading it discards every change that hasn’t been saved in a snapshot.',
     loadPending: { one: '{n} change hasn’t been saved in a snapshot.', other: '{n} changes haven’t been saved in a snapshot.' }, loadClean: 'There are no unsaved changes.', saveFirst: 'Create a snapshot of the current state first',
     loading: 'Loading snapshot', loaded: 'Loaded “{name}”', loadAction: 'Load', busy: 'A snapshot is being created',
-    delete: 'Delete', deleteTitle: 'Delete snapshot', deleteBody: '“{name}” will be removed from the timeline.', deleted: 'Snapshot deleted', cantDeleteCurrent: 'The current state is based on this snapshot, so it can’t be deleted',
+    delete: 'Delete',
+    last: { title: 'Delete the last snapshot', body: '“{name}” is the last snapshot. Deleting it erases the whole snapshot history, including snapshots you deleted earlier. This can’t be undone.', stays: 'This frees {size}. The library itself stays as it is.', confirm: 'Erase snapshot history', busy: 'Snapshots are being created, exported or imported. Try again when that’s done.', done: 'Snapshot history erased' },
     export: 'Export snapshots', exportOne: 'Export', exportPick: 'Snapshots to export', exportTo: 'Export to', chooseDir: 'Choose folder', exportStart: { one: 'Export {n} snapshot', other: 'Export {n} snapshots' }, exportStarted: { one: 'Exporting {n} snapshot', other: 'Exporting {n} snapshots' },
     import: 'Import snapshots', importPick: 'Choose a snapshot file', importChange: 'Choose another file', importContains: { one: 'Holds {n} snapshot', other: 'Holds {n} snapshots' }, importPresent: 'Already on the timeline',
     importStart: { one: 'Import {n} snapshot', other: 'Import {n} snapshots' }, importNone: 'These snapshots are all on the timeline already', importStarted: 'Importing snapshots', notArchive: 'This file can’t be read',
@@ -312,7 +325,7 @@ export default {
     types: { 'status-check': 'Sync status check', sync: 'Sync', 'update-check': 'Update check', export: 'Export', snapshot: 'Create snapshot', 'snapshot-export': 'Export snapshots', 'snapshot-import': 'Import snapshots', index: 'Indexing', 'model-download': 'Model download', 'gpu-download': 'GPU components' },
     stages: { queued: 'Queued', connecting: 'Checking connection', listing: 'Listing posts', comparing: 'Comparing with the library', downloading: 'Downloading', hashing: 'Comparing content', preparing: 'Preparing files', archiving: 'Packing files', done: 'Done', failed: 'Failed', canceled: 'Canceled', scanning: 'Finding changes', saving: 'Writing snapshot', packing: 'Packing snapshots', reading: 'Reading file', importing: 'Importing snapshots', 'loading-model': 'Loading the model', 'indexing-text': 'Indexing text', 'indexing-images': 'Indexing images', clearing: 'Removing old files', verifying: 'Checking files' },
     result: {
-      'status-check': '{synced} synced · {unsynced} not synced · {expired} unavailable', sync: 'Saved {saved}', syncFailed: ', {failed} failed',
+      'status-check': '{synced} synced · {unsynced} not synced · {expired} unavailable', sync: 'Saved {saved}', syncFailed: ', {failed} failed', syncKept: ', {kept} kept because of local changes',
       'update-check': '{updated} updated · {unchanged} unchanged', missing: ' · {missing} missing', export: '{files} files · {size}',
       snapshot: 'Saved changes to {changes} files', 'snapshot-export': '{count} snapshots · {file}', 'snapshot-import': 'Imported {added}', importSkipped: ', {skipped} already there',
       index: '{posts} posts · {files} files', indexFailed: ' · {failed} failed',

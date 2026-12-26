@@ -13,7 +13,7 @@ import { Sheet } from '../../components/overlay.jsx';
 import { AddOptionsButton } from '../indexing/AddOptions.jsx';
 import { CoverFrame, PostFields, useSaveKey } from './PostFields.jsx';
 import { RichEditor, toBlocks } from './richtext/index.js';
-import { isChanged, useDraft } from './useDraft.js';
+import { draftKey, isChanged, useDraft } from './useDraft.js';
 import page from '../../pages/post/PostPage.module.css';
 import s from './PostComposer.module.css';
 
@@ -29,7 +29,7 @@ function Composer({ open, onClose, authorId, nonce }) {
   const { open: openOverlay } = useOverlays();
   const { data: authors } = useAuthorList();
   const author = authors?.find((a) => a.id === authorId);
-  const { draft, begin, change, drop, restore } = useDraft(`new:${authorId}`);
+  const { draft, begin, change, drop, restore } = useDraft(draftKey(authorId));
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const title = useRef(null);

@@ -43,14 +43,23 @@
 .seg { min-width: 4px; border-radius: 2px; transition: opacity var(--dur-2), transform var(--dur-2) var(--ease-out), flex-grow 500ms var(--ease-out); }
 .seg:hover { transform: scaleY(1.25); }
 .statusBar:has(.seg[data-on='true']) .seg:not([data-on='true']) { opacity: 0.35; }
-.seg[data-status='synced'], .legend[data-status='synced'], .status[data-status='synced'] i { background: var(--ok); }
-.seg[data-status='unsynced'], .legend[data-status='unsynced'], .status[data-status='unsynced'] i { background: var(--star); }
-.seg[data-status='updated'], .legend[data-status='updated'], .status[data-status='updated'] i { background: var(--accent); }
-.seg[data-status='expired'], .legend[data-status='expired'], .status[data-status='expired'] i { background: var(--ink-4); }
+/* the colour says how a post stands; hatched, that it was modified here as well */
+:is(.seg, .legend, .status, .modified) { --of: var(--ink-4); --hatched: repeating-linear-gradient(-45deg, var(--of) 0 2px, color-mix(in srgb, var(--of) 24%, var(--bg)) 2px 4.2px); }
+:is(.seg, .legend, .status, .modified)[data-status='synced'] { --of: var(--ok); }
+:is(.seg, .legend, .status, .modified)[data-status='unsynced'] { --of: var(--star); }
+:is(.seg, .legend, .status, .modified)[data-status='updated'] { --of: var(--accent); }
+.seg, .legend, .status i { background: var(--of); }
+.seg[data-modified='true'] { min-width: 14px; background: var(--hatched); }
+.legend[data-modified='true'] { background: var(--hatched); }
 
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.legend { width: 8px; height: 8px; border-radius: 2px; }
-.search { display: flex; align-items: center; gap: 8px; height: 30px; margin-left: auto; padding: 0 10px; border-radius: var(--r-2); background: var(--field); color: var(--ink-3); box-shadow: 0 0 0 1px var(--line) inset; }
+.legend { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px; }
+/* a status, and joined to it the part of it that was modified */
+.chips { display: inline-flex; }
+.chips > button:not(:first-child) { margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.chips > button:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.chips > button:is(:hover, [aria-pressed='true']) { z-index: 1; }
+.search { display: flex; align-items: center; gap: 8px; height: 28px; margin-right: 6px; padding: 0 10px; border-radius: var(--r-2); background: var(--field); color: var(--ink-3); box-shadow: 0 0 0 1px var(--line) inset; }
 .search input { width: 160px; border: 0; background: none; font-size: 13px; color: var(--ink); }
 .search input:focus-visible { box-shadow: none; }
 .search:focus-within { box-shadow: 0 0 0 1px var(--accent) inset, 0 0 0 3px var(--accent-soft); }
@@ -99,7 +108,10 @@
 .status { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ink-2); }
 .status i { width: 7px; height: 7px; border-radius: 50%; }
 .status[data-status='expired'] { color: var(--ink-3); }
+.rowMain { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .rowTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.modified { position: relative; display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; height: 21px; padding: 0 7px 0 11px; overflow: hidden; border-radius: var(--r-1); background: color-mix(in srgb, var(--of) 13%, transparent); color: color-mix(in srgb, var(--of) 72%, var(--ink)); font-size: 11.5px; font-weight: 560; }
+.modified::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--hatched); }
 .row[data-status='expired'] .rowTitle { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
 .plan { padding: 1px 7px; border-radius: var(--r-1); background: var(--field); font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
 .rowDate { justify-self: end; font-size: 12.5px; color: var(--ink-3); }
@@ -117,3 +129,31 @@
 .selCount { min-width: 96px; font-weight: 600; transition: color var(--dur-2); }
 .actions[data-active='false'] .selCount { color: var(--ink-3); font-weight: 450; }
 .go { display: flex; gap: 10px; }
+
+/* where both parts do not fit side by side they follow each other, and scroll as one */
+@media (max-width: 860px) {
+  .main { display: block; overflow: auto; }
+  .scope { height: min(430px, 62vh); border-right: 0; border-bottom: 1px solid var(--line); }
+  .listPane { min-height: 100%; }
+  .listHead { padding: 14px 16px 10px; }
+  .headRow { flex-wrap: wrap; gap: 10px; }
+  .headTools { flex: 1 0 100%; flex-wrap: wrap; margin-left: 0; }
+  .search { flex: 1; margin-right: 0; }
+  .search input { width: 100%; min-width: 90px; }
+  .listBody { flex: 1 0 auto; overflow: visible; padding: 0 16px 16px; }
+  .actions { position: sticky; bottom: 0; z-index: 3; flex-wrap: wrap; gap: 8px 16px; padding: 10px 16px; }
+  .go { flex: 1 0 auto; justify-content: flex-end; }
+}
+/* on a phone a post has two lines: its title, and under that how it stands */
+@media (max-width: 600px) {
+  .groupHead > [role='presentation'] { display: none; }
+  .groupName { flex: 1; width: auto; }
+  .row { grid-template-columns: 24px minmax(0, 1fr) auto; gap: 1px 10px; height: auto; padding: 8px 6px 8px 4px; }
+  .row > :first-child { grid-row: 1 / span 2; }
+  .rowMain { grid-area: 1 / 2 / 2 / 4; }
+  .row > .status { grid-area: 2 / 2; }
+  .rowDate { grid-area: 2 / 3; }
+  .plan { display: none; }
+  .selInfo, .go > button { flex: 1 1 auto; }
+  .go { display: contents; }
+}

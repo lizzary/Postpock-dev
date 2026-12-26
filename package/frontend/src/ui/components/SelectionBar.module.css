@@ -3,11 +3,12 @@
 .count { display: inline-flex; align-items: baseline; gap: 8px; margin-right: 4px; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .count span { font-size: 12.5px; font-weight: 450; color: var(--ink-3); }
 .sep { width: 1px; height: 20px; margin: 0 4px; background: var(--line-2); }
+.acts { display: flex; gap: 6px; }
 /* on a phone what can be done with them has a row of its own */
 @media (max-width: 600px) {
   .bar { flex-wrap: wrap; width: calc(100vw - 24px); padding: 7px 7px 7px 14px; }
   .count { flex: 1; }
   .count span, .sep { display: none; }
-  .act { order: 1; flex: 1 1 40%; justify-content: center; height: 40px; background: var(--field); }
-  .act:first-of-type { margin-left: -7px; }
+  .acts { order: 1; flex: 1 0 100%; margin-left: -7px; }
+  .acts > button { flex: 1; justify-content: center; height: 40px; background: var(--field); }
 }

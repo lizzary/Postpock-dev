@@ -1,0 +1,28 @@
+.says { font-size: 14px; line-height: 1.65; color: var(--ink-2); text-wrap: pretty; }
+.list { margin-top: 16px; overflow: hidden; border-radius: var(--r-3); background: var(--bg); box-shadow: 0 0 0 1px var(--line) inset; }
+.list ul { max-height: min(340px, 46vh); overflow: auto; padding: 4px; }
+.all { display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 16px 0 14px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+.all:hover { color: var(--ink); }
+.all > span:last-child { margin-left: auto; font-size: 12.5px; color: var(--ink-3); }
+.row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 9px 12px 9px 10px; border-radius: var(--r-2); text-align: left; transition: background-color var(--dur-1); }
+.row:hover:not(:disabled) { background: var(--hover); }
+.all:focus-visible, .row:focus-visible { box-shadow: 0 0 0 2px var(--accent-soft) inset, 0 0 0 1px var(--accent) inset; }
+.cover { flex-shrink: 0; width: 78px; aspect-ratio: 16 / 10; border-radius: 3px; box-shadow: 0 0 0 1px var(--line); }
+.text { flex: 1; display: flex; flex-direction: column; min-width: 0; line-height: 1.45; }
+.text > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 560; }
+.meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--ink-3); }
+.meta > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* what becomes of it */
+.fate { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; font-size: 12.5px; line-height: 1.45; }
+.fate > b { font-weight: 560; color: var(--ink-2); }
+.fate > b[data-on='true'] { color: var(--danger); }
+.status { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); }
+.status i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.status[data-status='updated'] i { background: var(--accent); }
+
+@media (max-width: 560px) {
+  .cover { width: 56px; }
+  .row { gap: 10px; }
+  .status { display: none; }
+  .fate { max-width: 76px; text-align: right; }
+}

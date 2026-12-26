@@ -4,7 +4,7 @@
 // What the Go service decides, this decides too: whether an index entry is still good. An entry is out of date when its
 // post has changed since, or when it was made with another model than the one in use.
 import {
-  currentLibrary, emit, finish, cancelTask, getConfig, getPlatforms, newTask, onArrival, onChange, patchConfig, postOf, registerTaskType, search, searchDocs,
+  currentLibrary, emit, finish, cancelTask, getConfig, getPlatforms, newTask, onArrival, onChange, onDeparture, patchConfig, postOf, registerTaskType, search, searchDocs,
 } from './backend.js';
 import { asked, saveDbPrefs } from './persist.js';
 import { daysAgo, isoOf } from './seed.js';
@@ -190,7 +190,7 @@ function seedIndex(L) {
       if (part.file && hashString(`skipped|${part.id}`) % 140 === 0) continue;
       put(L, part, part.kind === 'image' ? image : text);
     }
-    if (h % 90 === 1) X.entries.get(post.id).version = 0;      // edited since
+    if (h % 90 === 1 || post.modifiedAt > X.lastAt) X.entries.get(post.id).version = 0;      // edited since
   }
 }
 
@@ -284,6 +284,7 @@ registerTaskType('index', {
     const n = t.stage === 'loading-model' ? 0 : Math.max(1, Math.ceil(t.total / (gpuView().enabled ? 22 : 64)));
     for (let k = 0; k < n && t.processed < t.total; k++) {
       const part = t.items[t.processed];
+      if (!t.lib.postsById.has(part.post.id)) { t.processed++; continue; }        // deleted meanwhile
       if (!working(part.kind)) { finish(t, 'failed', { error: { code: 'modelGone' } }); return; }
       const done = put(t.lib, part);
       if (!done) t.tried.failed++; else if (part.file) t.tried.files++; else t.tried.posts++;
@@ -312,6 +313,13 @@ onArrival((L, post, how) => {
   for (const x of parts) put(L, x);
   if (parts.length) X.lastAt = isoOf(new Date());
   X.tally = null;
+});
+
+/** What is deleted goes from the indexes as well, and comes back with it. */
+onDeparture((L, { posts, files }) => {
+  const X = state(L), had = [...posts, ...files].map(({ id }) => [id, X.entries.get(id)]);
+  for (const [id] of had) { X.entries.delete(id); X.queued.delete(id); }
+  return (ids) => { for (const [id, entry] of had) if (entry && ids.has(id)) X.entries.set(id, entry); };
 });
 
 // ------------------------------------------------------------------ rules and reminders

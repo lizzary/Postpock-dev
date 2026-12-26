@@ -23,11 +23,13 @@ async function painted(url, ext) {
   return canvas.convertToBlob({ type: PICTURE[ext] ?? 'image/png', quality: 0.9 });
 }
 
-/** A file as it is on the disk, as a Blob. */
-export async function contentOf(L, file) {
-  if (!file.url) return new Blob([documentText(file, L.postsById.get(file.postId).lang)]);
+/** A file as it is on the disk, as a Blob. lang: that of its post */
+async function contentIn(lang, file) {
+  if (!file.url) return new Blob([documentText(file, lang)]);
   return file.url.startsWith('data:image/svg') ? painted(file.url, file.ext) : (await fetch(file.url)).blob();
 }
+const langOf = (L, file) => L.postsById.get(file.postId).lang;
+export const contentOf = (L, file) => contentIn(langOf(L, file), file);
 
-/** A file as part of an archive (see zip.js). Files that show the same are only read once. */
-export const entryOf = (L, file, path) => ({ path, key: `${file.url ?? file.id}.${file.ext}`, read: () => contentOf(L, file) });
+/** A file as part of an archive (see zip.js), also when its post is deleted before it is packed. Files that show the same are only read once. */
+export const entryOf = (L, file, path) => { const lang = langOf(L, file); return { path, key: `${file.url ?? file.id}.${file.ext}`, read: () => contentIn(lang, file) }; };
