@@ -191,10 +191,10 @@ export const search = {
 
 // ------------------------------------------------------------------ media: the gallery and the lightbox
 /**
- * find(query) → every picture, video and recording that is asked about, by id: lists of many thousands stay light, and
+ * find(query) → every picture, video and recording that is asked about (covers are none of them), by id: lists of many thousands stay light, and
  *   what is looked at keeps its order while new posts arrive. The files themselves are read with `items`.
  *   query: { platforms: [id], authors: [id] (where to look, taken together; neither: everywhere) or postId,
- *            kind: 'image' | 'video' | 'audio', covers: false (leave out covers), noted (only with notes), unindexed,
+ *            kind: 'image' | 'video' | 'audio', noted (only with notes), unindexed (the picture, or the notes on it),
  *            text, fields: { title (of the post, with its author), name (of the file), notes } (where the words are looked for), fuzzy (also what is close in meaning),
  *            like: address of a picture (only what looks like it, the most alike first; needs a working image index model),
  *            sort: 'library' (platforms and authors in the order of the home page, posts in that of each author's page, files
@@ -203,9 +203,10 @@ export const search = {
  *       groups: [{ start, count, posts, author | month ('YYYY-MM') }] for the orders that have some,
  *       parts: the platforms, or with one platform chosen its authors: [{ type, id, name, count, preview, color, icon | avatar }],
  *       searched: with `like`, how many indexed pictures were looked at }
- * items(ids) → [{ id, kind, name, ext, size, url, preview (a small picture to show for it, or null), alt, isCover, width,
- *                 height, duration (seconds), createdAt (when the file was made), uploadedAt (to its platform), savedAt,
- *                 index (see indexing; null: nothing in it to index), notes (see domain/media.js), post: { id, title }, author, platform }]
+ * items(ids) → [{ id, kind, name, ext, size, url, preview (a small picture to show for it, or null), alt, width,
+ *                 height, duration (seconds), savedAt, index (of a picture in the image index, see indexing; null for video and
+ *                 audio), notes (see domain/media.js), notesIndex (they are part of the text index of the post: how that
+ *                 stands, null while nothing is written), post: { id, title }, author, platform }]
  * pick(scope, { count, seed }) → a few pictures from different posts, as items: others for every seed
  */
 export const media = {
@@ -238,13 +239,15 @@ export const galleryView = {
  *         settings: { onSync, onCreate: { enabled, text, image, files },
  *                     auto: { enabled, rules: { count, age: { on, x, remind, background } } }, remindersOff },
  *         reminder: { rules: ['count' | 'age'], started (indexing began by itself), covers } | null }
+ * The text index of a post covers its title, the name of its author, its text, and the notes on its pictures, video and
+ * audio; so a post whose notes have changed is 'stale'. The image index covers its cover and its pictures.
  * Statuses of a post or file: 'none' | 'queued' | 'stale' | 'failed' | 'indexed'. Whether an entry is still good is for
  * the backend to say. A post as a whole can also be 'partial': indexed itself, but not all of its files.
  */
 const { change: changeIndexSettings, ...indexingState } = optimistic(live('indexing', indexBackend.getIndexing), 'settings', (patch) => call('write', () => indexBackend.updateIndexSettings(patch)));
 export const indexing = {
   ...indexingState,
-  /** Every post by author, newest first: [{ id, name, avatar, platformId, platform, posts: [{ id, title, publishedAt, status, files: [{ id, kind, status }], others (files that cannot be indexed), state }] }] */
+  /** Every post by author, newest first: [{ id, name, avatar, platformId, platform, posts: [{ id, title, publishedAt, status, notes (how many are written on its media), files: [{ id, kind, status }], others (files that cannot be indexed), state }] }] */
   map: () => call('read', indexBackend.getIndexMap),
   /** → { [post id]: cover address } */
   covers: (authorId) => call('read', () => indexBackend.getIndexCovers(authorId)),
@@ -350,7 +353,6 @@ export const folders = {
 };
 
 // ------------------------------------------------------------------ bringing in files
-const madeAt = (file) => { const d = new Date(file.lastModified); return new Date(d - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 const splitName = (n) => { const i = n.lastIndexOf('.'); return i > 0 ? [n.slice(0, i), n.slice(i + 1).toLowerCase()] : [n, '']; };
 
 /** Bring a local image into the library (the backend stores it); resolves with its served URL and size. */
@@ -363,7 +365,7 @@ export async function importImage(file) {
     img.src = url;
   });
   const [name, ext] = splitName(file.name);
-  return { url, width, height, name, ext, size: file.size, createdAt: madeAt(file) };
+  return { url, width, height, name, ext, size: file.size };
 }
 
 /** Forget an image that was brought in but is not going to be kept. */
@@ -374,5 +376,5 @@ export async function importFile(file) {
   const [name, ext] = splitName(file.name);
   // the backend reads the text of documents; from a plain one the browser can hand it over
   const text = ['txt', 'htm', 'html'].includes(ext) && file.size < 2e6 ? { text: await file.text() } : {};
-  return { url: URL.createObjectURL(file), name, ext, size: file.size, createdAt: madeAt(file), ...text };
+  return { url: URL.createObjectURL(file), name, ext, size: file.size, ...text };
 }

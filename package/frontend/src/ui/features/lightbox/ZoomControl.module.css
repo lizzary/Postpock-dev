@@ -1,6 +1,7 @@
 .zoom { position: absolute; right: 16px; bottom: 14px; z-index: 4; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 4px; border-radius: var(--r-2); color: #f6f1e4; opacity: 0.42; transition: opacity 260ms var(--ease-out), background-color 260ms; }
 .zoom:hover, .zoom:focus-within, .zoom[data-moved='true'] { opacity: 0.94; }
-.zoom:hover, .zoom:focus-within { background: rgba(18, 23, 38, 0.6); }
+/* zoomed in, the picture is behind it */
+.zoom:hover, .zoom:focus-within, .zoom[data-moved='true'] { background: rgba(18, 23, 38, 0.6); }
 .zoom span { width: 42px; font-size: 12px; text-align: right; }
 .fit { display: grid; place-items: center; width: 28px; height: 26px; border-radius: var(--r-1); transition: opacity var(--dur-2), background-color var(--dur-1); }
 .fit:hover:not(:disabled) { background: rgba(246, 241, 228, 0.14); }

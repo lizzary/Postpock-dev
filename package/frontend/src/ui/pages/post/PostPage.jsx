@@ -114,7 +114,7 @@ function PostView({ post }) {
   return (
     <div ref={page} className={`${s.page} ${editing ? s.editing : ''}`} inert={saving}>
       <header className={s.head}>
-        <CoverFrame cover={cover} onChange={editing ? (next) => change({ cover: next }) : undefined} onOpen={editing ? undefined : () => view(cover.id)} picture={cover && (
+        <CoverFrame cover={cover} onChange={editing ? (next) => change({ cover: next }) : undefined} picture={cover && (
           <ViewTransition name={`post-art-${post.id}`} share="morph">
             <Picture src={cover.url} ratio={`${cover.width || 19} / ${cover.height || 10}`} className={s.cover} eager />
           </ViewTransition>

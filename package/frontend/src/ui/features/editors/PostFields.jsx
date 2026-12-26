@@ -13,9 +13,9 @@ import s from '../../pages/post/PostPage.module.css';
 
 /**
  * The framed cover. picture: how it is shown · onChange(cover): makes it changeable — an upload (chosen, or dropped on
- * it) replaces it, null removes it. Without a cover there is a place to add one. onOpen: shows it large
+ * it) replaces it, null removes it. Without a cover there is a place to add one.
  */
-export function CoverFrame({ cover, picture, onChange, onOpen }) {
+export function CoverFrame({ cover, picture, onChange }) {
   const t = useT();
   const [over, setOver] = useState(false);
   const bring = async (chosen) => {
@@ -30,7 +30,7 @@ export function CoverFrame({ cover, picture, onChange, onOpen }) {
   };
   return (
     <div className={s.coverFrame} data-over={over} style={{ '--ratio': cover.width && cover.height ? cover.width / cover.height : 1.9 }} {...drop}>
-      {onOpen ? <button type="button" className={s.coverOpen} data-media={cover.id} onClick={onOpen} aria-label={t('gallery.view')}>{picture}</button> : picture}
+      {picture}
       {onChange && (
         <div className={s.coverTools}>
           <button type="button" onClick={async () => bring((await chooseFiles('image'))[0])}><Icon name="image" size={17} />{t('post.changeCover')}</button>

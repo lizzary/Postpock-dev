@@ -1,4 +1,4 @@
-// Motion that is drawn by hand (on a canvas), in step with the transitions in the style sheets.
+// Motion that is not in the style sheets: drawn by hand (on a canvas) in step with their transitions, or set off by a touch.
 
 /** A cubic-bezier() as in CSS → (time 0–1) => progress 0–1. */
 function bezier(x1, y1, x2, y2) {
@@ -17,3 +17,13 @@ export const easeInOut = bezier(0.65, 0, 0.35, 1);
 export const mix = (a, b, t) => a + (b - a) * t;
 export const clamp01 = (t) => Math.min(1, Math.max(0, t));
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const SWINGS = [[0, 0], [0.15, 1], [0.38, -0.7], [0.61, 0.4], [0.82, -0.16], [1, 0]];        // [when, how far]
+/**
+ * Something that hangs from a nail (its transform-origin) is touched: it swings and comes to rest by itself, whether or
+ * not it is still pointed at. Touched again meanwhile, it gets another push. far: degrees
+ */
+export function sway(el, { far, ms, delay = 0 }) {
+  if (calm() || el.getAnimations().filter((a) => a.id === 'sway').length > 1) return;
+  el.animate(SWINGS.map(([offset, k]) => ({ offset, rotate: `${far * k}deg`, easing: 'ease-in-out' })), { id: 'sway', duration: ms, delay, composite: 'add' });
+}

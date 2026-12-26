@@ -91,6 +91,7 @@ const I = {
   'check-circle': '<circle cx="12" cy="12" r="8.3"/><path d="m8.4 12.3 2.5 2.5 4.8-5"/>',
   'x-circle': '<circle cx="12" cy="12" r="8.3"/><path d="m9.3 9.3 5.4 5.4"/><path d="m14.7 9.3-5.4 5.4"/>',
   play: '<path d="M8 5.6v12.8a.8.8 0 0 0 1.2.7l10-6.4a.8.8 0 0 0 0-1.4l-10-6.4a.8.8 0 0 0-1.2.7Z" fill="currentColor" stroke="none"/>',
+  stop: '<rect x="6.2" y="6.2" width="11.6" height="11.6" rx="1.7" fill="currentColor" stroke="none"/>',
   pause: '<rect x="6.5" y="5" width="3.6" height="14" rx="1.1" fill="currentColor" stroke="none"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.1" fill="currentColor" stroke="none"/>',
   volume: '<path d="M4.5 9.6v4.8h3.2L12 18V6L7.7 9.6Z"/><path d="M15.3 9.2a4 4 0 0 1 0 5.6"/><path d="M17.8 6.8a7.4 7.4 0 0 1 0 10.4"/>',
   'volume-off': '<path d="M4.5 9.6v4.8h3.2L12 18V6L7.7 9.6Z"/><path d="m15.5 9.8 4.4 4.4"/><path d="m19.9 9.8-4.4 4.4"/>',
@@ -174,6 +175,9 @@ const I = {
   /* the gallery: a picture hung from its nail; how it is looked at, and what is written on it */
   gallery: '<path d="M12 3.6 6.6 8.4"/><path d="m12 3.6 5.4 4.8"/><rect x="3.8" y="8.4" width="16.4" height="11.8" rx="1.8"/><path d="m6.9 17.2 3.2-3.3a1.2 1.2 0 0 1 1.7 0l1.9 1.9 1.2-1.2a1.2 1.2 0 0 1 1.7 0l1.5 1.5"/><circle cx="15.7" cy="11.7" r=".9" fill="currentColor"/>',
   slides: '<rect x="3.5" y="4.4" width="17" height="12" rx="2"/><path d="M10.5 8.3v4.2a.4.4 0 0 0 .6.3l3.3-2.1a.4.4 0 0 0 0-.6l-3.3-2.1a.4.4 0 0 0-.6.3Z"/><path d="M7.5 20h9"/>',
+  /* the files beside the one that is shown: there, or put away */
+  strip: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M9.6 4.5v15"/><path d="M5.9 8.2h1.3M5.9 12h1.3M5.9 15.8h1.3" stroke-width="2"/>',
+  'strip-off': '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M7 4.5v15"/><path d="m12.2 9.2 2.8 2.8-2.8 2.8"/>',
   note: '<path d="M19.5 11V6.5a2 2 0 0 0-2-2h-11a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H11"/><path d="M8 9h8"/><path d="M8 12.5h4.5"/><path d="m14.2 19.9.7-2.9 4-4a1.5 1.5 0 0 1 2.2 2.2l-4 4Z"/>',
   'text-box': '<rect x="3.8" y="5.2" width="16.4" height="13.6" rx="2"/><path d="M8.6 9.3h6.8"/><path d="M12 9.3v5.6"/>',
   whole: '<rect x="3.5" y="6" width="5" height="12" rx="1.3"/><rect x="10.7" y="6" width="9.8" height="12" rx="1.3"/>',

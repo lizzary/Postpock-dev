@@ -3,14 +3,9 @@
 .choices { display: flex; gap: 6px; }
 .choices > * { flex: 1; justify-content: center; padding: 0; }
 
-.pill { position: absolute; top: 12px; left: 50%; z-index: 6; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 7px 0 6px; border-radius: var(--r-3); background: rgba(14, 18, 31, 0.6); box-shadow: 0 0 0 1px rgba(246, 241, 228, 0.13) inset; backdrop-filter: blur(12px); font-size: 13px; color: rgba(246, 241, 228, 0.9); transform: translateX(-50%); transition: opacity 320ms var(--ease-out); animation: drop 420ms var(--ease-out); }
-@keyframes drop { from { opacity: 0; transform: translate(-50%, -10px); } }
-.hold { position: relative; display: grid; place-items: center; width: 32px; height: 32px; color: #fffaf0; }
-.hold svg:first-child { position: absolute; inset: 0; width: 32px; height: 32px; }
-.hold circle { fill: none; stroke: rgba(246, 241, 228, 0.2); stroke-width: 2; transition: stroke var(--dur-2); }
-.hold:hover circle:first-child { stroke: rgba(246, 241, 228, 0.42); }
-.hold .left { stroke: var(--star); stroke-linecap: round; animation: left linear both; }
-@keyframes left { from { stroke-dashoffset: var(--c); } to { stroke-dashoffset: 0; } }
-.end { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-2); color: rgba(246, 241, 228, 0.7); }
-.end:hover { background: rgba(246, 241, 228, 0.12); color: #fffaf0; }
-@media (max-width: 860px) { .pill { top: 62px; } }
+.sep { flex-shrink: 0; width: 1px; height: 18px; margin: 0 5px; background: rgba(246, 241, 228, 0.18); }
+@media (max-width: 700px) { .settings { display: none; } .sep { margin: 0 2px; } }
+
+.countdown { position: absolute; left: var(--strip); right: var(--beside, 0px); bottom: 0; display: grid; place-items: center; height: var(--foot); pointer-events: none; transition: opacity 320ms var(--ease-out), left 420ms var(--ease-out), right 420ms var(--ease-out); }
+.countdown i { width: min(480px, 64%); height: 3px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--star) 24%, #fff3cb 50%, var(--star) 76%, transparent); }
+.countdown[data-paused='true'] { opacity: 0.38; }

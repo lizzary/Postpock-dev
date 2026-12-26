@@ -11,6 +11,7 @@ html {
 
 body {
   margin: 0;
+  padding-right: var(--scrollbar, 0px);   /* in place of the scrollbar, see useWholeWindow */
   min-height: 100vh;
   background-color: var(--bg);
   /* a faint paper grain, so large flat areas never look like plastic */

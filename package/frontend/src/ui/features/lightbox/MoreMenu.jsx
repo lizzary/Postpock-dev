@@ -3,6 +3,7 @@ import { libraryActions, useIndexing } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { useNarrow } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { IconButton } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
@@ -20,20 +21,21 @@ async function copyPicture(url) {
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Promise((done) => { canvas.toBlob(done, 'image/png'); }) })]);
 }
 
-/** What is needed now and then. onAlike: given in the gallery, which searches on the spot */
-export function MoreMenu({ item, onAlike, onClose }) {
+/** What is needed now and then. strip: { on, toggle }, the other files, which have a button of their own where there is room · onAlike: given in the gallery, which searches on the spot */
+export function MoreMenu({ item, strip, onAlike, onClose }) {
   const t = useT();
   const { ready } = useIndexing();
   const { open: openOverlay } = useOverlays();
   const [open, setOpen] = useState(false);
   const anchor = useRef(null);
-  const picture = item.kind === 'image';
+  const picture = item.kind === 'image', narrow = useNarrow();
   const alike = () => {
     if (!ready.image) { toast(t('search.imageNeeds'), { tone: 'warn', action: { label: t('indexing.chooseModel'), onClick: () => { onClose(); openOverlay('index', { part: 'models' }); } }, duration: 6000 }); return; }
     onClose();
     if (onAlike) onAlike(item); else showAlike(item);
   };
   const items = [
+    narrow && strip && [strip.on ? 'strip' : 'strip-off', strip.on ? 'hideStrip' : 'showStrip', strip.toggle],
     ['arrow-up-right', 'toPost', () => navigate(paths.post(item.post.id))],
     !onAlike && ['gallery', 'inGallery', () => showInGallery(item)],
     picture && ['image-search', 'alike', alike],

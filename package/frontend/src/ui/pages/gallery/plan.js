@@ -1,11 +1,10 @@
 // What the gallery is set to, what it asks the library for, and which files are on a page of it.
-import { fuzzyHabit, habit } from '../../lib/habit.js';
+import { fuzzyHabit } from '../../lib/habit.js';
 
 const FILES = 120;               // on a page: whole rows, whether there are 2, 3, 4, 5, 6, 8, 10 or 12 files in each
 const AUTHORS = 12;              // on a page, when every author has a wall of their own
 const ROWS = 2;                  // of such a wall that are shown until it is unfolded; a third one looks out under them
 
-export const coversHabit = habit('covers', true);
 export const FIELDS = ['title', 'name', 'notes'];
 export const SORTS = ['library', 'published-desc', 'published-asc', 'archived-desc', 'size-desc', 'random'];
 
@@ -15,17 +14,17 @@ export const scopeOf = ({ platformId, authorId }) => (authorId ? `author:${autho
 export const opened = ({ platformId, authorId }) => ({
   scope: scopeOf({ platformId, authorId }), platforms: platformId ? [platformId] : [], authors: authorId ? [authorId] : [],
   text: '', fields: { title: true, name: true, notes: true }, fuzzy: fuzzyHabit.get(), like: null,
-  kind: null, covers: coversHabit.get(), noted: false, unindexed: false, sort: 'library', seed: 1, page: 1, unfolded: {},
+  kind: null, noted: false, unindexed: false, sort: 'library', seed: 1, page: 1, unfolded: {},
 });
 /** The address for these platforms and authors, or null when there is none. */
 export const partFor = (platforms, authors) => (platforms.length + authors.length > 1 ? null : { platformId: platforms[0], authorId: authors[0] });
 
 /** The question to the library (see api.media.find). can: { text, image }: which models work, for what needs one */
-export function queryOf({ platforms, authors, text, fields, fuzzy, like, kind, covers, noted, unindexed, sort, seed }, can) {
+export function queryOf({ platforms, authors, text, fields, fuzzy, like, kind, noted, unindexed, sort, seed }, can) {
   const words = text.trim();
   return {
     platforms, authors, sort,
-    ...(kind && { kind }), ...(!covers && { covers }), ...(noted && { noted }), ...(unindexed && { unindexed }), ...(sort === 'random' && { seed }),
+    ...(kind && { kind }), ...(noted && { noted }), ...(unindexed && { unindexed }), ...(sort === 'random' && { seed }),
     ...(words && { text: words, fields, ...(fuzzy && can.text && { fuzzy }) }), ...(like && can.image && { like: like.url }),
   };
 }

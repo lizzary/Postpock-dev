@@ -29,7 +29,7 @@ export function SelectionBar({ picked, ids, get, onAll, onDone }) {
     const toModels = { label: t('indexing.chooseModel'), onClick: () => open('index', { part: 'models' }) };
     if (accepted) { toast(t('indexing.started', { n: fmt.number(accepted) }), { tone: 'ok', icon: 'index' }); onDone(); }
     if (blocked) toast(t('indexing.withoutModel', { n: fmt.number(blocked) }), { tone: 'warn', action: toModels, duration: 6000 });
-    else if (!accepted) toast(t(known.length && known.every((f) => f && f.index == null) ? 'gallery.notIndexable' : 'indexing.nothingToDo'), { tone: 'warn' });
+    else if (!accepted) toast(t(known.length && known.every((f) => f && f.index == null && f.notesIndex == null) ? 'gallery.notIndexable' : 'indexing.nothingToDo'), { tone: 'warn' });
   };
   const save = async () => {
     const n = picked.size;

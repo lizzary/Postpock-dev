@@ -1,4 +1,5 @@
-.strip { position: absolute; left: 0; top: 0; bottom: 0; z-index: 4; width: 84px; transition: opacity 320ms var(--ease-out); }
+.strip { position: absolute; left: 0; top: 0; bottom: 0; z-index: 4; width: 84px; transition: opacity 320ms var(--ease-out), transform 420ms var(--ease-out), visibility 0s; }
+.strip[data-hidden='true'] { opacity: 0; transform: translateX(-100%); visibility: hidden; transition: opacity 260ms var(--ease-out), transform 420ms var(--ease-out), visibility 0s 420ms; }
 .run { display: grid; align-content: safe center; justify-content: stretch; height: 100%; padding-block: var(--ends); overflow: hidden auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(transparent 52px, #000 84px, #000 calc(100% - 80px), transparent); mask-image: linear-gradient(transparent 52px, #000 84px, #000 calc(100% - 80px), transparent); }
 .run::-webkit-scrollbar { display: none; }
 .track { position: relative; }
@@ -11,7 +12,8 @@
 /* another post begins */
 .one[data-new='true']::before { content: ''; position: absolute; left: 14px; right: 14px; top: -0.5px; height: 1px; background: rgba(246, 241, 228, 0.34); }
 
-.strip[data-flat='true'] { inset: auto 0 0; width: auto; height: 66px; }
+.strip[data-flat='true'] { inset: auto 0 var(--foot, 0px); width: auto; height: 66px; }
+.strip[data-flat='true'][data-hidden='true'] { transform: translateY(100%); }
 .strip[data-flat='true'] .run { align-content: stretch; justify-content: safe center; padding: 0 var(--ends); overflow: auto hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
 .strip[data-flat='true'] .track { height: 100%; }
 .strip[data-flat='true'] .one { left: auto; top: 6px; width: 52px; height: 52px; padding: 4px; }

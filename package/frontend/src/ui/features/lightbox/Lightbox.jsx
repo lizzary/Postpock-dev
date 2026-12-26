@@ -9,19 +9,19 @@ import { Icon } from '../../icons/Icon.jsx';
 import { IconButton } from '../../components/controls.jsx';
 import { Spinner, toast } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
-import { Portal, useEscape, useFocusTrap, usePresence, useScrollLock } from '../../components/overlay.jsx';
+import { Portal, useEscape, useFocusTrap, usePresence, useScrollLock, useWholeWindow } from '../../components/overlay.jsx';
 import { Details } from './Details.jsx';
 import { RETURN, flyIn, flyOut, placeOnPage } from './flight.js';
 import { Glow } from './Glow.jsx';
 import { MoreMenu } from './MoreMenu.jsx';
-import { SlideshowButton, SlideshowPill, useSlideshow } from './Slideshow.jsx';
+import { Countdown, SlideshowButton, useSlideshow } from './Slideshow.jsx';
 import { Stage } from './Stage.jsx';
 import { Strip } from './Strip.jsx';
 import s from './Lightbox.module.css';
 
 const REST = 2800;               // ms without a movement after which only the picture is left
 const AROUND = 3;                // files on both sides that are read ahead
-const detailsHabit = habit('lightboxDetails', false);
+const detailsHabit = habit('lightboxDetails', false), stripHabit = habit('lightboxStrip', true);
 const NOTHING = [];
 
 /**
@@ -32,7 +32,9 @@ const NOTHING = [];
  */
 export default function Lightbox({ open, onClose, nonce, ids = NOTHING, starts = NOTHING, at = 0, time = 0, play = false, onMove, onAlike }) {
   const { mounted, state } = usePresence(open, RETURN);
-  if (!mounted) return null;
+  useScrollLock(mounted);
+  const whole = useWholeWindow(mounted);
+  if (!mounted || !whole) return null;
   return <Open key={nonce} {...{ open, state, onClose, ids, starts, at, time, play, onMove, onAlike }} />;
 }
 
@@ -44,18 +46,16 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   const id = ids[i];
   const near = useMemo(() => ids.slice(Math.max(0, i - AROUND), i + AROUND + 1), [ids, i]);
   const get = useMediaItems(near), item = get(id);
-  const [details, setDetails] = useState(detailsHabit.get);
+  const [details, setDetails] = useState(detailsHabit.get), [strip, setStrip] = useState(stripHabit.get);
   const [noting, setNoting] = useState(false);
   const [hot, setHot] = useState(null);                          // the note that is pointed at in the details
   const zoom = useRef(null);
-  useScrollLock(true);
   useFocusTrap(root, open);
   const [pressed] = useState(() => document.activeElement?.closest('[data-media]'));     // a file can be in several places on the page
   const last = useRef(id);
   last.current = id;
   // the keys go on where the lightbox was left, not where it was opened
   useEffect(() => () => { const place = placeOnPage(last.current, pressed); (place?.matches('button') ? place : place?.querySelector('[data-face], button'))?.focus({ preventScroll: true }); }, [pressed]);
-  const width = useBodyWidth();
   useLayoutEffect(() => {
     if (!open) return undefined;
     document.documentElement.dataset.dark = '';
@@ -110,6 +110,8 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   const timed = item && item.kind !== 'image';
   const startNoting = () => { slides.stop(); if (timed) player.current?.pause(); setNoting(true); };
   const toggleDetails = () => { detailsHabit.set(!details); setDetails(!details); };
+  const several = ids.length > 1;
+  const toggleStrip = () => { if (!several) return; stripHabit.set(!strip); setStrip(!strip); };
   const save = async (notes, { quiet } = {}) => {
     const kept = await mediaActions.saveNotes(id, notes);
     if (!kept) toast(t('lightbox.gone'), { tone: 'warn' }); else if (!quiet) toast(t('notes.saved'), { tone: 'ok', icon: 'note' });
@@ -120,7 +122,7 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
     ArrowRight: () => go(i + 1), ArrowDown: () => go(i + 1), ArrowLeft: () => go(i - 1), ArrowUp: () => go(i - 1), Home: () => go(0), End: () => go(ids.length - 1),
     ' ': () => { if (timed && !slides.on) player.current?.toggle(); else slides.toggle(); },
     '+': () => zoom.current?.zoomAt(1.3), '=': () => zoom.current?.zoomAt(1.3), '-': () => zoom.current?.zoomAt(1 / 1.3), 0: () => zoom.current?.reset(),
-    i: toggleDetails, n: startNoting, f: toggleFull, m: () => player.current?.toggleMute(),
+    i: toggleDetails, t: toggleStrip, n: startNoting, f: toggleFull, m: () => player.current?.toggleMute(),
   };
   const onKey = (e) => {
     const { target } = e;
@@ -150,7 +152,7 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   const title = item ? `${item.post.title} · ${item.name}.${item.ext}` : t('common.loading');
   return (
     <Portal>
-      <div ref={root} className={s.lightbox} data-state={state} data-idle={idle && !busy && !slides.asking} data-details={details && !noting} data-noting={noting && !timed} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} style={{ width }}
+      <div ref={root} className={s.lightbox} data-state={state} data-idle={idle && !busy && !slides.asking} data-details={details && !noting} data-strip={several && strip} data-slides={slides.on} data-noting={noting && !timed} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         onPointerMove={wake} onPointerDown={wake} onMouseDown={keepKeys}>
         <Glow src={item?.preview} />
         {/* what was pressed to get here begins by itself; what is only passed by waits */}
@@ -169,40 +171,30 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
             )}
           </div>
           <div className={s.tools}>
-            <SlideshowButton slides={slides} disabled={ids.length < 2} />
+            <SlideshowButton slides={slides} disabled={!several} />
             <IconButton icon="note" tone="art" label={`${t('notes.add')} (N)`} badge={item?.notes.length} active={noting || undefined} disabled={!item} onClick={() => (noting ? setNoting(false) : startNoting())} />
-            <IconButton icon="download" tone="art" label={t('lightbox.download')} disabled={!item} onClick={async () => { if (!(await download([id]))) toast(t('gallery.downloadFailed'), { tone: 'warn' }); }} />
+            <IconButton icon="download" tone="art" className={slides.on ? s.wide : undefined} label={t('lightbox.download')} disabled={!item} onClick={async () => { if (!(await download([id]))) toast(t('gallery.downloadFailed'), { tone: 'warn' }); }} />
+            {several && <IconButton icon={strip ? 'strip' : 'strip-off'} tone="art" className={s.wide} label={`${t(strip ? 'lightbox.hideStrip' : 'lightbox.showStrip')} (T)`} onClick={toggleStrip} />}
             <IconButton icon="info" tone="art" label={`${t('lightbox.details')} (I)`} active={details || undefined} disabled={!item} onClick={toggleDetails} />
-            {item && <MoreMenu item={item} onAlike={onAlike} onClose={close} />}
-            <IconButton icon={full ? 'shrink' : 'expand'} tone="art" className={s.full} label={`${t(full ? 'lightbox.leaveFullscreen' : 'lightbox.fullscreen')} (F)`} onClick={toggleFull} />
+            {item && <MoreMenu item={item} strip={several ? { on: strip, toggle: toggleStrip } : null} onAlike={onAlike} onClose={close} />}
+            <IconButton icon={full ? 'shrink' : 'expand'} tone="art" className={s.wide} label={`${t(full ? 'lightbox.leaveFullscreen' : 'lightbox.fullscreen')} (F)`} onClick={toggleFull} />
             <IconButton icon="close" tone="art" label={`${t('lightbox.close')} (Esc)`} onClick={close} />
           </div>
         </header>
 
-        {ids.length > 1 && !(noting && !timed) && (
+        {several && !(noting && !timed) && (
           <>
             <button type="button" className={`${s.arrow} ${s.prev}`} disabled={i === 0} onClick={() => go(i - 1)} aria-label={t('lightbox.prev')}><Icon name="chevron-left" size={28} /></button>
             <button type="button" className={`${s.arrow} ${s.next}`} disabled={i === ids.length - 1} onClick={() => go(i + 1)} aria-label={t('lightbox.next')}><Icon name="chevron-right" size={28} /></button>
-            <Strip ids={ids} starts={starts} i={i} onPick={go} />
+            <Strip ids={ids} starts={starts} i={i} hidden={!strip} onPick={go} />
           </>
         )}
         <Details open={details && !(noting && !timed)} item={item} onHot={setHot} onClose={toggleDetails} onLeave={close}
           onNote={(note) => (timed ? player.current?.seek(note.at) : startNoting())} onEdit={(note) => player.current?.edit(note)} onRemove={(note) => save(item.notes.filter((n) => n.id !== note.id), { quiet: true })} />
-        {slides.on && <SlideshowPill slides={slides} id={id} still={item?.kind === 'image'} />}
+        {slides.on && <Countdown slides={slides} id={id} still={item?.kind === 'image'} player={player} />}
         {item === undefined && <div className={s.wait}><Spinner size={24} /></div>}
         {item === null && <p className={s.gone}><Icon name="alert" size={18} />{t('lightbox.gone')}</p>}
       </div>
     </Portal>
   );
-}
-
-/** The page without the place of its scrollbar. While the page cannot be scrolled some browsers count that place in for a layer over it, others do not. */
-function useBodyWidth() {
-  const [width, setWidth] = useState(() => document.body.offsetWidth);
-  useEffect(() => {
-    const measure = () => setWidth(document.body.offsetWidth);
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, []);
-  return width;
 }

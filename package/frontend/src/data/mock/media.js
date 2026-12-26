@@ -4,7 +4,7 @@ import { authorView, currentLibrary, emit, getAuthorView, getHomeView, getPlatfo
 import { alikeTo, meansTheSame, statusOfMedia } from './indexing.js';
 import { packZip } from './zip.js';
 import { sanitizeValue } from '../domain/filename.js';
-import { MEDIA_KINDS, mediaKindOf, tidyNotes, wordsOf } from '../domain/media.js';
+import { MEDIA_KINDS, mediaKindOf, mediaKindOfFile, tidyNotes, writtenOn } from '../domain/media.js';
 import { sortAuthors, sortPosts } from '../domain/order.js';
 import { hashString } from '../domain/random.js';
 import { norm } from '../domain/search.js';
@@ -12,7 +12,7 @@ import { norm } from '../domain/search.js';
 const MOST_ALIKE = 240;
 
 /** The media files of a post, as they come in it. */
-const mediaOf = (L, post) => (L.filesByPost.get(post.id) ?? []).filter((f) => f.url && mediaKindOf(f.ext)).map((file) => ({ file, kind: mediaKindOf(file.ext), post }));
+const mediaOf = (L, post) => (L.filesByPost.get(post.id) ?? []).filter((f) => f.url && mediaKindOfFile(f)).map((file) => ({ file, kind: mediaKindOf(file.ext), post }));
 /** All of them, the way the library is arranged: platforms and authors as on the home page, posts as on the page of their author. */
 function arranged(L, wanted) {
   const { sort, authorOrder } = getHomeView();
@@ -33,7 +33,7 @@ function wordsFinder(L, { text, fields, fuzzy }) {
     return `${file.name}.${file.ext} ${file.alt ?? ''} ${captions.get(post.id).get(file.id) ?? ''}`;
   };
   return (x) => {
-    const notes = (x.file.notes ?? []).map(wordsOf);
+    const notes = writtenOn(x.file);
     if ((look.title && norm(`${names.get(x.post.authorId)} ${x.post.title} ${x.post.subtitle}`).includes(q)) || (look.name && norm(about(x)).includes(q)) || (look.notes && notes.some((n) => norm(n).includes(q)))) return 'exact';
     return near?.(x.post, { title: look.title, notes: look.notes ? notes : [] }) ? 'similar' : null;
   };
@@ -52,9 +52,8 @@ export async function findMedia(query) {
   const L = currentLibrary(), { platforms = [], authors = [], postId, kind, text = '', like, sort = 'library', seed } = query;
   const post = postId && L.postsById.get(postId), scoped = platforms.length || authors.length;
   let list = postId ? (post ? mediaOf(L, post) : []) : arranged(L, (a) => !scoped || platforms.includes(a.platformId) || authors.includes(a.id));
-  if (query.covers === false) list = list.filter((x) => x.file.resource !== 'cover');
   if (query.noted) list = list.filter((x) => x.file.notes?.length);
-  if (query.unindexed) list = list.filter((x) => ['none', 'stale', 'failed'].includes(statusOfMedia(L, x.file, x.post)));
+  if (query.unindexed) list = list.filter((x) => Object.values(statusOfMedia(L, x.file, x.post)).some((status) => ['none', 'stale', 'failed'].includes(status)));
   if (text.trim()) {
     const find = wordsFinder(L, query), found = list.map((x) => [find(x), x]);
     list = ['exact', 'similar'].flatMap((how) => found.filter(([is]) => is === how).map(([, x]) => x));
@@ -111,11 +110,11 @@ function partsOf(L, list, platforms, authors) {
 const previewOf = (f, kind) => (kind === 'image' ? f.url : f.poster ?? f.cover ?? null);
 function fileView(L, f, platforms) {
   const kind = mediaKindOf(f.ext), post = L.postsById.get(f.postId), author = L.authorsById.get(post.authorId), p = platforms.get(post.platformId);
+  const { picture, notes } = statusOfMedia(L, f, post);
   return {
-    id: f.id, kind, name: f.name, ext: f.ext, size: f.size, url: f.url, preview: previewOf(f, kind), alt: f.alt ?? null, isCover: f.resource === 'cover',
+    id: f.id, kind, name: f.name, ext: f.ext, size: f.size, url: f.url, preview: previewOf(f, kind), alt: f.alt ?? null,
     width: f.width ?? null, height: f.height ?? null, duration: f.duration ?? null,
-    createdAt: f.createdAt ?? null, uploadedAt: post.publishedAt, savedAt: post.archivedAt,
-    index: statusOfMedia(L, f, post), notes: f.notes ?? [],
+    savedAt: post.archivedAt, index: picture, notes: f.notes ?? [], notesIndex: notes,
     post: { id: post.id, title: post.title }, author: lookOf(L, author), platform: { id: p.id, name: p.name, color: p.color, icon: p.icon },
   };
 }
@@ -123,7 +122,7 @@ const platformMap = () => new Map(getPlatforms().map((p) => [p.id, p]));
 
 export function getMedia(ids) {
   const L = currentLibrary(), platforms = platformMap();
-  return ids.map((id) => L.filesById.get(id)).filter((f) => f && mediaKindOf(f.ext) && L.postsById.has(f.postId)).map((f) => fileView(L, f, platforms));
+  return ids.map((id) => L.filesById.get(id)).filter((f) => f && mediaKindOfFile(f) && L.postsById.has(f.postId)).map((f) => fileView(L, f, platforms));
 }
 
 /** A few pictures from different posts, and from different authors as long as there are any: others for every seed. */
@@ -149,7 +148,7 @@ export function pickMedia({ platforms = [], authors = [] }, { count, seed }) {
 
 export function saveNotes(id, notes) {
   const L = currentLibrary(), file = L.filesById.get(id), post = file && L.postsById.get(file.postId);
-  if (!post) return null;
+  if (!post || !mediaKindOfFile(file)) return null;
   notePostEdit(L, post);
   // not changed in place: L.edits keeps the file as it was
   const next = { ...file, notes: tidyNotes(mediaKindOf(file.ext), notes) };

@@ -20,7 +20,7 @@ export function Details({ open, item, onHot, onClose, onLeave, onNote, onEdit, o
     <aside className={s.panel} data-open={open} inert={!open || undefined} aria-label={t('lightbox.details')} data-scrolls="">
       <header className={s.head}><h2>{t('lightbox.details')}</h2><IconButton icon="close" size="sm" tone="art" label={t('common.close')} className={s.close} onClick={onClose} /></header>
       {f && <Facts f={f} onLeave={onLeave} />}
-      {f && <Notes f={f} onHot={onHot} onNote={onNote} onEdit={onEdit} onRemove={onRemove} />}
+      {f && <Notes f={f} onLeave={onLeave} onHot={onHot} onNote={onNote} onEdit={onEdit} onRemove={onRemove} />}
     </aside>
   );
 }
@@ -36,41 +36,43 @@ function Facts({ f, onLeave }) {
     ['resolution', f.width && f.height ? `${f.width} × ${f.height}` : null],
     ['duration', f.duration ? fmt.duration(f.duration) : null],
     ['size', fmt.bytes(f.size)],
-    ['created', f.createdAt && fmt.dateTime(f.createdAt)],
-    ['uploaded', fmt.dateTime(f.uploadedAt)],
     ['saved', fmt.dateTime(f.savedAt)],
-    ['index', f.index && <IndexState f={f} onLeave={onLeave} />],
+    ['index', f.index && <IndexState state={f.index} kind="image" id={f.id} onLeave={onLeave} />],
   ];
   return <dl className={`${s.facts} num`}>{facts.map(([k, value]) => value && <div key={k}><dt>{t(`lightbox.facts.${k}`)}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
-function IndexState({ f, onLeave }) {
+/** How something stands in the index of its kind ('image' | 'text'), and the way to have it done. id: what is indexed then, a file or a post */
+function IndexState({ state, kind, id, onLeave, className = '', title }) {
   const t = useT();
   const { ready } = useIndexing();
   const { open } = useOverlays();
   const [busy, setBusy] = useState(false);
-  const works = ready[f.kind === 'image' ? 'image' : 'text'], todo = ['none', 'stale', 'failed'].includes(f.index);
+  const works = ready[kind], todo = ['none', 'stale', 'failed'].includes(state);
   const start = async () => {
     setBusy(true);
-    const { accepted } = await indexActions.submit([f.id]);
+    const { accepted } = await indexActions.submit([id]);
     setBusy(false);
     toast(accepted ? t('indexing.started', { n: accepted }) : t('indexing.nothingToDo'), accepted ? { tone: 'ok', icon: 'index' } : { tone: 'warn' });
   };
   return (
-    <span className={s.index} data-state={f.index}>
-      <i />{t(`indexing.states.${f.index}`)}
+    <span className={`${s.index} ${className}`} data-state={state} title={title}>
+      <i />{t(`indexing.states.${state}`)}
       {todo && (works ? <button type="button" disabled={busy} onClick={start}>{t('gallery.indexFiles')}</button> : <button type="button" onClick={() => { onLeave(); open('index', { part: 'models' }); }}>{t('indexing.chooseModel')}</button>)}
     </span>
   );
 }
 
-function Notes({ f, onHot, onNote, onEdit, onRemove }) {
+function Notes({ f, onLeave, onHot, onNote, onEdit, onRemove }) {
   const t = useT();
   const fmt = useFormat();
   const timed = f.kind !== 'image';
   return (
     <section className={s.notes}>
-      <h3>{t('notes.title')}{f.notes.length > 0 && <span className="num">{f.notes.length}</span>}</h3>
+      <header>
+        <h3>{t('notes.title')}{f.notes.length > 0 && <span className="num">{f.notes.length}</span>}</h3>
+        {f.notesIndex && <IndexState state={f.notesIndex} kind="text" id={f.post.id} onLeave={onLeave} className={s.notesIndex} title={t('notes.inText')} />}
+      </header>
       {!f.notes.length && <p className={s.none}>{t('notes.none')}</p>}
       <ol onPointerLeave={() => onHot(null)}>
         {f.notes.map((n, i) => (

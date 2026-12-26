@@ -2,7 +2,7 @@
   position: fixed;
   top: 0;
   left: 0;
-  right: 0;
+  right: var(--scrollbar, 0px);
   z-index: 50;
   height: var(--bar-h);
   transition: background-color 360ms var(--ease-out), box-shadow 360ms var(--ease-out), color 360ms var(--ease-out), backdrop-filter 360ms;

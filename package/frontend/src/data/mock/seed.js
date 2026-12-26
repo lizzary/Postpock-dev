@@ -197,9 +197,7 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
   const palette = r.pick(spec.palettes), style = r.pick(spec.styles);
   const files = [];
   let indexInPost = 0, imageIndex = 0;
-  // a file is finished in the days before its post goes up
-  const made = seeded(`${spec.key}|made|${meta.remoteId}`), finished = () => isoOf(new Date(Date.parse(meta.publishedAt) - made.int(20, 9 * 24 * 60) * 60_000));
-  const addFile = (f) => { const file = { id: nextFileId(), postId, createdAt: finished(), ...f, indexInPost: ++indexInPost }; files.push(file); return file.id; };
+  const addFile = (f) => { const file = { id: nextFileId(), postId, ...f, indexInPost: ++indexInPost }; files.push(file); return file.id; };
 
   const [cw, ch] = COVER_DIMS[spec.platform] ?? [1200, 760];
   const coverId = addFile({ name: 'cover', ext: 'jpg', size: r.int(180, 640) * 1024, resource: 'cover', width: cw, height: ch, tone: toneOf(style, palette), url: artwork(`${meta.remoteId}-cover`, style, palette, cw, ch) });

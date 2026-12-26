@@ -117,6 +117,7 @@ function PostRow({ post, cover, picked, open, handlers, onOpen, onFile }) {
         <span className={s.title}>{post.title}</span>
         <span className={s.state} data-state={post.state}><i />{t(`indexing.states.${post.state}`)}</span>
         <button type="button" className={`${s.files} num`} aria-expanded={open} aria-label={t('indexing.showFiles')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onOpen(); }}>
+          {post.notes > 0 && <span data-full={post.status === 'indexed'} title={t('indexing.notesIn', { n: fmt.number(post.notes) })}><Icon name="note" size={14} />{fmt.number(post.notes)}</span>}
           {all('image') > 0 && <span data-full={done('image') === all('image')}><Icon name="image" size={14} />{done('image')}/{all('image')}</span>}
           {all('text') > 0 && <span data-full={done('text') === all('text')}><Icon name="file" size={14} />{done('text')}/{all('text')}</span>}
           <Icon name="chevron-down" size={14} className={s.chev} />

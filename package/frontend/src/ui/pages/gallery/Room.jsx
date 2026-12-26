@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMediaCounts } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { sway } from '../../lib/motion.js';
 import { Painted } from '../../art/land/Painted.jsx';
 import { FLOOR, FRAME_ROOM, SKIRT } from '../../art/land/room.js';
 import { Button } from '../../components/controls.jsx';
@@ -71,7 +72,7 @@ export function Room({ ref, scope, author, platform, onView }) {
         </div>
       </div>
       {hung.map(({ x, y, pictures }, i) => (
-        <div key={`${turn}:${pictures[0].file.id}`} className={s.hung} style={{ left: x, top: y, '--i': i }}>
+        <div key={`${turn}:${pictures[0].file.id}`} className={s.hung} style={{ left: x, top: y, '--i': i }} onPointerEnter={(e) => sway(e.currentTarget, { far: 1.5, ms: 2400 })}>
           {pictures.map((p) => (
             <button key={p.file.id} type="button" className={s.picture} data-media={p.file.id} style={{ left: p.x, top: p.y, width: p.w, height: p.h, '--b': `${p.b}px` }} onClick={() => onView(files, p.file.id)} aria-label={`${p.file.post.title} · ${p.file.author.name}`} title={`${p.file.post.title}\n${p.file.author.name}`}>
               <Picture src={p.file.preview} className={s.pic} eager />

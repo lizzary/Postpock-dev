@@ -11,7 +11,6 @@
 }
 /* no entrance of its own: arriving from a card the cover morphs into place, and otherwise the page rises in whole */
 .cover { width: 100%; }
-.coverOpen { display: block; width: 100%; cursor: zoom-in; }
 /* while editing: what can be done with the cover, on smoked glass, and where one can be added */
 .coverFrame[data-over='true'] { box-shadow: 0 0 0 3px var(--star); }
 .coverTools { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 6px; animation: rise 360ms var(--ease-out) both; }
@@ -92,7 +91,7 @@
 .saveLabel { display: inline-flex; align-items: center; gap: 8px; margin-right: 14px; font-size: 13.5px; font-weight: 560; color: var(--ink-2); }
 
 /* quiet, in the corner of a long post */
-.editHere { position: fixed; right: 28px; bottom: 28px; z-index: 40; box-shadow: 0 0 0 1px var(--line-2) inset, var(--shadow-2); animation: hereIn 360ms var(--ease-out) both; }
+.editHere { position: fixed; right: calc(28px + var(--scrollbar, 0px)); bottom: 28px; z-index: 40; box-shadow: 0 0 0 1px var(--line-2) inset, var(--shadow-2); animation: hereIn 360ms var(--ease-out) both; }
 @keyframes hereIn { from { opacity: 0; transform: translateY(10px); } }
 
 @media (max-width: 760px) {

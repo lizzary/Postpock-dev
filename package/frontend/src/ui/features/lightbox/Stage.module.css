@@ -1,4 +1,4 @@
-.stage { position: absolute; inset: 0 var(--beside, 0px) 0 var(--strip, 0px); overflow: hidden; touch-action: none; user-select: none; transition: right 420ms var(--ease-out); }
+.stage { position: absolute; inset: 0 var(--beside, 0px) var(--foot, 0px) var(--strip, 0px); overflow: hidden; touch-action: none; user-select: none; transition: left 420ms var(--ease-out), right 420ms var(--ease-out), bottom 420ms var(--ease-out); }
 .stage[data-kind='image'] [data-frame] { cursor: zoom-in; }
 .stage[data-moved='true'] [data-frame], .stage[data-moved='true'] { cursor: grab; }
 .stage[data-held='true'], .stage[data-held='true'] [data-frame] { cursor: grabbing; }

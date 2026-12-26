@@ -12,8 +12,8 @@ const SLOT = 62, SMALL = 52;     // px from one picture to the next
 const BLOCK = 8;                 // pictures are put in and taken out so many at a time
 const ENDS = 72, SMALL_ENDS = 20; // px before the first and after the last, which are clear of the top bar that way
 
-/** The files before and after this one, to run along and pick from. Only those that can be seen are there, however long the list is. */
-export function Strip({ ids, starts, i, onPick }) {
+/** The files before and after this one, to run along and pick from. Only those that can be seen are there, however long the list is. hidden: put away */
+export function Strip({ ids, starts, i, hidden, onPick }) {
   const fmt = useFormat();
   const flat = useNarrow(), slot = flat ? SMALL : SLOT, ends = flat ? SMALL_ENDS : ENDS;   // along the bottom, or down the side
   const box = useRef(null);
@@ -36,7 +36,7 @@ export function Strip({ ids, starts, i, onPick }) {
     look();
   }, [i, slot, ends, flat, look]);
   return (
-    <nav className={s.strip} data-flat={flat}>
+    <nav className={s.strip} data-flat={flat} data-hidden={hidden} inert={hidden || undefined}>
       <div ref={box} className={s.run} style={{ '--ends': `${ends}px` }} onScroll={look} data-scrolls="">
         <div className={s.track} style={{ [flat ? 'width' : 'height']: ids.length * slot }}>
           {shown.map((id, k) => {

@@ -9,7 +9,7 @@ import { selectFiles, planTree } from '../domain/exportPlan.js';
 import { searchLibrary, norm } from '../domain/search.js';
 import { languageOf, plainText } from '../domain/content.js';
 import { indexKindOf } from '../domain/indexing.js';
-import { mediaKindOf, wordsOf } from '../domain/media.js';
+import { mediaKindOf, mediaKindOfFile, wordsOf } from '../domain/media.js';
 import { sortPosts } from '../domain/order.js';
 import { hashString } from '../domain/random.js';
 
@@ -131,7 +131,7 @@ function postView(L, p) {
   };
 }
 /** How many of the files are pictures, video or audio: what the gallery shows. */
-const countMedia = (files) => files.reduce((n, f) => n + (mediaKindOf(f.ext) ? 1 : 0), 0);
+const countMedia = (files) => files.reduce((n, f) => n + (mediaKindOfFile(f) ? 1 : 0), 0);
 const authorChip = (L, id) => { const a = L.authorsById.get(id); return a ? { id: a.id, name: a.name, avatar: a.avatar, platformId: a.platformId } : null; };
 
 function resolveBlocks(L, post) {

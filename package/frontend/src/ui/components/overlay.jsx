@@ -29,11 +29,29 @@ export function usePresence(open, ms = 240) {
 // ------------------------------------------------------------------ scroll lock & focus
 let locks = 0;
 export function useScrollLock(active) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return undefined;
     if (locks++ === 0) document.documentElement.style.overflow = 'hidden';
     return () => { if (--locks === 0) document.documentElement.style.overflow = ''; };
   }, [active]);
+}
+
+/**
+ * For a layer that covers the window from edge to edge. The page always keeps a place for its scrollbar, and nothing can
+ * be shown in that place: it is given up while the layer is there, and the page keeps its width by --scrollbar instead
+ * (see base.css), so that nothing on it moves. Needs the scroll lock. → true once the window is free
+ */
+export function useWholeWindow(active) {
+  const [whole, setWhole] = useState(false);
+  useLayoutEffect(() => {
+    if (!active) return undefined;
+    const { style } = document.documentElement;
+    style.setProperty('--scrollbar', `${innerWidth - document.body.offsetWidth}px`);
+    style.scrollbarGutter = 'auto';
+    setWhole(true);
+    return () => { style.removeProperty('--scrollbar'); style.scrollbarGutter = ''; setWhole(false); };
+  }, [active]);
+  return whole;
 }
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';

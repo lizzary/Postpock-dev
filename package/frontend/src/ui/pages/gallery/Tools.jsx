@@ -3,7 +3,7 @@ import { useT } from '../../../i18n/index.jsx';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Checkbox, IconButton, Segmented, Select } from '../../components/controls.jsx';
 import { Popover } from '../../components/overlay.jsx';
-import { SORTS, coversHabit } from './plan.js';
+import { SORTS } from './plan.js';
 import { SearchField } from './SearchField.jsx';
 import s from './Tools.module.css';
 
@@ -56,13 +56,12 @@ function Show({ state, set, view, setView }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const anchor = useRef(null);
-  const active = !state.covers || state.noted || state.unindexed;
+  const active = state.noted || state.unindexed;
   return (
     <>
       <span ref={anchor} className={s.show} data-on={active}><IconButton icon="sliders" size="sm" label={t('gallery.show')} active={open || undefined} aria-expanded={open} onClick={() => setOpen((v) => !v)} /></span>
       <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} placement="bottom-start" label={t('gallery.show')}>
         <div className={s.options}>
-          <Checkbox label={t('gallery.covers')} checked={state.covers} onChange={(covers) => { coversHabit.set(covers); set({ covers }); }} />
           <Checkbox label={t('gallery.titles')} checked={view.titles} onChange={(titles) => setView({ titles })} />
           <hr />
           <Checkbox label={t('gallery.noted')} checked={state.noted} onChange={(noted) => set({ noted })} />

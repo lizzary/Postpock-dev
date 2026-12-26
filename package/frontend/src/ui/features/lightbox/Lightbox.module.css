@@ -1,8 +1,11 @@
-/* one picture in a dark room, in both themes; the place of the page's scrollbar belongs to it */
+/* one picture in a dark room, in both themes, also where the page can be pulled beyond its end */
 :global(:root[data-dark]) { background: #0b0f1a; }
-.lightbox { --star: #e9c460; --strip: 84px; --panel: 336px; position: fixed; inset: 0; z-index: 100; overflow: hidden; color: #f4efe2; user-select: none; outline: none; }
+/* beside the stage: --strip for the other files, --beside for the details, and under it --foot for the countdown of a slideshow */
+.lightbox { --star: #e9c460; --strip: 0px; --panel: 336px; position: fixed; inset: 0; z-index: 100; overflow: hidden; color: #f4efe2; user-select: none; outline: none; }
 .lightbox:focus-visible { box-shadow: none; }
 .lightbox[data-details='true'] { --beside: var(--panel); }
+.lightbox[data-strip='true'] { --strip: 84px; }
+.lightbox[data-slides='true'] { --foot: 18px; }
 .lightbox[data-idle='true'] { cursor: none; }
 
 .top { position: absolute; top: 0; left: 0; right: var(--beside, 0px); z-index: 6; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px; pointer-events: none; transition: opacity 320ms var(--ease-out), right 420ms var(--ease-out); }
@@ -22,7 +25,7 @@
 .from > svg { flex-shrink: 0; opacity: 0.5; transition: opacity var(--dur-2), transform var(--dur-2) var(--ease-out); }
 .from:hover > svg { opacity: 1; transform: translate(1px, -1px); }
 
-.arrow { position: absolute; top: 50%; z-index: 5; display: grid; place-items: center; width: 52px; height: 92px; margin-top: -46px; border-radius: var(--r-3); color: rgba(246, 241, 228, 0.78); filter: drop-shadow(0 1px 5px rgba(6, 10, 26, 0.7)); transition: background-color var(--dur-1), color var(--dur-1), opacity 320ms var(--ease-out), right 420ms var(--ease-out); }
+.arrow { position: absolute; top: 50%; z-index: 5; display: grid; place-items: center; width: 52px; height: 92px; margin-top: -46px; border-radius: var(--r-3); color: rgba(246, 241, 228, 0.78); filter: drop-shadow(0 1px 5px rgba(6, 10, 26, 0.7)); transition: background-color var(--dur-1), color var(--dur-1), opacity 320ms var(--ease-out), left 420ms var(--ease-out), right 420ms var(--ease-out); }
 .arrow:hover:not(:disabled) { background: rgba(246, 241, 228, 0.1); color: #fffaf0; }
 .arrow:active:not(:disabled) svg { transform: scale(0.88); }
 .arrow:disabled { opacity: 0.16; }
@@ -30,7 +33,7 @@
 .next { right: calc(var(--beside, 0px) + 12px); }
 
 /* left alone for a moment, only the picture stays */
-.lightbox[data-idle='true'] :is(.top, .arrow, nav, [role='group'], [data-own]):not([data-paused='true'], :focus-within) { opacity: 0; }
+.lightbox[data-idle='true'] :is(.top, .arrow, nav, [data-own]):not([data-paused='true'], :focus-within) { opacity: 0; }
 /* a recording is listened to: how far it is stays */
 .lightbox[data-idle='true'] [data-own][data-kind='audio']:not([data-paused='true'], :focus-within) { opacity: 0.6; }
 .lightbox[data-state='enter'] > *, .lightbox[data-state='exit'] > * { opacity: 0; }
@@ -41,12 +44,13 @@
 .wait, .gone { position: absolute; left: 50%; top: 50%; display: flex; align-items: center; gap: 10px; font-size: 14.5px; color: rgba(246, 241, 228, 0.8); transform: translate(-50%, -50%); }
 
 @media (max-width: 700px) {
-  .lightbox { --strip: 0px; --panel: min(336px, 100vw); }
+  .lightbox { --panel: min(336px, 100vw); }
+  .lightbox[data-strip='true'] { --strip: 0px; }
   .lightbox[data-details='true'] { --beside: 0px; }
   .top { padding: 8px 6px; gap: 6px; }
   .caption { gap: 6px; padding: 0 2px 0 10px; }
   .tools { gap: 0; padding: 0 2px; }
   .from { padding: 4px; }
-  .names, .from > svg, .full { display: none; }
+  .names, .from > svg, .wide { display: none; }
   .arrow { display: none; }
 }

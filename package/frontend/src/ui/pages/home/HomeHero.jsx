@@ -3,6 +3,7 @@ import { libraryActions, useSettings } from '../../../bridge/index.js';
 import { Link, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { sway } from '../../lib/motion.js';
 import { StarryNight } from '../../art/starry/StarryNight.jsx';
 import { Painted } from '../../art/land/Painted.jsx';
 import { FRAME_ROOM, FRAME_STYLES } from '../../art/land/room.js';
@@ -93,11 +94,12 @@ function GalleryDoor() {
   const { data: files } = useHungPictures(EVERYTHING, 0);
   // upright pictures for the upright frames, as far as there are some
   const pictures = LITTLE.map((frame, i) => { const fits = (files ?? []).filter((f) => (f.width > f.height) === (frame.w > frame.h)); return fits[i === 2 ? 1 : 0] ?? files?.[i]; });
+  const touch = (e) => { for (const [i, el] of e.currentTarget.querySelectorAll('[data-hung]').entries()) sway(el, { far: 4, ms: 1900, delay: i * 90 }); };
   return (
-    <Link to={paths.gallery()} className={s.door}>
+    <Link to={paths.gallery()} className={s.door} onPointerEnter={touch}>
       <span className={s.frames} aria-hidden="true">
         {LITTLE.map(({ w, h, y }, i) => (
-          <span key={i} className={s.little} style={{ width: w, height: h, marginTop: y, '--i': i }}>
+          <span key={i} className={s.little} data-hung="" style={{ width: w, height: h, marginTop: y }}>
             {pictures[i] && <img src={pictures[i].preview} alt="" draggable={false} />}
             <Painted w={w + 2 * (5 + FRAME_ROOM.side)} h={h + 10 + FRAME_ROOM.top + FRAME_ROOM.bottom} job={{ type: 'frame', w, h, b: 5, style: FRAME_STYLES[i], seed: `door${i}`, loose: true }} className={s.moulding} style={{ left: -5 - FRAME_ROOM.side, top: -5 - FRAME_ROOM.top }}><i /></Painted>
           </span>

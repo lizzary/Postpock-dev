@@ -10,6 +10,7 @@ import { asked, saveDbPrefs } from './persist.js';
 import { daysAgo, isoOf } from './seed.js';
 import { closenessTo, likenessTo, meaningOf } from './similarity.js';
 import { dueRules, indexKindOf, postState, reminderStep, ruleHolds } from '../domain/indexing.js';
+import { writtenOn } from '../domain/media.js';
 import { fieldsIn } from '../domain/search.js';
 import { kindOfExt } from '../domain/fileKinds.js';
 import { hashString } from '../domain/random.js';
@@ -215,7 +216,7 @@ export function getIndexMap() {
     id: a.id, name: a.name, avatar: a.avatar, platformId: a.platformId, platform: platforms.get(a.platformId)?.name ?? '',
     posts: (L.postsByAuthor.get(a.id) ?? []).map((p) => {
       const [own, ...files] = partsOf(L, p).map((x) => ({ id: x.id, kind: x.kind, status: partStatus(L, x) }));
-      return { id: p.id, title: p.title, publishedAt: p.publishedAt, status: own.status, files, others: filesOf(L, p).length - files.length, state: postState(own.status, files.map((f) => f.status)) };
+      return { id: p.id, title: p.title, publishedAt: p.publishedAt, status: own.status, notes: filesOf(L, p).reduce((n, f) => n + writtenOn(f).length, 0), files, others: filesOf(L, p).length - files.length, state: postState(own.status, files.map((f) => f.status)) };
     }),
   })).filter((a) => a.posts.length);
 }
@@ -239,8 +240,8 @@ export function getPostIndex(postId) {
   const [own, ...files] = partsOf(L, post).map((x) => partStatus(L, x));
   return postState(own, files);
 }
-/** How a media file stands: a picture in the image index, a video or a recording by its notes, which are part of the text of its post; null when there is nothing to index. */
-export const statusOfMedia = (L, f, post) => (indexKindOf(f.ext) ? fileStatus(L, f) : f.notes?.length ? ownStatus(L, post) : null);
+/** How a media file stands: { picture: in the image index (null for video and audio), notes: what is written on it, in the text index of its post (null when there is nothing) } */
+export const statusOfMedia = (L, f, post) => ({ picture: indexKindOf(f.ext) ? fileStatus(L, f) : null, notes: writtenOn(f).length ? ownStatus(L, post) : null });
 /** What the indexes take up: a vector of about 4.6 KB for each entry, and the words of every post for keyword search. */
 export function indexSize() {
   const L = currentLibrary();
@@ -260,7 +261,7 @@ export function countUnindexed(authorId) {
  */
 export function submitIndex(ids, { again = false } = {}) {
   const L = currentLibrary(), wanted = new Set(ids);
-  for (const id of ids) { const f = L.filesById.get(id); if (f?.notes?.length) wanted.add(f.postId); }
+  for (const id of ids) { const f = L.filesById.get(id); if (f && writtenOn(f).length) wanted.add(f.postId); }
   const parts = L.posts.flatMap((p) => partsOf(L, p)).filter((x) => wanted.has(x.id));
   return start(L, parts, again);
 }

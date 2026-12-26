@@ -17,11 +17,9 @@
 .says { margin-top: 8px; font-size: 14.5px; line-height: 1.6; color: rgba(246, 240, 222, 0.92); text-shadow: 0 1px 10px rgba(6, 10, 30, 0.95), 0 0 3px rgba(6, 10, 30, 0.7); text-wrap: balance; }
 .others { margin-top: 14px; pointer-events: auto; }
 
-/* from its nail: pointed at it sways, and comes to rest again */
+/* from its nail, where it also swings when it is pointed at (see sway) */
 .hung { position: absolute; width: 0; height: 0; transform-origin: 0 0; animation: put 900ms var(--ease-out) calc(120ms + var(--i) * 90ms) backwards; }
 @keyframes put { 0% { opacity: 0; rotate: -3deg; } 45% { opacity: 1; rotate: 1.4deg; } 75% { rotate: -0.6deg; } 100% { rotate: 0deg; } }
-.hung:hover { animation: sway 2400ms ease-in-out; }
-@keyframes sway { 0%, 100% { rotate: 0deg; } 14% { rotate: 1.5deg; } 36% { rotate: -1.05deg; } 58% { rotate: 0.6deg; } 79% { rotate: -0.25deg; } }
 .picture { position: absolute; cursor: zoom-in; }
 .pic { position: absolute !important; inset: 0; }
 .pic img { transition: opacity 520ms var(--ease-out), filter 420ms var(--ease-out) !important; filter: brightness(0.93); }

@@ -42,6 +42,7 @@ export function Playable({ item, frame, box, looks, player, begin, time, slides,
     onNoting(false);
   };
   useImperativeHandle(player, () => ({
+    progress: () => { const el = ref.current; return el?.duration ? el.currentTime / el.duration : 0; },
     toggle, pause, seek, skip: (d) => seek((ref.current?.currentTime ?? 0) + d), toggleMute: () => set({ muted: !muted }),
     edit: (note) => { pause(); seek(note.at); setDraft(note); onNoting(true); },
   }), [toggle, pause, seek, set, muted, onNoting, ref]);
