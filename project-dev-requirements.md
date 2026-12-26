@@ -423,15 +423,6 @@ Bob
 ### 端口
 后端启动时，如果发现默认端口被占用，那么会自动+1后再次尝试，最多尝试10次
 
-### 终端
-项目分为TUI启动和无TUI启动
-
-对于TUI启动，使用bubble tea TUI库，我在另一个项目：D:\GoLand2026.1.2\PROJECT\Sakuraleaf\package\backend中写好了一个bubble tea，你要做的事情只有：
-1. 把Sakuraleaf 中的bubble tea TUI原封不动的迁移到本项目
-2. 将里面的文本换成和本项目相关的；字符画、布局设计以及tui的功能种类原封不动的复制粘贴把Sakuraleaf的
-
-对于无TUI启动（即通过命令行启动），启动后直接在终端滚动显示log
-
 ### 文档
 在package/backend/docs中编写一个开发维护文档.md，目的是让新接手的agent或开发人员能够从零开始了解项目并接手开发
 
