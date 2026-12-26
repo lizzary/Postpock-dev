@@ -86,8 +86,8 @@
 .wingActions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .textBtn, .more { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: var(--r-2); font-size: 13px; color: var(--ink-3); white-space: nowrap; transition: background-color var(--dur-1), color var(--dur-1); }
 .textBtn:hover, .more:hover { background: var(--hover); color: var(--ink); }
-.toGallery { display: inline-flex; align-items: center; gap: 8px; height: 34px; margin-right: 4px; padding: 0 14px 0 12px; border-radius: var(--r-2); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-2) inset, var(--shadow-1); font-size: 14px; font-weight: 560; transition: box-shadow var(--dur-1); }
-.toGallery:hover { box-shadow: 0 0 0 1px var(--ink-4) inset, var(--shadow-1); }
+.toMultimedia { display: inline-flex; align-items: center; gap: 8px; height: 34px; margin-right: 4px; padding: 0 14px 0 12px; border-radius: var(--r-2); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-2) inset, var(--shadow-1); font-size: 14px; font-weight: 560; transition: box-shadow var(--dur-1); }
+.toMultimedia:hover { box-shadow: 0 0 0 1px var(--ink-4) inset, var(--shadow-1); }
 .more { color: var(--ink); font-weight: 540; }
 .more svg { transition: transform var(--dur-2) var(--ease-out); }
 .more:hover svg { transform: translateX(3px); }

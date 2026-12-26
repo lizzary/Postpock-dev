@@ -1,17 +1,16 @@
 // What a post is made of, as the reader sees it. The post page and the editor share these pieces and their styles, so
 // a post looks the same while it is written.
 import { useMemo, useRef } from 'react';
-import { libraryActions } from '../../bridge/index.js';
 import { Link, paths } from '../../app/router.jsx';
 import { useT } from '../../i18n/index.jsx';
 import { useFormat } from '../lib/format.js';
 import { hostOf } from '../lib/address.js';
 import { tintOf } from '../lib/files.js';
+import { useDownload } from '../lib/useDownload.js';
 import { usePlayback } from '../lib/usePlayback.js';
 import { resolveArt } from '../art/banners/banners.js';
 import { Icon } from '../icons/Icon.jsx';
 import { Button, IconButton } from './controls.jsx';
-import { toast } from './feedback.jsx';
 import { Picture } from './media.jsx';
 import { CopyButton } from './share.jsx';
 import { waveOf } from './wave.js';
@@ -117,7 +116,7 @@ export function VideoPlayer({ file, onOpen }) {
         <Scrubber value={dur ? time / dur : 0} onSeek={(p) => seek(p * dur)} />
         <span className={`${s.time} num`}>{fmt.duration(dur)}</span>
         <IconButton icon={muted ? 'volume-off' : 'volume'} size="sm" tone="art" label={muted ? t('post.unmute') : t('post.mute')} onClick={() => set({ muted: !muted })} />
-        <IconButton icon="expand" size="sm" tone="art" label={t(enlarge ? 'gallery.view' : 'post.fullscreen')} onClick={enlarge ?? (() => box.current.requestFullscreen?.())} />
+        <IconButton icon="expand" size="sm" tone="art" label={t(enlarge ? 'multimedia.view' : 'post.fullscreen')} onClick={enlarge ?? (() => box.current.requestFullscreen?.())} />
       </div>
     </div>
   );
@@ -160,7 +159,7 @@ export function AudioPlayer({ file, title, onOpen }) {
         <div className={s.audioHead}>
           {onOpen ? <button type="button" className={s.audioTitle} onClick={enlarge}>{title || file.name}</button> : <span className={s.audioTitle}>{title || file.name}</span>}
           <span className={`${s.audioTime} num`}>{fmt.duration(time)} / {fmt.duration(dur)}</span>
-          {onOpen && <IconButton icon="expand" size="sm" label={t('gallery.view')} className={s.audioOpen} onClick={enlarge} />}
+          {onOpen && <IconButton icon="expand" size="sm" label={t('multimedia.view')} className={s.audioOpen} onClick={enlarge} />}
         </div>
         <div className={s.wave} onPointerDown={seekAt} role="slider" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)}>
           {bars.map((b, i) => <span key={i} style={{ height: `${b * 100}%` }} data-on={i / bars.length < p} />)}
@@ -172,12 +171,11 @@ export function AudioPlayer({ file, title, onOpen }) {
 }
 
 // ------------------------------------------------------------------ attachments & link cards
-/** `bare`: without its actions (a file that is only just being added cannot be opened yet) · onOpen: for one that can be seen or heard here */
+/** `bare`: without its actions (a file that is only just being added is not in the library yet) · onOpen: for one that can be seen or heard here */
 export function Attachment({ file, bare, onOpen }) {
   const t = useT();
   const fmt = useFormat();
-  const open = async () => { await libraryActions.openFile(file.id); toast(t('post.opened'), { tone: 'ok', icon: 'file' }); };
-  const reveal = async () => { await libraryActions.revealFile(file.id); toast(t('post.revealed'), { tone: 'ok', icon: 'folder-open' }); };
+  const download = useDownload();
   return (
     <div className={s.file} data-media={onOpen ? file.id : undefined}>
       <span className={`${s.ext} typed`} style={{ '--tint': tintOf(file.ext) }}>
@@ -190,8 +188,8 @@ export function Attachment({ file, bare, onOpen }) {
       </div>
       {!bare && (
         <>
-          <Button variant="ghost" size="sm" icon="reveal" onClick={reveal}>{t('post.reveal')}</Button>
-          <Button variant="secondary" size="sm" onClick={onOpen ?? open}>{t(onOpen ? 'gallery.view' : 'post.open')}</Button>
+          <Button variant={onOpen ? 'ghost' : 'secondary'} size="sm" icon="download" onClick={() => download(file.id)}>{t('common.download')}</Button>
+          {onOpen && <Button variant="secondary" size="sm" onClick={onOpen}>{t('multimedia.view')}</Button>}
         </>
       )}
     </div>

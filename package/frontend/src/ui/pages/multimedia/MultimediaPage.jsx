@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from 'react';
-import { mediaActions, preloadGallery, useAuthorList, useGallery, useIndexing, useMediaItems, usePlatforms } from '../../../bridge/index.js';
+import { mediaActions, preloadMultimedia, useAuthorList, useMultimedia, useIndexing, useMediaItems, usePlatforms } from '../../../bridge/index.js';
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
 import { cameBack, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -22,20 +22,20 @@ import { Room } from './Room.jsx';
 import { SelectionBar } from './SelectionBar.jsx';
 import { Tools } from './Tools.jsx';
 import { Section } from './Section.jsx';
-import s from './GalleryPage.module.css';
+import s from './MultimediaPage.module.css';
 
 const NONE = new Set();
 /** "This one": a ring around a file that stays for a moment. */
 const pointOut = (el) => el.animate([{ outline: '3px solid var(--star)' }, { outline: '3px solid var(--star)', offset: 0.6 }, { outline: '3px solid transparent' }].map((k) => ({ ...k, outlineOffset: '3px' })), { duration: 2600, easing: 'ease-in' });
-/** Read what the gallery opens with, so that it is there as a whole. */
-export const prepareGallery = (part) => { const state = opened(part); return preloadGallery(queryOf(state, {}), state.scope, firstFiles(state)); };
+/** Read what the page opens with, so that it is there as a whole. */
+export const prepareMultimedia = (part) => { const state = opened(part); return preloadMultimedia(queryOf(state, {}), state.scope, firstFiles(state)); };
 
 /**
  * Every picture, video and recording of the library, of a platform or of an author, on one wall: in the order of the
  * library, with a wall for each author, or as they were searched for. platformId, authorId: what it opens with.
  */
-export function GalleryPage({ platformId, authorId }) {
-  const part = { platformId, authorId }, address = paths.gallery(part);
+export function MultimediaPage({ platformId, authorId }) {
+  const part = { platformId, authorId }, address = paths.multimedia(part);
   const [state, setState] = useState(() => arrive(part));
   useEffect(arrived, []);
   if (state.scope !== scopeOf(part)) setState(arrive(part, state));
@@ -43,14 +43,14 @@ export function GalleryPage({ platformId, authorId }) {
   const { data: authors } = useAuthorList();
   const t = useT();
   if (authorId && authors && !authors.some((a) => a.id === authorId)) return <Missing title={t('author.notFound')} />;
-  return <Gallery part={part} address={address} state={state} setState={setState} author={authors?.find((a) => a.id === authorId)} />;
+  return <Multimedia part={part} address={address} state={state} setState={setState} author={authors?.find((a) => a.id === authorId)} />;
 }
 function Missing({ title }) {
-  usePageMeta({ page: 'gallery', scope: 'home', overArt: false, artHeight: 0 });
+  usePageMeta({ page: 'multimedia', scope: 'home', overArt: false, artHeight: 0 });
   return <NotFound title={title} />;
 }
 
-function Gallery({ part, address, state, setState, author }) {
+function Multimedia({ part, address, state, setState, author }) {
   const t = useT();
   const fmt = useFormat();
   const { open, stack } = useOverlays();
@@ -58,7 +58,7 @@ function Gallery({ part, address, state, setState, author }) {
   const { ready } = useIndexing();
   const can = { text: !!ready.text, image: !!ready.image };
   const query = queryOf(state, can);
-  const { found: newest, view: saved } = useGallery(query, state.scope, firstFiles(state));
+  const { found: newest, view: saved } = useMultimedia(query, state.scope, firstFiles(state));
 
   // ---------------------------------------------------------------- changing what is shown
   // the controls answer at once; the wall follows as soon as the files for it are there
@@ -77,7 +77,7 @@ function Gallery({ part, address, state, setState, author }) {
   /** Other platforms and authors. Those with an address of their own are gone to, so that there is a way back. */
   const setScope = (platformIds, authorIds) => {
     const to = partFor(platformIds, authorIds);
-    if (to && paths.gallery(to) !== address) navigate(paths.gallery(to)); else set({ platforms: platformIds, authors: authorIds });
+    if (to && paths.multimedia(to) !== address) navigate(paths.multimedia(to)); else set({ platforms: platformIds, authors: authorIds });
   };
   const [own, setOwn] = useState(null);           // the page settings as they were changed here; they are saved in the background
   const view = own?.scope === state.scope ? own.view : saved;
@@ -163,7 +163,7 @@ function Gallery({ part, address, state, setState, author }) {
       const { ids, starts } = now.current.found;
       open('lightbox', { ids, starts, at: Math.max(0, ids.indexOf(id)), onMove: follow, onAlike: (file) => setLatest.current({ like: { url: file.url, name: file.name }, kind: null }), ...more });
     };
-    return { view, pick, setMany, only: (authorId) => () => navigate(paths.gallery({ authorId })), play: () => view(now.current.found.ids[now.current.plan.sections[0]?.from ?? 0], { play: true }) };
+    return { view, pick, setMany, only: (authorId) => () => navigate(paths.multimedia({ authorId })), play: () => view(now.current.found.ids[now.current.plan.sections[0]?.from ?? 0], { play: true }) };
   }, [open, follow, pick, setMany]);
 
   // ---------------------------------------------------------------- searching with a picture
@@ -181,8 +181,8 @@ function Gallery({ part, address, state, setState, author }) {
   const [art, artHeight] = useHeight(460), [tools, toolsHeight] = useHeight(57);
   const platform = platforms?.find((p) => p.id === (author?.platformId ?? part.platformId));
   usePageMeta({
-    page: 'gallery', scope: author ? 'author' : 'home', authorId: author?.id, platformId: platform?.id, overArt: true, artHeight,
-    crumbs: author ? [{ label: author.name, to: paths.author(author.id) }, { label: t('gallery.title') }] : undefined,
+    page: 'multimedia', scope: author ? 'author' : 'home', authorId: author?.id, platformId: platform?.id, overArt: true, artHeight,
+    crumbs: author ? [{ label: author.name, to: paths.author(author.id) }, { label: t('multimedia.title') }] : undefined,
   });
 
   const [quiet] = useState(cameBack);             // back from a post everything is simply there again
@@ -204,8 +204,8 @@ function Gallery({ part, address, state, setState, author }) {
         {found.parts.length > 1 && <Parts parts={found.parts} key={state.scope} />}
         {!empty && (
           <div className={s.sum}>
-            <span className="num" role="status">{t('gallery.files', { n: fmt.number(found.ids.length) })}{plan.walls && `${t('stats.comma')}${t('gallery.authors', { n: fmt.number(found.groups.length) })}`}</span>
-            {walls.length > 0 && <button type="button" onClick={unfoldAll}><Icon name={unfolded ? 'chevron-up' : 'chevron-down'} size={14} />{t(unfolded ? 'gallery.foldAll' : 'gallery.unfoldAll')}</button>}
+            <span className="num" role="status">{t('multimedia.files', { n: fmt.number(found.ids.length) })}{plan.walls && `${t('stats.comma')}${t('multimedia.authors', { n: fmt.number(found.groups.length) })}`}</span>
+            {walls.length > 0 && <button type="button" onClick={unfoldAll}><Icon name={unfolded ? 'chevron-up' : 'chevron-down'} size={14} />{t(unfolded ? 'multimedia.foldAll' : 'multimedia.unfoldAll')}</button>}
           </div>
         )}
         <Arrivals ids={waiting} low={headed} onShow={() => take(() => setState((x) => ({ ...x, at: waiting[0] })))} />
@@ -238,13 +238,13 @@ function Gallery({ part, address, state, setState, author }) {
 function Nothing({ narrowed, state, searched, onClear }) {
   const t = useT();
   const { open } = useOverlays();
-  if (!narrowed) return <Empty title={t('gallery.emptyTitle')} action={<Button variant="primary" icon="sync" onClick={() => open('sync', { scope: 'home' })}>{t('bar.sync')}</Button>}>{t('gallery.emptyBody')}</Empty>;
+  if (!narrowed) return <Empty title={t('multimedia.emptyTitle')} action={<Button variant="primary" icon="sync" onClick={() => open('sync', { scope: 'home' })}>{t('bar.sync')}</Button>}>{t('multimedia.emptyBody')}</Empty>;
   const unread = state.like && !searched;         // there was no picture to compare it with
   return (
-    <Empty title={t(state.like ? (unread ? 'search.noneIndexed' : 'search.noneImage') : 'gallery.noneTitle')} action={<>
+    <Empty title={t(state.like ? (unread ? 'search.noneIndexed' : 'search.noneImage') : 'multimedia.noneTitle')} action={<>
       {unread && <Button variant="primary" icon="index" onClick={() => open('index', { pick: true, authorId: state.authors.length === 1 ? state.authors[0] : undefined })}>{t('search.goIndex')}</Button>}
-      <Button icon="undo" onClick={onClear}>{t('gallery.clear')}</Button>
-    </>}>{!state.like && t('gallery.noneBody')}</Empty>
+      <Button icon="undo" onClick={onClear}>{t('multimedia.clear')}</Button>
+    </>}>{!state.like && t('multimedia.noneBody')}</Empty>
   );
 }
 

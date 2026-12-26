@@ -113,7 +113,8 @@ function dateAgg(iso, fmt, lang) {
   return { Y: y, M: m, D: d, YM: `${y}-${m}`, MD: `${m}-${d}`, YMD: `${y}-${m}-${d}` }[fmt] ?? `${y}-${m}-${d}`;
 }
 
-const stamp = (now) => ({
+/** A moment as it is written in names. */
+export const stamp = (now) => ({
   date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
   time: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`,
 });

@@ -29,24 +29,24 @@ export function SelectionBar({ picked, ids, get, onAll, onDone }) {
     const toModels = { label: t('indexing.chooseModel'), onClick: () => open('index', { part: 'models' }) };
     if (accepted) { toast(t('indexing.started', { n: fmt.number(accepted) }), { tone: 'ok', icon: 'index' }); onDone(); }
     if (blocked) toast(t('indexing.withoutModel', { n: fmt.number(blocked) }), { tone: 'warn', action: toModels, duration: 6000 });
-    else if (!accepted) toast(t(known.length && known.every((f) => f && f.index == null && f.notesIndex == null) ? 'gallery.notIndexable' : 'indexing.nothingToDo'), { tone: 'warn' });
+    else if (!accepted) toast(t(known.length && known.every((f) => f && f.index == null && f.notesIndex == null) ? 'multimedia.notIndexable' : 'indexing.nothingToDo'), { tone: 'warn' });
   };
   const save = async () => {
     const n = picked.size;
     setBusy('download');
     const ok = await download([...picked]);
     setBusy(null);
-    toast(t(ok ? 'gallery.downloaded' : 'gallery.downloadFailed', { n: fmt.number(n) }), { tone: ok ? 'ok' : 'warn', icon: ok ? 'download' : undefined });
+    toast(t(ok ? 'multimedia.downloaded' : 'common.downloadFailed', { n: fmt.number(n) }), { tone: ok ? 'ok' : 'warn', icon: ok ? 'download' : undefined });
     if (ok) onDone();
   };
   return (
     <Portal>
-      <div className={s.bar} data-state={state} role="region" aria-label={t('gallery.select')}>
-        <span className={`${s.count} num`} role="status">{t('gallery.selected', { n: fmt.number(count.current) })}{bytes > 0 && <span>{fmt.bytes(bytes)}</span>}</span>
-        {picked.size < ids.length && <Button variant="quiet" size="sm" onClick={onAll}>{t('gallery.selectAll', { n: fmt.number(ids.length) })}</Button>}
+      <div className={s.bar} data-state={state} role="region" aria-label={t('multimedia.select')}>
+        <span className={`${s.count} num`} role="status">{t('multimedia.selected', { n: fmt.number(count.current) })}{bytes > 0 && <span>{fmt.bytes(bytes)}</span>}</span>
+        {picked.size < ids.length && <Button variant="quiet" size="sm" onClick={onAll}>{t('multimedia.selectAll', { n: fmt.number(ids.length) })}</Button>}
         <span className={s.sep} />
-        <Button variant="ghost" size="sm" icon="index" className={s.act} loading={busy === 'index'} disabled={!!busy} onClick={index}>{t('gallery.indexFiles')}</Button>
-        <Button variant="ghost" size="sm" icon="download" className={s.act} loading={busy === 'download'} disabled={!!busy} onClick={save}>{t('gallery.download')}</Button>
+        <Button variant="ghost" size="sm" icon="index" className={s.act} loading={busy === 'index'} disabled={!!busy} onClick={index}>{t('multimedia.indexFiles')}</Button>
+        <Button variant="ghost" size="sm" icon="download" className={s.act} loading={busy === 'download'} disabled={!!busy} onClick={save}>{t('common.download')}</Button>
         <IconButton icon="close" size="sm" label={t('common.selectNone')} placement="top" onClick={onDone} />
       </div>
     </Portal>

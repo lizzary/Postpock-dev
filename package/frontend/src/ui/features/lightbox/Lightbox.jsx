@@ -2,9 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mediaActions, useMediaItems } from '../../../bridge/index.js';
 import { navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
-import { download } from '../../lib/files.js';
 import { useFormat } from '../../lib/format.js';
 import { habit } from '../../lib/habit.js';
+import { useDownload } from '../../lib/useDownload.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { IconButton } from '../../components/controls.jsx';
 import { Spinner, toast } from '../../components/feedback.jsx';
@@ -25,10 +25,10 @@ const detailsHabit = habit('lightboxDetails', false), stripHabit = habit('lightb
 const NOTHING = [];
 
 /**
- * One file at a time, as large as the window allows, out of a list: everything on the wall of the gallery, or what is
- * in a post. ids: the list, starts: where in it another post begins · at: which one to open · time: for a video or a
- * recording, where to go on · play: start the slideshow · onMove(id): another file is shown · onAlike(file): look for
- * others like it; without it the gallery is opened for that
+ * One file at a time, as large as the window allows, out of a list: everything on the wall of the multimedia page, or
+ * what is in a post. ids: the list, starts: where in it another post begins · at: which one to open · time: for a video
+ * or a recording, where to go on · play: start the slideshow · onMove(id): another file is shown · onAlike(file): look
+ * for others like it; without it the multimedia page is opened for that
  */
 export default function Lightbox({ open, onClose, nonce, ids = NOTHING, starts = NOTHING, at = 0, time = 0, play = false, onMove, onAlike }) {
   const { mounted, state } = usePresence(open, RETURN);
@@ -41,6 +41,7 @@ export default function Lightbox({ open, onClose, nonce, ids = NOTHING, starts =
 function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAlike }) {
   const t = useT();
   const fmt = useFormat();
+  const download = useDownload();
   const root = useRef(null), frame = useRef(null), player = useRef(null);
   const [{ i, way }, setAt] = useState({ i: at, way: 0 });       // the file, and the direction it was reached in
   const id = ids[i];
@@ -173,7 +174,7 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
           <div className={s.tools}>
             <SlideshowButton slides={slides} disabled={!several} />
             <IconButton icon="note" tone="art" label={`${t('notes.add')} (N)`} badge={item?.notes.length} active={noting || undefined} disabled={!item} onClick={() => (noting ? setNoting(false) : startNoting())} />
-            <IconButton icon="download" tone="art" className={slides.on ? s.wide : undefined} label={t('lightbox.download')} disabled={!item} onClick={async () => { if (!(await download([id]))) toast(t('gallery.downloadFailed'), { tone: 'warn' }); }} />
+            <IconButton icon="download" tone="art" className={slides.on ? s.wide : undefined} label={t('common.download')} disabled={!item} onClick={() => download(id)} />
             {several && <IconButton icon={strip ? 'strip' : 'strip-off'} tone="art" className={s.wide} label={`${t(strip ? 'lightbox.hideStrip' : 'lightbox.showStrip')} (T)`} onClick={toggleStrip} />}
             <IconButton icon="info" tone="art" label={`${t('lightbox.details')} (I)`} active={details || undefined} disabled={!item} onClick={toggleDetails} />
             {item && <MoreMenu item={item} strip={several ? { on: strip, toggle: toggleStrip } : null} onAlike={onAlike} onClose={close} />}

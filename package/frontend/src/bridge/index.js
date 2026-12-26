@@ -21,8 +21,8 @@ const PAGE_DATA = {
   post: (id) => [`post:${id}`, () => api.library.post(id), ['library', 'index']],
   stats: () => ['stats', api.stats.overview, ['stats']],
   /** first(found, view): the files that are shown first; they are read along, so that the wall is there as a whole */
-  gallery: (query, scope, first) => [`gallery:${scope}:${JSON.stringify(query)}`, async () => {
-    const [found, view] = await Promise.all([api.media.find(query), api.galleryView.get(scope), preloadQuery(...PLATFORMS), preloadQuery(...AUTHORS)]);
+  multimedia: (query, scope, first) => [`multimedia:${scope}:${JSON.stringify(query)}`, async () => {
+    const [found, view] = await Promise.all([api.media.find(query), api.multimediaView.get(scope), preloadQuery(...PLATFORMS), preloadQuery(...AUTHORS)]);
     if (first) await loadMedia(first(found, view));
     return { found, view };
   }, query.unindexed || query.like ? ['library', 'index'] : ['library']],
@@ -35,9 +35,9 @@ export const useAuthor = (id) => useSuspenseQuery(...PAGE_DATA.author(id));
 export const usePosts = (authorId, query) => useSuspenseQuery(...PAGE_DATA.posts(authorId, query));
 export const usePost = (id) => useSuspenseQuery(...PAGE_DATA.post(id));
 export const useStats = () => useSuspenseQuery(...PAGE_DATA.stats());
-/** What the gallery finds for a query, and how it is set: { found (see api.media.find), view }. */
-export function useGallery(...asked) { const { found, view } = useSuspenseQuery(...PAGE_DATA.gallery(...asked)); return { found: useSteady(found), view }; }
-export const preloadGallery = (...asked) => preloadSuspense(...PAGE_DATA.gallery(...asked));
+/** What the multimedia page finds for a query, and how it is set: { found (see api.media.find), view }. */
+export function useMultimedia(...asked) { const { found, view } = useSuspenseQuery(...PAGE_DATA.multimedia(...asked)); return { found: useSteady(found), view }; }
+export const preloadMultimedia = (...asked) => preloadSuspense(...PAGE_DATA.multimedia(...asked));
 /** Load a page's data before it is shown, so that it opens whole (the first page of a visit, or after signing in). */
 export const preloadPage = ({ name, id, ...scope }) => Promise.all([
   preloadSuspense(...PAGE_DATA[name](id)),
@@ -66,8 +66,6 @@ export const libraryActions = {
     if (post) replaceSuspense(key, topics, post);
     return post;
   },
-  openFile: api.library.openFile,
-  revealFile: api.library.revealFile,
   setPlatformOrder: api.library.setPlatformOrder,
   saveHomeView: api.homeView.save,
   importImage: api.importImage,
@@ -113,7 +111,7 @@ export const usePostMedia = (postId) => useQuery(`post-media:${postId}`, () => a
 export const useMediaCounts = (scope) => useQuery(`media-counts:${JSON.stringify(scope)}`, async () => { const { counts, groups } = await api.media.find(scope); return { ...counts, authors: groups.length }; }, ['library']);
 /** A few pictures from a scope, others for every seed. */
 export const useMediaPicks = (scope, count, seed) => useQuery(`media-picks:${JSON.stringify(scope)}:${count}:${seed}`, () => api.media.pick(scope, { count, seed }), ['library']);
-export const mediaActions = { load: loadMedia, saveNotes, saveView: api.galleryView.save, download: api.media.download };
+export const mediaActions = { load: loadMedia, saveNotes, saveView: api.multimediaView.save, download: api.media.download };
 
 // ------------------------------------------------------------------ live stores
 const useLive = (store) => useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -226,6 +224,7 @@ export function useExportPreview(config, maxPerDir) {
 export const useLastExportConfig = (scope) => useQuery(`export-last:${scope}`, () => api.exporter.lastConfig(scope), []);
 export const exportActions = {
   start: api.exporter.start,
+  archive: api.exporter.archive,
   saveConfig: api.exporter.saveConfig,
   filterText: api.exporter.filterText,
   validate: api.exporter.validate,

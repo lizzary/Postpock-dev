@@ -16,7 +16,7 @@ export function Arrivals({ ids, low, onShow }) {
       {ids.length > 0 && (
         <button type="button" className={`${s.label} num`} onClick={onShow}>
           <span className={s.stack}>{first.map((id) => <span key={id}>{get(id)?.preview ? <img src={get(id).preview} alt="" draggable={false} /> : <Icon name={get(id)?.kind ?? 'image'} size={13} />}</span>)}</span>
-          {t('gallery.arrived', { n: fmt.number(ids.length) })}
+          {t('multimedia.arrived', { n: fmt.number(ids.length) })}
         </button>
       )}
     </div>

@@ -116,3 +116,11 @@
 .stacked .author { height: 38px; }
 .stacked .author[data-on='true'] { background: none; }
 .stacked .author[data-on='true']:hover { background: var(--hover); }
+
+/* a phone: one author to a row, so that there is room for the names */
+@media (max-width: 700px) {
+  .cols { grid-template-columns: 132px minmax(0, 1fr); }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .platform .count, .listTitle { display: none; }
+  .listActions button { white-space: nowrap; }
+}

@@ -45,7 +45,7 @@ export const saveConfig = (cfg) => write(CONFIG_KEY, cfg);
 
 /** Page settings, last export configurations, the last viewed post and the days of use (see mock/stats.js) of one database. */
 export function loadDbPrefs(path) {
-  return read(dbKey(path), { views: {}, gallery: {}, exports: {}, lastViewed: null, use: {} });
+  return read(dbKey(path), { views: {}, multimedia: {}, exports: {}, lastViewed: null, use: {} });
 }
 export const saveDbPrefs = (path, prefs) => write(dbKey(path), prefs);
 

@@ -12,15 +12,15 @@ npm run build    # 产物在 dist/，放到 .exe 同级的 frontend/ 目录即�
 
 | 目录 | 职责 |
 | --- | --- |
-| `src/ui/` | 只做界面与交互：页面（home / author / post / gallery / stats / login）、浮层（search / lightbox / export / sync / indexing / settings / editors / backup / mcp / welcome）、组件、图标、画作（星月夜、统计页的田野、画廊的展厅） |
+| `src/ui/` | 只做界面与交互：页面（home / author / post / multimedia / stats / login）、浮层（search / lightbox / export / sync / indexing / settings / editors / backup / mcp / welcome）、组件、图标、画作（星月夜、统计页的田野、多媒体页的展厅） |
 | `src/bridge/` | 中间层：React hooks（Suspense 页面数据、带主题失效的缓存、实时任务/连接/设置 store、乐观的页面设置、按 ID 共用的媒体文件（`media.js`）） |
 | `src/data/api/` | 数据层对外 API，UI 只经由 bridge 调用这里 |
 | `src/data/domain/` | 业务规则：正文的数据结构（`content.js`）、导出文件名模板校验与展开、目录树规划、搜索（各搜索域取并集）、作者与文章的排序（`order.js`）、备注的结构与上限（`media.js`）、索引范围与自动索引规则的触发条件（`indexing.js`）、每日数据的合计与文件大小的分档（`stats.js`） |
-| `src/data/mock/` | 本轮的模拟后端（硬编码、可确定生成的数据、任务模拟器）：`backend.js`（文章库、连接、任务、同步、导出、文件夹、设置）、`access.js`（密码登录、服务器模式、MCP 密钥、首次启动）、`snapshots.js`（数据备份快照）、`indexing.js`（索引、模型、自动索引、GPU；`similarity.js` 代替向量检索）、`stats.js`（数据统计）、`media.js`（画廊、备注与下载，多个文件由 `zip.js` 打包）。接入 Go 服务时把 `data/api` 引用的这六个模块换成 HTTP/SSE 客户端即可，每个接口的数据结构写在 `data/api/index.js` 的注释里 |
+| `src/data/mock/` | 本轮的模拟后端（硬编码、可确定生成的数据、任务模拟器）：`backend.js`（文章库、连接、任务、同步、导出、文件夹、设置）、`access.js`（密码登录、服务器模式、MCP 密钥、首次启动）、`snapshots.js`（数据备份快照）、`indexing.js`（索引、模型、自动索引、GPU；`similarity.js` 代替向量检索）、`stats.js`（数据统计）、`media.js`（多媒体页、备注与下载）。文件内容由 `files.js` 提供，压缩包由 `zip.js` 打包。接入 Go 服务时把 `data/api` 引用的这六个模块换成 HTTP/SSE 客户端即可，每个接口的数据结构写在 `data/api/index.js` 的注释里 |
 
 ## 其他约定
 
-- 路由为 hash（`#/`、`#/author/:id`、`#/post/:id`、`#/stats`、`#/stats/platform/:id`、`#/stats/author/:id`，画廊 `#/gallery` 同样有这三种地址），任何目录下都可直接托管。统计的三种地址是同一个页面，切换范围时滚动位置不变；画廊切换范围时从墙的开头看起，返回时回到离开时的位置和设置。
+- 路由为 hash（`#/`、`#/author/:id`、`#/post/:id`、`#/stats`、`#/stats/platform/:id`、`#/stats/author/:id`，多媒体页 `#/multimedia` 同样有这三种地址），任何目录下都可直接托管。统计的三种地址是同一个页面，切换范围时滚动位置不变；多媒体页切换范围时从墙的开头看起，返回时回到离开时的位置和设置。
 - 字体只使用 `public/fonts/` 中的三款 TTF；图标全部来自 `src/ui/icons/Icon.jsx`，禁止 emoji。
 - 首页星月夜：`src/ui/art/starry/`（厚涂引擎移植自 The Pelican Test 第 12 幕，MIT）。在 Web Worker 中绘制并缓存到 IndexedDB，之后访问直接解码。
 - 文案在 `src/i18n/`（简体中文 / English）。
@@ -68,9 +68,27 @@ npm run build    # 产物在 dist/，放到 .exe 同级的 frontend/ 目录即�
 - 地址加上 `?no-models` 从没有任何模型的状态开始，`?no-gpu` 表示电脑上没有 NVIDIA 显卡。浏览器离线时下载会失败，可用来查看重试。
 - 模型、GPU 与自动索引设置保存在浏览器存储中；索引结果和文章一样只在内存里，刷新后回到样例。
 
-## 画廊与灯箱
+## 导出
 
-画廊（`src/ui/pages/gallery/`）把库里的图片、视频和音频集中在一面墙上；文章封面不算媒体文件，不会出现在画廊和灯箱里（`data/domain/media.js` 的 `mediaKindOfFile`）。入口：顶栏的画廊图标（手机上隐藏）、首页每个平台标题右侧、作者页“文章”旁边。从平台和作者进入时，搜索框里已经填好对应的平台或作者。
+导出页（`src/ui/features/export/`）把所选文件打包成一个 ZIP，由浏览器下载，所以局域网里的手机、平板和其他电脑也能导出，保存到各自的设备上。文件名模板里的目录就是压缩包里的目录，“目录预览”显示的就是压缩包的内容。
+
+| 部分 | 说明 |
+| --- | --- |
+| 规划（`data/domain/exportPlan.js`） | 选出文件、展开模板、排好目录；压缩包按作者（只有一位时）和日期命名 |
+| 接口（`exporter`） | `start` 提交导出任务，`archive` 等任务完成后返回下载地址。说明写在 `data/api/index.js` 的注释里 |
+| 任务 | 打包进度显示在任务列表和作者页，可以取消。完成后发起导出的页面会自动开始下载；清空历史之前，还可以在任务列表里再次下载。导出不与同步排在同一个队列里 |
+
+- 所有下载都经过 `src/ui/lib/files.js`。界面上没有“在文件夹中显示”“用默认程序打开”这类只在运行 PostPock 的电脑上有效的操作：文章附件和灯箱里都是“下载”。
+- 数据库目录、快照的导出与导入仍然选择运行 PostPock 的电脑上的位置。
+
+模拟层的行为：
+
+- 压缩包在浏览器内存里生成，后端应直接输出 ZIP。文件名用 UTF-8；每个文件要带一个扩展字段（例如时间），否则 `unzip` 会把中文和日文文件名显示成乱码。
+- 样例图片是程序绘制的，打包和下载时转换成文件名所写的格式。视频和音频各只有一段样例，沿用原来的文件名；文档只有文字，其他附件是空文件。因此压缩包比界面显示的大小要小得多。
+
+## 多媒体与灯箱
+
+多媒体页（`src/ui/pages/multimedia/`）把库里的图片、视频和音频集中在一面墙上；文章封面不算媒体文件，不会出现在多媒体页和灯箱里（`data/domain/media.js` 的 `mediaKindOfFile`）。入口：顶栏的多媒体图标（手机上隐藏）、首页每个平台标题右侧、作者页“文章”旁边。从平台和作者进入时，搜索框里已经填好对应的平台或作者。
 
 | 部分 | 说明 |
 | --- | --- |
@@ -79,7 +97,7 @@ npm run build    # 产物在 dist/，放到 .exe 同级的 frontend/ 目录即�
 | 分区与分页（`Section.jsx`、`plan.js`） | 按平台和作者排序时每位作者一面墙，先显示两行，就地展开，每页 12 位作者；其他情况每页 120 个文件，按时间排序时按月分开 |
 | 搜索与筛选（`SearchField.jsx`、`Tools.jsx`） | 文章标题（含作者名）、文件名、备注三个搜索域，以及模糊搜索和以图搜图；还可以只看有备注的或未索引的 |
 | 批量操作（`SelectionBar.jsx`） | 按住 Shift 连选、拖过多个文件或选中整篇文章，然后提交索引或下载（多个文件下载为一个压缩包） |
-| 灯箱（`src/ui/features/lightbox/`） | 在文章页里切换这篇文章的文件，在画廊里切换找到的全部文件，不受分页限制；关闭后，墙会停在最后看的文件。左侧的缩略图可以收起，下次打开时保持不变 |
+| 灯箱（`src/ui/features/lightbox/`） | 在文章页里切换这篇文章的文件，在多媒体页里切换找到的全部文件，不受分页限制；关闭后，墙会停在最后看的文件。左侧的缩略图可以收起，下次打开时保持不变 |
 
 - 默认顺序与别处一致：平台和作者按首页的顺序，文章按各作者页自己的排序，文件按文章内的顺序（`data/domain/order.js`）。
 - `media.find` 只返回排好顺序的 ID，文件内容按需用 `media.items` 读取，所以上万个文件也能立刻打开，灯箱开着时顺序也不会变。
@@ -90,12 +108,11 @@ npm run build    # 产物在 dist/，放到 .exe 同级的 frontend/ 目录即�
 - 幻灯片的倒计时是画面下方一道逐渐收拢的光，占用自己的位置（`--foot`），任何时候都不会盖住内容；视频和音频会播放到结束，这道光表示剩余的时长。
 - 灯箱打开时，页面会让出一直为滚动条保留的位置，并用 `--scrollbar` 保持原来的宽度（`useWholeWindow`），所以灯箱能铺满窗口，后面的页面也不会移动。
 - 文件只记录存档日期（`savedAt`）。
-- 功能名称“画廊 / Gallery”写在 `src/i18n/` 的 `gallery.title` 和 `lightbox.inGallery`。
+- 功能名称“多媒体 / Multimedia”写在 `src/i18n/` 的 `multimedia.title` 和 `lightbox.inMultimedia`。
 
 模拟层的行为：
 
 - 样例库里的几张图片、一个视频和一段音频带有示例备注（写在 `data/mock/content.js`），例如雨宮ことり较新的一篇文章。备注和对文章的修改一样只保存在内存中。
-- 样例图片实际是程序绘制的 SVG，所以下载后的扩展名是 `.svg`。压缩包在浏览器内存里生成，后端应直接输出 ZIP。
 - 以图搜图、“查找相似的图片”需要先下载图索引模型，见上文“索引与搜索”。
 
 ## 数据统计

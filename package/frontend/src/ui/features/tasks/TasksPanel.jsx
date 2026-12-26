@@ -1,5 +1,6 @@
 import { useConnections, useTasks, taskActions } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { downloadExport } from '../../lib/files.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
@@ -51,6 +52,7 @@ export function TasksPanel() {
   const history = tasks.filter((x) => ['done', 'failed', 'canceled'].includes(x.state)).sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''));
 
   const clear = async () => { await taskActions.clearHistory(); toast(t('tasks.cleared'), { tone: 'ok' }); };
+  const save = async (id) => { if (!(await downloadExport(id))) toast(t('common.downloadFailed'), { tone: 'warn' }); };
 
   const amount = (task) => (task.unit === 'bytes' ? fmt.bytes(task.processed) : fmt.number(task.processed));
   const row = (task, i) => (
@@ -81,6 +83,8 @@ export function TasksPanel() {
       {(task.state === 'running' || task.state === 'queued') && (
         <IconButton icon="close" size="sm" label={t('tasks.cancel')} className={s.cancel} onClick={() => taskActions.cancel(task.id)} />
       )}
+      {/* the archive of an export came by itself where it was asked for; this is for once more, or for another device */}
+      {task.archive && <IconButton icon="download" size="sm" label={t('common.download')} className={s.save} onClick={() => save(task.id)} />}
     </li>
   );
 

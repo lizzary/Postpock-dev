@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useT } from '../../../i18n/index.jsx';
-import { libraryActions } from '../../../bridge/index.js';
+import { useDownload } from '../../lib/useDownload.js';
 import { useNarrow } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
@@ -148,10 +148,11 @@ function Still({ item, sized, onReady, onBroken }) {
 /** A file that is there, but in a form the browser cannot deal with. */
 function Broken({ item }) {
   const t = useT();
+  const download = useDownload();
   return (
     <div className={s.broken}>
       <Icon name={item.kind} size={34} /><p>{t('lightbox.broken')}</p>
-      <Button tone="art" onClick={() => libraryActions.openFile(item.id)}>{t('lightbox.openWith')}</Button>
+      <Button tone="art" icon="download" onClick={() => download(item.id)}>{t('common.download')}</Button>
     </div>
   );
 }

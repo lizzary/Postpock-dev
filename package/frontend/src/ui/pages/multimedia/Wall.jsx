@@ -54,7 +54,7 @@ const Title = memo(function Title({ item, file: { start, place, of }, until, box
   const { post, author } = item, all = selecting ? found.ids.slice(start, start + of) : null, n = all?.reduce((sum, x) => sum + picked.has(x), 0);
   return (
     <div className={s.title} style={placed(box)} data-on={place > 1 ? 'going' : 'new'} data-narrow={Number(box.split(',')[2]) < 74} inert={hidden || undefined} onPointerEnter={() => onPoint(post.id)} onPointerLeave={() => onPoint(null)}>
-      {selecting && place === 1 && <button type="button" role="checkbox" aria-checked={n === of ? true : n ? 'mixed' : false} aria-label={t('gallery.selectPost')} className={s.titleTick} onClick={() => setMany(all, n !== of)}><Tick state={!n ? 'off' : n === of ? 'on' : 'mixed'} size={14} /></button>}
+      {selecting && place === 1 && <button type="button" role="checkbox" aria-checked={n === of ? true : n ? 'mixed' : false} aria-label={t('multimedia.selectPost')} className={s.titleTick} onClick={() => setMany(all, n !== of)}><Tick state={!n ? 'off' : n === of ? 'on' : 'mixed'} size={14} /></button>}
       <Link to={paths.post(post.id)} className={s.titleLink} title={byline ? `${author.name} · ${post.title}` : post.title}>
         {byline && <Avatar src={author.avatar} name={author.name} size={16} />}
         <span>{post.title}</span>
@@ -77,9 +77,9 @@ const Tile = memo(function Tile({ id, item, box, order, crop, stop, picked, sele
       </button>
       {item && (
         <>
-          <button type="button" tabIndex={-1} className={s.tick} aria-label={t('gallery.select')} onPointerDown={onPointerDown} onPointerEnter={onPointerEnter} onClick={onClick}><Tick state={picked ? 'on' : 'off'} size={18} /></button>
-          {selecting ? <button type="button" tabIndex={-1} className={s.go} aria-label={t('gallery.view')} title={t('gallery.view')} onClick={() => on.view(id)}><Icon name="expand" size={15} /></button>
-            : <Link to={paths.post(item.post.id)} tabIndex={-1} className={s.go} aria-label={t('gallery.openPost')} title={`${t('gallery.openPost')}: ${item.post.title}`}><Icon name="arrow-up-right" size={16} /></Link>}
+          <button type="button" tabIndex={-1} className={s.tick} aria-label={t('multimedia.select')} onPointerDown={onPointerDown} onPointerEnter={onPointerEnter} onClick={onClick}><Tick state={picked ? 'on' : 'off'} size={18} /></button>
+          {selecting ? <button type="button" tabIndex={-1} className={s.go} aria-label={t('multimedia.view')} title={t('multimedia.view')} onClick={() => on.view(id)}><Icon name="expand" size={15} /></button>
+            : <Link to={paths.post(item.post.id)} tabIndex={-1} className={s.go} aria-label={t('multimedia.openPost')} title={`${t('multimedia.openPost')}: ${item.post.title}`}><Icon name="arrow-up-right" size={16} /></Link>}
         </>
       )}
     </div>

@@ -29,7 +29,7 @@ function Facts({ f, onLeave }) {
   const t = useT();
   const fmt = useFormat();
   const facts = [
-    ['platform', <Link to={paths.gallery({ platformId: f.platform.id })} className={s.link}><PlatformMark platform={f.platform} size={18} />{f.platform.name}</Link>],
+    ['platform', <Link to={paths.multimedia({ platformId: f.platform.id })} className={s.link}><PlatformMark platform={f.platform} size={18} />{f.platform.name}</Link>],
     ['author', <Link to={paths.author(f.author.id)} className={s.link}><Avatar src={f.author.avatar} name={f.author.name} size={20} />{f.author.name}</Link>],
     ['post', <Link to={paths.post(f.post.id)} className={s.link}>{f.post.title}</Link>],
     ['name', <span className={s.name}>{f.name}.{f.ext}</span>],
@@ -58,7 +58,7 @@ function IndexState({ state, kind, id, onLeave, className = '', title }) {
   return (
     <span className={`${s.index} ${className}`} data-state={state} title={title}>
       <i />{t(`indexing.states.${state}`)}
-      {todo && (works ? <button type="button" disabled={busy} onClick={start}>{t('gallery.indexFiles')}</button> : <button type="button" onClick={() => { onLeave(); open('index', { part: 'models' }); }}>{t('indexing.chooseModel')}</button>)}
+      {todo && (works ? <button type="button" disabled={busy} onClick={start}>{t('multimedia.indexFiles')}</button> : <button type="button" onClick={() => { onLeave(); open('index', { part: 'models' }); }}>{t('indexing.chooseModel')}</button>)}
     </span>
   );
 }

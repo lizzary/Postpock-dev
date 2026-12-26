@@ -1,10 +1,10 @@
-// Export planning: which files are in scope, and where each one lands under the export directory.
+// Export planning: which files are in scope, and where each one lands inside the archive.
 //
 // Scope = selected authors ∩ date range (∩ picked posts when a single day is chosen) ∩ file types.
 // Every file expands the template with its own values, so linked keys stay consistent by construction:
 // in "author/title-post/…", each author directory only ever contains that author's posts.
 import { sanitizeValue, finishSegment, splitPath, uniqueName } from './filename.js';
-import { resolveKey } from './keys.js';
+import { resolveKey, stamp } from './keys.js';
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -31,8 +31,11 @@ export function selectFiles(entries, { authorIds, dates, dayPosts, fileTypes }) 
       || a.file.indexInPost - b.file.indexInPost);
 }
 
+/** What an archive is called: by its author if there is only one, and by the day. */
+export const archiveName = (authors, now) => `PostPock-${authors.length === 1 ? sanitizeValue(authors[0].name) : 'export'}-${stamp(now).date}.zip`;
+
 /**
- * Lay the files out as a directory tree.
+ * Lay the files out as the directory tree of the archive.
  * Returns { root, files, bytes, dirs }; root = { name, path, count, bytes, dirs: [...], files: [first maxPerDir], hidden }.
  */
 export function planTree(entries, { template, lang, now, maxPerDir, rootName, i18n }) {
@@ -63,7 +66,7 @@ export function planTree(entries, { template, lang, now, maxPerDir, rootName, i1
     }
     node.files.push({
       name: uniqueName(base, ext, node.taken),
-      size: entry.file.size, ext, resource: entry.file.resource,
+      id: entry.file.id, size: entry.file.size, ext, resource: entry.file.resource,
     });
   });
 
@@ -78,3 +81,6 @@ export function planTree(entries, { template, lang, now, maxPerDir, rootName, i1
   });
   return { root: out(root), files: entries.length, bytes: root.bytes, dirs: dirCount };
 }
+
+/** The files of a tree with their paths inside the archive: [{ id, path }]. It has to hold all of them (maxPerDir: Infinity). */
+export const pathsIn = (dir) => [...dir.dirs.flatMap(pathsIn), ...dir.files.map((f) => ({ id: f.id, path: `${dir.path}/${f.name}`.slice(1) }))];

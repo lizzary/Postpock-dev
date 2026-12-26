@@ -7,7 +7,7 @@ import s from './TreePreview.module.css';
 
 const FILE_ICON = { cover: 'image', image: 'image', video: 'video', audio: 'audio', attachment: 'file' };
 
-/** The folders an export will create, as a tree that opens and closes like the real one. */
+/** What the archive of an export will hold, as a tree that opens and closes like the real one. */
 export function TreePreview({ plan, loading, maxPerDir, onMaxPerDir }) {
   const t = useT();
   const fmt = useFormat();
@@ -36,7 +36,7 @@ export function TreePreview({ plan, loading, maxPerDir, onMaxPerDir }) {
       <li key={node.path || 'root'} className={s.dir} style={{ '--d': depth }}>
         <button type="button" className={s.row} onClick={() => toggle(node.path)} aria-expanded={isOpen}>
           <Icon name="chevron-right" size={14} className={`${s.chev} ${isOpen ? s.chevOpen : ''}`} />
-          <Icon name={isOpen ? 'folder-open' : 'folder'} size={17} className={s.folder} />
+          <Icon name={!node.path ? 'archive' : isOpen ? 'folder-open' : 'folder'} size={17} className={s.folder} />
           <span className={s.name}>{node.name}</span>
           <span className={`${s.meta} num`}>{t('export.summary', { files: fmt.number(node.count), size: fmt.bytes(node.bytes) })}</span>
         </button>

@@ -16,7 +16,7 @@ import { IndexReminder } from '../features/indexing/IndexReminder.jsx';
 import s from './TopBar.module.css';
 
 /** Pages that open under artwork (the bar sits on it until scrolled past). */
-const OVER_ART = { home: true, author: true, post: false, stats: true, gallery: true };
+const OVER_ART = { home: true, author: true, post: false, stats: true, multimedia: true };
 const metaKey = (m) => m.page ?? (m.scope === 'home' ? 'home' : m.postId ? `post:${m.postId}` : `author:${m.authorId}`);
 
 export function TopBar({ route }) {
@@ -51,8 +51,8 @@ export function TopBar({ route }) {
   }, [meta.overArt, meta.artHeight, route.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const art = !solid;
-  // the gallery opens with what the page is about
-  const toGallery = () => navigate(paths.gallery(route.name === 'gallery' ? {} : meta.scope === 'home' ? { platformId: meta.platformId } : { authorId: meta.authorId }), { to: 'top' });
+  // the multimedia page opens with what this page is about
+  const toMultimedia = () => navigate(paths.multimedia(route.name === 'multimedia' ? {} : meta.scope === 'home' ? { platformId: meta.platformId } : { authorId: meta.authorId }), { to: 'top' });
   const scope = meta.scope === 'home' ? { scope: 'home' } : { scope: 'author', authorId: meta.authorId, postId: meta.postId, postDay: meta.postDay };
 
   return (
@@ -89,7 +89,7 @@ export function TopBar({ route }) {
             <Icon name="export" size={18} /><span>{t('bar.export')}</span>
           </button>
           <span className={s.divider} />
-          <IconButton icon="gallery" label={t('gallery.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'gallery' ? 'page' : undefined} onClick={toGallery} />
+          <IconButton icon="multimedia" label={t('multimedia.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'multimedia' ? 'page' : undefined} onClick={toMultimedia} />
           <IndexButton art={art} />
           <IconButton icon="stats" label={t('stats.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'stats' ? 'page' : undefined} onClick={() => navigate(paths.stats(), { to: 'top' })} />
           <ServerButton art={art} />

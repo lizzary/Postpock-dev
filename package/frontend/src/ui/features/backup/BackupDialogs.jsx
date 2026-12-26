@@ -211,7 +211,7 @@ export function ExportDialog({ open, onClose, snapshots, initial, onStarted }) {
         <Field label={t('backup.exportTo')}>
           <div className={s.dirRow}>
             <TextInput icon="folder" value={dir} onChange={(e) => setDir(e.target.value)} spellCheck={false} className={s.dirInput} />
-            <Button icon="folder-open" onClick={() => setBrowsing(true)}>{t('export.chooseDir')}</Button>
+            <Button icon="folder-open" onClick={() => setBrowsing(true)}>{t('backup.chooseDir')}</Button>
           </div>
         </Field>
       </div>

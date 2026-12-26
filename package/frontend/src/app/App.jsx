@@ -11,7 +11,7 @@ import { HomePage } from '../ui/pages/home/HomePage.jsx';
 import { AuthorPage } from '../ui/pages/author/AuthorPage.jsx';
 import { PostPage } from '../ui/pages/post/PostPage.jsx';
 import { StatsPage } from '../ui/pages/stats/StatsPage.jsx';
-import { GalleryPage, prepareGallery } from '../ui/pages/gallery/GalleryPage.jsx';
+import { MultimediaPage, prepareMultimedia } from '../ui/pages/multimedia/MultimediaPage.jsx';
 import { LoginPage } from '../ui/pages/login/LoginPage.jsx';
 
 export function App() {
@@ -45,7 +45,7 @@ function Gate() {
     if (phase !== 'loading') return undefined;
     let alive = true;
     const route = currentRoute();
-    (route.name === 'gallery' ? prepareGallery(route) : preloadPage(route)).then(() => { if (alive) setPhase('loaded'); });
+    (route.name === 'multimedia' ? prepareMultimedia(route) : preloadPage(route)).then(() => { if (alive) setPhase('loaded'); });
     return () => { alive = false; };
   }, [phase]);
   if (phase === 'loading') return <PageFallback />;
@@ -86,7 +86,7 @@ function Pages({ route }) {
             {route.name === 'author' && <AuthorPage id={route.id} />}
             {route.name === 'post' && <PostPage id={route.id} />}
             {route.name === 'stats' && <StatsPage platformId={route.platformId} authorId={route.authorId} />}
-            {route.name === 'gallery' && <GalleryPage platformId={route.platformId} authorId={route.authorId} />}
+            {route.name === 'multimedia' && <MultimediaPage platformId={route.platformId} authorId={route.authorId} />}
           </main>
         </ViewTransition>
         <FirstRun />

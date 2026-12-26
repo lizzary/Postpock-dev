@@ -22,11 +22,11 @@ export function Parts({ parts }) {
   }, [parts.length]);
   const nudge = (d) => strip.current.scrollBy({ left: d * strip.current.clientWidth * 0.8, behavior: 'smooth' });
   return (
-    <nav className={s.parts} aria-label={t(`gallery.parts.${parts[0].type}`)} data-left={more.left} data-right={more.right}>
+    <nav className={s.parts} aria-label={t(`multimedia.parts.${parts[0].type}`)} data-left={more.left} data-right={more.right}>
       {more.left && <button type="button" className={`${s.edge} ${s.left}`} onClick={() => nudge(-1)} aria-label={t('common.prev')}><Icon name="chevron-left" size={16} /></button>}
       <div ref={strip} className={s.strip} onScroll={measure}>
         {parts.map((p, i) => (
-          <Link key={p.id} to={paths.gallery(p.type === 'author' ? { authorId: p.id } : { platformId: p.id })} className={s.part} style={{ '--i': Math.min(i, 14) }} draggable={false}>
+          <Link key={p.id} to={paths.multimedia(p.type === 'author' ? { authorId: p.id } : { platformId: p.id })} className={s.part} style={{ '--i': Math.min(i, 14) }} draggable={false}>
             <span className={s.look}>
               {p.preview && <Picture src={p.preview} className={s.pic} />}
               <span className={s.mark}>{p.type === 'author' ? <Avatar src={p.avatar} name={p.name} size={22} /> : <PlatformMark platform={p} size={20} />}</span>

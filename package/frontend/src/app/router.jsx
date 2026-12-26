@@ -1,4 +1,4 @@
-// Hash routing: #/ · #/author/:id · #/post/:id · #/stats and #/gallery, each also for a part: …/platform/:id, …/author/:id
+// Hash routing: #/ · #/author/:id · #/post/:id · #/stats and #/multimedia, each also for a part: …/platform/:id, …/author/:id
 // Works from any folder the Go service serves the build from, and keeps back/forward native.
 import { startTransition, useEffect, useState } from 'react';
 
@@ -8,12 +8,12 @@ function parse(hash) {
   if (a === 'post' && b) return { name: 'post', id: decodeURIComponent(b) };
   const part = c && (b === 'platform' || b === 'author') ? { [`${b}Id`]: decodeURIComponent(c) } : null;
   if (a === 'stats') return { name: 'stats', ...part, ...(part && { to: '[data-explorer]' }) };
-  if (a === 'gallery') return { name: 'gallery', ...part };
+  if (a === 'multimedia') return { name: 'multimedia', ...part };
   return { name: 'home' };
 }
-/** What makes it another page: all parts of the statistics are one, and so are those of the gallery. */
+/** What makes it another page: all parts of the statistics are one, and so are those of the multimedia page. */
 const keyOf = (r) => (r.id ? `${r.name}:${r.id}` : r.name);
-/** The page in the address bar: { name, id? }, for the statistics and the gallery { name, platformId? | authorId? }. to: see navigate. */
+/** The page in the address bar: { name, id? }, for the statistics and the multimedia page { name, platformId? | authorId? }. to: see navigate. */
 export const currentRoute = () => parse(location.hash);
 
 // Scroll positions per entry: a new navigation starts at the top, back/forward returns where you were.
@@ -48,8 +48,8 @@ export function useRoute() {
     const onChange = () => {
       if (!pushing) scrolls.set(current, window.scrollY);
       const r = currentRoute(), key = keyOf(r), stays = key === keyOf(parse(current));
-      // the statistics stay where they are for every part; each part of the gallery is another wall, and is found again where it was left
-      const scroll = stays && !target && (pushing || r.name !== 'gallery') ? null : pushing ? 0 : scrolls.get(location.hash || '#/') ?? 0, to = pushing && target !== 'top' ? target ?? r.to : null;
+      // the statistics stay where they are for every part; each part of the multimedia page is another wall, and is found again where it was left
+      const scroll = stays && !target && (pushing || r.name !== 'multimedia') ? null : pushing ? 0 : scrolls.get(location.hash || '#/') ?? 0, to = pushing && target !== 'top' ? target ?? r.to : null;
       returned = !pushing;
       pushing = false;
       target = null;
@@ -69,8 +69,8 @@ export const paths = {
   post: (id) => `/post/${encodeURIComponent(id)}`,
   /** The whole library, or { platformId } or { authorId }. */
   stats: (part) => `/stats${partOf(part)}`,
-  /** The same for the gallery. */
-  gallery: (part) => `/gallery${partOf(part)}`,
+  /** The same for the multimedia page. */
+  multimedia: (part) => `/multimedia${partOf(part)}`,
 };
 
 /** An in-app link. Modified clicks fall through to the browser. */

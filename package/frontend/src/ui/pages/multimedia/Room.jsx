@@ -18,7 +18,7 @@ let round = 0;
 
 /**
  * The room at the entrance: a few pictures of the scope on a painted wall, others every day, and what there is to see.
- * scope: { platforms, authors } · author, platform: whose gallery it is, if not everyone's · onView(files, id)
+ * scope: { platforms, authors } · author, platform: whose files these are, if not everyone's · onView(files, id)
  */
 export function Room({ ref, scope, author, platform, onView }) {
   const t = useT();
@@ -52,9 +52,9 @@ export function Room({ ref, scope, author, platform, onView }) {
   // one lamp over the words, the others between the pictures
   const job = area && { type: 'room', w: size.w, h: size.h, lamps: narrow ? [{ x: Math.round(size.shown * 0.74), y: 92 }] : [{ x: size.x0 + 176, y: 98 }, ...lampsFor(area)], chair: size.shown > 1240 ? size.x1 - 44 : null };
 
-  const title = t('gallery.title'), titleReady = useFontReady('PP WenKai', title);
-  const what = ['image', 'video', 'audio'].filter((k) => counts?.[k]).map((k) => t(`gallery.amount.${k}`, { n: fmt.number(counts[k]) }));
-  const says = !what.length ? '\u00a0' : t(counts.authors > 1 ? 'gallery.has' : 'gallery.hasOnly', { what: [what.slice(0, -1).join(t('gallery.and.comma')), what.at(-1)].filter(Boolean).join(t('gallery.and.last')), authors: t('gallery.authors', { n: fmt.number(counts.authors) }) });
+  const title = t('multimedia.title'), titleReady = useFontReady('PP WenKai', title);
+  const what = ['image', 'video', 'audio'].filter((k) => counts?.[k]).map((k) => t(`multimedia.amount.${k}`, { n: fmt.number(counts[k]) }));
+  const says = !what.length ? '\u00a0' : t(counts.authors > 1 ? 'multimedia.has' : 'multimedia.hasOnly', { what: [what.slice(0, -1).join(t('multimedia.and.comma')), what.at(-1)].filter(Boolean).join(t('multimedia.and.last')), authors: t('multimedia.authors', { n: fmt.number(counts.authors) }) });
   const whose = author ? { mark: <Avatar src={author.avatar} name={author.name} size={24} />, name: author.name } : platform && { mark: <PlatformMark platform={platform} size={22} />, name: platform.name };
   return (
     <section ref={ref} className={s.room} aria-label={title}>
@@ -68,7 +68,7 @@ export function Room({ ref, scope, author, platform, onView }) {
           <h1 className={`${s.title} kai`} data-ready={titleReady}>{title}</h1>
           {whose && <p className={s.whose}>{whose.mark}{whose.name}</p>}
           <p className={`${s.says} num`}>{says}</p>
-          {files?.length > 1 && !narrow && <Button tone="art" size="sm" icon="shuffle" className={s.others} onClick={() => { round++; setTurn(round); }}>{t('gallery.others')}</Button>}
+          {files?.length > 1 && !narrow && <Button tone="art" size="sm" icon="shuffle" className={s.others} onClick={() => { round++; setTurn(round); }}>{t('multimedia.others')}</Button>}
         </div>
       </div>
       {hung.map(({ x, y, pictures }, i) => (

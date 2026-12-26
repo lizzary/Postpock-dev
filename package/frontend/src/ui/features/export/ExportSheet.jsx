@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FILE_KINDS, exportActions, useDayPosts, useExportOptions, useExportPreview, useLastExportConfig, usePlatforms } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
-import { FILE_ICON } from '../../lib/files.js';
+import { FILE_ICON, downloadExport } from '../../lib/files.js';
 import { dayKey, useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { Button, Checkbox, IconButton, TextInput, Tick } from '../../components/controls.jsx';
+import { Button, Checkbox, IconButton, Tick } from '../../components/controls.jsx';
 import { Calendar } from '../../components/calendar.jsx';
 import { Popover, Sheet } from '../../components/overlay.jsx';
 import { Spinner, toast } from '../../components/feedback.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
-import { FolderPicker } from '../folders/FolderPicker.jsx';
 import { TemplateInput } from './TemplateInput.jsx';
 import { TreePreview } from './TreePreview.jsx';
 import s from './ExportSheet.module.css';
@@ -48,7 +47,7 @@ export default function ExportSheet({ open, onClose, scope = 'home', authorId, p
   useEffect(() => {
     if (!open || lastLoading || inited.current === nonce) return;
     inited.current = nonce;
-    const base = { authorIds: scope === 'home' ? [] : [authorId], outputDir: 'D:\\Exports\\PostPock', dates: { mode: 'all' }, dayPosts: null, fileTypes: null, template: DEFAULT_TEMPLATE, maxPerDir: 5, ...(last ?? {}) };
+    const base = { authorIds: scope === 'home' ? [] : [authorId], dates: { mode: 'all' }, dayPosts: null, fileTypes: null, template: DEFAULT_TEMPLATE, maxPerDir: 5, ...(last ?? {}) };
     if (scope !== 'home' && !base.authorIds.includes(authorId)) base.authorIds = [authorId, ...base.authorIds];
     if (postId && postDay) Object.assign(base, { dates: { mode: 'range', from: postDay, to: postDay }, dayPosts: [postId] });
     setCfg(base);
@@ -65,20 +64,21 @@ export default function ExportSheet({ open, onClose, scope = 'home', authorId, p
   const allTypes = options?.fileTypes.map((f) => f.ext) ?? [];
   const errors = useMemo(() => (cfg ? exportActions.validate(cfg.template) : []), [cfg]);
   const resolved = cfg && options ? {
-    authorIds: cfg.authorIds, outputDir: cfg.outputDir, dates: cfg.dates, dayPosts: cfg.dayPosts,
+    authorIds: cfg.authorIds, dates: cfg.dates, dayPosts: cfg.dayPosts,
     fileTypes: (cfg.fileTypes ?? allTypes).filter((x) => allTypes.includes(x)), template: cfg.template,
   } : null;
   const previewable = resolved && !errors.length && resolved.authorIds.length > 0;
   const { data: plan, loading: planning } = useExportPreview(previewable ? resolved : null, cfg?.maxPerDir ?? 5);
-  const problems = [...errors.map((e) => t(`export.errors.${e.code}`)), ...(cfg && !cfg.outputDir.trim() ? [t('export.errors.noDir')] : [])];
-  const canStart = previewable && !problems.length && plan?.files > 0 && !starting;
+  const canStart = previewable && plan?.files > 0 && !starting;
 
   const start = async () => {
     setStarting(true);
-    const res = await exportActions.start(resolved);
+    const { taskId, files } = await exportActions.start(resolved);
     setStarting(false);
-    toast(t('export.started', { n: fmt.number(res.files) }), { tone: 'ok', icon: 'export' });
+    toast(t('export.started', { n: fmt.number(files) }), { tone: 'ok', icon: 'archive' });
     onClose();
+    // the tasks show how far it is; the browser takes over once the archive is there
+    if (!(await downloadExport(taskId))) toast(t('export.failed'), { tone: 'warn' });
   };
 
   return (
@@ -95,13 +95,10 @@ export default function ExportSheet({ open, onClose, scope = 'home', authorId, p
               <Section n={1} title={t('export.authors')}>
                 <AuthorsField ids={cfg.authorIds} options={options?.authors ?? []} onChange={(authorIds) => set({ authorIds, dayPosts: null })} />
               </Section>
-              <Section n={2} title={t('export.outputDir')}>
-                <DirField value={cfg.outputDir} onChange={(outputDir) => set({ outputDir })} />
-              </Section>
-              <Section n={3} title={t('export.dates')}>
+              <Section n={2} title={t('export.dates')}>
                 <DatesField cfg={cfg} set={set} marks={options?.calendar} />
               </Section>
-              <Section n={4} title={t('export.fileTypes')} aside={allTypes.length > 0 && (
+              <Section n={3} title={t('export.fileTypes')} aside={allTypes.length > 0 && (
                 <span className={s.miniActions}>
                   <button type="button" onClick={() => set({ fileTypes: null })}>{t('common.selectAll')}</button>
                   <button type="button" onClick={() => set({ fileTypes: [] })}>{t('common.selectNone')}</button>
@@ -113,8 +110,8 @@ export default function ExportSheet({ open, onClose, scope = 'home', authorId, p
 
             <div className={s.result}>
               <div className={s.nameBlock}>
-                <div className={s.nameHead}><span className={s.step}>5</span>{t('export.fileName')}</div>
-                <TemplateInput value={cfg.template} onChange={(template) => set({ template })} catalog={options?.keys} prefix={cfg.outputDir || '…'} suffix=".png" invalid={errors.length > 0} />
+                <div className={s.nameHead}><span className={s.step}>4</span>{t('export.fileName')}</div>
+                <TemplateInput value={cfg.template} onChange={(template) => set({ template })} catalog={options?.keys} suffix=".png" invalid={errors.length > 0} />
                 {errors.length > 0 && <ul className={s.errors}>{errors.map((e) => <li key={e.code}><Icon name="alert" size={14} />{t(`export.errors.${e.code}`)}</li>)}</ul>}
               </div>
               <TreePreview plan={previewable ? plan : null} loading={planning} maxPerDir={cfg.maxPerDir} onMaxPerDir={(maxPerDir) => set({ maxPerDir })} />
@@ -124,10 +121,9 @@ export default function ExportSheet({ open, onClose, scope = 'home', authorId, p
         <footer className={s.foot}>
           <div className={s.summary}>
             {plan && previewable && <span className="num">{t('export.summary', { files: fmt.number(plan.files), size: fmt.bytes(plan.bytes) })}</span>}
-            {problems.length > 0 && cfg?.authorIds.length > 0 && !errors.length && <span className={s.problem}><Icon name="alert" size={14} />{problems[0]}</span>}
           </div>
-          <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button variant="primary" icon="export" disabled={!canStart} loading={starting} onClick={start}>{t('export.start')}</Button>
+          <Button variant="ghost" className={s.cancel} onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="primary" icon="download" disabled={!canStart} loading={starting} onClick={start}>{t('export.start')}</Button>
         </footer>
       </div>
     </Sheet>
@@ -175,18 +171,6 @@ function AuthorsField({ ids, options, onChange }) {
       <Popover open={open} onClose={() => setOpen(false)} anchor={btn} placement="bottom-start" trapFocus={false} label={t('export.addAuthors')}>
         <AuthorSelector authors={options} platforms={platforms ?? []} value={ids} onChange={onChange} autoFocus />
       </Popover>
-    </div>
-  );
-}
-
-function DirField({ value, onChange }) {
-  const t = useT();
-  const [browsing, setBrowsing] = useState(false);
-  return (
-    <div className={s.dir}>
-      <TextInput icon="folder" value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} className={s.dirInput} />
-      <Button icon="folder-open" onClick={() => setBrowsing(true)}>{t('export.chooseDir')}</Button>
-      <FolderPicker open={browsing} onClose={() => setBrowsing(false)} onPick={onChange} initialPath={value} kind="export" />
     </div>
   );
 }

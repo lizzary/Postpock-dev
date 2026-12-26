@@ -1,4 +1,4 @@
-// Which pictures hang where in the room over the gallery: one upright picture to a bay, or two wide ones over each other.
+// Which pictures hang where in the room at the top of the multimedia page: one upright picture to a bay, or two wide ones over each other.
 import { FRAME_ROOM, FRAME_STYLES } from '../../art/land/room.js';
 import { hash } from '../../art/starry/engine.js';
 import { useMediaPicks } from '../../../bridge/index.js';

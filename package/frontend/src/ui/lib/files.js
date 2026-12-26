@@ -1,5 +1,5 @@
-// Files: how their types look wherever they are listed, and asking for local ones.
-import { kindOfExt, libraryActions, mediaActions } from '../../bridge/index.js';
+// Files: how their types look wherever they are listed, asking for local ones, and handing those of the library to the browser.
+import { exportActions, kindOfExt, libraryActions, mediaActions } from '../../bridge/index.js';
 
 /** The icon of each kind of file (see FILE_KINDS). */
 export const FILE_ICON = { image: 'image', video: 'video', audio: 'audio', project: 'brush', document: 'file', archive: 'archive', other: 'file' };
@@ -17,13 +17,20 @@ export const chooseFiles = (kind, { multiple } = {}) => new Promise((resolve) =>
   asking.click();
 });
 
-/** Hand media files to the browser to save: one as it is, several as an archive. → did it work */
+/** Have the browser save what can be fetched at an address. */
+function save({ url, name, temporary }) {
+  Object.assign(document.createElement('a'), { href: url, download: name }).click();
+  if (temporary) setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+/** Hand files of the library to the browser to save: one as it is, several as an archive. → did it work */
 export async function download(ids) {
   const got = await mediaActions.download(ids).catch(() => null);
-  if (!got) return false;
-  Object.assign(document.createElement('a'), { href: got.url, download: got.name }).click();
-  if (got.temporary) setTimeout(() => URL.revokeObjectURL(got.url), 60_000);
-  return true;
+  if (got) save(got);
+  return !!got;
+}
+/** The same for the archive of an export, as soon as it is packed. → did it work; an export that was canceled is no failure */
+export async function downloadExport(taskId) {
+  try { const got = await exportActions.archive(taskId); if (got) save(got); return true; } catch { return false; }
 }
 
 /**

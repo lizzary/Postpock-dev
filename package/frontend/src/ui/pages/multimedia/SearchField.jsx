@@ -16,7 +16,7 @@ const MANY = 3;                  // platforms and authors that are named in the 
 const norm = (x) => (x || '').normalize('NFKC').toLowerCase();
 
 /**
- * Searching the gallery: where (the platforms and authors in the field), for which words, by meaning, or for what looks
+ * Searching the multimedia page: where (the platforms and authors in the field), for which words, by meaning, or for what looks
  * like a picture. Names of authors and platforms are offered while they are typed. The rest of the choices are out of
  * the way until the field is in use.
  */
@@ -84,7 +84,7 @@ export function SearchField({ state, set, setScope, can, onRefused, onPicture, o
         {tokens.slice(0, MANY).map((x) => <button key={x.key} type="button" className={s.token} onClick={x.drop} title={t('common.remove')}>{x.mark}<span>{x.name}</span><Icon name="close" size={12} /></button>)}
         {tokens.length > MANY && <span className={`${s.others} num`}>+{tokens.length - MANY}</span>}
         {like && can.image && <span className={s.like}><img src={like.url} alt={like.name} draggable={false} /><button type="button" onClick={() => set({ like: null })} aria-label={t('search.removeImage')}><Icon name="close" size={10} stroke={2.4} /></button></span>}
-        <input ref={input} value={text} placeholder={t(like ? 'search.withImage' : 'gallery.search')} aria-label={t('gallery.search')} spellCheck={false}
+        <input ref={input} value={text} placeholder={t(like ? 'search.withImage' : 'multimedia.search')} aria-label={t('multimedia.search')} spellCheck={false}
           onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(e) => { setText(e.target.value); setOpen(true); }} onKeyDown={onKey} onPaste={onPaste}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={(e) => { setComposing(false); setText(e.target.value); }} />
         {text && <button type="button" className={s.clear} onClick={() => { setText(''); input.current.focus(); }} aria-label={t('common.clear')}><Icon name="close" size={13} /></button>}
@@ -94,7 +94,7 @@ export function SearchField({ state, set, setScope, can, onRefused, onPicture, o
       {open && (
         <div className={s.panel}>
           {offers.length > 0 && (
-            <ul className={s.offers} role="listbox" aria-label={t('gallery.scopes')}>
+            <ul className={s.offers} role="listbox" aria-label={t('multimedia.scopes')}>
               {offers.map((x, i) => (
                 <li key={x.id} role="option" aria-selected={i === at} onPointerEnter={() => setAt(i)} onPointerDown={(e) => e.preventDefault()} onClick={() => take(x)}>
                   {x.type === 'platform' ? <PlatformMark platform={x} size={22} /> : <Avatar src={x.avatar} name={x.name} size={24} />}<span>{x.name}</span>
@@ -104,7 +104,7 @@ export function SearchField({ state, set, setScope, can, onRefused, onPicture, o
           )}
           <div className={s.where}>
             <span className={s.fields} role="group" aria-label={t('search.domains')}>
-              {FIELDS.map((f) => <button key={f} type="button" aria-pressed={state.fields[f]} onClick={() => set({ fields: { ...state.fields, [f]: !state.fields[f] } })}><Icon name={FIELD_ICON[f]} size={14} />{t(`gallery.fields.${f}`)}</button>)}
+              {FIELDS.map((f) => <button key={f} type="button" aria-pressed={state.fields[f]} onClick={() => set({ fields: { ...state.fields, [f]: !state.fields[f] } })}><Icon name={FIELD_ICON[f]} size={14} />{t(`multimedia.fields.${f}`)}</button>)}
             </span>
             <button ref={platformBtn} type="button" className={s.scope} data-on={inPlatforms.length > 0} aria-expanded={picking === 'platforms'} onClick={() => setPicking((x) => (x === 'platforms' ? null : 'platforms'))}><Icon name="globe" size={14} /><span>{inPlatforms.length ? t('picker.platformsCount', { n: inPlatforms.length }) : t('picker.allPlatforms')}</span><Icon name="chevron-down" size={13} /></button>
             <button ref={authorBtn} type="button" className={s.scope} data-on={byAuthors.length > 0} aria-expanded={picking === 'authors'} onClick={() => setPicking((x) => (x === 'authors' ? null : 'authors'))}><Icon name="user" size={14} /><span>{byAuthors.length ? t('picker.authorsCount', { n: byAuthors.length }) : t('picker.allAuthors')}</span><Icon name="chevron-down" size={13} /></button>

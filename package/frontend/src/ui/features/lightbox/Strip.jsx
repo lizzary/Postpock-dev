@@ -5,7 +5,7 @@ import { useNarrow } from '../../lib/useNarrow.js';
 import { calm } from '../../lib/motion.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { resolveArt } from '../../art/banners/banners.js';
-import { postAt } from '../../pages/gallery/plan.js';
+import { postAt } from '../../pages/multimedia/plan.js';
 import s from './Strip.module.css';
 
 const SLOT = 62, SMALL = 52;     // px from one picture to the next

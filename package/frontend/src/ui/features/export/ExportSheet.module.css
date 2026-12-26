@@ -40,9 +40,6 @@
 .authorMeta { font-size: 12px; color: var(--ink-3); }
 .fieldChev { flex-shrink: 0; color: var(--ink-3); }
 
-.dir { display: flex; gap: 8px; }
-.dirInput { flex: 1; min-width: 0; }
-
 .dates { display: flex; flex-direction: column; gap: 10px; }
 .pickField {
   display: flex;
@@ -64,7 +61,7 @@
 .pickSub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
 .datePop { display: flex; }
 .presetList { display: flex; flex-direction: column; gap: 1px; width: 128px; padding: 8px 6px; border-right: 1px solid var(--line); list-style: none; }
-.presetList button { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 30px; padding: 0 9px; border-radius: var(--r-2); font-size: 13px; color: var(--ink-2); text-align: left; }
+.presetList button { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; height: 30px; padding: 0 9px; border-radius: var(--r-2); font-size: 13px; color: var(--ink-2); text-align: left; }
 .presetList button:hover { background: var(--hover); color: var(--ink); }
 .presetList button[data-on='true'] { background: var(--star-soft); color: var(--ink); font-weight: 560; }
 .calPop { padding: 12px; }
@@ -110,11 +107,16 @@
 .errors li { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--danger); }
 
 .foot { display: flex; align-items: center; gap: 10px; padding: 10px 14px 10px 22px; border-top: 1px solid var(--line); background: var(--bg-raised); }
-.summary { display: flex; align-items: center; gap: 16px; flex: 1; font-size: 13.5px; font-weight: 560; }
-.problem { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 450; color: var(--warn); }
+.summary { flex: 1; font-size: 13.5px; font-weight: 560; }
 
+/* a tablet or a phone: everything below each other, in one page that scrolls */
 @media (max-width: 1100px) {
-  .main { grid-template-columns: 1fr; overflow: auto; }
+  .main { display: block; overflow: auto; }
   .config { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
-  .result { min-height: 640px; }
+}
+@media (max-width: 700px) {
+  /* the days under the presets, not beside them */
+  .datePop { flex-direction: column; width: 304px; }
+  .presetList { flex-direction: row; flex-wrap: wrap; width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .cancel { display: none; }
 }

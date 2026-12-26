@@ -2,13 +2,13 @@
 // Methods return plain data (the API layer copies it and adds latency); changes are announced through onChange().
 import { kindOfExt } from '../domain/fileKinds.js';
 import { seedLibrary, buildPost, BUILTIN_PLATFORMS, daysAgo, isoOf } from './seed.js';
-import { DOCUMENT_TEXT } from './content.js';
+import { documentText, entryOf } from './files.js';
+import { packZip } from './zip.js';
 import { loadConfig, saveConfig, loadDbPrefs, saveDbPrefs, DEFAULT_DB_PATH } from './persist.js';
 import { customKeys, AGG_GROUPS, DATA_GROUPS, DATE_FORMAT_LABEL, pickLang } from '../domain/keys.js';
-import { selectFiles, planTree } from '../domain/exportPlan.js';
+import { archiveName, pathsIn, planTree, selectFiles } from '../domain/exportPlan.js';
 import { searchLibrary, norm } from '../domain/search.js';
 import { languageOf, plainText } from '../domain/content.js';
-import { indexKindOf } from '../domain/indexing.js';
 import { mediaKindOf, mediaKindOfFile, wordsOf } from '../domain/media.js';
 import { sortPosts } from '../domain/order.js';
 import { hashString } from '../domain/random.js';
@@ -130,7 +130,7 @@ function postView(L, p) {
     counts: { images: count('image'), videos: count('video'), audio: count('audio'), files: count('attachment') },
   };
 }
-/** How many of the files are pictures, video or audio: what the gallery shows. */
+/** How many of the files are pictures, video or audio: what the multimedia page shows. */
 const countMedia = (files) => files.reduce((n, f) => n + (mediaKindOfFile(f) ? 1 : 0), 0);
 const authorChip = (L, id) => { const a = L.authorsById.get(id); return a ? { id: a.id, name: a.name, avatar: a.avatar, platformId: a.platformId } : null; };
 
@@ -350,10 +350,6 @@ export function updatePost(id, patch) {
   return getPost(id);
 }
 
-/** Hand a saved file to the operating system (open with its default app, or show it in File Explorer). */
-export function openFile(fileId) { return { ok: lib().filesById.has(fileId) }; }
-export function revealFile(fileId) { return { ok: lib().filesById.has(fileId) }; }
-
 // ------------------------------------------------------------------ page settings (optimistic on the client)
 export function setPlatformOrder(ids) {
   const L = lib();
@@ -372,21 +368,14 @@ export function getAuthorView(authorId) { return { ...DEFAULT_VIEW, ...(lib().pr
 export function saveAuthorView(authorId, view) { const L = lib(); L.prefs.views[authorId] = { ...getAuthorView(authorId), ...view }; savePrefs(L); }
 
 /**
- * The gallery: how many files to a row (null: as many as suit the window), cropped or whole, and whether the titles of
- * the posts are shown. scope: 'all' | 'platform:<id>' | 'author:<id>'; one that was never set goes by 'all'.
+ * The multimedia page: how many files to a row (null: as many as suit the window), cropped or whole, and whether the
+ * titles of the posts are shown. scope: 'all' | 'platform:<id>' | 'author:<id>'; one that was never set goes by 'all'.
  */
-const DEFAULT_GALLERY_VIEW = { columns: null, crop: false, titles: true };
-export function getGalleryView(scope) { const own = lib().prefs.gallery; return { ...DEFAULT_GALLERY_VIEW, ...own.all, ...own[scope] }; }
-export function saveGalleryView(scope, view) { const L = lib(); L.prefs.gallery[scope] = view; savePrefs(L); }
+const DEFAULT_MULTIMEDIA_VIEW = { columns: null, crop: false, titles: true };
+export function getMultimediaView(scope) { const own = lib().prefs.multimedia; return { ...DEFAULT_MULTIMEDIA_VIEW, ...own.all, ...own[scope] }; }
+export function saveMultimediaView(scope, view) { const L = lib(); L.prefs.multimedia[scope] = view; savePrefs(L); }
 
 // ------------------------------------------------------------------ search
-/** What is written in a document. The Go service reads it out of the file; here an upload brings it, the rest is made up. */
-function documentText(f, lang) {
-  if (indexKindOf(f.ext) !== 'text') return '';
-  if (f.url) return f.text ?? '';
-  const bank = DOCUMENT_TEXT[lang], k = hashString(f.id);
-  return [0, 1, 2].map((i) => bank[(k + i * 2) % bank.length]).join('\n');
-}
 export function searchDocs(L) {
   if (L.docs) return L.docs;
   L.docs = L.posts.map((post) => {
@@ -477,9 +466,9 @@ export function finish(t, state, extra = {}) {
 const RUNNERS = {};
 export function registerTaskType(type, runner) { RUNNERS[type] = runner; }
 
-// One task at a time in each lane, so that quick work never waits behind a long sync: library work (sync, checks,
-// export), snapshots, indexing, downloads.
-const LANES = ['library', 'snapshot', 'index', 'download'];
+// One task at a time in each lane, so that quick work never waits behind a long sync: library work (sync, checks),
+// exports, which somebody is waiting for, snapshots, indexing, downloads.
+const LANES = ['library', 'export', 'snapshot', 'index', 'download'];
 function tick() {
   for (const lane of LANES) {
     const inLane = (x) => (RUNNERS[x.type]?.lane ?? 'library') === lane;
@@ -487,7 +476,7 @@ function tick() {
     if (!t) {
       t = tasks.find((x) => x.state === 'queued' && inLane(x));
       if (!t) continue;
-      const first = t.firstStage ?? RUNNERS[t.type]?.firstStage ?? (t.type === 'export' ? 'preparing' : 'connecting');
+      const first = t.firstStage ?? RUNNERS[t.type]?.firstStage ?? 'connecting';
       Object.assign(t, { state: 'running', stage: first, startedAt: nowIso(), nextAt: Date.now() + (RUNNERS[t.type] ? 500 : 1100) });
       emit('tasks');
       continue;
@@ -506,7 +495,6 @@ function advance(t) {
     t.stage = t.type === 'status-check' ? 'listing' : 'downloading';
     t.nextAt = Date.now() + 300; emit('tasks'); return;
   }
-  if (t.stage === 'preparing') { t.stage = 'copying'; t.nextAt = Date.now() + 200; emit('tasks'); return; }
 
   if (t.type === 'status-check') {
     if (t.stage === 'comparing') {
@@ -544,13 +532,7 @@ function advance(t) {
     }
     t.processed++;
     if (t.processed >= t.total) t.stage = 'hashing';
-    t.nextAt = Date.now() + 900 / threads(); emit('tasks'); return;
-  }
-
-  if (t.type === 'export') {
-    t.processed = Math.min(t.total, t.processed + Math.max(1, Math.ceil(t.total / 45)));
-    if (t.processed >= t.total) return finish(t, 'done', { result: { files: t.total, bytes: t.bytes, dir: t.dir } });
-    t.nextAt = Date.now() + 110; emit('tasks');
+    t.nextAt = Date.now() + 900 / threads(); emit('tasks');
   }
 }
 
@@ -593,12 +575,16 @@ function taskView(t) {
     createdAt: t.createdAt, startedAt: t.startedAt ?? null, finishedAt: t.finishedAt ?? null,
     label: t.label ?? null, unit: t.unit ?? null,
     authors: (t.authorIds ?? []).map((id) => authorChip(L, id)).filter(Boolean),
-    result: t.result ?? null, error: t.error ?? null,
+    result: t.result ?? null, error: t.error ?? null, archive: t.archive?.name ?? null,
   };
 }
 export const getTasks = () => tasks.map(taskView);
 export function clearTaskHistory() {
-  for (let i = tasks.length - 1; i >= 0; i--) if (['done', 'failed', 'canceled'].includes(tasks[i].state)) tasks.splice(i, 1);
+  for (let i = tasks.length - 1; i >= 0; i--) {
+    if (!['done', 'failed', 'canceled'].includes(tasks[i].state)) continue;
+    const [t] = tasks.splice(i, 1);
+    if (t.archive) URL.revokeObjectURL(t.archive.url);
+  }
   emit('tasks');
 }
 export function cancelTask(id) {
@@ -613,7 +599,7 @@ function seedTasks(L) {
     id: `t_${++taskSeq}`, lib: L, type, authorIds, createdAt: daysAgo(d, h, 2), startedAt: daysAgo(d, h, 3), finishedAt: daysAgo(d, h, 9),
     processed: extra.total, ...extra,
   });
-  past('export', ['a_kotori', 'a_hiyori'], 3, 20, { state: 'done', stage: 'done', total: 230, result: { files: 230, bytes: 1_284_000_000, dir: 'D:\\Exports\\PostPock' } });
+  past('export', ['a_kotori', 'a_hiyori'], 3, 20, { state: 'done', stage: 'done', total: 230, result: { files: 230, bytes: 1_284_000_000 } });
   past('status-check', fanbox, 2, 21, { state: 'done', stage: 'done', total: fanbox.length, result: { synced: 314, unsynced: 36, expired: 7 } });
   past('sync', ['a_akari'], 1, 22, { state: 'done', stage: 'done', total: 12, result: { saved: 12, failed: 0 } });
   past('status-check', fantia, 1, 23, { state: 'failed', stage: 'failed', total: fantia.length, processed: 0, error: { code: 'expired', platformId: 'fantia' } });
@@ -718,20 +704,50 @@ export function getDayPosts({ authorIds, day }) {
     .map((p) => ({ ...postView(L, p), author: authorChip(L, p.authorId) }));
 }
 function planFor(L, cfg, maxPerDir) {
-  const entries = selectFiles(exportEntries(L), { ...cfg, authorIds: cfg.authorIds });
-  const plats = new Set(cfg.authorIds.map((id) => L.authorsById.get(id)?.platformId));
+  const authors = cfg.authorIds.map((id) => L.authorsById.get(id)).filter(Boolean), now = new Date();
+  const plats = new Set(authors.map((a) => a.platformId));
   const i18n = plats.size === 1 ? platformById(L, [...plats][0])?.i18n : {};
-  return { entries, plan: planTree(entries, { template: cfg.template, lang: config.language, now: new Date(), maxPerDir, rootName: cfg.outputDir || '…', i18n }) };
+  return planTree(selectFiles(exportEntries(L), cfg), { template: cfg.template, lang: config.language, now, maxPerDir, rootName: archiveName(authors, now), i18n });
 }
 export function previewExport(cfg, { maxPerDir = 5 } = {}) {
-  return planFor(lib(), cfg, maxPerDir).plan;
+  return planFor(lib(), cfg, maxPerDir);
 }
 export function startExport(cfg) {
-  const L = lib();
-  const { plan } = planFor(L, cfg, 0);
-  const t = newTask(L, { type: 'export', authorIds: cfg.authorIds, total: plan.files, bytes: plan.bytes, dir: cfg.outputDir });
-  return { taskId: t.id, files: plan.files };
+  const L = lib(), { root, files, bytes } = planFor(L, cfg, Infinity);
+  const t = newTask(L, { type: 'export', authorIds: cfg.authorIds, total: files, bytes, name: root.name, entries: pathsIn(root).map(({ id, path }) => entryOf(L, L.filesById.get(id), path)) });
+  return { taskId: t.id, files };
 }
+registerTaskType('export', {
+  lane: 'export', firstStage: 'preparing',
+  step(t) {
+    // from here on it goes at the pace of the files, not of the clock
+    Object.assign(t, { stage: 'archiving', nextAt: Infinity });
+    emit('tasks');
+    pack(t).catch(() => { if (t.state === 'running') finish(t, 'failed'); });
+  },
+});
+async function pack(t) {
+  let told = 0;
+  const archive = await packZip(t.entries, (n) => {
+    t.processed = n;
+    if (Date.now() - told > 120) { told = Date.now(); emit('tasks'); }
+    return t.state === 'running';                           // not canceled in the meantime
+  });
+  if (!archive) return;
+  t.archive = { url: URL.createObjectURL(archive), name: t.name };
+  finish(t, 'done', { result: { files: t.total, bytes: t.bytes } });
+}
+/** Waits for an export to be over. → { url, name }, or null when there is no archive: it was canceled, or cleared from the history */
+export const getArchive = (taskId) => new Promise((resolve, reject) => {
+  const look = (topic) => {
+    const t = tasks.find((x) => x.id === taskId);
+    if (topic !== 'tasks' || t?.state === 'queued' || t?.state === 'running') return;
+    stop();
+    if (t?.state === 'failed') reject(new Error('The export failed')); else resolve(t?.archive ?? null);
+  };
+  const stop = onChange(look);
+  look('tasks');
+});
 export function getLastExportConfig(scope) { return lib().prefs.exports[scope] ?? null; }
 export function saveLastExportConfig(scope, cfg) { const L = lib(); L.prefs.exports[scope] = cfg; savePrefs(L); }
 

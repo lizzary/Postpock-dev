@@ -141,7 +141,7 @@
 .dots { display: inline-flex; gap: 5px; }
 .connName { white-space: nowrap; }
 
-.panel { width: 400px; }
+.panel { width: min(400px, calc(100vw - 20px)); }
 
 .taskPill {
   position: relative;

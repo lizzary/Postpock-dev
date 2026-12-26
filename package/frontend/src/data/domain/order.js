@@ -1,5 +1,5 @@
-// The orders authors and posts are listed in. The home page, the author pages and the gallery share them, so that what
-// was arranged in one place is found the same way in the others.
+// The orders authors and posts are listed in. The home page, the author pages and the multimedia page share them, so that
+// what was arranged in one place is found the same way in the others.
 
 const AUTHORS = {
   recent: (a, b) => (b.lastPostAt ?? '').localeCompare(a.lastPostAt ?? ''),

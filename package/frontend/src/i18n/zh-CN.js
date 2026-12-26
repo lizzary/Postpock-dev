@@ -5,6 +5,7 @@ export default {
     open: '打开', apply: '应用', reset: '恢复默认', upload: '上传图片', replace: '更换', remove: '移除', add: '添加',
     prev: '上一页', next: '下一页', pages: '分页', more: '更多', optional: '可选', and: '、',
     copy: '复制', copied: '已复制', skip: '跳过', undo: '撤销', delete: '删除', stepNext: '下一步', stepBack: '上一步', manage: '管理',
+    download: '下载', downloadFailed: '下载失败',
   },
   status: {
     connected: '已连接', disconnected: '未连接', expired: '连接已失效', awaiting: '等待登录', verifying: '校验中', custom: '自定义平台',
@@ -36,8 +37,7 @@ export default {
   },
   post: {
     changeCover: '更换封面', published: '发布于 {date}', archived: '存档于 {date}', edit: '编辑', newer: '较新的一篇', older: '较早的一篇', notFound: '没有找到这篇文章',
-    images: '{n} 张图片', inLibrary: '库内文章', missing: '这篇文章不在库中', open: '打开', reveal: '在文件夹中显示', saved: '已保存修改',
-    revealed: '已在资源管理器中显示', opened: '已用默认程序打开',
+    images: '{n} 张图片', inLibrary: '库内文章', missing: '这篇文章不在库中', open: '打开', saved: '已保存修改',
     play: '播放', pause: '暂停', mute: '静音', unmute: '取消静音', fullscreen: '全屏',
   },
   fields: {
@@ -70,15 +70,15 @@ export default {
   },
   export: {
     title: '导出', homeTitle: '导出收藏', authorTitle: '导出作者文章',
-    authors: '作者', addAuthors: '添加作者', outputDir: '导出到', chooseDir: '选择文件夹', dates: '发布日期',
+    authors: '作者', addAuthors: '添加作者', dates: '发布日期',
     kinds: { image: '图片', video: '视频', audio: '音频', project: '工程文件', document: '文档', archive: '压缩包', other: '其他' }, kindTypes: '{n}/{total} 种', kindFiles: '{n} 个文件', noTypes: '所选作者还没有文件', custom: '自定义', presets: { today: '今天', d7: '最近 7 天', d30: '最近 30 天', month: '本月', year: '今年', all: '全部' },
     pickRange: '选择开始和结束日期', dayPosts: '当天发布的 {n} 篇', fileTypes: '文件类型', fileName: '文件名',
     aggKeys: '聚合键', dataKeys: '数据键', customKeys: '{platform} 自定义键', customDisabled: '所选作者来自多个平台时不能使用平台自定义键',
     format: '格式', preview: '目录预览', perDir: '每个目录显示', moreFiles: '还有 {n} 个文件', noFiles: '没有符合条件的文件',
-    summary: '{files} 个文件 · {size}', start: '开始导出', started: '已开始导出 {n} 个文件', illegal: '文件名不能包含 < > : " | ? *',
+    summary: '{files} 个文件 · {size}', start: '下载压缩包', started: '正在打包 {n} 个文件，完成后会自动开始下载', failed: '导出失败', illegal: '文件名不能包含 < > : " | ? *',
     errors: {
       empty: '文件名不能为空', absolute: '文件名必须是相对路径', dotSegment: '不能使用 . 或 .. 作为目录名', emptySegment: '目录名不能为空',
-      noFileName: '最后一段需要是文件名', reserved: '不能使用系统保留名称', trailingDot: '目录名不能以点或空格结尾', noDir: '请选择导出文件夹',
+      noFileName: '最后一段需要是文件名', reserved: '不能使用系统保留名称', trailingDot: '目录名不能以点或空格结尾',
     },
     days: '{n} 天', allDates: '所有日期', selectedPosts: '已选 {n} / {total}',
   },
@@ -91,8 +91,8 @@ export default {
     pickHint: '先选择作者，再检查同步状态', emptyList: '检查同步状态后，这里会列出作者的全部文章', dragHint: '按住拖动可以连续勾选',
     noneInFilter: '这个筛选下没有文章', authorProgress: '{done}/{total} 位作者', unsyncedN: '{n} 未同步', expandAll: '全部展开', collapseAll: '全部收起',
   },
-  gallery: {
-    title: '画廊', has: '共有 {what}，来自 {authors}。', hasOnly: '共有 {what}。', authors: '{n} 位作者',
+  multimedia: {
+    title: '多媒体', has: '共有 {what}，来自 {authors}。', hasOnly: '共有 {what}。', authors: '{n} 位作者',
     amount: { image: '{n} 张图片', video: '{n} 个视频', audio: '{n} 个音频' }, and: { comma: '、', last: '和 ' },
     others: '换一批', search: '搜索文章标题、文件名或备注', scopes: '平台与作者', fields: { title: '文章标题', name: '文件名', notes: '备注' },
     kind: '类型', kinds: { all: '全部', image: '图片', video: '视频', audio: '音频' },
@@ -100,7 +100,7 @@ export default {
     perRow: '每行数量', nPerRow: '每行 {n} 个', shape: '显示比例', whole: '原比例', crop: '裁切为方形',
     show: '显示', titles: '文章标题', noted: '只看有备注的', unindexed: '只看未索引的',
     select: '选择', selected: '已选 {n} 个', selectAll: '全选 {n} 个', selectPost: '选中这篇文章的全部文件', selectAuthor: '选中这位作者的全部文件',
-    download: '下载', downloaded: '已开始下载 {n} 个文件', downloadFailed: '下载失败', indexFiles: '索引',
+    downloaded: '已开始下载 {n} 个文件', indexFiles: '索引',
     notIndexable: '视频和音频添加备注后才能索引', slideshow: '幻灯片',
     parts: { platform: '平台', author: '作者' }, files: '{n} 个文件', posts: '{n} 篇文章',
     arrived: '{n} 个新文件', unfold: '展开其余 {n} 个', fold: '收起', unfoldAll: '全部展开', foldAll: '全部收起', only: '只看这位作者', openPost: '打开文章', view: '查看大图',
@@ -109,8 +109,8 @@ export default {
   lightbox: {
     prev: '上一个', next: '下一个', close: '关闭', gone: '这个文件已不在库中', broken: '无法在这里显示这个文件',
     slideshow: '幻灯片', seconds: '每张停留秒数', start: '开始', pause: '暂停（空格）', resume: '继续（空格）', stop: '结束幻灯片', hideStrip: '隐藏缩略图', showStrip: '显示缩略图',
-    zoom: '缩放', fit: '适应窗口', details: '详情', download: '下载', more: '更多', fullscreen: '全屏', leaveFullscreen: '退出全屏',
-    openWith: '用默认程序打开', reveal: '在文件夹中显示', copy: '复制图片', copied: '已复制图片', copyFailed: '无法复制这张图片', alike: '查找相似的图片', toPost: '打开文章', inGallery: '在画廊中查看',
+    zoom: '缩放', fit: '适应窗口', details: '详情', more: '更多', fullscreen: '全屏', leaveFullscreen: '退出全屏',
+    copy: '复制图片', copied: '已复制图片', copyFailed: '无法复制这张图片', alike: '查找相似的图片', toPost: '打开文章', inMultimedia: '在多媒体中查看',
     volume: '音量', loop: '循环播放', position: '播放位置',
     facts: { platform: '平台', author: '作者', post: '文章', name: '文件名', kind: '类型', resolution: '分辨率', duration: '时长', size: '文件大小', saved: '存档日期', index: '索引' },
   },
@@ -241,7 +241,7 @@ export default {
       platform: { query: '查询所有平台', create: '新建平台', edit: '编辑所有平台的信息：名称、排序位置、封面等', delete: '删除平台' },
       author: { query: '查询可访问作者的全部信息', create: '新建作者', edit: '编辑作者的信息：名字、封面、排序位置等', delete: '删除作者' },
       post: { view: '查看文章的全部内容', create: '新建文章', editMeta: '编辑文章的信息：创建日期、封面、发布日期等', editContent: '编辑文章的内容：标题、正文等', delete: '删除文章' },
-      export: '把可访问作者的内容导出到这台电脑上的文件夹',
+      export: '把可访问作者的内容导出为压缩包',
     },
     reveal: { created: '密钥已创建', regenerated: '已生成新密钥', body: '请现在复制并妥善保存，之后将无法再次查看完整密钥。', config: '连接配置', copyConfig: '复制配置', done: '我已保存' },
   },
@@ -258,7 +258,7 @@ export default {
     loadPending: '当前有 {n} 处更改尚未保存到快照。', loadClean: '当前没有未保存的更改。', saveFirst: '载入前先为当前状态创建快照',
     loading: '正在载入快照', loaded: '已载入「{name}」', loadAction: '载入', busy: '正在创建快照，请稍候',
     delete: '删除', deleteTitle: '删除快照', deleteBody: '删除「{name}」后，它将从时间线中移除。', deleted: '已删除快照', cantDeleteCurrent: '当前状态基于这个快照，不能删除',
-    export: '导出快照', exportOne: '导出', exportPick: '要导出的快照', exportTo: '导出到', exportStart: '导出 {n} 个快照', exportStarted: '正在导出 {n} 个快照',
+    export: '导出快照', exportOne: '导出', exportPick: '要导出的快照', exportTo: '导出到', chooseDir: '选择文件夹', exportStart: '导出 {n} 个快照', exportStarted: '正在导出 {n} 个快照',
     import: '导入快照', importPick: '选择快照文件', importChange: '换一个文件', importContains: '包含 {n} 个快照', importPresent: '已在时间线上',
     importStart: '导入 {n} 个快照', importNone: '这些快照都已在时间线上', importStarted: '正在导入快照', notArchive: '无法读取这个文件',
     view: { items: '内容', files: '文件' },
@@ -278,7 +278,7 @@ export default {
     points: {
       sync: { title: '同步', body: '登录平台后，一次拉取作者的全部文章，随时检查还有哪些没有保存。' },
       browse: { title: '浏览与搜索', body: '按平台和作者整理，标题、正文和图片都能搜索。' },
-      export: { title: '导出', body: '按你想要的文件夹结构，把文件导出到任何地方。' },
+      export: { title: '导出', body: '按你想要的文件夹结构，把文件打包成压缩包下载。' },
     },
     setupHint: '接下来有三项设置，以后都可以在设置中修改。', start: '开始设置', skipAll: '跳过设置',
     enablePassword: '开启密码登录', enableServer: '开启服务器模式', enableMcp: '开启 MCP',
@@ -292,7 +292,7 @@ export default {
     title: '任务', running: '进行中', queued: '排队中', history: '已结束', clearHistory: '清空历史', cleared: '已清空历史记录', empty: '当前没有任务',
     cancel: '取消任务',
     types: { 'status-check': '同步状态检查', sync: '同步', 'update-check': '更新检查', export: '导出', snapshot: '创建快照', 'snapshot-export': '导出快照', 'snapshot-import': '导入快照', index: '索引', 'model-download': '下载模型', 'gpu-download': '下载 GPU 推理依赖' },
-    stages: { queued: '排队中', connecting: '检查连接', listing: '获取文章列表', comparing: '比对本地记录', downloading: '下载中', hashing: '比对内容', preparing: '准备文件', copying: '复制文件', done: '已完成', failed: '失败', canceled: '已取消', scanning: '检查更改', saving: '写入快照', packing: '打包快照', reading: '读取文件', importing: '导入快照', 'loading-model': '载入模型', 'indexing-text': '索引文本', 'indexing-images': '索引图片', clearing: '清理旧文件', verifying: '校验文件' },
+    stages: { queued: '排队中', connecting: '检查连接', listing: '获取文章列表', comparing: '比对本地记录', downloading: '下载中', hashing: '比对内容', preparing: '准备文件', archiving: '打包文件', done: '已完成', failed: '失败', canceled: '已取消', scanning: '检查更改', saving: '写入快照', packing: '打包快照', reading: '读取文件', importing: '导入快照', 'loading-model': '载入模型', 'indexing-text': '索引文本', 'indexing-images': '索引图片', clearing: '清理旧文件', verifying: '校验文件' },
     result: {
       'status-check': '{synced} 篇已同步 · {unsynced} 篇未同步 · {expired} 篇已失效', sync: '已保存 {saved} 篇', syncFailed: '，{failed} 篇失败',
       'update-check': '{updated} 篇有更新 · {unchanged} 篇无变化', missing: ' · {missing} 篇未获取', export: '{files} 个文件 · {size}',

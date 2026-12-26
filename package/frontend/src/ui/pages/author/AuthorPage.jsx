@@ -164,7 +164,7 @@ function Posts({ author }) {
       <header ref={head} className={`${s.toolbar} ${stuck ? s.stuck : ''}`}>
         <div className={s.views}>
           <h2 className={s.postsTitle}>{t('author.posts')}<span className={`${s.count} num`}>{data.total}</span></h2>
-          {author.stats.media > 0 && <Link to={paths.gallery({ authorId: author.id })} className={s.toGallery}><Icon name="gallery" size={20} />{t('gallery.title')}<span className={`${s.count} num`}>{author.stats.media}</span></Link>}
+          {author.stats.media > 0 && <Link to={paths.multimedia({ authorId: author.id })} className={s.toMultimedia}><Icon name="multimedia" size={20} />{t('multimedia.title')}<span className={`${s.count} num`}>{author.stats.media}</span></Link>}
         </div>
         <div className={s.tools}>
           <Select size="sm" icon="sort" value={sort} options={sortOptions} label={t('author.sort.label')} onChange={(v) => { setView({ sort: v }); startTransition(() => { setPage(1); setQuiet(false); }); }} />

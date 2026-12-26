@@ -1,4 +1,4 @@
-// What the gallery is set to, what it asks the library for, and which files are on a page of it.
+// What the multimedia page is set to, what it asks the library for, and which files are on a page of it.
 import { fuzzyHabit } from '../../lib/habit.js';
 
 const FILES = 120;               // on a page: whole rows, whether there are 2, 3, 4, 5, 6, 8, 10 or 12 files in each
@@ -8,9 +8,9 @@ const ROWS = 2;                  // of such a wall that are shown until it is un
 export const FIELDS = ['title', 'name', 'notes'];
 export const SORTS = ['library', 'published-desc', 'published-asc', 'archived-desc', 'size-desc', 'random'];
 
-/** The part of the library an address of the gallery stands for, as a name for it: its page settings are kept by it. */
+/** The part of the library an address of the multimedia page stands for, as a name for it: its page settings are kept by it. */
 export const scopeOf = ({ platformId, authorId }) => (authorId ? `author:${authorId}` : platformId ? `platform:${platformId}` : 'all');
-/** What the gallery is set to when it is opened. like: a picture { url, name } to look for others like it */
+/** What the page is set to when it is opened. like: a picture { url, name } to look for others like it */
 export const opened = ({ platformId, authorId }) => ({
   scope: scopeOf({ platformId, authorId }), platforms: platformId ? [platformId] : [], authors: authorId ? [authorId] : [],
   text: '', fields: { title: true, name: true, notes: true }, fuzzy: fuzzyHabit.get(), like: null,
@@ -74,7 +74,7 @@ export function placeOf({ groups }, i, { unfolded, columns }) {
 
 /** The files that are on a page. */
 export const filesOn = (found, place) => layPage(found, place).sections.flatMap(({ from, to }) => found.ids.slice(from, to));
-/** …on the one the gallery opens with, so that they can be read before it is shown. */
+/** …on the one the multimedia page opens with, so that they can be read before it is shown. */
 export const firstFiles = (state) => (found, view) => filesOn(found, { ...state, columns: columnsFor(likelyWidth(), view.columns) });
 
 /** Which post the i-th file belongs to: { k, from, count }, by where the posts begin. */

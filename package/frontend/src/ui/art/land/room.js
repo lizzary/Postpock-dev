@@ -1,4 +1,4 @@
-// The room the gallery hangs in, at night: a blue wall under lamps with rings of light around them, a boarded floor, a
+// The room at the top of the multimedia page, at night: a blue wall under lamps with rings of light around them, a boarded floor, a
 // straw chair to sit down on; and the frames for what hangs there. With the brush and the blues of the Starry Night.
 import { TAU, arcPts, clamp, dash, fillCircle, fillPoly, hash, hx, lerp, pal, pick, rng, smoothPath, vnoise } from '../starry/engine.js';
 import { SKY } from '../starry/paint.js';

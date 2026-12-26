@@ -66,20 +66,15 @@ tr[data-inner='true'] .bar { height: 5px; }
 
 .exts { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
 .fileList { margin: 0 -10px; }
-.file { position: relative; display: flex; align-items: center; border-radius: var(--r-2); transition: background-color var(--dur-1); }
-.file:hover { background: var(--hover); }
-.fileLink { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 7px 10px; border-radius: inherit; }
+.fileLink { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: var(--r-2); transition: background-color var(--dur-1); }
+.fileLink:hover { background: var(--hover); }
 .thumb, .ext { flex-shrink: 0; width: 46px; height: 34px; border-radius: 4px; }
 .ext { display: grid; place-items: center; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
 .fileText { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.4; }
 .fileName, .filePost { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fileName { font-size: 13.5px; color: var(--ink); }
 .filePost { font-size: 12.5px; color: var(--ink-3); }
-.fileSize { flex-shrink: 0; font-size: 13.5px; font-weight: 600; transition: transform var(--dur-2) var(--ease-out); }
-/* the size steps aside for the button */
-.reveal { position: absolute; right: 6px; opacity: 0; transition: opacity var(--dur-1); }
-.file:hover .reveal, .reveal:focus-visible { opacity: 1; }
-.file:hover .fileSize, .file:has(.reveal:focus-visible) .fileSize { transform: translateX(-32px); }
+.fileSize { flex-shrink: 0; font-size: 13.5px; font-weight: 600; }
 .more { margin: 8px 0 0 -10px; }
 .noFiles { padding: 28px 0; text-align: center; font-size: 13.5px; color: var(--ink-3); }
 
@@ -93,4 +88,4 @@ tr[data-inner='true'] .bar { height: 5px; }
   .also, .page { display: none; }
   .sizes button { grid-template-columns: 96px minmax(0, 1fr) 58px 66px; gap: 10px; }
 }
-@media (hover: none) { .page { opacity: 1; } .reveal { display: none; } }
+@media (hover: none) { .page { opacity: 1; } }

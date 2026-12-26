@@ -286,7 +286,7 @@ function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 
         <span className={s.wingActions}>
           {all.length > 0 && <IconButton icon="stats" size="sm" label={t('stats.open')} className={s.editPlatform} onClick={() => navigate(paths.stats({ platformId: p.id }))} />}
           <IconButton icon="edit" size="sm" label={t('editor.editPlatform')} className={s.editPlatform} onClick={() => open('editPlatform', { platform: p })} />
-          {all.some((a) => a.postCount) && <Link to={paths.gallery({ platformId: p.id })} className={full ? s.toGallery : s.textBtn}><Icon name="gallery" size={full ? 17 : 15} />{t('gallery.title')}</Link>}
+          {all.some((a) => a.postCount) && <Link to={paths.multimedia({ platformId: p.id })} className={full ? s.toMultimedia : s.textBtn}><Icon name="multimedia" size={full ? 17 : 15} />{t('multimedia.title')}</Link>}
           <button type="button" className={s.textBtn} onClick={() => open('newAuthor', { platformId: p.id })}><Icon name="plus" size={14} />{t('home.addAuthor')}</button>
           {hidden > 0 && <button type="button" className={s.more} onClick={(e) => onMore(e.currentTarget.closest('[data-wing]'))}>{t('home.seeAll', { n: shown.length })}<Icon name="arrow-right" size={14} /></button>}
         </span>

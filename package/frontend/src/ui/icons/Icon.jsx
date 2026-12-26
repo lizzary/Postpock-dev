@@ -49,7 +49,6 @@ const I = {
   'arrow-left': '<path d="M19 12H5.5"/><path d="m11 6-6 6 6 6"/>',
   'arrow-right': '<path d="M5 12h13.5"/><path d="m13 6 6 6-6 6"/>',
   'arrow-up-right': '<path d="M7 17 17 7"/><path d="M8.5 7H17v8.5"/>',
-  external: '<path d="M13.5 4.5h6v6"/><path d="m19.5 4.5-8.2 8.2"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>',
   edit: '<path d="M4.4 19.6 5.3 15 15.6 4.7a2.1 2.1 0 0 1 3 0l.7.7a2.1 2.1 0 0 1 0 3L9 18.7Z"/><path d="m13.6 6.7 3.7 3.7"/>',
   brush: '<path d="M19.6 4.4c-2.6 1.4-6.3 4.6-8.3 7l2 2c2.4-2 5.6-5.7 7-8.3a.5.5 0 0 0-.7-.7Z"/><path d="M11.3 11.4c-2 .2-3.3 1.4-3.6 3.4-.2 1.6-1.2 2.8-3.2 3.4 3.9 1.6 7.6.5 8.6-3.1Z"/>',
   image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><circle cx="15.3" cy="9.3" r="1.6"/><path d="m3.8 16.6 4.6-4.6a1.4 1.4 0 0 1 2 0l5.2 5.2"/><path d="m13.4 15 1.6-1.6a1.4 1.4 0 0 1 2 0l3.2 3.2"/>',
@@ -101,7 +100,6 @@ const I = {
   grip: '<circle cx="9" cy="6.5" r="1.1" fill="currentColor"/><circle cx="15" cy="6.5" r="1.1" fill="currentColor"/><circle cx="9" cy="12" r="1.1" fill="currentColor"/><circle cx="15" cy="12" r="1.1" fill="currentColor"/><circle cx="9" cy="17.5" r="1.1" fill="currentColor"/><circle cx="15" cy="17.5" r="1.1" fill="currentColor"/>',
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.4a2 2 0 0 0-2-2H6.4a2 2 0 0 0-2 2v7.1a2 2 0 0 0 2 2h2.1"/>',
   home: '<path d="M4.5 10.4 12 4.5l7.5 5.9V18a2 2 0 0 1-2 2h-3.3v-5h-4.4v5H6.5a2 2 0 0 1-2-2Z"/>',
-  reveal: '<path d="M3.5 7.4a2 2 0 0 1 2-2h3.6a1.6 1.6 0 0 1 1.2.5l1.4 1.5h6.8a2 2 0 0 1 2 2v2.3"/><path d="M3.5 7.4v9.8a2 2 0 0 0 2 2h5"/><path d="M14.5 19.5 20 14"/><path d="M15.6 14H20v4.4"/>',
   bag: '<path d="M5.6 8.3h12.8l-.9 10.4a2 2 0 0 1-2 1.8H8.5a2 2 0 0 1-2-1.8Z"/><path d="M9 10.5V7.4a3 3 0 0 1 6 0v3.1"/>',
   heart: '<path d="M12 19.2s-7.5-4.4-7.5-9.6A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7.5 2.6c0 5.2-7.5 9.6-7.5 9.6Z"/>',
   leaf: '<path d="M5.5 18.5C5 11 9.4 5.6 19 5c.4 9.6-5 14-12.5 13.5"/><path d="M5.5 18.5 13 11"/>',
@@ -172,8 +170,8 @@ const I = {
   /* statistics: columns, and a star over what they come to; the same as rows */
   stats: '<path d="M4 20.2h16"/><path d="M6.4 20v-5.6"/><path d="M12 20v-8.8"/><path d="M17.6 20v-6.8"/><path d="M17.6 3.8c.3 2.5 1.3 3.5 3.8 3.8-2.5.3-3.5 1.3-3.8 3.8-.3-2.5-1.3-3.5-3.8-3.8 2.5-.3 3.5-1.3 3.8-3.8Z"/>',
   table: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M3.5 9.5h17"/><path d="M3.5 14.5h17"/><path d="M9.5 9.5v10"/>',
-  /* the gallery: a picture hung from its nail; how it is looked at, and what is written on it */
-  gallery: '<path d="M12 3.6 6.6 8.4"/><path d="m12 3.6 5.4 4.8"/><rect x="3.8" y="8.4" width="16.4" height="11.8" rx="1.8"/><path d="m6.9 17.2 3.2-3.3a1.2 1.2 0 0 1 1.7 0l1.9 1.9 1.2-1.2a1.2 1.2 0 0 1 1.7 0l1.5 1.5"/><circle cx="15.7" cy="11.7" r=".9" fill="currentColor"/>',
+  /* the multimedia page: a picture hung from its nail; how it is looked at, and what is written on it */
+  multimedia: '<path d="M12 3.6 6.6 8.4"/><path d="m12 3.6 5.4 4.8"/><rect x="3.8" y="8.4" width="16.4" height="11.8" rx="1.8"/><path d="m6.9 17.2 3.2-3.3a1.2 1.2 0 0 1 1.7 0l1.9 1.9 1.2-1.2a1.2 1.2 0 0 1 1.7 0l1.5 1.5"/><circle cx="15.7" cy="11.7" r=".9" fill="currentColor"/>',
   slides: '<rect x="3.5" y="4.4" width="17" height="12" rx="2"/><path d="M10.5 8.3v4.2a.4.4 0 0 0 .6.3l3.3-2.1a.4.4 0 0 0 0-.6l-3.3-2.1a.4.4 0 0 0-.6.3Z"/><path d="M7.5 20h9"/>',
   /* the files beside the one that is shown: there, or put away */
   strip: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M9.6 4.5v15"/><path d="M5.9 8.2h1.3M5.9 12h1.3M5.9 15.8h1.3" stroke-width="2"/>',

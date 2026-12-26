@@ -1,5 +1,5 @@
-// Media files by their id. The wall of the gallery, the lightbox and its film strip all show parts of the same long
-// lists: what one of them has read is there for the others.
+// Media files by their id. The wall of the multimedia page, the lightbox and its film strip all show parts of the same
+// long lists: what one of them has read is there for the others.
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { events, media } from '../data/api/index.js';
 

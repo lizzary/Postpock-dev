@@ -160,8 +160,6 @@ export const library = {
   createPost: (authorId, input) => call('write', () => backend.createPost(authorId, input)),
   /** patch: any of the above plus archivedAt; blocks replace the whole body. → the post as it is now */
   updatePost: (id, patch) => call('write', () => { const p = backend.updatePost(id, patch); return p && { ...p, index: indexBackend.getPostIndex(id) }; }),
-  openFile: (fileId) => call('write', () => backend.openFile(fileId)),
-  revealFile: (fileId) => call('write', () => backend.revealFile(fileId)),
   setPlatformOrder: (ids) => call('write', () => backend.setPlatformOrder(ids)),
 };
 
@@ -189,7 +187,7 @@ export const search = {
   byImage: (url, domains) => call('read', () => indexBackend.searchByImage(url, domains)),
 };
 
-// ------------------------------------------------------------------ media: the gallery and the lightbox
+// ------------------------------------------------------------------ media: the multimedia page and the lightbox
 /**
  * find(query) → every picture, video and recording that is asked about (covers are none of them), by id: lists of many thousands stay light, and
  *   what is looked at keeps its order while new posts arrive. The files themselves are read with `items`.
@@ -215,13 +213,13 @@ export const media = {
   pick: (scope, opts) => call('read', () => mediaBackend.pickMedia(scope, opts)),
   /** All notes of a file, in place of the ones it had. → the file as it is now, or null if it is gone */
   saveNotes: (id, notes) => call('write', () => mediaBackend.saveNotes(id, notes)),
-  /** One file as it is, several as an archive. → { url, name, temporary (to be released once it has been fetched) } | null */
+  /** Any files of the library: one as it is, several as an archive. → { url, name, temporary (to be released once it has been fetched) } | null */
   download: (ids) => call('write', () => mediaBackend.getDownload(ids)),
 };
-/** Page settings of the gallery (scope: see backend.getGalleryView). Saved optimistically, like the author views. */
-export const galleryView = {
-  get: (scope) => call('read', () => backend.getGalleryView(scope)),
-  save: (scope, view) => { call('write', () => backend.saveGalleryView(scope, view)).catch(() => {}); },
+/** Page settings of the multimedia page (scope: see backend.getMultimediaView). Saved optimistically, like the author views. */
+export const multimediaView = {
+  get: (scope) => call('read', () => backend.getMultimediaView(scope)),
+  save: (scope, view) => { call('write', () => backend.saveMultimediaView(scope, view)).catch(() => {}); },
 };
 
 // ------------------------------------------------------------------ indexing
@@ -326,11 +324,21 @@ export const sync = {
 };
 
 // ------------------------------------------------------------------ export
+/**
+ * Files are exported as one ZIP archive, which the browser downloads: on whatever device somebody uses PostPock, that is
+ * where it arrives. The file-name template describes the paths inside the archive.
+ * preview → { root (the archive as a directory, see domain/exportPlan.js), files, bytes, dirs }
+ * start → { taskId, files }. The archive is packed by a task, and stays until that is cleared from the history; until then
+ *   the task has its name as `archive`, and it can be downloaded on every device.
+ * archive(taskId) → { url, name } as soon as it can be fetched; null when there is none, as the export was canceled or
+ *   cleared. Rejects when the export failed.
+ */
 export const exporter = {
   options: (query) => call('read', () => backend.getExportOptions(query)),
   dayPosts: (query) => call('read', () => backend.getDayPosts(query)),
   preview: (config, opts) => call('read', () => backend.previewExport(config, opts)),
   start: (config) => call('write', () => backend.startExport(config)),
+  archive: (taskId) => call('write', () => backend.getArchive(taskId)),
   lastConfig: (scope) => call('read', () => backend.getLastExportConfig(scope)),
   saveConfig: (scope, config) => { call('write', () => backend.saveLastExportConfig(scope, config)).catch(() => {}); },
   /** Free text typed into a file-name template, without the characters a file name cannot hold. */

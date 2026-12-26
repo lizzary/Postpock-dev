@@ -1,4 +1,4 @@
-// Paints the pictures of the statistics and of the gallery away from the pages themselves: one job in, one picture out.
+// Paints the pictures of the statistics and of the multimedia page away from the pages themselves: one job in, one picture out.
 import { Painter, litCanvas } from '../starry/engine.js';
 import { paintField } from './crops.js';
 import { HOUSE, STAR, paintHome, paintLand, paintSky, paintStar, paintWind } from './night.js';

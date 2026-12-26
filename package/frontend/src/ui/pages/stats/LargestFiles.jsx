@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
-import { libraryActions, useLargestFiles } from '../../../bridge/index.js';
+import { useLargestFiles } from '../../../bridge/index.js';
 import { Link, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
-import { Icon } from '../../icons/Icon.jsx';
-import { Button, Chip, IconButton } from '../../components/controls.jsx';
-import { toast } from '../../components/feedback.jsx';
+import { Button, Chip } from '../../components/controls.jsx';
 import { Picture } from '../../components/media.jsx';
 import { kindColour } from './kinds.js';
 import { useAmount } from './amounts.js';
@@ -27,7 +25,6 @@ export function LargestFiles({ scope, kind }) {
   const { data } = useLargestFiles({ ...scope, ...(kind ? { kind } : {}), ...(ext ? { ext } : {}), ...(size ? { size } : {}), limit });
   if (!data) return <section className={s.files} />;
   const largest = Math.max(1, ...data.sizes.map((x) => x.bytes)), left = data.total - data.items.length;
-  const reveal = async (f) => { await libraryActions.revealFile(f.id); toast(t('post.revealed'), { tone: 'ok', icon: 'folder-open' }); };
   return (
     <section className={s.files}>
       <h3>{t('stats.files.sizes')}</h3>
@@ -48,13 +45,12 @@ export function LargestFiles({ scope, kind }) {
       {kind && data.kind === kind && data.exts.length > 1 && <div className={s.exts}>{data.exts.map((x) => <Chip key={x.ext} selected={ext === x.ext} count={fmt.number(x.files)} onClick={() => setExt(ext === x.ext ? null : x.ext)}>{x.ext}</Chip>)}</div>}
       <ol className={s.fileList}>
         {data.items.map((f) => (
-          <li key={f.id} className={s.file}>
+          <li key={f.id}>
             <Link to={paths.post(f.post.id)} className={s.fileLink}>
               {f.url ? <Picture src={f.url} className={s.thumb} /> : <span className={`${s.ext} typed`} style={{ '--tint': kindColour(f.kind) }}>{f.ext}</span>}
               <span className={s.fileText}><span className={s.fileName}>{f.name}.{f.ext}</span><span className={s.filePost}>{scope.authorId ? f.post.title : `${f.author.name} · ${f.post.title}`}</span></span>
               <span className={`${s.fileSize} num`}>{fmt.bytes(f.size)}</span>
             </Link>
-            <IconButton icon="reveal" size="sm" label={t('post.reveal')} className={s.reveal} onClick={() => reveal(f)} />
           </li>
         ))}
       </ol>

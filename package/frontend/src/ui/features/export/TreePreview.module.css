@@ -36,3 +36,6 @@
 .children::before { content: ''; position: absolute; top: 2px; bottom: 6px; left: calc(14px + var(--d, 0) * 18px); border-left: 1px dashed var(--line-2); }
 .dir { --d: 0; }
 @keyframes rowIn { from { opacity: 0; transform: translateY(-3px); } }
+
+/* it scrolls with the page there (see ExportSheet) */
+@media (max-width: 1100px) { .body { overflow: visible; } }

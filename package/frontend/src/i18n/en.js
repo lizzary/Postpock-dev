@@ -5,6 +5,7 @@ export default {
     open: 'Open', apply: 'Apply', reset: 'Reset to default', upload: 'Upload image', replace: 'Replace', remove: 'Remove', add: 'Add',
     prev: 'Previous page', next: 'Next page', pages: 'Pages', more: 'More', optional: 'Optional', and: ', ',
     copy: 'Copy', copied: 'Copied', skip: 'Skip', undo: 'Undo', delete: 'Delete', stepNext: 'Next', stepBack: 'Back', manage: 'Manage',
+    download: 'Download', downloadFailed: 'The download didn’t work',
   },
   status: {
     connected: 'Connected', disconnected: 'Not connected', expired: 'Expired', awaiting: 'Waiting for sign-in', verifying: 'Verifying', custom: 'Custom platform',
@@ -36,8 +37,7 @@ export default {
   },
   post: {
     changeCover: 'Change cover', published: 'Published {date}', archived: 'Saved {date}', edit: 'Edit', newer: 'Newer post', older: 'Older post', notFound: 'This post could not be found',
-    images: { one: '{n} image', other: '{n} images' }, inLibrary: 'In your library', missing: 'This post is not in your library', open: 'Open', reveal: 'Show in folder', saved: 'Changes saved',
-    revealed: 'Shown in File Explorer', opened: 'Opened with the default app',
+    images: { one: '{n} image', other: '{n} images' }, inLibrary: 'In your library', missing: 'This post is not in your library', open: 'Open', saved: 'Changes saved',
     play: 'Play', pause: 'Pause', mute: 'Mute', unmute: 'Unmute', fullscreen: 'Full screen',
   },
   fields: {
@@ -70,15 +70,15 @@ export default {
   },
   export: {
     title: 'Export', homeTitle: 'Export library', authorTitle: 'Export posts',
-    authors: 'Authors', addAuthors: 'Add authors', outputDir: 'Export to', chooseDir: 'Choose folder', dates: 'Published',
+    authors: 'Authors', addAuthors: 'Add authors', dates: 'Published',
     kinds: { image: 'Images', video: 'Video', audio: 'Audio', project: 'Project files', document: 'Documents', archive: 'Archives', other: 'Other' }, kindTypes: '{n} of {total} types', kindFiles: '{n} files', noTypes: 'The chosen authors have no files yet', custom: 'Custom', presets: { today: 'Today', d7: 'Last 7 days', d30: 'Last 30 days', month: 'This month', year: 'This year', all: 'All time' },
     pickRange: 'Pick a start and an end date', dayPosts: { one: '{n} post that day', other: '{n} posts that day' }, fileTypes: 'File types', fileName: 'File name',
     aggKeys: 'Grouping keys', dataKeys: 'Data keys', customKeys: '{platform} keys', customDisabled: 'Platform keys are unavailable when authors come from more than one platform',
     format: 'Format', preview: 'Folder preview', perDir: 'Per folder', moreFiles: { one: '{n} more file', other: '{n} more files' }, noFiles: 'No files match',
-    summary: '{files} files · {size}', start: 'Export', started: { one: 'Exporting {n} file', other: 'Exporting {n} files' }, illegal: 'File names cannot contain < > : " | ? *',
+    summary: '{files} files · {size}', start: 'Download ZIP', started: { one: 'Packing {n} file. The download will start automatically.', other: 'Packing {n} files. The download will start automatically.' }, failed: 'The export didn’t work', illegal: 'File names cannot contain < > : " | ? *',
     errors: {
       empty: 'The file name is empty', absolute: 'The file name must be a relative path', dotSegment: '. and .. cannot be folder names', emptySegment: 'A folder name is empty',
-      noFileName: 'The last part must be a file name', reserved: 'That name is reserved by Windows', trailingDot: 'Folder names cannot end with a dot or a space', noDir: 'Choose a folder to export to',
+      noFileName: 'The last part must be a file name', reserved: 'That name is reserved by Windows', trailingDot: 'Folder names cannot end with a dot or a space',
     },
     days: { one: '{n} day', other: '{n} days' }, allDates: 'All dates', selectedPosts: '{n} of {total} selected',
   },
@@ -91,8 +91,8 @@ export default {
     pickHint: 'Choose authors, then check their sync status', emptyList: 'Check the sync status to list every post of these authors', dragHint: 'Press and drag to tick several at once',
     noneInFilter: 'No posts under this filter', authorProgress: '{done} of {total} authors', unsyncedN: '{n} new', expandAll: 'Expand all', collapseAll: 'Collapse all',
   },
-  gallery: {
-    title: 'Gallery', has: '{what}, by {authors}.', hasOnly: '{what}.', authors: { one: '{n} author', other: '{n} authors' },
+  multimedia: {
+    title: 'Multimedia', has: '{what}, by {authors}.', hasOnly: '{what}.', authors: { one: '{n} author', other: '{n} authors' },
     amount: { image: { one: '{n} image', other: '{n} images' }, video: { one: '{n} video', other: '{n} videos' }, audio: { one: '{n} audio file', other: '{n} audio files' } }, and: { comma: ', ', last: ' and ' },
     others: 'Show others', search: 'Search titles, file names or notes', scopes: 'Platforms and authors', fields: { title: 'Post titles', name: 'File names', notes: 'Notes' },
     kind: 'Type', kinds: { all: 'All', image: 'Images', video: 'Video', audio: 'Audio' },
@@ -100,7 +100,7 @@ export default {
     perRow: 'Per row', nPerRow: '{n} per row', shape: 'Proportions', whole: 'Original proportions', crop: 'Cropped to squares',
     show: 'Show', titles: 'Post titles', noted: 'Only with notes', unindexed: 'Only not indexed',
     select: 'Select', selected: { one: '{n} selected', other: '{n} selected' }, selectAll: 'Select all {n}', selectPost: 'Select everything in this post', selectAuthor: 'Select everything by this author',
-    download: 'Download', downloaded: { one: 'Downloading {n} file', other: 'Downloading {n} files' }, downloadFailed: 'The download didn’t work', indexFiles: 'Index',
+    downloaded: { one: 'Downloading {n} file', other: 'Downloading {n} files' }, indexFiles: 'Index',
     notIndexable: 'Video and audio can be indexed once they have notes', slideshow: 'Slideshow',
     parts: { platform: 'Platforms', author: 'Authors' }, files: { one: '{n} file', other: '{n} files' }, posts: { one: '{n} post', other: '{n} posts' },
     arrived: { one: '{n} new file', other: '{n} new files' }, unfold: 'Show {n} more', fold: 'Show less', unfoldAll: 'Expand all', foldAll: 'Collapse all', only: 'Only this author', openPost: 'Open the post', view: 'View large',
@@ -109,8 +109,8 @@ export default {
   lightbox: {
     prev: 'Previous', next: 'Next', close: 'Close', gone: 'This file is no longer in the library', broken: 'This file can’t be shown here',
     slideshow: 'Slideshow', seconds: 'Seconds per image', start: 'Start', pause: 'Pause (Space)', resume: 'Continue (Space)', stop: 'End slideshow', hideStrip: 'Hide thumbnails', showStrip: 'Show thumbnails',
-    zoom: 'Zoom', fit: 'Fit to window', details: 'Details', download: 'Download', more: 'More', fullscreen: 'Full screen', leaveFullscreen: 'Leave full screen',
-    openWith: 'Open with the default app', reveal: 'Show in folder', copy: 'Copy image', copied: 'Image copied', copyFailed: 'The image couldn’t be copied', alike: 'Find similar images', toPost: 'Open the post', inGallery: 'Show in the gallery',
+    zoom: 'Zoom', fit: 'Fit to window', details: 'Details', more: 'More', fullscreen: 'Full screen', leaveFullscreen: 'Leave full screen',
+    copy: 'Copy image', copied: 'Image copied', copyFailed: 'The image couldn’t be copied', alike: 'Find similar images', toPost: 'Open the post', inMultimedia: 'Show in Multimedia',
     volume: 'Volume', loop: 'Repeat', position: 'Position',
     facts: { platform: 'Platform', author: 'Author', post: 'Post', name: 'File name', kind: 'Type', resolution: 'Resolution', duration: 'Length', size: 'File size', saved: 'Saved', index: 'Index' },
   },
@@ -241,7 +241,7 @@ export default {
       platform: { query: 'Look up every platform', create: 'Create platforms', edit: 'Edit every platform’s details: name, sort position, cover and so on', delete: 'Delete platforms' },
       author: { query: 'Look up everything about the authors it can access', create: 'Create authors', edit: 'Edit author details: name, cover, sort position and so on', delete: 'Delete authors' },
       post: { view: 'View everything in a post', create: 'Create posts', editMeta: 'Edit post details: created date, cover, published date and so on', editContent: 'Edit post content: title, text and so on', delete: 'Delete posts' },
-      export: 'Export the content of the authors it can access to a folder on this computer',
+      export: 'Export the content of the authors it can access as a ZIP archive',
     },
     reveal: { created: 'Key created', regenerated: 'New key generated', body: 'Copy it now and keep it somewhere safe. You won’t be able to see the full key again.', config: 'Connection settings', copyConfig: 'Copy settings', done: 'I’ve saved it' },
   },
@@ -258,7 +258,7 @@ export default {
     loadPending: { one: '{n} change hasn’t been saved in a snapshot.', other: '{n} changes haven’t been saved in a snapshot.' }, loadClean: 'There are no unsaved changes.', saveFirst: 'Create a snapshot of the current state first',
     loading: 'Loading snapshot', loaded: 'Loaded “{name}”', loadAction: 'Load', busy: 'A snapshot is being created',
     delete: 'Delete', deleteTitle: 'Delete snapshot', deleteBody: '“{name}” will be removed from the timeline.', deleted: 'Snapshot deleted', cantDeleteCurrent: 'The current state is based on this snapshot, so it can’t be deleted',
-    export: 'Export snapshots', exportOne: 'Export', exportPick: 'Snapshots to export', exportTo: 'Export to', exportStart: { one: 'Export {n} snapshot', other: 'Export {n} snapshots' }, exportStarted: { one: 'Exporting {n} snapshot', other: 'Exporting {n} snapshots' },
+    export: 'Export snapshots', exportOne: 'Export', exportPick: 'Snapshots to export', exportTo: 'Export to', chooseDir: 'Choose folder', exportStart: { one: 'Export {n} snapshot', other: 'Export {n} snapshots' }, exportStarted: { one: 'Exporting {n} snapshot', other: 'Exporting {n} snapshots' },
     import: 'Import snapshots', importPick: 'Choose a snapshot file', importChange: 'Choose another file', importContains: { one: 'Holds {n} snapshot', other: 'Holds {n} snapshots' }, importPresent: 'Already on the timeline',
     importStart: { one: 'Import {n} snapshot', other: 'Import {n} snapshots' }, importNone: 'These snapshots are all on the timeline already', importStarted: 'Importing snapshots', notArchive: 'This file can’t be read',
     view: { items: 'Content', files: 'Files' },
@@ -278,7 +278,7 @@ export default {
     points: {
       sync: { title: 'Sync', body: 'Sign in once, pull every post of an author, and check any time what hasn’t been saved yet.' },
       browse: { title: 'Browse and search', body: 'Arranged by platform and author. Titles, text and images are all searchable.' },
-      export: { title: 'Export', body: 'Copy files anywhere, in exactly the folder structure you want.' },
+      export: { title: 'Export', body: 'Download files as one archive, in exactly the folder structure you want.' },
     },
     setupHint: 'Three settings come next. You can change any of them later in Settings.', start: 'Set up', skipAll: 'Skip setup',
     enablePassword: 'Turn on password login', enableServer: 'Turn on server mode', enableMcp: 'Turn on MCP',
@@ -292,7 +292,7 @@ export default {
     title: 'Tasks', running: 'Running', queued: 'Queued', history: 'Finished', clearHistory: 'Clear history', cleared: 'History cleared', empty: 'No tasks right now',
     cancel: 'Cancel task',
     types: { 'status-check': 'Sync status check', sync: 'Sync', 'update-check': 'Update check', export: 'Export', snapshot: 'Create snapshot', 'snapshot-export': 'Export snapshots', 'snapshot-import': 'Import snapshots', index: 'Indexing', 'model-download': 'Model download', 'gpu-download': 'GPU components' },
-    stages: { queued: 'Queued', connecting: 'Checking connection', listing: 'Listing posts', comparing: 'Comparing with the library', downloading: 'Downloading', hashing: 'Comparing content', preparing: 'Preparing files', copying: 'Copying files', done: 'Done', failed: 'Failed', canceled: 'Canceled', scanning: 'Finding changes', saving: 'Writing snapshot', packing: 'Packing snapshots', reading: 'Reading file', importing: 'Importing snapshots', 'loading-model': 'Loading the model', 'indexing-text': 'Indexing text', 'indexing-images': 'Indexing images', clearing: 'Removing old files', verifying: 'Checking files' },
+    stages: { queued: 'Queued', connecting: 'Checking connection', listing: 'Listing posts', comparing: 'Comparing with the library', downloading: 'Downloading', hashing: 'Comparing content', preparing: 'Preparing files', archiving: 'Packing files', done: 'Done', failed: 'Failed', canceled: 'Canceled', scanning: 'Finding changes', saving: 'Writing snapshot', packing: 'Packing snapshots', reading: 'Reading file', importing: 'Importing snapshots', 'loading-model': 'Loading the model', 'indexing-text': 'Indexing text', 'indexing-images': 'Indexing images', clearing: 'Removing old files', verifying: 'Checking files' },
     result: {
       'status-check': '{synced} synced · {unsynced} not synced · {expired} unavailable', sync: 'Saved {saved}', syncFailed: ', {failed} failed',
       'update-check': '{updated} updated · {unchanged} unchanged', missing: ' · {missing} missing', export: '{files} files · {size}',

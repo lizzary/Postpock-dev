@@ -32,7 +32,7 @@ export function keyLabel(catalog, tk) {
   return tk.id;
 }
 
-export function TemplateInput({ value, onChange, catalog, prefix, suffix, invalid }) {
+export function TemplateInput({ value, onChange, catalog, suffix, invalid }) {
   const t = useT();
   const atoms = useMemo(() => toAtoms(value), [value]);
   const [sel, setSel] = useState({ a: atoms.length, f: atoms.length });
@@ -186,7 +186,6 @@ export function TemplateInput({ value, onChange, catalog, prefix, suffix, invali
         onPointerUp={onPointerUp}
         onDoubleClick={onDoubleClick}
       >
-        {prefix && <span className={s.prefix}><Icon name="folder" size={15} />{prefix}<span className={s.prefixSep}>\</span></span>}
         <div ref={line} className={s.line}>
           {atoms.map((a, i) => {
             const on = i >= lo && i < hi;

@@ -1,9 +1,10 @@
-// The gallery: every picture, video and recording of the library in one long list, and the notes that are made on them.
+// The multimedia page: every picture, video and recording of the library in one long list, and the notes that are made on them.
 // Notes belong to their file and are saved with the post it is in; the text index of a post covers them.
 import { authorView, currentLibrary, emit, getAuthorView, getHomeView, getPlatforms, notePostEdit, reindex, revise } from './backend.js';
+import { contentOf, entryOf } from './files.js';
 import { alikeTo, meansTheSame, statusOfMedia } from './indexing.js';
 import { packZip } from './zip.js';
-import { sanitizeValue } from '../domain/filename.js';
+import { sanitizeValue, uniqueName } from '../domain/filename.js';
 import { MEDIA_KINDS, mediaKindOf, mediaKindOfFile, tidyNotes, writtenOn } from '../domain/media.js';
 import { sortAuthors, sortPosts } from '../domain/order.js';
 import { hashString } from '../domain/random.js';
@@ -160,20 +161,17 @@ export function saveNotes(id, notes) {
 }
 
 // ------------------------------------------------------------------ downloads
-/** The sample pictures are drawings (SVG) whatever their names say, and are handed out as such. */
-const nameOf = (f) => `${f.name}.${f.url.startsWith('data:image/svg') ? 'svg' : f.url.endsWith('.webm') ? 'webm' : f.url.endsWith('.wav') ? 'wav' : f.ext}`;
-/** One file as it is; several in one archive, in folders by author and post. → { url, name } */
+/** One file as it is; several in one archive, in folders by author and post. → { url, name, temporary } */
 export async function getDownload(ids) {
-  const L = currentLibrary(), files = ids.map((id) => L.filesById.get(id)).filter((f) => f?.url);
+  const L = currentLibrary(), files = ids.map((id) => L.filesById.get(id)).filter(Boolean);
   if (!files.length) return null;
-  if (files.length === 1) return { url: files[0].url, name: nameOf(files[0]) };
-  const folder = (text) => sanitizeValue(text).replace(/[. ]+$/, '') || '_', taken = new Set();
+  const handOut = (blob, name) => ({ url: URL.createObjectURL(blob), name, temporary: true });
+  if (files.length === 1) return handOut(await contentOf(L, files[0]), [files[0].name, files[0].ext].filter(Boolean).join('.'));
+  const folder = (text) => sanitizeValue(text).replace(/[. ]+$/, '') || '_', taken = new Map();
   const entries = files.map((f) => {
-    const post = L.postsById.get(f.postId), dir = `${folder(L.authorsById.get(post.authorId).name)}/${folder(post.title)} ${post.remoteId}`, name = nameOf(f), dot = name.lastIndexOf('.');
-    let path = `${dir}/${name}`;
-    for (let n = 1; taken.has(path); n++) path = `${dir}/${name.slice(0, dot)}(${n})${name.slice(dot)}`;
-    taken.add(path);
-    return { path, url: f.url };
+    const post = L.postsById.get(f.postId), dir = `${folder(L.authorsById.get(post.authorId).name)}/${folder(post.title)} ${post.remoteId}`;
+    if (!taken.has(dir)) taken.set(dir, new Set());
+    return entryOf(L, f, `${dir}/${uniqueName(f.name, f.ext, taken.get(dir))}`);
   });
-  return { url: URL.createObjectURL(await packZip(entries)), name: 'PostPock.zip', temporary: true };
+  return handOut(await packZip(entries), 'PostPock.zip');
 }
