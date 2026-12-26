@@ -2,10 +2,14 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as api from '../data/api/index.js';
 import { useQuery, useSuspenseQuery, useDebounced, useSteady, preloadQuery, preloadSuspense, replaceSuspense } from './query.js';
+import { loadMedia, saveNotes, useMediaItems } from './media.js';
 
-export { useDebounced };
+export { useDebounced, useMediaItems };
 export const FILE_KINDS = api.FILE_KINDS;
 export const kindOfExt = api.kindOfExt;
+export const mediaKindOf = api.mediaKindOf;
+export const NOTE_LIMITS = api.NOTE_LIMITS;
+export const sortAuthors = api.sortAuthors;
 export { useUseClock } from './useClock.js';
 
 // ------------------------------------------------------------------ library
@@ -16,7 +20,14 @@ const PAGE_DATA = {
   posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library']],
   post: (id) => [`post:${id}`, () => api.library.post(id), ['library', 'index']],
   stats: () => ['stats', api.stats.overview, ['stats']],
+  /** first(found, view): the files that are shown first; they are read along, so that the wall is there as a whole */
+  gallery: (query, scope, first) => [`gallery:${scope}:${JSON.stringify(query)}`, async () => {
+    const [found, view] = await Promise.all([api.media.find(query), api.galleryView.get(scope), preloadQuery(...PLATFORMS), preloadQuery(...AUTHORS)]);
+    if (first) await loadMedia(first(found, view));
+    return { found, view };
+  }, query.unindexed || query.like ? ['library', 'index'] : ['library']],
 };
+const PLATFORMS = ['platforms', api.library.platforms, ['library', 'connections']], AUTHORS = ['authors', api.library.authors, ['library']];
 /** How an author's posts are listed until the reader turns a page or picks another order. */
 export const POSTS_QUERY = { page: 1, pageSize: 12, sort: 'published-desc' };
 export const useHome = () => useSuspenseQuery(...PAGE_DATA.home());
@@ -24,14 +35,17 @@ export const useAuthor = (id) => useSuspenseQuery(...PAGE_DATA.author(id));
 export const usePosts = (authorId, query) => useSuspenseQuery(...PAGE_DATA.posts(authorId, query));
 export const usePost = (id) => useSuspenseQuery(...PAGE_DATA.post(id));
 export const useStats = () => useSuspenseQuery(...PAGE_DATA.stats());
+/** What the gallery finds for a query, and how it is set: { found (see api.media.find), view }. */
+export function useGallery(...asked) { const { found, view } = useSuspenseQuery(...PAGE_DATA.gallery(...asked)); return { found: useSteady(found), view }; }
+export const preloadGallery = (...asked) => preloadSuspense(...PAGE_DATA.gallery(...asked));
 /** Load a page's data before it is shown, so that it opens whole (the first page of a visit, or after signing in). */
 export const preloadPage = ({ name, id, ...scope }) => Promise.all([
   preloadSuspense(...PAGE_DATA[name](id)),
   name === 'author' && preloadSuspense(...PAGE_DATA.posts(id, POSTS_QUERY)),
   name === 'stats' && prepareSpace(scope),
 ]);
-export const usePlatforms = () => useQuery('platforms', api.library.platforms, ['library', 'connections']);
-export const useAuthorList = () => useQuery('authors', api.library.authors, ['library']);
+export const usePlatforms = () => useQuery(...PLATFORMS);
+export const useAuthorList = () => useQuery(...AUTHORS);
 /** One post by its id, for showing where a link leads. `data` is null when there is no such post. */
 export const useFoundPost = (id) => useQuery(id ? `found-post:${id}` : null, () => api.library.post(id), ['library']);
 
@@ -91,6 +105,15 @@ export function useSearch(text, domains, { fuzzy = false } = {}) {
 /** Pictures of the library that look like the one at `url` (from importImage), or `data` undefined without one. */
 export const useImageSearch = (url, { platforms, authors }) => useQuery(url ? `search-image:${url}:${platforms}:${authors}` : null,
   () => api.search.byImage(url, { platforms, authors }), ['library', 'index']);
+
+// ------------------------------------------------------------------ media
+/** The media of a post, in its order: { ids, … }, for turning over in the lightbox. `data` is undefined until it is read. */
+export const usePostMedia = (postId) => useQuery(`post-media:${postId}`, () => api.media.find({ postId }), ['library']);
+/** How much there is in a scope ({ platforms, authors }): { image, video, audio, authors }. */
+export const useMediaCounts = (scope) => useQuery(`media-counts:${JSON.stringify(scope)}`, async () => { const { counts, groups } = await api.media.find(scope); return { ...counts, authors: groups.length }; }, ['library']);
+/** A few pictures from a scope, others for every seed. */
+export const useMediaPicks = (scope, count, seed) => useQuery(`media-picks:${JSON.stringify(scope)}:${count}:${seed}`, () => api.media.pick(scope, { count, seed }), ['library']);
+export const mediaActions = { load: loadMedia, saveNotes, saveView: api.galleryView.save, download: api.media.download };
 
 // ------------------------------------------------------------------ live stores
 const useLive = (store) => useSyncExternalStore(store.subscribe, store.getSnapshot);

@@ -110,6 +110,27 @@
 .drawing .deckLabel svg { animation: tumble 600ms var(--ease-out) infinite; }
 @keyframes tumble { to { transform: rotate(360deg); } }
 
+/* the frames hang from their nails, over the upper edge of the card */
+.door {
+  composes: glass;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 20px 10px 18px;
+  color: #f6f0de;
+  overflow: hidden;
+  transition: transform 380ms var(--ease-out), background-color 240ms, box-shadow 240ms;
+  animation: rise 900ms var(--ease-out) 540ms both;
+}
+.door:hover { transform: translateY(-2px); background: rgba(11, 17, 40, 0.56); box-shadow: 0 0 0 1px rgba(246, 240, 222, 0.28) inset, 0 26px 50px -24px rgba(0, 0, 0, 0.8); }
+.frames { display: flex; align-items: center; gap: 17px; height: 72px; padding-top: 13px; }
+.little { position: relative; flex-shrink: 0; filter: drop-shadow(2px 5px 5px rgba(4, 8, 24, 0.55)); transform-origin: 50% -37px; }
+.little img { width: 100%; height: 100%; object-fit: cover; }
+.moulding { position: absolute !important; pointer-events: none; }
+.moulding i { position: absolute; inset: 38px 12px 18px; border: 5px solid #b98a3c; }
+.door:hover .little { animation: swing 1900ms ease-in-out calc(var(--i) * 90ms); }
+@keyframes swing { 0%, 100% { rotate: 0deg; } 16% { rotate: 4deg; } 40% { rotate: -2.8deg; } 64% { rotate: 1.5deg; } 84% { rotate: -0.6deg; } }
+
 .stats {
   display: flex;
   flex-wrap: wrap;

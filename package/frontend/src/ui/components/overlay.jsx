@@ -38,7 +38,7 @@ export function useScrollLock(active) {
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
 /** `active` only once the element is mounted, which is one render after it was told to open. */
-function useFocusTrap(ref, active, initial) {
+export function useFocusTrap(ref, active, initial) {
   useEffect(() => {
     if (!active) return undefined;
     const prev = document.activeElement;
@@ -58,16 +58,16 @@ function useFocusTrap(ref, active, initial) {
   }, [active, ref, initial]);
 }
 
-// Escape closes the topmost layer only.
 const stack = [];
-function useEscape(active, onClose) {
+/** Escape closes the topmost layer only: the one that became active last. */
+export function useEscape(active, onClose) {
   const ref = useRef(onClose);
   ref.current = onClose;
   useEffect(() => {
     if (!active) return undefined;
     const token = {};
     stack.push(token);
-    const onKey = (e) => { if (e.key === 'Escape' && stack[stack.length - 1] === token) { e.stopPropagation(); ref.current?.(); } };
+    const onKey = (e) => { if (e.key === 'Escape' && !e.isComposing && stack[stack.length - 1] === token) { e.stopPropagation(); ref.current?.(); } };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); stack.splice(stack.indexOf(token), 1); };
   }, [active]);
@@ -103,12 +103,13 @@ export function useAnchored(anchor, floating, { placement = 'bottom-start', offs
   useLayoutEffect(() => {
     if (!active) return undefined;
     place();
+    // the anchor also moves when something beside it changes its size
     const ro = new ResizeObserver(place);
-    if (floating.current) ro.observe(floating.current);
+    for (const el of [floating.current, (anchor?.current ?? anchor)?.parentElement]) if (el) ro.observe(el);
     addEventListener('resize', place);
     addEventListener('scroll', place, true);
     return () => { ro.disconnect(); removeEventListener('resize', place); removeEventListener('scroll', place, true); };
-  }, [active, place, floating]);
+  }, [active, place, floating, anchor]);
   return place;
 }
 

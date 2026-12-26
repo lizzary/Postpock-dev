@@ -1,8 +1,8 @@
 // The generated library behind the mock backend. Deterministic: the same day always produces the same library.
 import { seeded } from '../domain/random.js';
-import { indexKindOf } from '../domain/indexing.js';
+import { mediaKindOf } from '../domain/media.js';
 import { artwork, avatar, toneOf } from './art.js';
-import { TITLES, SUBTITLES, PARAGRAPHS, LINK_TEXT, CAPTIONS } from './content.js';
+import { TITLES, SUBTITLES, PARAGRAPHS, LINK_TEXT, CAPTIONS, SAMPLE_NOTES } from './content.js';
 
 const L = (zh, en) => ({ 'zh-CN': zh, en });
 
@@ -124,7 +124,7 @@ const X_EPOCH = 1_890_000_000_000_000_000n;
 const xId = (age, i) => (X_EPOCH - BigInt(age) * 86_400_000_000_000n - BigInt(i) * 7_919n).toString();
 
 // ------------------------------------------------------------------ media
-const MEDIA = { video: 'mock/loop.webm', audio: 'mock/theme.wav' };
+const MEDIA = { video: { url: 'mock/loop.webm', duration: 9.96 }, audio: { url: 'mock/theme.wav', duration: 25.36 } };
 const IMAGE_DIMS = [[2480, 3508], [2894, 4093], [3840, 2160], [3000, 3000], [2048, 2732], [3508, 2480]];
 const COVER_DIMS = { fanbox: [1200, 630], fantia: [1000, 640], patreon: [1280, 720], x: [1600, 900], booth: [1200, 900] };
 const ATTACHMENTS = [
@@ -197,7 +197,9 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
   const palette = r.pick(spec.palettes), style = r.pick(spec.styles);
   const files = [];
   let indexInPost = 0, imageIndex = 0;
-  const addFile = (f) => { const file = { id: nextFileId(), postId, ...f, indexInPost: ++indexInPost }; files.push(file); return file.id; };
+  // a file is finished in the days before its post goes up
+  const made = seeded(`${spec.key}|made|${meta.remoteId}`), finished = () => isoOf(new Date(Date.parse(meta.publishedAt) - made.int(20, 9 * 24 * 60) * 60_000));
+  const addFile = (f) => { const file = { id: nextFileId(), postId, createdAt: finished(), ...f, indexInPost: ++indexInPost }; files.push(file); return file.id; };
 
   const [cw, ch] = COVER_DIMS[spec.platform] ?? [1200, 760];
   const coverId = addFile({ name: 'cover', ext: 'jpg', size: r.int(180, 640) * 1024, resource: 'cover', width: cw, height: ch, tone: toneOf(style, palette), url: artwork(`${meta.remoteId}-cover`, style, palette, cw, ch) });
@@ -231,18 +233,22 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
     }) });
   }
   if (kind === 'timelapse' || kind === 'process' || r.chance(0.07)) {
-    const fileId = addFile({ name: kind === 'timelapse' ? 'timelapse' : 'making_of', ext: 'mp4', size: r.int(60, 320) * 1024 * 1024, resource: 'video', width: 1280, height: 720, url: MEDIA.video, poster: artwork(`${meta.remoteId}-poster`, style, palette, 16, 9) });
+    const fileId = addFile({ name: kind === 'timelapse' ? 'timelapse' : 'making_of', ext: 'mp4', size: r.int(60, 320) * 1024 * 1024, resource: 'video', width: 1280, height: 720, ...MEDIA.video, poster: artwork(`${meta.remoteId}-poster`, style, palette, 16, 9) });
     blocks.push({ type: 'paragraph', children: [{ text: p(2) }] });
     blocks.push({ type: 'video', fileId });
   }
   if (kind === 'voice_drama' || kind === 'bgm' || r.chance(0.06)) {
-    const fileId = addFile({ name: kind === 'voice_drama' ? 'voice_drama_ep2' : 'bgm_for_drawing', ext: 'mp3', size: r.int(18, 64) * 1024 * 1024, resource: 'audio', url: MEDIA.audio, cover: artwork(`${meta.remoteId}-audio`, style, palette, 1, 1) });
+    const fileId = addFile({ name: kind === 'voice_drama' ? 'voice_drama_ep2' : 'bgm_for_drawing', ext: 'mp3', size: r.int(18, 64) * 1024 * 1024, resource: 'audio', ...MEDIA.audio, cover: artwork(`${meta.remoteId}-audio`, style, palette, 1, 1) });
     blocks.push({ type: 'audio', fileId, title: meta.title });
   }
   if (['psd_release', 'wallpaper', 'uniform_set', 'character_sheet'].includes(kind) || r.chance(0.22)) {
     const a = ['psd_release', 'character_sheet'].includes(kind) ? ATTACHMENTS[0] : kind === 'wallpaper' ? ATTACHMENTS[2] : r.pick(ATTACHMENTS);
-    const picture = indexKindOf(a.ext) === 'image' && { tone: toneOf(style, palette), url: artwork(`${meta.remoteId}-extra`, style, palette, 1600, 1200) };
-    const fileId = addFile({ name: `${slug}_${a.name}`, ext: a.ext, size: r.int(a.mb[0], a.mb[1]) * 1024 * 1024, resource: 'attachment', url: null, ...picture });
+    const shows = {
+      image: () => ({ tone: toneOf(style, palette), width: 1600, height: 1200, url: artwork(`${meta.remoteId}-extra`, style, palette, 1600, 1200) }),
+      video: () => ({ width: 1280, height: 720, ...MEDIA.video, poster: artwork(`${meta.remoteId}-extra`, style, palette, 16, 9) }),
+      audio: () => MEDIA.audio,
+    }[mediaKindOf(a.ext)]?.();
+    const fileId = addFile({ name: `${slug}_${a.name}`, ext: a.ext, size: r.int(a.mb[0], a.mb[1]) * 1024 * 1024, resource: 'attachment', url: null, ...shows });
     blocks.push({ type: 'file', fileId });
     if (r.chance(0.3)) {
       const b = ATTACHMENTS[3];
@@ -292,8 +298,29 @@ function weaveLinks(posts, spec, r) {
   });
 }
 
-/** The whole seeded library. */
-export function seedLibrary() {
+/** A mark as somebody draws it (see SAMPLE_NOTES): a ring that overshoots a little, a line that is not quite straight. */
+function drawn({ ring, line, pen = 'yellow' }, r) {
+  const points = [], put = (x, y) => points.push(Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4);
+  if (ring) {
+    const [cx, cy, rx, ry] = ring, from = r.range(-2.5, -1.9), wave = r() * 6;
+    for (let k = 0; k <= 40; k++) { const t = k / 40, a = from + t * 6.85, out = 0.97 + 0.07 * t + 0.03 * Math.sin(a * 2 + wave); put(cx + Math.cos(a) * rx * out, cy + Math.sin(a) * ry * out); }
+  } else line.slice(1).forEach(([x, y], i) => { for (let k = i ? 1 : 0; k <= 8; k++) { const t = k / 8, off = Math.sin(t * Math.PI) * 0.006; put(line[i][0] + (x - line[i][0]) * t + off, line[i][1] + (y - line[i][1]) * t - off); } });
+  return { pen, width: 0.008, points };
+}
+function addSampleNotes(posts, files, language) {
+  const zh = language === 'zh-CN';
+  SAMPLE_NOTES.forEach(({ author, post: k, kind, n, notes }, s) => {
+    const post = posts.filter((p) => p.authorId === `a_${author}`)[k], file = files.filter((f) => f.postId === post?.id && f.resource === kind)[n];
+    if (!file) return;
+    file.notes = notes.map(({ marks, title, zh: inZh, en, ...where }, i) => ({
+      id: `sample-${s}-${i}`, ...where, text: zh ? inZh : en,
+      ...(title ? { title: title[zh ? 0 : 1] } : { marks: marks.map((m, j) => drawn(m, seeded(`mark|${s}|${i}|${j}`))) }),
+    }));
+  });
+}
+
+/** The whole seeded library. language: that of the notes in it */
+export function seedLibrary(language) {
   let postSeq = 1000, fileSeq = 1;
   const nextPostId = () => `p_${++postSeq}`;
   const nextFileId = () => `f_${fileSeq++}`;
@@ -315,6 +342,7 @@ export function seedLibrary() {
     weaveLinks(mine, spec, seeded(`${spec.key}|links`));
     posts.push(...mine);
   });
+  addSampleNotes(posts, files, language);
   return {
     platforms: [...CUSTOM_PLATFORMS],
     authors, posts, files, remote, checklists, specs,

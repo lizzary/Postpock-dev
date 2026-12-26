@@ -1,0 +1,52 @@
+/* one picture in a dark room, in both themes; the place of the page's scrollbar belongs to it */
+:global(:root[data-dark]) { background: #0b0f1a; }
+.lightbox { --star: #e9c460; --strip: 84px; --panel: 336px; position: fixed; inset: 0; z-index: 100; overflow: hidden; color: #f4efe2; user-select: none; outline: none; }
+.lightbox:focus-visible { box-shadow: none; }
+.lightbox[data-details='true'] { --beside: var(--panel); }
+.lightbox[data-idle='true'] { cursor: none; }
+
+.top { position: absolute; top: 0; left: 0; right: var(--beside, 0px); z-index: 6; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px; pointer-events: none; transition: opacity 320ms var(--ease-out), right 420ms var(--ease-out); }
+/* on smoked glass: readable on any picture, and the picture around it stays as it is */
+.caption, .tools { display: flex; align-items: center; min-width: 0; height: 44px; border-radius: var(--r-3); background: rgba(14, 18, 31, 0.5); box-shadow: 0 0 0 1px rgba(246, 241, 228, 0.07) inset; backdrop-filter: blur(14px) saturate(1.15); pointer-events: auto; }
+.caption { gap: 12px; padding: 0 4px 0 14px; }
+.tools { flex-shrink: 0; gap: 2px; padding: 0 4px; }
+.counter { flex-shrink: 0; font-size: 14px; font-weight: 640; }
+.counter:last-child { padding-right: 10px; }
+.counter span { font-weight: 450; color: rgba(246, 241, 228, 0.6); }
+.from { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 420px; padding: 4px 10px 4px 5px; border-radius: var(--r-2); text-align: left; transition: background-color var(--dur-1); }
+.from:hover { background: rgba(246, 241, 228, 0.11); }
+.names { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.names > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.names b { font-size: 13.5px; font-weight: 560; }
+.names span { font-size: 12px; color: rgba(246, 241, 228, 0.66); }
+.from > svg { flex-shrink: 0; opacity: 0.5; transition: opacity var(--dur-2), transform var(--dur-2) var(--ease-out); }
+.from:hover > svg { opacity: 1; transform: translate(1px, -1px); }
+
+.arrow { position: absolute; top: 50%; z-index: 5; display: grid; place-items: center; width: 52px; height: 92px; margin-top: -46px; border-radius: var(--r-3); color: rgba(246, 241, 228, 0.78); filter: drop-shadow(0 1px 5px rgba(6, 10, 26, 0.7)); transition: background-color var(--dur-1), color var(--dur-1), opacity 320ms var(--ease-out), right 420ms var(--ease-out); }
+.arrow:hover:not(:disabled) { background: rgba(246, 241, 228, 0.1); color: #fffaf0; }
+.arrow:active:not(:disabled) svg { transform: scale(0.88); }
+.arrow:disabled { opacity: 0.16; }
+.prev { left: calc(var(--strip) + 8px); }
+.next { right: calc(var(--beside, 0px) + 12px); }
+
+/* left alone for a moment, only the picture stays */
+.lightbox[data-idle='true'] :is(.top, .arrow, nav, [role='group'], [data-own]):not([data-paused='true'], :focus-within) { opacity: 0; }
+/* a recording is listened to: how far it is stays */
+.lightbox[data-idle='true'] [data-own][data-kind='audio']:not([data-paused='true'], :focus-within) { opacity: 0.6; }
+.lightbox[data-state='enter'] > *, .lightbox[data-state='exit'] > * { opacity: 0; }
+.lightbox[data-state='enter'] > :has([data-frame]), .lightbox[data-state='exit'] > :has([data-frame]) { opacity: 1; }
+.lightbox[data-state='exit'] { pointer-events: none; }
+.lightbox[data-state='exit'] [data-own] { opacity: 0; }
+
+.wait, .gone { position: absolute; left: 50%; top: 50%; display: flex; align-items: center; gap: 10px; font-size: 14.5px; color: rgba(246, 241, 228, 0.8); transform: translate(-50%, -50%); }
+
+@media (max-width: 700px) {
+  .lightbox { --strip: 0px; --panel: min(336px, 100vw); }
+  .lightbox[data-details='true'] { --beside: 0px; }
+  .top { padding: 8px 6px; gap: 6px; }
+  .caption { gap: 6px; padding: 0 2px 0 10px; }
+  .tools { gap: 0; padding: 0 2px; }
+  .from { padding: 4px; }
+  .names, .from > svg, .full { display: none; }
+  .arrow { display: none; }
+}

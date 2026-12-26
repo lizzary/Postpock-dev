@@ -1,0 +1,22 @@
+.parts { position: relative; margin: 14px -10px 0; }
+.strip { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.strip::-webkit-scrollbar { display: none; }
+.parts[data-left='true'] .strip { -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px); mask-image: linear-gradient(90deg, transparent, #000 56px); }
+.parts[data-right='true'] .strip { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent); }
+.parts[data-left='true'][data-right='true'] .strip { -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 56px), transparent); }
+.part { display: flex; align-items: center; gap: 13px; flex-shrink: 0; max-width: 220px; padding: 8px 16px 8px 10px; border-radius: var(--r-3); transition: background-color var(--dur-1); animation: come 520ms var(--ease-out) backwards; animation-delay: calc(var(--i) * 24ms); }
+@keyframes come { from { opacity: 0; transform: translateX(10px); } }
+:global([data-quiet='true']) .part { animation: none; }
+.part:hover { background: var(--hover); }
+.look { position: relative; flex-shrink: 0; width: 50px; height: 50px; }
+.pic { width: 100%; height: 100%; border-radius: 3px; box-shadow: 0 0 0 1px var(--line), var(--shadow-1); transition: transform var(--dur-3) var(--ease-back); }
+.part:hover .pic { transform: rotate(-2.5deg) scale(1.04); }
+.mark { position: absolute; right: -6px; bottom: -4px; display: grid; border-radius: 7px; box-shadow: 0 0 0 2px var(--bg); }
+.mark:has(img) { border-radius: 50%; }
+.text { display: flex; flex-direction: column; min-width: 0; line-height: 1.4; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 540; }
+.count { font-size: 12.5px; color: var(--ink-3); }
+.edge { position: absolute; top: 50%; z-index: 2; display: grid; place-items: center; width: 30px; height: 30px; margin-top: -15px; border-radius: 50%; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-2), var(--shadow-2); color: var(--ink-2); }
+.edge:hover { color: var(--ink); }
+.left { left: 4px; }
+.right { right: 4px; }

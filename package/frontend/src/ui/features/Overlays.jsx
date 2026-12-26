@@ -16,6 +16,7 @@ const PANELS = {
   mcp: deferred(() => import('./mcp/McpSheet.jsx')),
   index: deferred(() => import('./indexing/IndexSheet.jsx')),
   welcome: deferred(() => import('./welcome/WelcomeDialog.jsx')),
+  lightbox: deferred(() => import('./lightbox/Lightbox.jsx')),
 };
 
 export function Overlays() {

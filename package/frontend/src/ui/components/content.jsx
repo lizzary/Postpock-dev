@@ -1,18 +1,20 @@
 // What a post is made of, as the reader sees it. The post page and the editor share these pieces and their styles, so
 // a post looks the same while it is written.
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import { libraryActions } from '../../bridge/index.js';
 import { Link, paths } from '../../app/router.jsx';
 import { useT } from '../../i18n/index.jsx';
 import { useFormat } from '../lib/format.js';
 import { hostOf } from '../lib/address.js';
 import { tintOf } from '../lib/files.js';
+import { usePlayback } from '../lib/usePlayback.js';
 import { resolveArt } from '../art/banners/banners.js';
 import { Icon } from '../icons/Icon.jsx';
 import { Button, IconButton } from './controls.jsx';
 import { toast } from './feedback.jsx';
 import { Picture } from './media.jsx';
 import { CopyButton } from './share.jsx';
+import { waveOf } from './wave.js';
 import s from './content.module.css';
 
 // ------------------------------------------------------------------ text
@@ -84,7 +86,7 @@ export function Figure({ block, onOpen }) {
   const ratio = file.width && file.height ? file.width / file.height : 1.5;
   return (
     <figure className={`${s.figure} ${isWide(file) ? s.wide : ''}`}>
-      <button type="button" className={s.imgBtn} onClick={(e) => onOpen(e.currentTarget)} style={{ '--ratio': ratio }} aria-label={file.alt ?? file.name}>
+      <button type="button" className={s.imgBtn} data-media={file.id} onClick={onOpen} style={{ '--ratio': ratio }} aria-label={file.alt ?? file.name}>
         <Picture src={file.url} alt={file.alt ?? ''} ratio={`${file.width} / ${file.height}`} className={s.img} />
         <span className={s.zoomHint}><Icon name="expand" size={16} /></span>
       </button>
@@ -94,44 +96,28 @@ export function Figure({ block, onOpen }) {
 }
 
 // ------------------------------------------------------------------ video
-export function VideoPlayer({ file }) {
+/** onOpen({ time }): show it large, from where it is; without it the player can only fill the screen. */
+export function VideoPlayer({ file, onOpen }) {
   const t = useT();
   const fmt = useFormat();
-  const ref = useRef(null);
   const box = useRef(null);
-  const [state, setState] = useState({ playing: false, started: false, time: 0, dur: 0, muted: false });
-  const v = () => ref.current;
-  const toggle = () => { if (v().paused) v().play(); else v().pause(); };
+  const { bind, playing, started, time, dur, muted, toggle, pause, seek, set } = usePlayback({ known: file.duration });
+  const enlarge = onOpen ? () => { pause(); onOpen({ time }); } : null;
   return (
-    <div ref={box} className={s.video} data-playing={state.playing} data-started={state.started}>
-      <video ref={ref} src={file.url} poster={resolveArt(file.poster)} preload="metadata" playsInline onClick={toggle}
-        onPlay={() => setState((x) => ({ ...x, playing: true, started: true }))} onPause={() => setState((x) => ({ ...x, playing: false }))}
-        onTimeUpdate={(e) => { const time = e.currentTarget.currentTime; setState((x) => ({ ...x, time })); }}
-        onLoadedMetadata={(e) => {
-          const el = e.currentTarget;
-          // streamed recordings may not state their length: seek to the end once to learn it
-          if (el.duration === Infinity) el.currentTime = 1e9;
-          else { const dur = el.duration; setState((x) => ({ ...x, dur })); }
-        }}
-        onDurationChange={(e) => {
-          const el = e.currentTarget;
-          if (Number.isFinite(el.duration) && el.currentTime > el.duration - 0.05 && !state.started) el.currentTime = 0;
-          if (Number.isFinite(el.duration)) { const dur = el.duration; setState((x) => ({ ...x, dur })); }
-        }}
-        onEnded={() => setState((x) => ({ ...x, playing: false }))} />
-      {!state.started && (
-        <button type="button" className={s.bigPlay} onClick={toggle} aria-label={t('post.play')}>
+    <div ref={box} className={s.video} data-playing={playing} data-started={started} data-media={onOpen ? file.id : undefined}>
+      <video {...bind} src={file.url} poster={resolveArt(file.poster)} preload="metadata" playsInline onClick={enlarge ?? toggle} />
+      {!started && (
+        <button type="button" className={s.bigPlay} onClick={enlarge ?? toggle} aria-label={t('post.play')}>
           <Icon name="play" size={28} />
         </button>
       )}
       <div className={s.controls}>
-        <IconButton icon={state.playing ? 'pause' : 'play'} size="sm" tone="art" label={state.playing ? t('post.pause') : t('post.play')} onClick={toggle} />
-        <span className={`${s.time} num`}>{fmt.duration(state.time)}</span>
-        <Scrubber value={state.dur ? state.time / state.dur : 0} onSeek={(p) => { v().currentTime = p * (state.dur || 0); }} />
-        <span className={`${s.time} num`}>{fmt.duration(state.dur)}</span>
-        <IconButton icon={state.muted ? 'volume-off' : 'volume'} size="sm" tone="art" label={state.muted ? t('post.unmute') : t('post.mute')}
-          onClick={() => { v().muted = !v().muted; setState((x) => ({ ...x, muted: v().muted })); }} />
-        <IconButton icon="expand" size="sm" tone="art" label={t('post.fullscreen')} onClick={() => box.current.requestFullscreen?.()} />
+        <IconButton icon={playing ? 'pause' : 'play'} size="sm" tone="art" label={playing ? t('post.pause') : t('post.play')} onClick={toggle} />
+        <span className={`${s.time} num`}>{fmt.duration(time)}</span>
+        <Scrubber value={dur ? time / dur : 0} onSeek={(p) => seek(p * dur)} />
+        <span className={`${s.time} num`}>{fmt.duration(dur)}</span>
+        <IconButton icon={muted ? 'volume-off' : 'volume'} size="sm" tone="art" label={muted ? t('post.unmute') : t('post.mute')} onClick={() => set({ muted: !muted })} />
+        <IconButton icon="expand" size="sm" tone="art" label={t(enlarge ? 'gallery.view' : 'post.fullscreen')} onClick={enlarge ?? (() => box.current.requestFullscreen?.())} />
       </div>
     </div>
   );
@@ -152,35 +138,29 @@ function Scrubber({ value, onSeek, className }) {
 }
 
 // ------------------------------------------------------------------ audio
-/** title: what the player is headed with (the editor passes a field). */
-export function AudioPlayer({ file, title }) {
+/** title: what the player is headed with (the editor passes a field) · onOpen({ time }): show it large, from where it is */
+export function AudioPlayer({ file, title, onOpen }) {
   const t = useT();
   const fmt = useFormat();
-  const ref = useRef(null);
-  const [st, setSt] = useState({ playing: false, time: 0, dur: 0 });
-  const bars = useMemo(() => {
-    let h = [...(file.id ?? file.name)].reduce((a, c) => (a * 33 + c.charCodeAt(0)) >>> 0, 5381);
-    return Array.from({ length: 72 }, (_, i) => { h = (h * 1664525 + 1013904223) >>> 0; return 0.25 + 0.75 * Math.abs(Math.sin(i * 0.37)) * (0.45 + 0.55 * (h / 4294967296)); });
-  }, [file.id, file.name]);
-  const p = st.dur ? st.time / st.dur : 0;
-  const toggle = () => { const a = ref.current; if (a.paused) a.play(); else a.pause(); };
-  const seekAt = (e) => { const r = e.currentTarget.getBoundingClientRect(); ref.current.currentTime = ((e.clientX - r.left) / r.width) * (st.dur || 0); };
+  const { bind, playing, time, dur, toggle, pause, seek } = usePlayback({ known: file.duration });
+  const bars = useMemo(() => waveOf(file.id ?? file.name, 72), [file.id, file.name]);
+  const p = dur ? time / dur : 0;
+  const seekAt = (e) => { const r = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * dur); };
+  const enlarge = () => { pause(); onOpen({ time }); };
   return (
-    <div className={s.audio} data-playing={st.playing}>
-      <audio ref={ref} src={file.url} preload="metadata"
-        onPlay={() => setSt((x) => ({ ...x, playing: true }))} onPause={() => setSt((x) => ({ ...x, playing: false }))} onEnded={() => setSt((x) => ({ ...x, playing: false }))}
-        onTimeUpdate={(e) => { const time = e.currentTarget.currentTime; setSt((x) => ({ ...x, time })); }}
-        onLoadedMetadata={(e) => { const dur = e.currentTarget.duration; setSt((x) => ({ ...x, dur })); }} />
-      <div className={s.audioArt}>
+    <div className={s.audio} data-playing={playing}>
+      <audio {...bind} src={file.url} preload="metadata" />
+      <div className={s.audioArt} data-media={onOpen ? file.id : undefined}>
         {file.cover && <img src={resolveArt(file.cover)} alt="" />}
-        <button type="button" className={s.audioPlay} onClick={toggle} aria-label={st.playing ? t('post.pause') : t('post.play')}>
-          <Icon name={st.playing ? 'pause' : 'play'} size={20} />
+        <button type="button" className={s.audioPlay} onClick={toggle} aria-label={playing ? t('post.pause') : t('post.play')}>
+          <Icon name={playing ? 'pause' : 'play'} size={20} />
         </button>
       </div>
       <div className={s.audioMain}>
         <div className={s.audioHead}>
-          <span className={s.audioTitle}>{title || file.name}</span>
-          <span className={`${s.audioTime} num`}>{fmt.duration(st.time)} / {fmt.duration(st.dur)}</span>
+          {onOpen ? <button type="button" className={s.audioTitle} onClick={enlarge}>{title || file.name}</button> : <span className={s.audioTitle}>{title || file.name}</span>}
+          <span className={`${s.audioTime} num`}>{fmt.duration(time)} / {fmt.duration(dur)}</span>
+          {onOpen && <IconButton icon="expand" size="sm" label={t('gallery.view')} className={s.audioOpen} onClick={enlarge} />}
         </div>
         <div className={s.wave} onPointerDown={seekAt} role="slider" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)}>
           {bars.map((b, i) => <span key={i} style={{ height: `${b * 100}%` }} data-on={i / bars.length < p} />)}
@@ -192,14 +172,14 @@ export function AudioPlayer({ file, title }) {
 }
 
 // ------------------------------------------------------------------ attachments & link cards
-/** `bare`: without its actions (a file that is only just being added cannot be opened yet). */
-export function Attachment({ file, bare }) {
+/** `bare`: without its actions (a file that is only just being added cannot be opened yet) · onOpen: for one that can be seen or heard here */
+export function Attachment({ file, bare, onOpen }) {
   const t = useT();
   const fmt = useFormat();
   const open = async () => { await libraryActions.openFile(file.id); toast(t('post.opened'), { tone: 'ok', icon: 'file' }); };
   const reveal = async () => { await libraryActions.revealFile(file.id); toast(t('post.revealed'), { tone: 'ok', icon: 'folder-open' }); };
   return (
-    <div className={s.file}>
+    <div className={s.file} data-media={onOpen ? file.id : undefined}>
       <span className={`${s.ext} typed`} style={{ '--tint': tintOf(file.ext) }}>
         <Icon name={file.ext === 'zip' ? 'archive' : 'file'} size={20} />
         <b>{file.ext}</b>
@@ -211,7 +191,7 @@ export function Attachment({ file, bare }) {
       {!bare && (
         <>
           <Button variant="ghost" size="sm" icon="reveal" onClick={reveal}>{t('post.reveal')}</Button>
-          <Button variant="secondary" size="sm" onClick={open}>{t('post.open')}</Button>
+          <Button variant="secondary" size="sm" onClick={onOpen ?? open}>{t(onOpen ? 'gallery.view' : 'post.open')}</Button>
         </>
       )}
     </div>

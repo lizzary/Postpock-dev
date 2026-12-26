@@ -239,6 +239,8 @@ export function getPostIndex(postId) {
   const [own, ...files] = partsOf(L, post).map((x) => partStatus(L, x));
   return postState(own, files);
 }
+/** How a media file stands: a picture in the image index, a video or a recording by its notes, which are part of the text of its post; null when there is nothing to index. */
+export const statusOfMedia = (L, f, post) => (indexKindOf(f.ext) ? fileStatus(L, f) : f.notes?.length ? ownStatus(L, post) : null);
 /** What the indexes take up: a vector of about 4.6 KB for each entry, and the words of every post for keyword search. */
 export function indexSize() {
   const L = currentLibrary();
@@ -253,10 +255,12 @@ export function countUnindexed(authorId) {
 // ------------------------------------------------------------------ indexing
 /**
  * Index posts and files, given by their ids. Those that are up to date are skipped unless `again`; those without a
- * working model for their kind cannot be done. → { taskId, accepted, skipped, blocked }
+ * working model for their kind cannot be done. A file with notes brings its post along, whose text index covers them.
+ * → { taskId, accepted, skipped, blocked }
  */
 export function submitIndex(ids, { again = false } = {}) {
   const L = currentLibrary(), wanted = new Set(ids);
+  for (const id of ids) { const f = L.filesById.get(id); if (f?.notes?.length) wanted.add(f.postId); }
   const parts = L.posts.flatMap((p) => partsOf(L, p)).filter((x) => wanted.has(x.id));
   return start(L, parts, again);
 }
@@ -471,12 +475,14 @@ export function fuzzySearch(text, domains) {
     const body = look.body && own ? longest(d.body.split('\n'), near) : { score: 0 };
     const files = !look.files ? [] : d.files.filter((f) => findable(L, f.id, 'text'))
       .map((f) => ({ f, ...longest(f.text.split('\n'), near) })).filter((x) => x.score >= CLOSE_ENOUGH);
-    const score = Math.max(title, body.score * 0.95, ...files.map((x) => x.score * 0.9));
+    const notes = !look.notes || !own ? [] : d.notes.map((n) => ({ n, score: near(n.text) })).filter((x) => x.score >= CLOSE_ENOUGH);
+    const score = Math.max(title, body.score * 0.95, ...files.map((x) => x.score * 0.9), ...notes.map((x) => x.score * 0.95));
     if (score < CLOSE_ENOUGH) continue;
     hits.push({
       score, postId: post.id, similar: true, matched: [], titleRanges: [], image: null,
       snippet: body.score * 0.95 > title && body.text ? { text: body.text, ranges: [] } : null,
       files: files.map(({ f, text: line }) => ({ id: f.id, name: f.name, kind: f.kind, ranges: [], snippet: { text: line, ranges: [] } })),
+      notes: notes.map(({ n }) => ({ fileId: n.fileId, name: n.name, kind: n.kind, snippet: { text: n.text, ranges: [] } })),
     });
   }
   hits.sort((a, b) => b.score - a.score || hashString(a.postId) - hashString(b.postId));
@@ -484,18 +490,34 @@ export function fuzzySearch(text, domains) {
   return { ...exact, posts: [...exact.posts, ...shown], total: exact.total + hits.length };
 }
 
+/** → (post, { title, notes: [text] }) => is it close in meaning to the words? What is asked about is found through the text index of the post. */
+export function meansTheSame(text) {
+  const L = currentLibrary();
+  if (!working('text')) return null;
+  const near = closenessTo(text), titles = new Map();
+  return (post, { title, notes }) => {
+    if (!titles.has(post.id)) titles.set(post.id, findable(L, post.id, 'text') ? near(meaningOf(post.title, post.lang)) : null);
+    const own = titles.get(post.id);
+    return own != null && ((title && own >= CLOSE_ENOUGH) || notes.some((n) => near(n) >= CLOSE_ENOUGH));
+  };
+}
+
+/** Those of the files that look like the picture at `url`, the most alike first. → { searched (pictures looked at), files } */
+export async function alikeTo(url, files) {
+  const L = currentLibrary(), like = await likenessTo(url);
+  const seen = files.filter((f) => indexKindOf(f.ext) === 'image' && f.url && findable(L, f.id, 'image'));
+  const scored = like ? await Promise.all(seen.map(async (f) => ({ f, score: await like(f) }))) : [];
+  return { searched: seen.length, files: scored.filter((x) => x.score > 0.45).sort((a, b) => b.score - a.score || hashString(a.f.id) - hashString(b.f.id)).map((x) => x.f) };
+}
 /** Pictures that look like the one at `url`. scope: { platforms, authors }; both empty means the whole library. */
 export async function searchByImage(url, { platforms, authors }) {
-  const L = currentLibrary(), like = await likenessTo(url), scoped = platforms.length || authors.length;
-  const seen = L.files.filter((f) => {
-    if (indexKindOf(f.ext) !== 'image' || !f.url || !findable(L, f.id, 'image')) return false;
+  const L = currentLibrary(), scoped = platforms.length || authors.length;
+  const { searched, files } = await alikeTo(url, L.files.filter((f) => {
     const p = L.postsById.get(f.postId);
     return p && (!scoped || platforms.includes(p.platformId) || authors.includes(p.authorId));
-  });
-  const scored = like ? await Promise.all(seen.map(async (f) => ({ f, score: await like(f) }))) : [];
-  const hits = scored.filter((x) => x.score > 0.45).sort((a, b) => b.score - a.score || hashString(a.f.id) - hashString(b.f.id)).slice(0, 40);
+  }));
   return {
-    searched: seen.length,
-    images: hits.map(({ f }) => { const { post, author } = postOf(L, f.postId); return { id: f.id, url: f.url, name: `${f.name}.${f.ext}`, post: { id: post.id, title: post.title }, author }; }),
+    searched,
+    images: files.slice(0, 40).map((f) => { const { post, author } = postOf(L, f.postId); return { id: f.id, url: f.url, name: `${f.name}.${f.ext}`, post: { id: post.id, title: post.title }, author }; }),
   };
 }

@@ -1,0 +1,13 @@
+/* takes no room of its own: it floats under the tools while the wall goes by */
+.place { position: sticky; top: calc(var(--bar-h) + var(--tools-h) + 12px); z-index: 15; display: flex; justify-content: center; height: 0; }
+.place[data-low='true'] { top: calc(var(--bar-h) + var(--tools-h) + 60px); }
+.label { display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 16px 0 9px; border-radius: var(--r-3); background: var(--primary); box-shadow: 0 14px 30px -12px rgba(8, 14, 34, 0.55); font-size: 13.5px; font-weight: 560; color: var(--on-primary); white-space: nowrap; animation: come 420ms var(--ease-back); transition: background-color var(--dur-1); }
+.label:hover { background: var(--primary-hover); }
+@keyframes come { from { opacity: 0; transform: translateY(-14px) scale(0.94); } }
+.stack { display: flex; }
+.stack > span { display: grid; place-items: center; width: 24px; height: 26px; overflow: hidden; border-radius: 3px; background: var(--star-soft); box-shadow: 0 0 0 1.5px var(--primary); color: var(--star-ink); }
+.stack > span + span { margin-left: -9px; }
+.stack > :nth-child(1) { transform: rotate(-5deg); }
+.stack > :nth-child(2) { transform: rotate(3deg) translateY(-1px); }
+.stack > :nth-child(3) { transform: rotate(9deg); }
+.stack img { width: 100%; height: 100%; object-fit: cover; }

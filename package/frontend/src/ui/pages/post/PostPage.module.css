@@ -11,6 +11,7 @@
 }
 /* no entrance of its own: arriving from a card the cover morphs into place, and otherwise the page rises in whole */
 .cover { width: 100%; }
+.coverOpen { display: block; width: 100%; cursor: zoom-in; }
 /* while editing: what can be done with the cover, on smoked glass, and where one can be added */
 .coverFrame[data-over='true'] { box-shadow: 0 0 0 3px var(--star); }
 .coverTools { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 6px; animation: rise 360ms var(--ease-out) both; }

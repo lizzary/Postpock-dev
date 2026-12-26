@@ -1,0 +1,19 @@
+.strip { position: absolute; left: 0; top: 0; bottom: 0; z-index: 4; width: 84px; transition: opacity 320ms var(--ease-out); }
+.run { display: grid; align-content: safe center; justify-content: stretch; height: 100%; padding-block: var(--ends); overflow: hidden auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(transparent 52px, #000 84px, #000 calc(100% - 80px), transparent); mask-image: linear-gradient(transparent 52px, #000 84px, #000 calc(100% - 80px), transparent); }
+.run::-webkit-scrollbar { display: none; }
+.track { position: relative; }
+.one { position: absolute; left: 16px; width: 52px; height: 62px; padding: 5px 0; }
+.one > span { position: relative; display: grid; place-items: center; width: 52px; height: 52px; overflow: hidden; border-radius: 4px; background: rgba(246, 241, 228, 0.08); color: rgba(246, 241, 228, 0.7); opacity: 0.46; transition: opacity var(--dur-2), transform var(--dur-3) var(--ease-out), box-shadow var(--dur-2); }
+.one img { width: 100%; height: 100%; object-fit: cover; }
+.one:hover > span { opacity: 0.86; }
+.one[data-on='true'] > span { opacity: 1; transform: scale(1.12); box-shadow: 0 0 0 2px #0c1120, 0 0 0 4px var(--star); }
+.kind { position: absolute; right: 3px; bottom: 3px; color: #fffaf0; filter: drop-shadow(0 0 2px rgba(6, 10, 26, 0.9)); }
+/* another post begins */
+.one[data-new='true']::before { content: ''; position: absolute; left: 14px; right: 14px; top: -0.5px; height: 1px; background: rgba(246, 241, 228, 0.34); }
+
+.strip[data-flat='true'] { inset: auto 0 0; width: auto; height: 66px; }
+.strip[data-flat='true'] .run { align-content: stretch; justify-content: safe center; padding: 0 var(--ends); overflow: auto hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
+.strip[data-flat='true'] .track { height: 100%; }
+.strip[data-flat='true'] .one { left: auto; top: 6px; width: 52px; height: 52px; padding: 4px; }
+.strip[data-flat='true'] .one > span { width: 44px; height: 44px; }
+.strip[data-flat='true'] .one[data-new='true']::before { left: -0.5px; right: auto; top: 12px; bottom: 12px; width: 1px; height: auto; }

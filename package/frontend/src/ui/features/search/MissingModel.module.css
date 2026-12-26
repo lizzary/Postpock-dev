@@ -1,0 +1,9 @@
+.notice { display: flex; align-items: center; gap: 9px; padding: 9px 8px 9px 12px; border-radius: var(--r-2); background: var(--warn-soft); font-size: 13px; line-height: 1.5; color: color-mix(in srgb, var(--warn) 78%, var(--ink)); animation: noticeIn 320ms var(--ease-out) both; }
+@keyframes noticeIn { from { opacity: 0; transform: translateY(-5px); } }
+.notice > svg { flex-shrink: 0; }
+.notice > span { flex: 1; min-width: 0; }
+.go { flex-shrink: 0; padding: 3px 6px; font-weight: 600; white-space: nowrap; color: var(--accent); }
+.go:hover { text-decoration: underline; text-underline-offset: 3px; }
+.close { display: grid; place-items: center; flex-shrink: 0; width: 26px; height: 26px; border-radius: var(--r-1); }
+.close:hover { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+@media (max-width: 700px) { .notice { flex-wrap: wrap; } }

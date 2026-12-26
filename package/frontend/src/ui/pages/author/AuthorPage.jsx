@@ -162,7 +162,10 @@ function Posts({ author }) {
     <section className={s.posts}>
       <div ref={sentinel} aria-hidden="true" />
       <header ref={head} className={`${s.toolbar} ${stuck ? s.stuck : ''}`}>
-        <h2 className={s.postsTitle}>{t('author.posts')}<span className={`${s.count} num`}>{data.total}</span></h2>
+        <div className={s.views}>
+          <h2 className={s.postsTitle}>{t('author.posts')}<span className={`${s.count} num`}>{data.total}</span></h2>
+          {author.stats.media > 0 && <Link to={paths.gallery({ authorId: author.id })} className={s.toGallery}><Icon name="gallery" size={20} />{t('gallery.title')}<span className={`${s.count} num`}>{author.stats.media}</span></Link>}
+        </div>
         <div className={s.tools}>
           <Select size="sm" icon="sort" value={sort} options={sortOptions} label={t('author.sort.label')} onChange={(v) => { setView({ sort: v }); startTransition(() => { setPage(1); setQuiet(false); }); }} />
           <Segmented size="sm" iconOnly label={t('author.layout.label')} value={columns} onChange={(v) => setView({ columns: v })}

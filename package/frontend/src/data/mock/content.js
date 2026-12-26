@@ -122,6 +122,34 @@ export const DOCUMENT_TEXT = {
   ],
 };
 
+/**
+ * Notes that are there from the start: on the n-th file of a kind in the k-th newest post of an author, in the language
+ * the app is set to. A mark is a ring [x, y, rx, ry] or a line [[x, y], …] drawn by hand, in shares of the picture.
+ */
+export const SAMPLE_NOTES = [
+  { author: 'kotori', post: 1, kind: 'image', n: 0, notes: [
+    { x: 1.06, y: 0.08, marks: [{ ring: [0.68, 0.2, 0.15, 0.14] }], zh: '黄色的花放在紫色旁边特别亮，配色可以参考。', en: 'The yellow flower glows next to the purple ones. Keep this palette in mind.' },
+    { x: -0.3, y: 0.62, marks: [{ line: [[0.3, 0.86], [0.37, 0.72], [0.45, 0.58], [0.52, 0.45]], pen: 'blue' }, { line: [[0.45, 0.47], [0.525, 0.44], [0.54, 0.53]], pen: 'blue' }], zh: '叶子的走向都把视线带到右上角。', en: 'Every leaf leads the eye to the upper right.' },
+  ] },
+  { author: 'kotori', post: 1, kind: 'image', n: 1, notes: [
+    { x: 0.8, y: 0.3, marks: [{ ring: [0.69, 0.15, 0.09, 0.13], pen: 'red' }], zh: '太阳几乎贴着山，画面一下子安静下来。', en: 'The sun nearly touches the hills, and everything goes quiet.' },
+  ] },
+  { author: 'kotori', post: 1, kind: 'video', n: 0, notes: [
+    { at: 1.4, title: ['草稿', 'Rough sketch'], zh: '先用大色块定构图，细节都留到后面。', en: 'Big shapes first; the details can wait.' },
+    { at: 4.6, title: ['铺底色', 'Base colours'], zh: '底色比成品暗一档。', en: 'The base sits one step darker than the final picture.' },
+    { at: 7.9, title: ['点高光', 'Highlights'], zh: '', en: '' },
+  ] },
+  { author: 'kotori', post: 3, kind: 'image', n: 0, notes: [
+    { x: 1.08, y: 0.12, marks: [{ ring: [0.62, 0.2, 0.2, 0.14] }], zh: '月亮外面有两层光晕。', en: 'Two soft halos around the moon.' },
+    { x: 1.08, y: 0.6, marks: [{ ring: [0.35, 0.72, 0.15, 0.09], pen: 'white' }], zh: '人物和猫都在看月亮。', en: 'The girl and the cat are both looking at the moon.' },
+  ] },
+  { author: 'akari', post: 1, kind: 'audio', n: 0, notes: [
+    { at: 3.2, title: ['前奏', 'Intro'], zh: '', en: '' },
+    { at: 12.5, title: ['旋律换了', 'The tune changes'], zh: '从这里开始更适合画线稿的时候听。', en: 'From here on it is perfect for lineart.' },
+    { at: 20.4, title: ['可以从这里循环', 'Loops well from here'], zh: '', en: '' },
+  ] },
+];
+
 /** Words close in meaning to each title, in any language: what a text index model would have learned. */
 export const KIN = {
   rainy_library: 'rain umbrella book reading quiet 下雨 雨伞 书 阅读 安静 傘 本 読書 静か', summer_dress: 'august heat clothes skirt 夏天 裙子 衣服 夏 スカート 服',

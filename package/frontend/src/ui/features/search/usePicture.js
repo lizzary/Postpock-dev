@@ -5,28 +5,24 @@ import { chooseFiles } from '../../lib/files.js';
 const holdsFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
 
 /**
- * The picture a search starts from: chosen, dropped on the window, or pasted. Without a working model (allowed) it is
+ * Takes in a picture to search with: chosen, dropped on the window, or pasted. Without a working model (allowed) it is
  * turned away on the spot, before anything is opened or read: onRefused(). onBad(): the file is not a picture.
- * → { picture: { url, name } | null, over (a file is held over the window), choose, clear, paste, dropping }
+ * onPicture({ url, name }): from then on it is the caller's, who releases it when it is not needed any more.
+ * → { over (a file is held over the window), choose, paste, dropping, settle (nothing is held over it any more) }
  */
-export function usePicture({ allowed, onBrought, onRefused, onBad }) {
-  const [picture, setPicture] = useState(null);
+export function usePictureIntake({ allowed, onPicture, onRefused, onBad }) {
   const [over, setOver] = useState(false);
-  useEffect(() => () => { if (picture) libraryActions.releaseImage(picture.url); }, [picture]);
-
   const admit = () => { if (!allowed) onRefused(); return allowed; };
   const bring = async (file) => {
     if (!file || !admit()) return;
     const image = await libraryActions.importImage(file);
     if (!image.width) { libraryActions.releaseImage(image.url); onBad(); return; }
-    setPicture({ url: image.url, name: file.name });
-    onBrought();
+    onPicture({ url: image.url, name: file.name });
   };
   return {
-    picture: allowed ? picture : null,
     over,
+    settle: () => setOver(false),
     choose: async () => { if (admit()) bring((await chooseFiles('image'))[0]); },
-    clear: () => { setPicture(null); setOver(false); },
     paste: (e) => { const file = [...e.clipboardData.files].find((f) => f.type.startsWith('image/')); if (file) { e.preventDefault(); bring(file); } },
     dropping: {
       onDragOver: (e) => { if (!holdsFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = allowed ? 'copy' : 'none'; setOver(true); },
@@ -34,4 +30,12 @@ export function usePicture({ allowed, onBrought, onRefused, onBad }) {
       onDrop: (e) => { if (!holdsFiles(e)) return; e.preventDefault(); setOver(false); bring(e.dataTransfer.files[0]); },
     },
   };
+}
+
+/** The same with one picture at a time, kept here until it is replaced or cleared: { picture: { url, name } | null, clear, … } */
+export function usePicture({ allowed, onBrought, ...rest }) {
+  const [picture, setPicture] = useState(null);
+  useEffect(() => () => { if (picture) libraryActions.releaseImage(picture.url); }, [picture]);
+  const intake = usePictureIntake({ allowed, onPicture: (next) => { setPicture(next); onBrought(); }, ...rest });
+  return { ...intake, picture: allowed ? picture : null, clear: () => { setPicture(null); intake.settle(); } };
 }

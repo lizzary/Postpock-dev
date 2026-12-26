@@ -15,7 +15,7 @@ import { useAmount, useCount } from './amounts.js';
 import { FieldMap } from './FieldMap.jsx';
 import { LargestFiles } from './LargestFiles.jsx';
 import { Outline } from './Outline.jsx';
-import { Painted } from './Painted.jsx';
+import { Painted } from '../../art/land/Painted.jsx';
 import { ScopePicker } from './ScopePicker.jsx';
 import s from './Explorer.module.css';
 

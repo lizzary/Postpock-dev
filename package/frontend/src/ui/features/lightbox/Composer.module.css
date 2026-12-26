@@ -1,0 +1,12 @@
+/* paper, like the notes on a picture, in both themes */
+.card { --ink: #232a37; --ink-2: #535b6a; --ink-3: #7f8490; --hover: rgba(35, 42, 55, 0.06); --line: rgba(35, 42, 55, 0.12); --primary: #283759; --primary-hover: #31446c; --on-primary: #f6f1e5; --press: rgba(35, 42, 55, 0.09);
+  position: absolute; left: var(--aside, 0px); bottom: 12px; display: flex; flex-direction: column; width: 308px; padding: 12px 14px; border-radius: 5px; background: #f8f2e4; box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.75); color: var(--ink); cursor: default; translate: -50% 0; animation: up 320ms var(--ease-out); }
+.card::after { content: ''; position: absolute; left: calc(50% - var(--aside, 0px)); bottom: -6px; width: 13px; height: 13px; margin-left: -6.5px; border-radius: 2px; background: inherit; rotate: 45deg; }
+@keyframes up { from { opacity: 0; transform: translateY(10px); } }
+.at { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.card input, .card textarea { width: 100%; padding: 4px 0; border: 0; background: none; color: var(--ink); resize: none; }
+.card input:focus-visible, .card textarea:focus-visible { box-shadow: none; }
+.card input::placeholder, .card textarea::placeholder { color: #a39f95; }
+.title { font-size: 16.5px; font-weight: 600; }
+.card textarea { font-family: var(--font-kai); font-size: 15.5px; line-height: 1.6; border-top: 1px solid var(--line); }
+.foot { display: flex; justify-content: flex-end; gap: 6px; margin: 6px -4px -2px 0; }

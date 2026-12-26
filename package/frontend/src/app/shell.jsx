@@ -26,7 +26,7 @@ export const usePageMetaValue = () => use(MetaCtx).meta;
 /**
  * A page describes itself to the top bar:
  *   scope: 'home' | 'author' | 'post'; authorId / platformId / postId; overArt; artHeight; page: its name, when it is not
- *   the page of that scope ('stats')
+ *   the page of that scope ('stats', 'gallery'). On the home page platformId is the platform that is open there.
  */
 export function usePageMeta(meta) {
   const { setMeta } = use(MetaCtx);

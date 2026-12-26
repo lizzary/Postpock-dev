@@ -1,0 +1,93 @@
+import { useRef, useState } from 'react';
+import { indexActions, useIndexing } from '../../../bridge/index.js';
+import { useOverlays } from '../../../app/shell.jsx';
+import { Link, paths } from '../../../app/router.jsx';
+import { useT } from '../../../i18n/index.jsx';
+import { useFormat } from '../../lib/format.js';
+import { IconButton } from '../../components/controls.jsx';
+import { toast } from '../../components/feedback.jsx';
+import { Avatar } from '../../components/media.jsx';
+import { PlatformMark } from '../../components/platform.jsx';
+import s from './Details.module.css';
+
+/** Everything that is known about a file, and its notes. onHot(id): a note is pointed at · onNote, onEdit, onRemove: with the note · onLeave: another window is opened from here */
+export function Details({ open, item, onHot, onClose, onLeave, onNote, onEdit, onRemove }) {
+  const t = useT();
+  const kept = useRef(item);                       // while the panel goes, and until the next file is read
+  if (item) kept.current = item;
+  const f = kept.current;
+  return (
+    <aside className={s.panel} data-open={open} inert={!open || undefined} aria-label={t('lightbox.details')} data-scrolls="">
+      <header className={s.head}><h2>{t('lightbox.details')}</h2><IconButton icon="close" size="sm" tone="art" label={t('common.close')} className={s.close} onClick={onClose} /></header>
+      {f && <Facts f={f} onLeave={onLeave} />}
+      {f && <Notes f={f} onHot={onHot} onNote={onNote} onEdit={onEdit} onRemove={onRemove} />}
+    </aside>
+  );
+}
+
+function Facts({ f, onLeave }) {
+  const t = useT();
+  const fmt = useFormat();
+  const facts = [
+    ['platform', <Link to={paths.gallery({ platformId: f.platform.id })} className={s.link}><PlatformMark platform={f.platform} size={18} />{f.platform.name}</Link>],
+    ['author', <Link to={paths.author(f.author.id)} className={s.link}><Avatar src={f.author.avatar} name={f.author.name} size={20} />{f.author.name}</Link>],
+    ['post', <Link to={paths.post(f.post.id)} className={s.link}>{f.post.title}</Link>],
+    ['name', <span className={s.name}>{f.name}.{f.ext}</span>],
+    ['resolution', f.width && f.height ? `${f.width} × ${f.height}` : null],
+    ['duration', f.duration ? fmt.duration(f.duration) : null],
+    ['size', fmt.bytes(f.size)],
+    ['created', f.createdAt && fmt.dateTime(f.createdAt)],
+    ['uploaded', fmt.dateTime(f.uploadedAt)],
+    ['saved', fmt.dateTime(f.savedAt)],
+    ['index', f.index && <IndexState f={f} onLeave={onLeave} />],
+  ];
+  return <dl className={`${s.facts} num`}>{facts.map(([k, value]) => value && <div key={k}><dt>{t(`lightbox.facts.${k}`)}</dt><dd>{value}</dd></div>)}</dl>;
+}
+
+function IndexState({ f, onLeave }) {
+  const t = useT();
+  const { ready } = useIndexing();
+  const { open } = useOverlays();
+  const [busy, setBusy] = useState(false);
+  const works = ready[f.kind === 'image' ? 'image' : 'text'], todo = ['none', 'stale', 'failed'].includes(f.index);
+  const start = async () => {
+    setBusy(true);
+    const { accepted } = await indexActions.submit([f.id]);
+    setBusy(false);
+    toast(accepted ? t('indexing.started', { n: accepted }) : t('indexing.nothingToDo'), accepted ? { tone: 'ok', icon: 'index' } : { tone: 'warn' });
+  };
+  return (
+    <span className={s.index} data-state={f.index}>
+      <i />{t(`indexing.states.${f.index}`)}
+      {todo && (works ? <button type="button" disabled={busy} onClick={start}>{t('gallery.indexFiles')}</button> : <button type="button" onClick={() => { onLeave(); open('index', { part: 'models' }); }}>{t('indexing.chooseModel')}</button>)}
+    </span>
+  );
+}
+
+function Notes({ f, onHot, onNote, onEdit, onRemove }) {
+  const t = useT();
+  const fmt = useFormat();
+  const timed = f.kind !== 'image';
+  return (
+    <section className={s.notes}>
+      <h3>{t('notes.title')}{f.notes.length > 0 && <span className="num">{f.notes.length}</span>}</h3>
+      {!f.notes.length && <p className={s.none}>{t('notes.none')}</p>}
+      <ol onPointerLeave={() => onHot(null)}>
+        {f.notes.map((n, i) => (
+          <li key={n.id} className={s.note} onPointerEnter={() => onHot(n.id)}>
+            <button type="button" className={s.go} onClick={() => onNote(n)} onFocus={() => onHot(n.id)} aria-label={timed ? t('notes.goTo', { time: fmt.duration(n.at) }) : undefined}>
+              <b className="num">{timed ? fmt.duration(n.at) : i + 1}</b>
+              <span>{timed && n.title && <strong>{n.title}</strong>}{n.text ? <span className="kai">{n.text}</span> : !n.title && <em>{t('notes.onlyMarks')}</em>}</span>
+            </button>
+            {timed && (
+              <span className={s.actions}>
+                <IconButton icon="edit" size="sm" tone="art" label={t('notes.edit')} onClick={() => onEdit(n)} />
+                <IconButton icon="trash" size="sm" tone="art" label={t('notes.remove')} onClick={() => onRemove(n)} />
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}

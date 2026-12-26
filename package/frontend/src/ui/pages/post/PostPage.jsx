@@ -11,6 +11,7 @@ import { toast } from '../../components/feedback.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { Portal } from '../../components/overlay.jsx';
+import { usePostLightbox } from '../../features/lightbox/usePostLightbox.js';
 import { CoverFrame, PostFields, useSaveKey } from '../../features/editors/PostFields.jsx';
 import { isChanged, useDraft } from '../../features/editors/useDraft.js';
 import { NotFound } from '../../layout/PageStates.jsx';
@@ -107,12 +108,13 @@ function PostView({ post }) {
     return () => window.removeEventListener('hashchange', onLeave);
   }); // every render: isKept and t are those of the moment
 
+  const view = usePostLightbox(post.id);
   const cover = editing && draft.cover !== undefined ? draft.cover : post.cover;
   const c = post.counts;
   return (
     <div ref={page} className={`${s.page} ${editing ? s.editing : ''}`} inert={saving}>
       <header className={s.head}>
-        <CoverFrame cover={cover} onChange={editing ? (next) => change({ cover: next }) : undefined} picture={cover && (
+        <CoverFrame cover={cover} onChange={editing ? (next) => change({ cover: next }) : undefined} onOpen={editing ? undefined : () => view(cover.id)} picture={cover && (
           <ViewTransition name={`post-art-${post.id}`} share="morph">
             <Picture src={cover.url} ratio={`${cover.width || 19} / ${cover.height || 10}`} className={s.cover} eager />
           </ViewTransition>
@@ -153,7 +155,7 @@ function PostView({ post }) {
 
       {editing
         ? <editor.RichEditor key={draft.id} ref={text} saved={draft.saved.body} body={draft.body} onChange={(body) => change({ body })} label={t('editor.content')} lang={post.lang === 'zh' ? 'zh-CN' : post.lang} />
-        : <PostBody post={post} />}
+        : <PostBody post={post} onView={view} />}
 
       {!editing && (post.newer || post.older) && (
         <nav className={s.neighbors}>

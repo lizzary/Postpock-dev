@@ -34,14 +34,6 @@
 @keyframes pictureIn { from { opacity: 0; transform: scale(0.6) rotate(-8deg); } }
 .picture img { width: 46px; height: 36px; object-fit: cover; border-radius: var(--r-2); box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3px var(--star); }
 .picture button { position: absolute; top: -8px; right: -9px; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: var(--ink); color: var(--bg); box-shadow: 0 0 0 2px var(--bg-raised); }
-.refused { display: flex; align-items: center; gap: 9px; margin: -2px 16px 12px; padding: 9px 8px 9px 12px; border-radius: var(--r-2); background: var(--warn-soft); font-size: 13px; line-height: 1.5; color: color-mix(in srgb, var(--warn) 78%, var(--ink)); animation: refusedIn 320ms var(--ease-out) both; }
-@keyframes refusedIn { from { opacity: 0; transform: translateY(-5px); } }
-.refused > svg { flex-shrink: 0; }
-.refused > span { flex: 1; min-width: 0; }
-.refusedGo { flex-shrink: 0; padding: 3px 6px; font-weight: 600; white-space: nowrap; color: var(--accent); }
-.refusedGo:hover { text-decoration: underline; text-underline-offset: 3px; }
-.refusedClose { display: grid; place-items: center; flex-shrink: 0; width: 26px; height: 26px; border-radius: var(--r-1); }
-.refusedClose:hover { background: color-mix(in srgb, var(--warn) 16%, transparent); }
 .esc { margin-left: 6px; padding: 3px 8px; border-radius: var(--r-1); box-shadow: 0 0 0 1px var(--line-2) inset; font: 500 11.5px/1.4 var(--font-sans); color: var(--ink-3); cursor: pointer; }
 
 .domains { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 12px 18px; border-bottom: 1px solid var(--line); }
@@ -87,6 +79,7 @@
 .fileHit > svg { flex-shrink: 0; color: var(--ink-3); }
 .fileHit > b { flex-shrink: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; font-weight: 540; color: var(--ink); }
 .fileHit > span { overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); }
+.fileHit > .noteHit { color: inherit; }
 .hit mark { padding: 0 1px; border-radius: 2px; background: var(--star-soft); color: inherit; box-shadow: 0 1px 0 var(--star); }
 .hitMeta { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-3); }
 .dot { color: var(--ink-4); }
@@ -95,6 +88,7 @@
 .go { flex-shrink: 0; color: var(--ink-4); opacity: 0; transform: translateX(-4px); transition: opacity var(--dur-2), transform var(--dur-2) var(--ease-out); }
 .hit[data-active='true'] .go { opacity: 1; transform: none; color: var(--ink-2); }
 
+.refused { margin: -2px 16px 12px; }
 /* pictures like the one that was brought */
 .images { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 4px; padding: 0 4px 8px; }
 .imageHit { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 8px; border-radius: var(--r-3); text-align: left; transition: background-color var(--dur-1); animation: hitIn 460ms var(--ease-out) both; animation-delay: calc(var(--i) * 26ms); }
@@ -111,21 +105,6 @@
 .drop[data-refused='true'] svg { color: var(--warn); }
 @keyframes dropIn { from { opacity: 0; transform: scale(0.985); } }
 
-.picker { width: 300px; }
-.pickerSearch { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--ink-3); }
-.pickerSearch input { flex: 1; border: 0; background: none; font-size: 14px; color: var(--ink); }
-.pickerSearch input:focus-visible { box-shadow: none; }
-.pickerList { max-height: 340px; overflow: auto; padding: 6px; }
-.pickerRow { display: flex; width: 100%; padding: 6px 8px; border-radius: var(--r-2); }
-.pickerRow:hover { background: var(--hover); }
-.pickerItem { display: flex; align-items: center; gap: 9px; min-width: 0; width: 100%; }
-.pickerRow > span:last-child { flex: 1; min-width: 0; }
-.pickerName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.pickerPlat { margin-left: auto; font-size: 12px; color: var(--ink-3); }
-.pickerFoot { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-3); }
-.pickerFoot button { padding: 2px 6px; border-radius: var(--r-1); color: var(--ink-2); }
-.pickerFoot button:hover { background: var(--hover); color: var(--ink); }
-
 @media (max-width: 700px) {
   .layer { padding: 12px 12px 12px; }
   .palette { max-height: calc(100dvh - 24px); }
@@ -138,6 +117,6 @@
   .fields { flex: 1 0 100%; }
   .field { flex: 1; justify-content: center; white-space: nowrap; }
   .sep { display: none; }
-  .refused { flex-wrap: wrap; margin: 0 12px 10px; }
+  .refused { margin: 0 12px 10px; }
   .hitCover { width: 72px; }
 }

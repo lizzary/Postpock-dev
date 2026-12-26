@@ -1,0 +1,14 @@
+.zoom { position: absolute; right: 16px; bottom: 14px; z-index: 4; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 4px; border-radius: var(--r-2); color: #f6f1e4; opacity: 0.42; transition: opacity 260ms var(--ease-out), background-color 260ms; }
+.zoom:hover, .zoom:focus-within, .zoom[data-moved='true'] { opacity: 0.94; }
+.zoom:hover, .zoom:focus-within { background: rgba(18, 23, 38, 0.6); }
+.zoom span { width: 42px; font-size: 12px; text-align: right; }
+.fit { display: grid; place-items: center; width: 28px; height: 26px; border-radius: var(--r-1); transition: opacity var(--dur-2), background-color var(--dur-1); }
+.fit:hover:not(:disabled) { background: rgba(246, 241, 228, 0.14); }
+.fit:disabled { opacity: 0.35; }
+.zoom input { appearance: none; width: 92px; height: 22px; margin: 0; background: none; cursor: pointer; }
+.zoom input::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: linear-gradient(90deg, currentColor calc(var(--p) * 100%), rgba(246, 241, 228, 0.3) 0); }
+.zoom input::-moz-range-track { height: 2px; border-radius: 1px; background: linear-gradient(90deg, currentColor calc(var(--p) * 100%), rgba(246, 241, 228, 0.3) 0); }
+.zoom input::-webkit-slider-thumb { appearance: none; width: 11px; height: 11px; margin-top: -4.5px; border-radius: 3px; background: currentColor; }
+.zoom input::-moz-range-thumb { width: 11px; height: 11px; border: 0; border-radius: 3px; background: currentColor; }
+.zoom input:focus-visible { box-shadow: 0 0 0 2px rgba(246, 241, 228, 0.6); border-radius: var(--r-1); }
+@media (max-width: 700px) { .zoom { display: none; } }

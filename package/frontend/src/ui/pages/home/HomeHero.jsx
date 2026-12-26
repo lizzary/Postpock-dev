@@ -4,8 +4,11 @@ import { Link, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { StarryNight } from '../../art/starry/StarryNight.jsx';
+import { Painted } from '../../art/land/Painted.jsx';
+import { FRAME_ROOM, FRAME_STYLES } from '../../art/land/room.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
+import { EVERYTHING, useHungPictures } from '../gallery/hanging.js';
 import s from './HomeHero.module.css';
 
 export function greetingKey(h) {
@@ -50,6 +53,7 @@ export function HomeHero({ home, heroRef }) {
         <div className={s.row}>
           {lastViewed && <LastViewed item={lastViewed} />}
           {stats.posts > 0 && <RandomDeck key={dbPath} excludeId={lastViewed?.post.id} />}
+          {stats.media > 0 && <GalleryDoor key={`gallery:${dbPath}`} />}
         </div>
         {stats.posts > 0 && (
           <Link to={paths.stats()} className={s.stats} title={t('stats.open')}>
@@ -78,6 +82,28 @@ function LastViewed({ item }) {
         <span className={s.lastAuthor}><Avatar src={author.avatar} name={author.name} size={18} />{author.name}</span>
       </span>
       <span className={s.lastGo}><Icon name="arrow-right" size={18} /></span>
+    </Link>
+  );
+}
+
+const LITTLE = [{ w: 34, h: 46, y: 5 }, { w: 48, h: 36, y: 1 }, { w: 36, h: 44, y: 7 }];
+/** The way to the gallery: some of the pictures that hang there today. */
+function GalleryDoor() {
+  const t = useT();
+  const { data: files } = useHungPictures(EVERYTHING, 0);
+  // upright pictures for the upright frames, as far as there are some
+  const pictures = LITTLE.map((frame, i) => { const fits = (files ?? []).filter((f) => (f.width > f.height) === (frame.w > frame.h)); return fits[i === 2 ? 1 : 0] ?? files?.[i]; });
+  return (
+    <Link to={paths.gallery()} className={s.door}>
+      <span className={s.frames} aria-hidden="true">
+        {LITTLE.map(({ w, h, y }, i) => (
+          <span key={i} className={s.little} style={{ width: w, height: h, marginTop: y, '--i': i }}>
+            {pictures[i] && <img src={pictures[i].preview} alt="" draggable={false} />}
+            <Painted w={w + 2 * (5 + FRAME_ROOM.side)} h={h + 10 + FRAME_ROOM.top + FRAME_ROOM.bottom} job={{ type: 'frame', w, h, b: 5, style: FRAME_STYLES[i], seed: `door${i}`, loose: true }} className={s.moulding} style={{ left: -5 - FRAME_ROOM.side, top: -5 - FRAME_ROOM.top }}><i /></Painted>
+          </span>
+        ))}
+      </span>
+      <span className={s.deckLabel}><Icon name="gallery" size={18} />{t('gallery.title')}</span>
     </Link>
   );
 }

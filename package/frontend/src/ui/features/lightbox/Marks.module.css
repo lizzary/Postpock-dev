@@ -1,0 +1,6 @@
+.marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.marks path { stroke: rgba(12, 18, 38, 0.5); stroke-linejoin: round; paint-order: stroke; }
+.marks > g { transition: opacity var(--dur-2); }
+.marks[data-hot='true'] > g[data-on='false'] { opacity: 0.16; }
+.number circle { fill: #fffaf0; stroke: rgba(12, 18, 38, 0.35); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.number text { fill: #1c2340; font-family: var(--font-sans); font-weight: 700; text-anchor: middle; }

@@ -1,0 +1,40 @@
+/* a room at night, in both themes, like the painting on the home page; its floor melts into the page */
+.room { position: relative; height: clamp(410px, 51vh, 540px); overflow: hidden; color: #f6f0de; isolation: isolate; }
+.scene { position: absolute; inset: 0; z-index: -1; overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - 74px), rgba(0, 0, 0, 0.7) calc(100% - 44px), rgba(0, 0, 0, 0.24) calc(100% - 16px), transparent); mask-image: linear-gradient(#000 calc(100% - 74px), rgba(0, 0, 0, 0.7) calc(100% - 44px), rgba(0, 0, 0, 0.24) calc(100% - 16px), transparent); }
+/* the wall and the floor in plain colours, until they are painted */
+.plain { position: absolute; inset: 0; background: linear-gradient(#5b3b30, #6d4836) 0 100% / 100% var(--floor) no-repeat, radial-gradient(circle at 16% 24%, #3f6fa8, transparent 190px), radial-gradient(circle at 50% 26%, #35609f, transparent 170px), radial-gradient(circle at 84% 24%, #3f6fa8, transparent 190px), linear-gradient(#152259, #1f3a78 60%, #1a2f70); }
+.painted { position: absolute !important; left: 0; top: 0; }
+
+/* behind the top bar and behind the words */
+.veil { position: absolute; inset: 0 0 60px; z-index: -1; pointer-events: none; background: linear-gradient(rgba(8, 13, 32, 0.44), transparent 118px), radial-gradient(ellipse 30% 62% at max(12%, calc((100% - var(--maxw)) / 2 + 170px)) 62%, rgba(8, 13, 32, 0.62), rgba(8, 13, 32, 0.4) 50%, transparent); }
+
+.words { position: relative; z-index: 1; max-width: calc(var(--maxw) + 2 * var(--gutter)); height: 100%; margin: 0 auto; padding: 0 var(--gutter); pointer-events: none; }
+.text { position: relative; display: flex; flex-direction: column; align-items: flex-start; width: min(352px, 100%); padding-top: clamp(150px, 20vh, 196px); }
+.title { font-size: clamp(44px, 4.4vw, 64px); font-weight: 400; line-height: 1.12; letter-spacing: 0.04em; text-shadow: 0 2px 26px rgba(6, 10, 30, 0.75), 0 1px 3px rgba(6, 10, 30, 0.6); opacity: 0; transition: opacity 800ms var(--ease-out); }
+.title:lang(en) { letter-spacing: 0; }
+.title[data-ready='true'] { opacity: 1; }
+.whose { display: inline-flex; align-items: center; gap: 9px; margin-top: 10px; font-size: 17px; font-weight: 540; text-shadow: 0 1px 10px rgba(6, 10, 30, 0.9); }
+.says { margin-top: 8px; font-size: 14.5px; line-height: 1.6; color: rgba(246, 240, 222, 0.92); text-shadow: 0 1px 10px rgba(6, 10, 30, 0.95), 0 0 3px rgba(6, 10, 30, 0.7); text-wrap: balance; }
+.others { margin-top: 14px; pointer-events: auto; }
+
+/* from its nail: pointed at it sways, and comes to rest again */
+.hung { position: absolute; width: 0; height: 0; transform-origin: 0 0; animation: put 900ms var(--ease-out) calc(120ms + var(--i) * 90ms) backwards; }
+@keyframes put { 0% { opacity: 0; rotate: -3deg; } 45% { opacity: 1; rotate: 1.4deg; } 75% { rotate: -0.6deg; } 100% { rotate: 0deg; } }
+.hung:hover { animation: sway 2400ms ease-in-out; }
+@keyframes sway { 0%, 100% { rotate: 0deg; } 14% { rotate: 1.5deg; } 36% { rotate: -1.05deg; } 58% { rotate: 0.6deg; } 79% { rotate: -0.25deg; } }
+.picture { position: absolute; cursor: zoom-in; }
+.pic { position: absolute !important; inset: 0; }
+.pic img { transition: opacity 520ms var(--ease-out), filter 420ms var(--ease-out) !important; filter: brightness(0.93); }
+.picture:hover .pic img { filter: none; }
+.frame { position: absolute !important; pointer-events: none; }
+.moulding { position: absolute; border: var(--b) solid #b98a3c; box-shadow: 0 0 0 1px rgba(40, 26, 14, 0.5) inset, 5px 7px 12px rgba(6, 10, 30, 0.5); }
+.picture:focus-visible { box-shadow: 0 0 0 calc(var(--b) + 3px) rgba(255, 250, 238, 0.9); }
+
+@media (max-width: 760px) {
+  .room { height: 440px; }
+  .text { width: 100%; padding-top: calc(var(--bar-h) + 14px); }
+  .title { font-size: 38px; }
+  .whose { margin-top: 4px; font-size: 15.5px; }
+  .says { margin-top: 3px; font-size: 13.5px; }
+  .veil { background: linear-gradient(rgba(8, 13, 32, 0.6), rgba(8, 13, 32, 0.35) 150px, transparent 230px); }
+}

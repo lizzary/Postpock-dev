@@ -1,0 +1,22 @@
+// The ways into the gallery, and what it was set to where somebody left it.
+import { cameBack, navigate, paths } from '../../../app/router.jsx';
+import { opened, scopeOf } from './plan.js';
+
+const kept = new Map();          // address → what the gallery was set to there: back and forward find it again
+let brought = null;              // what it is to start with, set by whoever leads there
+
+export const keep = (address, state) => { kept.set(address, state); };
+/** What the gallery is set to on arriving at an address. now: what it is set to so far, when it only goes on to another part */
+export function arrive(part, now = null) {
+  const start = opened(part), before = cameBack() && kept.get(paths.gallery(part));
+  if (before) return before;
+  if (!now) return { ...start, ...brought };
+  const { platforms, authors } = start;
+  return { ...now, scope: scopeOf(part), platforms, authors, page: 1, unfolded: {} };
+}
+export const arrived = () => { brought = null; };
+
+/** Look for pictures like this one ({ url, name }), in the whole library. */
+export function showAlike({ url, name }) { brought = { like: { url, name } }; navigate(paths.gallery(), { to: 'top' }); }
+/** The files of an author, at this one. */
+export function showInGallery(file) { brought = { at: file.id }; navigate(paths.gallery({ authorId: file.author.id })); }

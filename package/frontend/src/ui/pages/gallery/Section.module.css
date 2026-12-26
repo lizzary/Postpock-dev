@@ -1,0 +1,32 @@
+.section { position: relative; }
+.section + .section { margin-top: 34px; }
+.platform { display: flex; align-items: center; gap: 10px; padding: 18px 0 4px; font-size: 20px; font-weight: 640; letter-spacing: -0.015em; }
+
+/* whose wall it is, in view for as long as the wall is */
+.head { position: sticky; top: calc(var(--bar-h) + var(--tools-h, 57px)); z-index: 10; display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0 -12px; padding: 0 12px; border-radius: 0 0 var(--r-2) var(--r-2); background: color-mix(in srgb, var(--bg) 93%, transparent); }
+.tick { display: grid; place-items: center; width: 28px; height: 28px; margin: 0 -6px 0 -5px; border-radius: var(--r-2); }
+.tick:hover { background: var(--hover); }
+.author { display: inline-flex; align-items: center; gap: 10px; min-width: 0; font-size: 16px; font-weight: 560; }
+.author span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.author:hover span:last-child { text-decoration: underline; text-decoration-color: var(--ink-4); text-underline-offset: 4px; }
+.month { font-size: 18px; font-weight: 600; }
+.meta { flex-shrink: 0; font-size: 13px; color: var(--ink-3); }
+.only { margin-left: -6px; opacity: 0; transition: opacity var(--dur-2), background-color var(--dur-1), color var(--dur-1); }
+.section:hover .only, .only:focus-visible { opacity: 1; }
+.fold { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; height: 30px; margin: 0 -8px 0 auto; padding: 0 8px; border-radius: var(--r-2); font-size: 13px; color: var(--ink-3); transition: background-color var(--dur-1), color var(--dur-1); }
+.fold:hover { background: var(--hover); color: var(--ink); }
+
+/* the row that looks out from under a folded wall. Unfolding pulls the rest of the wall down */
+.hung { position: relative; }
+.hung > [data-folded='true'] { -webkit-mask-image: linear-gradient(#000 calc(100% - 92px), rgba(0, 0, 0, 0.4) calc(100% - 40px), transparent); mask-image: linear-gradient(#000 calc(100% - 92px), rgba(0, 0, 0, 0.4) calc(100% - 40px), transparent); }
+.hung:has(> .peek:hover) > [data-folded='true'] { -webkit-mask-image: linear-gradient(#000 calc(100% - 66px), rgba(0, 0, 0, 0.62) calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 66px), rgba(0, 0, 0, 0.62) calc(100% - 26px), transparent); }
+.peek { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: grid; place-items: end center; height: 104px; padding-bottom: 6px; }
+.peek span { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 16px; border-radius: var(--r-2); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-2), var(--shadow-2); font-size: 13.5px; font-weight: 560; transition: transform var(--dur-3) var(--ease-out), box-shadow var(--dur-2); }
+.peek:hover span { transform: translateY(3px); box-shadow: 0 0 0 1px var(--ink-4), var(--shadow-2); }
+.more { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 44px; margin-top: 18px; border-radius: var(--r-3); font-size: 13.5px; font-weight: 560; color: var(--ink-2); background: var(--hover); transition: background-color var(--dur-1), color var(--dur-1); }
+.more:hover { background: var(--press); color: var(--ink); }
+
+@media (hover: none) { .only { opacity: 1; } }
+@media (max-width: 700px) {
+  .author + .meta, .only { display: none; }
+}

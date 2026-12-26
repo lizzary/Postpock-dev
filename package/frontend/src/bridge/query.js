@@ -45,10 +45,10 @@ export function useQuery(key, fetcher, topics = []) {
   return { ...state, refetch: () => { for (const fn of active.get(full) ?? []) fn(); } };
 }
 
-/** Have a query's data in the cache before it is asked for. What is there already is left alone. */
-export function preloadQuery(key, fetcher, topics = []) {
+/** Have a query's data in the cache before it is asked for; resolves once it is. What is there already is left alone. */
+export async function preloadQuery(key, fetcher, topics = []) {
   const full = `${topics.join(',')}|${key}`;
-  if (!cache.has(full)) fetcher().then((data) => { if (!cache.has(full)) cache.set(full, data); }, () => {});
+  if (!cache.has(full)) await fetcher().then((data) => { if (!cache.has(full)) cache.set(full, data); }, () => {});
 }
 
 // ------------------------------------------------------------------ suspense queries (page data)

@@ -48,6 +48,8 @@
   transform: translateX(-50%);
   pointer-events: none;
 }
+/* over what the lightbox has at its lower edge */
+:global(:root[data-dark]) .toasts { bottom: 86px; }
 .toast {
   display: flex;
   align-items: center;

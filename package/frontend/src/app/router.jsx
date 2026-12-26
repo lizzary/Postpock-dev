@@ -1,4 +1,4 @@
-// Hash routing: #/ · #/author/:id · #/post/:id · #/stats, #/stats/platform/:id, #/stats/author/:id
+// Hash routing: #/ · #/author/:id · #/post/:id · #/stats and #/gallery, each also for a part: …/platform/:id, …/author/:id
 // Works from any folder the Go service serves the build from, and keeps back/forward native.
 import { startTransition, useEffect, useState } from 'react';
 
@@ -6,12 +6,14 @@ function parse(hash) {
   const [a, b, c] = hash.replace(/^#\/?/, '').split('/');
   if (a === 'author' && b) return { name: 'author', id: decodeURIComponent(b) };
   if (a === 'post' && b) return { name: 'post', id: decodeURIComponent(b) };
-  if (a === 'stats') return { name: 'stats', ...(c && (b === 'platform' || b === 'author') ? { [`${b}Id`]: decodeURIComponent(c), to: '[data-explorer]' } : {}) };
+  const part = c && (b === 'platform' || b === 'author') ? { [`${b}Id`]: decodeURIComponent(c) } : null;
+  if (a === 'stats') return { name: 'stats', ...part, ...(part && { to: '[data-explorer]' }) };
+  if (a === 'gallery') return { name: 'gallery', ...part };
   return { name: 'home' };
 }
-/** What makes it another page: all parts of the statistics are one. */
+/** What makes it another page: all parts of the statistics are one, and so are those of the gallery. */
 const keyOf = (r) => (r.id ? `${r.name}:${r.id}` : r.name);
-/** The page in the address bar: { name, id? }, for the statistics { name, platformId? | authorId? }. to: see navigate. */
+/** The page in the address bar: { name, id? }, for the statistics and the gallery { name, platformId? | authorId? }. to: see navigate. */
 export const currentRoute = () => parse(location.hash);
 
 // Scroll positions per entry: a new navigation starts at the top, back/forward returns where you were.
@@ -46,7 +48,8 @@ export function useRoute() {
     const onChange = () => {
       if (!pushing) scrolls.set(current, window.scrollY);
       const r = currentRoute(), key = keyOf(r), stays = key === keyOf(parse(current));
-      const scroll = stays && !target ? null : pushing ? 0 : scrolls.get(location.hash || '#/') ?? 0, to = pushing && target !== 'top' ? target ?? r.to : null;
+      // the statistics stay where they are for every part; each part of the gallery is another wall, and is found again where it was left
+      const scroll = stays && !target && (pushing || r.name !== 'gallery') ? null : pushing ? 0 : scrolls.get(location.hash || '#/') ?? 0, to = pushing && target !== 'top' ? target ?? r.to : null;
       returned = !pushing;
       pushing = false;
       target = null;
@@ -59,12 +62,15 @@ export function useRoute() {
   return route;
 }
 
+const partOf = ({ platformId, authorId } = {}) => (authorId ? `/author/${encodeURIComponent(authorId)}` : platformId ? `/platform/${encodeURIComponent(platformId)}` : '');
 export const paths = {
   home: () => '/',
   author: (id) => `/author/${encodeURIComponent(id)}`,
   post: (id) => `/post/${encodeURIComponent(id)}`,
   /** The whole library, or { platformId } or { authorId }. */
-  stats: ({ platformId, authorId } = {}) => `/stats${authorId ? `/author/${encodeURIComponent(authorId)}` : platformId ? `/platform/${encodeURIComponent(platformId)}` : ''}`,
+  stats: (part) => `/stats${partOf(part)}`,
+  /** The same for the gallery. */
+  gallery: (part) => `/gallery${partOf(part)}`,
 };
 
 /** An in-app link. Modified clicks fall through to the browser. */

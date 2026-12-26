@@ -1,0 +1,5 @@
+.glow { position: absolute; inset: 0; overflow: hidden; background: #0b0f1a; transition: opacity 300ms var(--ease-out); }
+.glow canvas { position: absolute; inset: -8%; width: 116%; height: 116%; opacity: 0; filter: saturate(1.7); transition: opacity 700ms var(--ease-out); }
+.glow canvas[data-on='true'] { opacity: 1; }
+/* a dark room, whatever the picture: the light is strongest around it */
+.glow::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 74% 82% at 50% 50%, rgba(9, 12, 22, 0.56), rgba(9, 12, 22, 0.86)); }

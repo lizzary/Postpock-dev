@@ -1,0 +1,208 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { mediaActions, useMediaItems } from '../../../bridge/index.js';
+import { navigate, paths } from '../../../app/router.jsx';
+import { useT } from '../../../i18n/index.jsx';
+import { download } from '../../lib/files.js';
+import { useFormat } from '../../lib/format.js';
+import { habit } from '../../lib/habit.js';
+import { Icon } from '../../icons/Icon.jsx';
+import { IconButton } from '../../components/controls.jsx';
+import { Spinner, toast } from '../../components/feedback.jsx';
+import { Avatar } from '../../components/media.jsx';
+import { Portal, useEscape, useFocusTrap, usePresence, useScrollLock } from '../../components/overlay.jsx';
+import { Details } from './Details.jsx';
+import { RETURN, flyIn, flyOut, placeOnPage } from './flight.js';
+import { Glow } from './Glow.jsx';
+import { MoreMenu } from './MoreMenu.jsx';
+import { SlideshowButton, SlideshowPill, useSlideshow } from './Slideshow.jsx';
+import { Stage } from './Stage.jsx';
+import { Strip } from './Strip.jsx';
+import s from './Lightbox.module.css';
+
+const REST = 2800;               // ms without a movement after which only the picture is left
+const AROUND = 3;                // files on both sides that are read ahead
+const detailsHabit = habit('lightboxDetails', false);
+const NOTHING = [];
+
+/**
+ * One file at a time, as large as the window allows, out of a list: everything on the wall of the gallery, or what is
+ * in a post. ids: the list, starts: where in it another post begins · at: which one to open · time: for a video or a
+ * recording, where to go on · play: start the slideshow · onMove(id): another file is shown · onAlike(file): look for
+ * others like it; without it the gallery is opened for that
+ */
+export default function Lightbox({ open, onClose, nonce, ids = NOTHING, starts = NOTHING, at = 0, time = 0, play = false, onMove, onAlike }) {
+  const { mounted, state } = usePresence(open, RETURN);
+  if (!mounted) return null;
+  return <Open key={nonce} {...{ open, state, onClose, ids, starts, at, time, play, onMove, onAlike }} />;
+}
+
+function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAlike }) {
+  const t = useT();
+  const fmt = useFormat();
+  const root = useRef(null), frame = useRef(null), player = useRef(null);
+  const [{ i, way }, setAt] = useState({ i: at, way: 0 });       // the file, and the direction it was reached in
+  const id = ids[i];
+  const near = useMemo(() => ids.slice(Math.max(0, i - AROUND), i + AROUND + 1), [ids, i]);
+  const get = useMediaItems(near), item = get(id);
+  const [details, setDetails] = useState(detailsHabit.get);
+  const [noting, setNoting] = useState(false);
+  const [hot, setHot] = useState(null);                          // the note that is pointed at in the details
+  const zoom = useRef(null);
+  useScrollLock(true);
+  useFocusTrap(root, open);
+  const [pressed] = useState(() => document.activeElement?.closest('[data-media]'));     // a file can be in several places on the page
+  const last = useRef(id);
+  last.current = id;
+  // the keys go on where the lightbox was left, not where it was opened
+  useEffect(() => () => { const place = placeOnPage(last.current, pressed); (place?.matches('button') ? place : place?.querySelector('[data-face], button'))?.focus({ preventScroll: true }); }, [pressed]);
+  const width = useBodyWidth();
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    document.documentElement.dataset.dark = '';
+    return () => { delete document.documentElement.dataset.dark; };
+  }, [open]);
+
+  // ---------------------------------------------------------------- turning over
+  const go = useCallback((to, wrap) => setAt((cur) => {
+    const next = wrap && to >= ids.length ? 0 : Math.min(ids.length - 1, Math.max(0, to));
+    return next === cur.i ? cur : { i: next, way: Math.sign(next - cur.i) };
+  }), [ids.length]);
+  const slides = useSlideshow({ start: play, id, onNext: () => go(i + 1, true) });
+  useEffect(() => { if (item === null) slides.shown(id); }, [item, id, slides.shown]);      // a slideshow does not wait for what is gone
+  // the picture on both sides is there before it is asked for
+  useEffect(() => { for (const f of [get(ids[i + 1]), get(ids[i - 1])]) if (f?.kind === 'image') new Image().src = f.url; }, [i, ids, get]);
+  const tell = useRef(onMove);
+  tell.current = onMove;
+  useEffect(() => {
+    if (!way) return undefined;                                  // still the one that was pressed
+    const timer = setTimeout(() => tell.current?.(id), 160);
+    return () => clearTimeout(timer);
+  }, [id, way]);
+  useEffect(() => { setNoting(false); setHot(null); }, [id]);
+
+  // ---------------------------------------------------------------- opening and closing
+  const flown = useRef(false);
+  const arrived = useCallback(() => { if (flown.current) return; flown.current = true; flyIn(frame.current, id, pressed); }, [id, pressed]);
+  const close = useCallback(() => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    onClose();
+  }, [onClose]);
+  useLayoutEffect(() => { if (state === 'exit') { if (way) tell.current?.(id); flyOut(frame.current, id, pressed); } }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEscape(open, close);
+  // the page behind goes elsewhere (back, or a link in here): there is nothing to come back to
+  useEffect(() => { window.addEventListener('hashchange', onClose); return () => window.removeEventListener('hashchange', onClose); }, [onClose]);
+
+  // ---------------------------------------------------------------- what is around the picture withdraws
+  const [idle, setIdle] = useState(false);
+  const busy = noting || details || !open;                       // something else than the picture is being looked at
+  const timer = useRef(0);
+  const wake = useCallback(() => {
+    setIdle(false);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setIdle(true), REST);
+  }, []);
+  useEffect(() => { wake(); return () => clearTimeout(timer.current); }, [wake, id]);
+  const [full, setFull] = useState(false);
+  useEffect(() => { const on = () => setFull(!!document.fullscreenElement); document.addEventListener('fullscreenchange', on); return () => document.removeEventListener('fullscreenchange', on); }, []);
+  const toggleFull = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); };
+
+  // ---------------------------------------------------------------- notes
+  const timed = item && item.kind !== 'image';
+  const startNoting = () => { slides.stop(); if (timed) player.current?.pause(); setNoting(true); };
+  const toggleDetails = () => { detailsHabit.set(!details); setDetails(!details); };
+  const save = async (notes, { quiet } = {}) => {
+    const kept = await mediaActions.saveNotes(id, notes);
+    if (!kept) toast(t('lightbox.gone'), { tone: 'warn' }); else if (!quiet) toast(t('notes.saved'), { tone: 'ok', icon: 'note' });
+  };
+
+  // ---------------------------------------------------------------- keys
+  const keys = {
+    ArrowRight: () => go(i + 1), ArrowDown: () => go(i + 1), ArrowLeft: () => go(i - 1), ArrowUp: () => go(i - 1), Home: () => go(0), End: () => go(ids.length - 1),
+    ' ': () => { if (timed && !slides.on) player.current?.toggle(); else slides.toggle(); },
+    '+': () => zoom.current?.zoomAt(1.3), '=': () => zoom.current?.zoomAt(1.3), '-': () => zoom.current?.zoomAt(1 / 1.3), 0: () => zoom.current?.reset(),
+    i: toggleDetails, n: startNoting, f: toggleFull, m: () => player.current?.toggleMute(),
+  };
+  const onKey = (e) => {
+    const { target } = e;
+    if (!root.current?.contains(target) && target !== document.body) return;       // a menu over it, or a window
+    wake();
+    if (e.defaultPrevented || noting || e.ctrlKey || e.metaKey || e.altKey || target.matches('input, textarea, [role="slider"]')) return;
+    // with Shift the arrows move within a video or a recording
+    if (e.shiftKey && timed && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); player.current?.skip(e.key === 'ArrowRight' ? 5 : -5); return; }
+    const act = keys[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (!act || (e.key === ' ' && target.closest('button, a') && target.matches(':focus-visible'))) return;
+    e.preventDefault();
+    act();
+  };
+  const latestKey = useRef(onKey);
+  latestKey.current = onKey;
+  useEffect(() => {
+    if (!open) return undefined;
+    const on = (e) => latestKey.current(e);
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [open]);
+  // what was written in is gone, and the focus with it
+  useEffect(() => { if (!noting && document.activeElement === document.body) root.current.focus({ preventScroll: true }); }, [noting]);
+  // a press on a button leaves the keys to the lightbox
+  const keepKeys = (e) => { if (e.target.closest('button') && !e.target.closest('[data-own-focus]')) e.preventDefault(); };
+
+  const title = item ? `${item.post.title} · ${item.name}.${item.ext}` : t('common.loading');
+  return (
+    <Portal>
+      <div ref={root} className={s.lightbox} data-state={state} data-idle={idle && !busy && !slides.asking} data-details={details && !noting} data-noting={noting && !timed} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} style={{ width }}
+        onPointerMove={wake} onPointerDown={wake} onMouseDown={keepKeys}>
+        <Glow src={item?.preview} />
+        {/* what was pressed to get here begins by itself; what is only passed by waits */}
+        <Stage id={id} way={way} get={get} frame={frame} zoomRef={zoom} player={player} time={way ? 0 : time} begin={!way || slides.playing}
+          noting={noting} hot={hot} marks={details} slides={slides} onShown={arrived} onClose={close} onTurn={(d) => go(i + d)} onNoting={setNoting} onSave={save} />
+
+        <header className={s.top}>
+          <div className={s.caption}>
+            <span className={`${s.counter} num`} aria-live="polite">{fmt.number(i + 1)}<span> / {fmt.number(ids.length)}</span></span>
+            {item && (
+              <button type="button" className={s.from} onClick={() => navigate(paths.post(item.post.id))} title={t('lightbox.toPost')}>
+                <Avatar src={item.author.avatar} name={item.author.name} size={24} />
+                <span className={s.names}><b>{item.post.title}</b><span>{item.author.name}</span></span>
+                <Icon name="arrow-up-right" size={15} />
+              </button>
+            )}
+          </div>
+          <div className={s.tools}>
+            <SlideshowButton slides={slides} disabled={ids.length < 2} />
+            <IconButton icon="note" tone="art" label={`${t('notes.add')} (N)`} badge={item?.notes.length} active={noting || undefined} disabled={!item} onClick={() => (noting ? setNoting(false) : startNoting())} />
+            <IconButton icon="download" tone="art" label={t('lightbox.download')} disabled={!item} onClick={async () => { if (!(await download([id]))) toast(t('gallery.downloadFailed'), { tone: 'warn' }); }} />
+            <IconButton icon="info" tone="art" label={`${t('lightbox.details')} (I)`} active={details || undefined} disabled={!item} onClick={toggleDetails} />
+            {item && <MoreMenu item={item} onAlike={onAlike} onClose={close} />}
+            <IconButton icon={full ? 'shrink' : 'expand'} tone="art" className={s.full} label={`${t(full ? 'lightbox.leaveFullscreen' : 'lightbox.fullscreen')} (F)`} onClick={toggleFull} />
+            <IconButton icon="close" tone="art" label={`${t('lightbox.close')} (Esc)`} onClick={close} />
+          </div>
+        </header>
+
+        {ids.length > 1 && !(noting && !timed) && (
+          <>
+            <button type="button" className={`${s.arrow} ${s.prev}`} disabled={i === 0} onClick={() => go(i - 1)} aria-label={t('lightbox.prev')}><Icon name="chevron-left" size={28} /></button>
+            <button type="button" className={`${s.arrow} ${s.next}`} disabled={i === ids.length - 1} onClick={() => go(i + 1)} aria-label={t('lightbox.next')}><Icon name="chevron-right" size={28} /></button>
+            <Strip ids={ids} starts={starts} i={i} onPick={go} />
+          </>
+        )}
+        <Details open={details && !(noting && !timed)} item={item} onHot={setHot} onClose={toggleDetails} onLeave={close}
+          onNote={(note) => (timed ? player.current?.seek(note.at) : startNoting())} onEdit={(note) => player.current?.edit(note)} onRemove={(note) => save(item.notes.filter((n) => n.id !== note.id), { quiet: true })} />
+        {slides.on && <SlideshowPill slides={slides} id={id} still={item?.kind === 'image'} />}
+        {item === undefined && <div className={s.wait}><Spinner size={24} /></div>}
+        {item === null && <p className={s.gone}><Icon name="alert" size={18} />{t('lightbox.gone')}</p>}
+      </div>
+    </Portal>
+  );
+}
+
+/** The page without the place of its scrollbar. While the page cannot be scrolled some browsers count that place in for a layer over it, others do not. */
+function useBodyWidth() {
+  const [width, setWidth] = useState(() => document.body.offsetWidth);
+  useEffect(() => {
+    const measure = () => setWidth(document.body.offsetWidth);
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+  return width;
+}

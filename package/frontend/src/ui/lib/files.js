@@ -1,5 +1,5 @@
 // Files: how their types look wherever they are listed, and asking for local ones.
-import { kindOfExt, libraryActions } from '../../bridge/index.js';
+import { kindOfExt, libraryActions, mediaActions } from '../../bridge/index.js';
 
 /** The icon of each kind of file (see FILE_KINDS). */
 export const FILE_ICON = { image: 'image', video: 'video', audio: 'audio', project: 'brush', document: 'file', archive: 'archive', other: 'file' };
@@ -16,6 +16,15 @@ export const chooseFiles = (kind, { multiple } = {}) => new Promise((resolve) =>
   asking.addEventListener('cancel', () => resolve([]));
   asking.click();
 });
+
+/** Hand media files to the browser to save: one as it is, several as an archive. → did it work */
+export async function download(ids) {
+  const got = await mediaActions.download(ids).catch(() => null);
+  if (!got) return false;
+  Object.assign(document.createElement('a'), { href: got.url, download: got.name }).click();
+  if (got.temporary) setTimeout(() => URL.revokeObjectURL(got.url), 60_000);
+  return true;
+}
 
 /**
  * Bring a local file into the library: { kind, file }. A picture the browser cannot show (a PSD, say) is kept as a

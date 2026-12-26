@@ -1,0 +1,41 @@
+.time { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.figure { flex-shrink: 0; min-width: 34px; font-size: 12.5px; text-align: center; color: rgba(246, 241, 228, 0.86); }
+.line { position: relative; flex: 1; min-width: 0; height: 34px; cursor: pointer; touch-action: none; }
+.time[data-flags='true'] .line { height: 50px; }
+.line:focus-visible { box-shadow: 0 0 0 2px rgba(246, 241, 228, 0.5); border-radius: var(--r-1); }
+.track { position: absolute; left: 0; right: 0; bottom: 15px; height: 4px; overflow: hidden; border-radius: 2px; background: rgba(246, 241, 228, 0.22); }
+.track i { position: absolute; inset: 0; background: var(--star); transform: scaleX(var(--at, 0)); transform-origin: 0 50%; }
+.knob { position: absolute; left: calc(var(--at, 0) * 100%); bottom: 10px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fffaf0; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5); transform: scale(0.7); transition: transform 180ms var(--ease-out); pointer-events: none; }
+.line:hover .knob, .line:active .knob { transform: none; }
+
+/* a recording: the sound itself is the line */
+.time[data-wave='true'] .line { height: 92px; }
+.time[data-wave='true'][data-flags='true'] .line { height: 112px; }
+.wave { position: absolute; inset: auto 0 6px; height: 74px; }
+.wave > span { position: absolute; inset: 0; display: flex; align-items: center; gap: 3px; }
+.wave i { flex: 1; min-width: 1px; border-radius: 2px; background: rgba(246, 241, 228, 0.26); }
+.wave > [data-played='true'] { clip-path: inset(0 calc(100% - var(--at, 0) * 100%) 0 0); }
+.wave > [data-played='true'] i { background: var(--star); }
+.time[data-wave='true'] .knob { bottom: 4px; width: 2px; height: 78px; margin-left: -1px; border-radius: 1px; transform: none; }
+
+.aim { position: absolute; bottom: 30px; padding: 2px 7px; border-radius: var(--r-1); background: #fffaf0; color: #1c2340; font-size: 12px; font-weight: 600; transform: translateX(-50%); pointer-events: none; }
+.time[data-wave='true'] .aim { bottom: -18px; }
+
+/* a flag for each note: its pole stands at the moment, its title is on the cloth */
+.flag { position: absolute; bottom: 14px; display: flex; align-items: flex-start; height: 32px; padding: 0 0 12px 1.5px; color: #1c2340; transition: transform var(--dur-2) var(--ease-out); }
+.time[data-wave='true'] .flag { bottom: 6px; height: 100px; }
+.flag::before { content: ''; position: absolute; left: -1px; top: 2px; bottom: 0; width: 2px; border-radius: 1px; background: #f3e2ae; }
+.flag span { display: block; max-width: var(--room); height: 19px; padding: 0 8px 0 7px; overflow: hidden; text-overflow: ellipsis; border-radius: 1px 4px 4px 1px; background: rgba(243, 226, 174, 0.9); font-size: 11.5px; font-weight: 600; line-height: 19px; white-space: nowrap; transition: background-color var(--dur-2), max-width var(--dur-2) var(--ease-out); }
+.flag[data-turned='true'] { padding: 0 1.5px 12px 0; translate: -100% 0; }
+.flag[data-turned='true']::before { left: auto; right: -1px; }
+.flag[data-turned='true'] span { border-radius: 4px 1px 1px 4px; }
+.flag[data-near='true'] span { background: var(--star); }
+.flag[data-near='true']::before { background: var(--star); }
+.flag:hover { z-index: 3; transform: translateY(-1px); }
+.flag:hover span { max-width: 240px; background: #fffaf0; }
+.flag[data-bare='true'] span { max-width: 9px; padding: 0; color: transparent; }
+.flag[data-bare='true']:hover span { max-width: 240px; padding: 0 8px 0 7px; color: inherit; }
+.flag:focus-visible { box-shadow: none; }
+.flag:focus-visible span { box-shadow: 0 0 0 2px #fffaf0; }
+.writing { position: absolute; bottom: 38px; z-index: 4; width: 0; }
+.time[data-wave='true'] .writing { bottom: 96px; }

@@ -1,28 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuthorList, useImageSearch, useIndexing, usePlatforms, useSearch } from '../../../bridge/index.js';
 import { navigate, paths } from '../../../app/router.jsx';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { FILE_ICON } from '../../lib/files.js';
 import { useFormat } from '../../lib/format.js';
+import { fuzzyHabit } from '../../lib/habit.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { Checkbox } from '../../components/controls.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
+import { PlatformPicker } from '../../components/PlatformPicker.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
-import { Popover, Portal, Tooltip, usePresence, useScrollLock } from '../../components/overlay.jsx';
+import { Popover, Portal, Tooltip, useEscape, usePresence, useScrollLock } from '../../components/overlay.jsx';
 import { Spinner, toast } from '../../components/feedback.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
+import { MissingModel } from './MissingModel.jsx';
 import { usePicture } from './usePicture.js';
 import s from './SearchPalette.module.css';
 
 const MAX_TOKENS = 8;
 const FEW_IMAGES = 8;          // two rows, when there are results for words under them
-const FIELDS = [['title', 'text'], ['body', 'file'], ['image', 'image'], ['files', 'archive']];
-/** Whether fuzzy search is on is a habit, not part of one search: it is kept between openings. */
-const habit = {
-  get: () => { try { return localStorage.getItem('postpock.ui.fuzzy') === '1'; } catch { return false; } },
-  set: (on) => { try { localStorage.setItem('postpock.ui.fuzzy', on ? '1' : '0'); } catch { /* for this visit only */ } },
-};
+const FIELDS = [['title', 'text'], ['body', 'file'], ['image', 'image'], ['files', 'archive'], ['notes', 'note']];
 
 function Marked({ text, ranges }) {
   if (!ranges?.length) return text;
@@ -36,8 +33,8 @@ function Marked({ text, ranges }) {
 const NO_IMAGES = [];
 const CAN_DROP = !matchMedia('(hover: none) and (pointer: coarse)').matches;      // not on a phone
 const initialDomains = (authorId) => (authorId
-  ? { platforms: [], authors: [authorId], title: false, body: false, image: false, files: false }
-  : { platforms: [], authors: [], title: true, body: true, image: false, files: false });
+  ? { platforms: [], authors: [authorId], title: false, body: false, image: false, files: false, notes: false }
+  : { platforms: [], authors: [], title: true, body: true, image: false, files: false, notes: true });
 
 export default function SearchPalette({ open, onClose, authorId, nonce }) {
   const t = useT();
@@ -55,9 +52,10 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
   const { open: openOverlay } = useOverlays();
   const { data: platforms } = usePlatforms();
   const { data: authors } = useAuthorList();
-  const { ready, models, unindexed } = useIndexing();
-  const [wantsFuzzy, setWantsFuzzy] = useState(habit.get);
+  const { ready, unindexed } = useIndexing();
+  const [wantsFuzzy, setWantsFuzzy] = useState(fuzzyHabit.get);
   const [refused, setRefused] = useState(null);              // 'fuzzy' | 'image': what was asked for and has no model
+  const allowed = useCallback(() => setRefused(null), []);
   // both ways need a model that works at this moment; without it they are off, whatever was chosen before
   const fuzzy = wantsFuzzy && !!ready.text;
   const { picture, over, ...bring } = usePicture({
@@ -70,16 +68,15 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
   const { data, loading, settledText } = useSearch(text, domains, { fuzzy });
   const { data: alike, loading: comparing } = useImageSearch(url, domains);
   useScrollLock(mounted);
+  useEscape(open, onClose);
 
   // every opening starts from its page's scope
   useEffect(() => { if (open) { setDomains(initialDomains(authorId)); setText(''); setActive(0); bring.clear(); setRefused(null); setTimeout(() => input.current?.focus(), 30); } }, [open, nonce, authorId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setActive(0); }, [settledText, domains, url, fuzzy]);
-  // what was missing has arrived
-  useEffect(() => { if (refused && ready[refused === 'fuzzy' ? 'text' : 'image']) setRefused(null); }, [refused, ready]);
 
   const toggleFuzzy = () => {
     if (!ready.text) { setRefused('fuzzy'); return; }
-    setWantsFuzzy(!fuzzy); habit.set(!fuzzy); setRefused(null);
+    setWantsFuzzy(!fuzzy); fuzzyHabit.set(!fuzzy); setRefused(null);
   };
 
   const [allImages, setAllImages] = useState(false);
@@ -94,8 +91,7 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
   const choose = (item) => { if (!item) return; onClose(); item.go(); };
   const onKey = (e) => {
     const typing = e.target === input.current;             // on a button these keys are the button's
-    if (e.key === 'Escape') { e.preventDefault(); onClose(); }
-    else if (e.key === 'Backspace' && typing && url && !text) { e.preventDefault(); bring.clear(); }
+    if (e.key === 'Backspace' && typing && url && !text) { e.preventDefault(); bring.clear(); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(items.length - 1, a + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
     else if (e.key === 'Enter' && typing && !e.nativeEvent.isComposing) { e.preventDefault(); choose(items[active]); }
@@ -113,8 +109,6 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
       .map((a) => ({ key: `a:${a.id}`, name: a.name, mark: <Avatar src={a.avatar} name={a.name} size={18} />, remove: () => toggleAuthor(a.id) })),
   ];
   let k = -1;
-  // a model of the kind that is missing may be on its way already
-  const arriving = refused && models.find((m) => m.kind === (refused === 'fuzzy' ? 'text' : 'image') && m.state === 'downloading');
   const goIndex = (props) => { onClose(); openOverlay('index', props); };
   const busy = loading || (url && comparing && !alike);
   const nothing = !busy && !items.length && (settledText || url);
@@ -141,14 +135,7 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
             </Tooltip>
             <kbd className={s.esc} onClick={onClose}>Esc</kbd>
           </div>
-          {refused && (
-            <p className={s.refused} role="alert">
-              <Icon name="alert" size={16} />
-              <span>{t(refused === 'fuzzy' ? 'search.fuzzyNeeds' : 'search.imageNeeds')}{arriving && ` ${t('search.onItsWay', { name: arriving.name })}`}</span>
-              <button type="button" className={s.refusedGo} onClick={() => goIndex({ part: 'models' })}>{t('indexing.chooseModel')}</button>
-              <button type="button" className={s.refusedClose} onClick={() => { setRefused(null); input.current?.focus(); }} aria-label={t('common.close')}><Icon name="close" size={14} /></button>
-            </p>
-          )}
+          {refused && <MissingModel what={refused} className={s.refused} onArrived={allowed} onClose={() => { setRefused(null); input.current?.focus(); }} onLeave={onClose} />}
 
           <div className={s.domains}>
             <div className={s.domainRow}>
@@ -252,6 +239,9 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
                                 {f.snippet && <span><Marked text={f.snippet.text} ranges={f.snippet.ranges} /></span>}
                               </span>
                             ))}
+                            {h.notes?.slice(0, 2).map((n, i) => (
+                              <span key={i} className={s.fileHit}><Icon name="note" size={13} /><span className={s.noteHit}><Marked text={n.snippet.text} ranges={n.snippet.ranges} /></span></span>
+                            ))}
                             <span className={s.hitMeta}>
                               <Avatar src={h.author.avatar} name={h.author.name} size={16} />{h.author.name}
                               <span className={s.dot}>·</span>{fmt.dateSmart(h.post.publishedAt)}
@@ -287,38 +277,5 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
         </Popover>
       </div>
     </Portal>
-  );
-}
-
-/** A searchable list of every platform; picking several searches their union. */
-function PlatformPicker({ platforms, authors, value, onToggle, onClear }) {
-  const t = useT();
-  const [q, setQ] = useState('');
-  const shown = platforms.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
-  const count = (id) => authors.filter((a) => a.platformId === id).length;
-  return (
-    <div className={s.picker}>
-      <div className={s.pickerSearch}>
-        <Icon name="search" size={15} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('home.findPlatform')} autoFocus />
-      </div>
-      <ul className={s.pickerList}>
-        {shown.map((p) => (
-          <li key={p.id}>
-            <Checkbox className={s.pickerRow} checked={value.includes(p.id)} onChange={() => onToggle(p.id)} label={
-              <span className={s.pickerItem}>
-                <PlatformMark platform={p} size={20} />
-                <span className={s.pickerName}>{p.name}</span>
-                <span className={`${s.pickerPlat} num`}>{count(p.id)}</span>
-              </span>
-            } />
-          </li>
-        ))}
-      </ul>
-      <div className={s.pickerFoot}>
-        <span>{value.length ? t('picker.platformsCount', { n: value.length }) : t('picker.allPlatforms')}</span>
-        {value.length > 0 && <button type="button" onClick={onClear}>{t('common.clear')}</button>}
-      </div>
-    </div>
   );
 }

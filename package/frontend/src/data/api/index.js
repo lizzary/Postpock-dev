@@ -1,16 +1,19 @@
 // The data layer's public API. The UI never talks to the backend directly: it goes through the bridge hooks,
-// which call these functions. Today they are served by the in-memory mock backend (backend · access · snapshots · indexing · stats);
+// which call these functions. Today they are served by the in-memory mock backend (backend · access · snapshots · indexing · stats · media);
 // replacing those modules with an HTTP/SSE client against the Go service keeps this surface unchanged.
 import * as backend from '../mock/backend.js';
 import * as accessBackend from '../mock/access.js';
 import * as snapshotBackend from '../mock/snapshots.js';
 import * as indexBackend from '../mock/indexing.js';
 import * as statsBackend from '../mock/stats.js';
+import * as mediaBackend from '../mock/media.js';
 import { stripIllegal, validateTemplate } from '../domain/filename.js';
 import { daySeries } from '../domain/stats.js';
 export { FILE_KINDS, kindOfExt } from '../domain/fileKinds.js';
 export { reminderStep } from '../domain/indexing.js';
 export { IDLE_AFTER } from '../domain/stats.js';
+export { NOTE_LIMITS, mediaKindOf } from '../domain/media.js';
+export { sortAuthors } from '../domain/order.js';
 
 const LATENCY = { read: [80, 200], write: [160, 320], auth: [420, 680], heavy: [1400, 2000] };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -174,9 +177,9 @@ export const homeView = {
 };
 
 /**
- * domains: { platforms: [id], authors: [id], title, body, image, files } — the places to look, taken together
- * query → { authors, posts: [{ post, author, matched: ['title' | 'body' | 'image' | 'files'], titleRanges, snippet, image,
- *           files: [{ id, name, kind, ranges, snippet }], similar }], total }
+ * domains: { platforms: [id], authors: [id], title, body, image, files, notes } — the places to look, taken together
+ * query → { authors, posts: [{ post, author, matched: ['title' | 'body' | 'image' | 'files' | 'notes'], titleRanges, snippet, image,
+ *           files: [{ id, name, kind, ranges, snippet }], notes: [{ fileId, name, kind, snippet }], similar }], total }
  *   fuzzy: also the posts close in meaning, after the others and marked `similar`; needs a working text index model
  * byImage → { searched (indexed pictures looked at), images: [{ id, url, name, post: { id, title }, author }] }, the most
  *   alike first; needs a working image index model. platforms and authors, when given, are the only places it looks.
@@ -184,6 +187,40 @@ export const homeView = {
 export const search = {
   query: (text, domains, { fuzzy } = {}) => call('read', () => (fuzzy ? indexBackend.fuzzySearch(text, domains) : backend.search(text, domains))),
   byImage: (url, domains) => call('read', () => indexBackend.searchByImage(url, domains)),
+};
+
+// ------------------------------------------------------------------ media: the gallery and the lightbox
+/**
+ * find(query) → every picture, video and recording that is asked about, by id: lists of many thousands stay light, and
+ *   what is looked at keeps its order while new posts arrive. The files themselves are read with `items`.
+ *   query: { platforms: [id], authors: [id] (where to look, taken together; neither: everywhere) or postId,
+ *            kind: 'image' | 'video' | 'audio', covers: false (leave out covers), noted (only with notes), unindexed,
+ *            text, fields: { title (of the post, with its author), name (of the file), notes } (where the words are looked for), fuzzy (also what is close in meaning),
+ *            like: address of a picture (only what looks like it, the most alike first; needs a working image index model),
+ *            sort: 'library' (platforms and authors in the order of the home page, posts in that of each author's page, files
+ *                  as in the post) | 'published-desc' | 'published-asc' | 'archived-desc' | 'size-desc' | 'random' (by `seed`) }
+ *   → { ids, starts (where in ids another post begins), counts: { image, video, audio } (whatever `kind` is set to),
+ *       groups: [{ start, count, posts, author | month ('YYYY-MM') }] for the orders that have some,
+ *       parts: the platforms, or with one platform chosen its authors: [{ type, id, name, count, preview, color, icon | avatar }],
+ *       searched: with `like`, how many indexed pictures were looked at }
+ * items(ids) → [{ id, kind, name, ext, size, url, preview (a small picture to show for it, or null), alt, isCover, width,
+ *                 height, duration (seconds), createdAt (when the file was made), uploadedAt (to its platform), savedAt,
+ *                 index (see indexing; null: nothing in it to index), notes (see domain/media.js), post: { id, title }, author, platform }]
+ * pick(scope, { count, seed }) → a few pictures from different posts, as items: others for every seed
+ */
+export const media = {
+  find: (query) => call('read', () => mediaBackend.findMedia(query)),
+  items: (ids) => call('read', () => mediaBackend.getMedia(ids)),
+  pick: (scope, opts) => call('read', () => mediaBackend.pickMedia(scope, opts)),
+  /** All notes of a file, in place of the ones it had. → the file as it is now, or null if it is gone */
+  saveNotes: (id, notes) => call('write', () => mediaBackend.saveNotes(id, notes)),
+  /** One file as it is, several as an archive. → { url, name, temporary (to be released once it has been fetched) } | null */
+  download: (ids) => call('write', () => mediaBackend.getDownload(ids)),
+};
+/** Page settings of the gallery (scope: see backend.getGalleryView). Saved optimistically, like the author views. */
+export const galleryView = {
+  get: (scope) => call('read', () => backend.getGalleryView(scope)),
+  save: (scope, view) => { call('write', () => backend.saveGalleryView(scope, view)).catch(() => {}); },
 };
 
 // ------------------------------------------------------------------ indexing
@@ -312,7 +349,8 @@ export const folders = {
   create: (dir, name) => call('write', () => backend.fsCreateFolder(dir, name)),
 };
 
-// ------------------------------------------------------------------ media
+// ------------------------------------------------------------------ bringing in files
+const madeAt = (file) => { const d = new Date(file.lastModified); return new Date(d - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 const splitName = (n) => { const i = n.lastIndexOf('.'); return i > 0 ? [n.slice(0, i), n.slice(i + 1).toLowerCase()] : [n, '']; };
 
 /** Bring a local image into the library (the backend stores it); resolves with its served URL and size. */
@@ -325,7 +363,7 @@ export async function importImage(file) {
     img.src = url;
   });
   const [name, ext] = splitName(file.name);
-  return { url, width, height, name, ext, size: file.size };
+  return { url, width, height, name, ext, size: file.size, createdAt: madeAt(file) };
 }
 
 /** Forget an image that was brought in but is not going to be kept. */
@@ -336,5 +374,5 @@ export async function importFile(file) {
   const [name, ext] = splitName(file.name);
   // the backend reads the text of documents; from a plain one the browser can hand it over
   const text = ['txt', 'htm', 'html'].includes(ext) && file.size < 2e6 ? { text: await file.text() } : {};
-  return { url: URL.createObjectURL(file), name, ext, size: file.size, ...text };
+  return { url: URL.createObjectURL(file), name, ext, size: file.size, createdAt: madeAt(file), ...text };
 }

@@ -25,7 +25,7 @@
   box-shadow: 0 1px 0 var(--line);
 }
 
-.left { display: flex; align-items: center; gap: 4px; min-width: 132px; flex: 1 1 0; }        /* the name is always whole */
+.left { display: flex; align-items: center; gap: 4px; min-width: 132px; flex: 1 1 auto; }        /* the name is always whole */
 .brand { display: inline-flex; align-items: center; gap: 10px; padding: 6px 8px 6px 2px; border-radius: var(--r-2); flex-shrink: 0; }
 .mark { --logo-pocket: currentColor; --logo-stitch: rgba(20, 26, 44, 0.45); transition: transform 500ms var(--ease-back); }
 .solid .mark { --logo-pocket: var(--ink); --logo-stitch: var(--bg); }
@@ -42,7 +42,8 @@
   align-items: center;
   gap: 10px;
   width: min(420px, 34vw);
-  min-width: 44px;                 /* it gives way before anything beside it does */
+  min-width: 44px;
+  flex-shrink: 9999;               /* it gives way before anything beside it does */
   height: 38px;
   padding: 0 8px 0 14px;
   border-radius: var(--r-3);
@@ -115,8 +116,8 @@
 }
 
 /* the page that is open */
-.stats[aria-current] { background: var(--press); color: var(--ink); }
-.onArt .stats[aria-current] { background: rgba(246, 240, 228, 0.16); color: #fffaf0; }
+.page[aria-current] { background: var(--press); color: var(--ink); }
+.onArt .page[aria-current] { background: rgba(246, 240, 228, 0.16); color: #fffaf0; }
 
 .serverDot { position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--bg); }
 .serverDot[data-state='pendingOn'], .serverDot[data-state='pendingOff'] { background: var(--warn); animation: taskBreath 1.8s ease-in-out infinite; }
@@ -199,8 +200,8 @@
   .action, .iconBtn, .right > button { width: 36px; padding: 0; justify-content: center; }
   .conn { gap: 5px; }
 }
-/* on a phone there is no room for one more beside the server button; the home page leads there as well */
-@media (max-width: 480px) { .right > .stats { display: none; } }
+/* on a phone there is no room for them beside the server button; the home page leads there as well */
+@media (max-width: 480px) { .right > .page { display: none; } }
 
 /* switching pages: the bar takes its new look at once (see TopBar) */
 .bar[data-instant], .bar[data-instant] * { transition: none !important; }

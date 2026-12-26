@@ -1,8 +1,8 @@
 // Library search. Each selected domain is a place to look; the result is the union of all of them.
-//   title / body / image / files: posts whose title, body text, image names, or files (names, and the text of
-//                                 documents) match
-//   platforms / authors:          posts on those platforms or by those authors whose title or body matches
-// With no domain selected, title and body are searched.
+//   title / body / image / files / notes: posts whose title, body text, image names, files (names, and the text of
+//                                         documents) or notes on pictures, video and audio match
+//   platforms / authors:                  posts on those platforms or by those authors whose title, body or notes match
+// With no domain selected, title, body and notes are searched.
 
 export const norm = (s) => (s || '').normalize('NFKC').toLowerCase();
 
@@ -21,21 +21,22 @@ function snippet(text, normText, q, radius = 34) {
   return { text: (a > 0 ? '…' : '') + text.slice(a, b) + (b < text.length ? '…' : ''), ranges: [[i - a + (a > 0 ? 1 : 0), i - a + (a > 0 ? 1 : 0) + q.length]] };
 }
 
-/** → (post) => { title, body, image, files }: which of its fields are searched. */
+/** → (post) => { title, body, image, files, notes }: which of its fields are searched. */
 export function fieldsIn(domains) {
-  const any = domains.platforms.length || domains.authors.length || domains.title || domains.body || domains.image || domains.files;
-  const D = any ? domains : { ...domains, title: true, body: true };
+  const any = domains.platforms.length || domains.authors.length || domains.title || domains.body || domains.image || domains.files || domains.notes;
+  const D = any ? domains : { ...domains, title: true, body: true, notes: true };
   const plats = new Set(D.platforms), auths = new Set(D.authors);
   return (post) => {
     const own = plats.has(post.platformId) || auths.has(post.authorId);
-    return { title: D.title || own, body: D.body || own, image: D.image, files: D.files };
+    return { title: D.title || own, body: D.body || own, notes: D.notes || own, image: D.image, files: D.files };
   };
 }
 
 /**
- * docs: [{ post, title, body, imageNames, files: [{ id, name, kind, text }] }] with plain-text fields precomputed, and
- * their normalised copies (nTitle, nBody, nImages; nName and nText of a file).
- * domains: { platforms: [], authors: [], title, body, image, files }
+ * docs: [{ post, title, body, imageNames, files: [{ id, name, kind, text }], notes: [{ fileId, name, kind, text }] }] with
+ * plain-text fields precomputed, and their normalised copies (nTitle, nBody, nImages; nName and nText of a file, nText
+ * of a note).
+ * domains: { platforms: [], authors: [], title, body, image, files, notes }
  */
 export function searchLibrary(docs, authors, text, domains, limit = 60) {
   const q = norm(text.trim());
@@ -51,19 +52,22 @@ export function searchLibrary(docs, authors, text, domains, limit = 60) {
     if (look.image && d.nImages.includes(q)) matched.push('image');
     const files = look.files ? d.files.filter((f) => f.nName.includes(q) || f.nText.includes(q)) : [];
     if (files.length) matched.push('files');
+    const notes = look.notes ? d.notes.filter((n) => n.nText.includes(q)) : [];
+    if (notes.length) matched.push('notes');
     if (!matched.length) continue;
-    const score = (matched.includes('title') ? 8 : 0) + (matched.includes('body') ? 4 : 0) + (files.length ? 2 : 0) + (matched.includes('image') ? 1 : 0);
-    hits.push({ d, matched, files, score });
+    const score = (matched.includes('title') ? 8 : 0) + (matched.includes('body') ? 4 : 0) + (notes.length ? 3 : 0) + (files.length ? 2 : 0) + (matched.includes('image') ? 1 : 0);
+    hits.push({ d, matched, files, notes, score });
   }
   hits.sort((a, b) => b.score - a.score || b.d.post.publishedAt.localeCompare(a.d.post.publishedAt));
 
-  const posts = hits.slice(0, limit).map(({ d, matched, files }) => ({
+  const posts = hits.slice(0, limit).map(({ d, matched, files, notes }) => ({
     postId: d.post.id,
     matched,
     titleRanges: ranges(d.nTitle, q),
     snippet: matched.includes('body') ? snippet(d.body, d.nBody, q) : null,
     image: matched.includes('image') ? d.imageNames.find((n) => norm(n).includes(q)) ?? null : null,
     files: files.map((f) => ({ id: f.id, name: f.name, kind: f.kind, ranges: ranges(f.nName, q), snippet: snippet(f.text, f.nText, q) })),
+    notes: notes.map((n) => ({ fileId: n.fileId, name: n.name, kind: n.kind, snippet: snippet(n.text, n.nText, q) })),
   }));
   const people = authors.filter((a) => norm(a.name).includes(q) || norm(a.handle).includes(q)).slice(0, 6).map((a) => a.id);
   return { authors: people, posts, total: hits.length };

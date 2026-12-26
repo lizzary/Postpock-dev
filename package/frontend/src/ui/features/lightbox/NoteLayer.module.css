@@ -1,0 +1,38 @@
+.layer { position: absolute; inset: 0; z-index: 3; touch-action: none; }
+.picture { position: absolute; pointer-events: none; }
+.lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* light dots on dark ones, to be seen on any picture */
+.lines path { fill: none; stroke: rgba(12, 18, 38, 0.5); stroke-width: 3.4; stroke-dasharray: 0.1 6; stroke-linecap: round; }
+.lines path:last-child { stroke: #f6f1e4; stroke-width: 1.7; }
+.lines [data-on='true'] path:last-child { stroke: var(--star); }
+
+/* paper, in both themes, and written on by hand */
+.card { position: absolute; left: 0; top: 0; padding: 6px 12px 9px; border-radius: 4px; background: #f8f2e4; box-shadow: 0 14px 34px -12px rgba(0, 0, 0, 0.7); color: #232a37; animation: put 320ms var(--ease-out); transition: box-shadow var(--dur-2); }
+@keyframes put { from { opacity: 0; } }
+.card[data-active='true'] { z-index: 2; box-shadow: 0 0 0 2px var(--star), 0 18px 40px -12px rgba(0, 0, 0, 0.75); }
+.head { display: flex; align-items: center; gap: 2px; height: 26px; margin: 0 -7px 0 -5px; cursor: move; touch-action: none; }
+.head b { display: grid; place-items: center; width: 19px; height: 19px; margin-right: auto; border-radius: 50%; background: #1c2340; color: #fffaf0; font-size: 11px; font-weight: 700; }
+.head button { display: grid; place-items: center; width: 25px; height: 24px; border-radius: 4px; color: #6d7078; opacity: 0; transition: opacity var(--dur-2), background-color var(--dur-1), color var(--dur-1); }
+.card:hover .head button, .card[data-active='true'] .head button, .head button:focus-visible { opacity: 1; }
+.head button:hover { background: rgba(35, 42, 55, 0.08); color: #232a37; }
+.head button[aria-pressed='true'] { background: rgba(212, 162, 58, 0.28); color: #7a5512; opacity: 1; }
+.card textarea { display: block; width: 100%; max-height: 148px; padding: 1px 0 0; border: 0; background: none; color: inherit; font-family: var(--font-kai); font-size: 15px; line-height: 1.55; resize: none; overflow-y: auto; cursor: text; user-select: text; }
+.card textarea:focus-visible { box-shadow: none; }
+.card textarea::placeholder { color: #a39f95; }
+.letters { display: block; font-size: 11.5px; text-align: right; color: #7f8490; }
+.letters[data-full='true'] { color: #b2564a; font-weight: 600; }
+
+.bar { position: absolute; left: 50%; bottom: 16px; z-index: 5; display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 9px 0 14px; border-radius: var(--r-3); background: rgba(16, 21, 35, 0.86); box-shadow: 0 0 0 1px rgba(246, 241, 228, 0.12) inset, 0 18px 50px -18px rgba(0, 0, 0, 0.8); backdrop-filter: blur(12px); color: #f6f1e4; transform: translateX(-50%); cursor: default; animation: up 360ms var(--ease-out); }
+@keyframes up { from { opacity: 0; transform: translate(-50%, 14px); } }
+.pens { display: flex; gap: 3px; }
+.pens button { display: grid; place-items: center; width: 26px; height: 30px; }
+.pens button::before { content: ''; width: 15px; height: 15px; border-radius: 50%; background: var(--pen); box-shadow: 0 0 0 2px rgba(16, 21, 35, 0.9), 0 0 0 3.5px transparent; transition: transform var(--dur-2) var(--ease-back), box-shadow var(--dur-2); }
+.pens button:hover::before { transform: scale(1.12); }
+.pens button[aria-checked='true']::before { transform: scale(1.12); box-shadow: 0 0 0 2px rgba(16, 21, 35, 0.9), 0 0 0 3.5px var(--pen); }
+.sep { width: 1px; height: 20px; margin: 0 6px; background: rgba(246, 241, 228, 0.18); }
+.count { margin: 0 10px 0 6px; font-size: 12.5px; white-space: nowrap; color: rgba(246, 241, 228, 0.7); }
+.count[data-full='true'] { color: var(--star); }
+.how { position: absolute; left: 0; right: 0; bottom: calc(100% + 12px); display: flex; justify-content: center; gap: 24px; font-size: 13px; white-space: nowrap; color: #f6f1e4; text-shadow: 0 1px 6px rgba(6, 10, 26, 0.9); pointer-events: none; }
+.how li { display: inline-flex; align-items: center; gap: 9px; }
+.how svg { filter: drop-shadow(0 1px 4px rgba(6, 10, 26, 0.8)); }
+@media (max-width: 700px) { .bar { gap: 2px; bottom: 8px; padding: 0 6px 0 8px; } .sep { margin: 0 2px; } .count { margin: 0 6px 0 2px; } }

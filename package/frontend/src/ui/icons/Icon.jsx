@@ -171,6 +171,18 @@ const I = {
   /* statistics: columns, and a star over what they come to; the same as rows */
   stats: '<path d="M4 20.2h16"/><path d="M6.4 20v-5.6"/><path d="M12 20v-8.8"/><path d="M17.6 20v-6.8"/><path d="M17.6 3.8c.3 2.5 1.3 3.5 3.8 3.8-2.5.3-3.5 1.3-3.8 3.8-.3-2.5-1.3-3.5-3.8-3.8 2.5-.3 3.5-1.3 3.8-3.8Z"/>',
   table: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M3.5 9.5h17"/><path d="M3.5 14.5h17"/><path d="M9.5 9.5v10"/>',
+  /* the gallery: a picture hung from its nail; how it is looked at, and what is written on it */
+  gallery: '<path d="M12 3.6 6.6 8.4"/><path d="m12 3.6 5.4 4.8"/><rect x="3.8" y="8.4" width="16.4" height="11.8" rx="1.8"/><path d="m6.9 17.2 3.2-3.3a1.2 1.2 0 0 1 1.7 0l1.9 1.9 1.2-1.2a1.2 1.2 0 0 1 1.7 0l1.5 1.5"/><circle cx="15.7" cy="11.7" r=".9" fill="currentColor"/>',
+  slides: '<rect x="3.5" y="4.4" width="17" height="12" rx="2"/><path d="M10.5 8.3v4.2a.4.4 0 0 0 .6.3l3.3-2.1a.4.4 0 0 0 0-.6l-3.3-2.1a.4.4 0 0 0-.6.3Z"/><path d="M7.5 20h9"/>',
+  note: '<path d="M19.5 11V6.5a2 2 0 0 0-2-2h-11a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H11"/><path d="M8 9h8"/><path d="M8 12.5h4.5"/><path d="m14.2 19.9.7-2.9 4-4a1.5 1.5 0 0 1 2.2 2.2l-4 4Z"/>',
+  'text-box': '<rect x="3.8" y="5.2" width="16.4" height="13.6" rx="2"/><path d="M8.6 9.3h6.8"/><path d="M12 9.3v5.6"/>',
+  whole: '<rect x="3.5" y="6" width="5" height="12" rx="1.3"/><rect x="10.7" y="6" width="9.8" height="12" rx="1.3"/>',
+  crop: '<path d="M7.3 3.5v11.2a2 2 0 0 0 2 2h11.2"/><path d="M3.5 7.3h11.2a2 2 0 0 1 2 2v11.2"/>',
+  tiles: '<rect x="4.5" y="4.5" width="6.3" height="6.3" rx="1.4"/><rect x="13.2" y="4.5" width="6.3" height="6.3" rx="1.4"/><rect x="4.5" y="13.2" width="6.3" height="6.3" rx="1.4"/><rect x="13.2" y="13.2" width="6.3" height="6.3" rx="1.4"/>',
+  select: '<path d="M4.5 8.2V6.5a2 2 0 0 1 2-2h1.7"/><path d="M15.8 4.5h1.7a2 2 0 0 1 2 2v1.7"/><path d="M19.5 15.8v1.7a2 2 0 0 1-2 2h-1.7"/><path d="M8.2 19.5H6.5a2 2 0 0 1-2-2v-1.7"/><path d="m8.5 12.3 2.5 2.5 4.5-4.8"/>',
+  fit: '<path d="M4.5 8.5V6.5a2 2 0 0 1 2-2h2"/><path d="M15.5 4.5h2a2 2 0 0 1 2 2v2"/><path d="M19.5 15.5v2a2 2 0 0 1-2 2h-2"/><path d="M8.5 19.5h-2a2 2 0 0 1-2-2v-2"/><rect x="8.3" y="8.3" width="7.4" height="7.4" rx="1.2"/>',
+  shrink: '<path d="M9 4.5V9H4.5"/><path d="M15 4.5V9h4.5"/><path d="M19.5 15H15v4.5"/><path d="M4.5 15H9v4.5"/>',
+  repeat: '<path d="m16.8 3.8 2.8 2.8-2.8 2.8"/><path d="M4.5 11.5V9.6a3 3 0 0 1 3-3h12"/><path d="m7.2 20.2-2.8-2.8 2.8-2.8"/><path d="M19.5 12.5v1.9a3 3 0 0 1-3 3h-12"/>',
   bell: '<path d="M6.2 16.6c1.1-1.1 1.5-2.6 1.5-4.9v-.9a4.3 4.3 0 0 1 8.6 0v.9c0 2.3.4 3.8 1.5 4.9Z"/><path d="M12 6.5V4.6"/><path d="M10.2 19.3a2 2 0 0 0 3.6 0"/>',
   'bell-off': '<path d="M8.2 8.8a4.3 4.3 0 0 0-.5 2v.9c0 2.3-.4 3.8-1.5 4.9h10.2"/><path d="M10 7a4.3 4.3 0 0 1 6.3 3.8v.9c0 .9.1 1.6.2 2.3"/><path d="M12 6.5V4.6"/><path d="M10.2 19.3a2 2 0 0 0 3.6 0"/><path d="m4.5 4.5 15 15"/>',
   /* two ways to search: by what is close, and by a picture */

@@ -1,5 +1,4 @@
 // Locale-aware presentation of dates, sizes and numbers.
-import { useMemo } from 'react';
 import { useI18n } from '../../i18n/index.jsx';
 
 const parse = (iso) => (iso ? new Date(iso.length <= 10 ? `${iso}T00:00` : iso) : null);
@@ -65,9 +64,11 @@ export function makeFormat(lang, t) {
   };
 }
 
+const made = new WeakMap();        // the words of a language → its formats; they take time to make, so all components share them
 export function useFormat() {
   const { lang, t } = useI18n();
-  return useMemo(() => makeFormat(lang, t), [lang, t]);
+  if (!made.has(t)) made.set(t, makeFormat(lang, t));
+  return made.get(t);
 }
 
 /** Local calendar day "YYYY-MM-DD". */

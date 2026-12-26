@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { density, order } from '../../art/land/studio.js';
+import { density, order } from './studio.js';
 
 /**
  * A small picture from the studio. w, h: its size on the page in px · job: see land.worker.js, without S · children:

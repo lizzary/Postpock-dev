@@ -4,7 +4,7 @@ import { useFormat } from '../../lib/format.js';
 import { useNarrow } from '../../lib/useNarrow.js';
 import { STACK_RATIO, stackOutline } from '../../art/land/stacks.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { Painted } from './Painted.jsx';
+import { Painted } from '../../art/land/Painted.jsx';
 import { kindColour, useColours } from './kinds.js';
 import s from './Storage.module.css';
 

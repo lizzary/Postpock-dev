@@ -1,0 +1,38 @@
+.panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 7; width: var(--panel); overflow: auto; padding: 12px 20px 28px; background: rgba(15, 19, 32, 0.8); box-shadow: -1px 0 0 rgba(246, 241, 228, 0.09); backdrop-filter: blur(22px) saturate(1.15); color: #f1ecdf; transform: translateX(100%); visibility: hidden; transition: transform 420ms var(--ease-out), visibility 0s 420ms; user-select: text; }
+.panel[data-open='true'] { transform: none; visibility: visible; transition: transform 420ms var(--ease-out); }
+.head { display: flex; align-items: center; justify-content: space-between; height: 40px; margin-right: -6px; }
+.head h2 { font-size: 16px; font-weight: 600; }
+.facts { margin: 8px 0 0; font-size: 13.5px; }
+.facts > div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 6px 0; }
+.facts dt { color: rgba(246, 241, 228, 0.56); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.link { display: inline-flex; align-items: center; gap: 8px; color: #fffaf0; text-decoration: underline; text-decoration-color: rgba(246, 241, 228, 0.26); text-underline-offset: 4px; }
+.link:hover { text-decoration-color: currentColor; }
+.name { user-select: all; }
+.index { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.index i { width: 8px; height: 8px; border-radius: 50%; background: var(--star); }
+.index[data-state='indexed'] i { background: #82b490; }
+.index[data-state='stale'] i { background: #94acde; }
+.index[data-state='failed'] i { background: #dd8a7d; }
+.index[data-state='queued'] i { animation: wait 1.4s ease-in-out infinite; }
+@keyframes wait { 50% { opacity: 0.25; } }
+.index button { font-weight: 600; color: #a9beec; }
+.index button:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.notes { margin-top: 20px; padding-top: 16px; border-top: 1px solid rgba(246, 241, 228, 0.11); }
+.notes h3 { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 14.5px; font-weight: 600; }
+.notes h3 span { font-size: 13px; font-weight: 450; color: rgba(246, 241, 228, 0.56); }
+.none { font-size: 13.5px; color: rgba(246, 241, 228, 0.56); }
+.note { position: relative; margin: 0 -10px; border-radius: var(--r-2); transition: background-color var(--dur-1); }
+.note:hover, .note:focus-within { background: rgba(246, 241, 228, 0.07); }
+.go { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; width: 100%; padding: 8px 10px; text-align: left; }
+.go > b { display: grid; place-items: center; min-width: 20px; height: 20px; margin-top: 1px; padding: 0 6px; border-radius: 10px; background: #f3e2ae; color: #1c2340; font-size: 11.5px; font-weight: 700; }
+.go > span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.go strong { font-size: 14px; font-weight: 600; line-height: 1.5; }
+.go :global(.kai) { font-size: 15px; line-height: 1.55; color: rgba(246, 241, 228, 0.86); }
+.go em { font-style: normal; font-size: 13.5px; color: rgba(246, 241, 228, 0.56); }
+.actions { position: absolute; top: 4px; right: 4px; display: flex; border-radius: var(--r-2); background: #232838; opacity: 0; transition: opacity var(--dur-2); }
+.note:hover .actions, .actions:focus-within { opacity: 1; }
+/* on a phone it covers the button it was opened with */
+@media (min-width: 701px) { .close { display: none; } }
+@media (hover: none) { .actions { opacity: 1; background: none; } }

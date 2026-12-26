@@ -1,6 +1,6 @@
 import { ViewTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useOverlays } from '../../../app/shell.jsx';
-import { libraryActions } from '../../../bridge/index.js';
+import { libraryActions, sortAuthors } from '../../../bridge/index.js';
 import { Link, cameBack, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
@@ -20,17 +20,6 @@ const remembered = { get: () => { try { return sessionStorage.getItem('postpock.
   set: (v) => { try { sessionStorage.setItem('postpock.ui.homeTab', v); } catch { /* per-visit only */ } } };
 /** Go to the home page with one platform open, its authors in view. */
 export function showPlatform(id) { remembered.set(id); navigate(paths.home(), { to: '[data-library]' }); }
-const SORTS = {
-  recent: (a, b) => (b.lastPostAt ?? '').localeCompare(a.lastPostAt ?? ''),
-  name: (a, b) => a.name.localeCompare(b.name),
-  posts: (a, b) => b.postCount - a.postCount,
-};
-/** Sort one platform's authors; 'custom' follows the saved order, newcomers go last (most recent first). */
-function sortAuthors(list, sort, order) {
-  if (sort !== 'custom' || !order?.length) return [...list].sort(SORTS[sort] ?? SORTS.recent);
-  const at = new Map(order.map((id, i) => [id, i]));
-  return [...list].sort((a, b) => (at.get(a.id) ?? 1e9) - (at.get(b.id) ?? 1e9) || SORTS.recent(a, b));
-}
 const NAV_H = 64 + 54;   // the top bar and the sticky platform bar cover this much of the page
 
 /** The insertion line shown while dragging (in a portal: the sticky bars' backdrop filters would trap it). */
@@ -51,7 +40,8 @@ function useColumns(ref, shown) {
   return cols;
 }
 
-export function Library({ home }) {
+/** onPlatform(id | null): one platform was opened on its own, or all of them again */
+export function Library({ home, onPlatform }) {
   const t = useT();
   const { open } = useOverlays();
   const [tab, setTabState] = useState(remembered.get);
@@ -92,6 +82,8 @@ export function Library({ home }) {
 
   const current = groups.find((g) => g.platform.id === tab);
   useEffect(() => { if (tab !== 'all' && !current) setTabState('all'); }, [tab, current]);
+  const alone = current?.platform.id ?? null;
+  useEffect(() => { onPlatform(alone); }, [alone, onPlatform]);
   // where to land when going back to the overview: the platform you were on, at the height you left it
   const returnTo = useRef(null);
   const placing = useRef(false);                    // a tab was switched: place the page once the new content is in
@@ -294,6 +286,7 @@ function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 
         <span className={s.wingActions}>
           {all.length > 0 && <IconButton icon="stats" size="sm" label={t('stats.open')} className={s.editPlatform} onClick={() => navigate(paths.stats({ platformId: p.id }))} />}
           <IconButton icon="edit" size="sm" label={t('editor.editPlatform')} className={s.editPlatform} onClick={() => open('editPlatform', { platform: p })} />
+          {all.some((a) => a.postCount) && <Link to={paths.gallery({ platformId: p.id })} className={full ? s.toGallery : s.textBtn}><Icon name="gallery" size={full ? 17 : 15} />{t('gallery.title')}</Link>}
           <button type="button" className={s.textBtn} onClick={() => open('newAuthor', { platformId: p.id })}><Icon name="plus" size={14} />{t('home.addAuthor')}</button>
           {hidden > 0 && <button type="button" className={s.more} onClick={(e) => onMore(e.currentTarget.closest('[data-wing]'))}>{t('home.seeAll', { n: shown.length })}<Icon name="arrow-right" size={14} /></button>}
         </span>

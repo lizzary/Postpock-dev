@@ -105,6 +105,12 @@
 .stuck::before { right: 100%; }
 .stuck::after { left: 100%; }
 .postsTitle { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 620; letter-spacing: -0.01em; }
+/* the same posts, as nothing but their pictures, video and audio */
+.views { display: flex; align-items: center; gap: 28px; }
+.toGallery { display: inline-flex; align-items: center; gap: 10px; margin: 0 -10px; padding: 4px 10px; border-radius: var(--r-2); font-size: 22px; font-weight: 500; letter-spacing: -0.01em; color: var(--ink-3); transition: background-color var(--dur-1), color var(--dur-1); }
+.toGallery:hover { background: var(--hover); color: var(--ink); }
+.toGallery svg { transition: transform var(--dur-3) var(--ease-back); transform-origin: 50% 15%; }
+.toGallery:hover svg { transform: rotate(-9deg); }
 .count { padding: 2px 8px; border-radius: var(--r-1); background: var(--field); color: var(--ink-3); font-size: 13px; font-weight: 560; }
 .tools { display: flex; align-items: center; gap: 10px; }
 

@@ -9,6 +9,8 @@ import { selectFiles, planTree } from '../domain/exportPlan.js';
 import { searchLibrary, norm } from '../domain/search.js';
 import { languageOf, plainText } from '../domain/content.js';
 import { indexKindOf } from '../domain/indexing.js';
+import { mediaKindOf, wordsOf } from '../domain/media.js';
+import { sortPosts } from '../domain/order.js';
 import { hashString } from '../domain/random.js';
 
 // ------------------------------------------------------------------ change feed
@@ -57,7 +59,7 @@ function openLibrary(path) {
   let L = libraries.get(path);
   if (!L) {
     const seededLib = path === DEFAULT_DB_PATH;
-    L = { path, seeded: seededLib, ...(seededLib ? seedLibrary() : emptyLibrary()), prefs: loadDbPrefs(path), connections: initialConnections(seededLib), edits: newEdits() };
+    L = { path, seeded: seededLib, ...(seededLib ? seedLibrary(config.language) : emptyLibrary()), prefs: loadDbPrefs(path), connections: initialConnections(seededLib), edits: newEdits() };
     indexLibrary(L);
     // the sample library remembers a post you were reading earlier today
     if (seededLib && !L.prefs.lastViewed) L.prefs.lastViewed = { postId: L.postsByAuthor.get('a_kotori')?.[1]?.id, at: daysAgo(0, Math.max(0, new Date().getHours() - 2), 14) };
@@ -68,7 +70,7 @@ function openLibrary(path) {
 }
 const lib = () => openLibrary(config.dbPath);
 const savePrefs = (L) => { L.edits.prefs = true; saveDbPrefs(L.path, L.prefs); };
-export { lib as currentLibrary, indexLibrary as reindex };
+export { lib as currentLibrary, indexLibrary as reindex, authorView, notePostEdit, revise };
 
 /**
  * What changed since the library last matched a snapshot: the earlier values of edited posts (with their files) and
@@ -124,17 +126,19 @@ function postView(L, p) {
   return {
     id: p.id, authorId: p.authorId, platformId: p.platformId, remoteId: p.remoteId,
     title: p.title, subtitle: p.subtitle, summary: p.subtitle || plainText(p.blocks).slice(0, 80), publishedAt: p.publishedAt, archivedAt: p.archivedAt,
-    cover: cover ? { url: cover.url, width: cover.width, height: cover.height } : null,
+    cover: cover ? { id: cover.id, url: cover.url, width: cover.width, height: cover.height } : null,
     counts: { images: count('image'), videos: count('video'), audio: count('audio'), files: count('attachment') },
   };
 }
+/** How many of the files are pictures, video or audio: what the gallery shows. */
+const countMedia = (files) => files.reduce((n, f) => n + (mediaKindOf(f.ext) ? 1 : 0), 0);
 const authorChip = (L, id) => { const a = L.authorsById.get(id); return a ? { id: a.id, name: a.name, avatar: a.avatar, platformId: a.platformId } : null; };
 
 function resolveBlocks(L, post) {
   return post.blocks.map((b) => {
     if (b.fileId) {
       const f = L.filesById.get(b.fileId);
-      return { ...b, file: f ? { id: f.id, name: f.name, ext: f.ext, size: f.size, url: f.url, width: f.width, height: f.height, alt: f.alt, poster: f.poster, cover: f.cover } : null };
+      return { ...b, file: f ? { id: f.id, name: f.name, ext: f.ext, size: f.size, url: f.url, width: f.width, height: f.height, alt: f.alt, poster: f.poster, cover: f.cover, duration: f.duration } : null };
     }
     if (b.type === 'linkCard' && b.postId) {
       const target = L.postsById.get(b.postId);
@@ -157,7 +161,7 @@ export function getHome() {
     view: getHomeView(),
     lastViewed: last ? { post: postView(L, last), author: authorChip(L, last.authorId), viewedAt: L.prefs.lastViewed.at } : null,
     stats: {
-      authors: L.authors.length, posts: posts.length, files: L.files.length,
+      authors: L.authors.length, posts: posts.length, files: L.files.length, media: countMedia(L.files),
       bytes: L.files.reduce((s, f) => s + f.size, 0),
       thisWeek: posts.filter((p) => p.archivedAt >= daysAgo(7, 0, 0)).length,
     },
@@ -175,7 +179,7 @@ export function getAuthor(id) {
   return {
     ...authorView(L, a),
     platform: platformView(L, platformById(L, a.platformId)),
-    stats: { files: files.length, bytes: files.reduce((s, f) => s + f.size, 0), checkedAt: cl?.checkedAt ?? null, unsynced: cl ? cl.items.filter((i) => i.status === 'unsynced').length : null },
+    stats: { files: files.length, media: countMedia(files), bytes: files.reduce((s, f) => s + f.size, 0), checkedAt: cl?.checkedAt ?? null, unsynced: cl ? cl.items.filter((i) => i.status === 'unsynced').length : null },
   };
 }
 
@@ -190,15 +194,9 @@ export function getAuthorDirectory() {
   };
 }
 
-const SORTS = {
-  'published-desc': (a, b) => b.publishedAt.localeCompare(a.publishedAt),
-  'published-asc': (a, b) => a.publishedAt.localeCompare(b.publishedAt),
-  'archived-desc': (a, b) => b.archivedAt.localeCompare(a.archivedAt),
-  title: (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }),
-};
 export function listPosts(authorId, { page = 1, pageSize = 12, sort = 'published-desc' } = {}) {
   const L = lib();
-  const all = [...(L.postsByAuthor.get(authorId) ?? [])].sort(SORTS[sort] ?? SORTS['published-desc']);
+  const all = sortPosts(L.postsByAuthor.get(authorId) ?? [], sort);
   const pageCount = Math.max(1, Math.ceil(all.length / pageSize));
   const p = Math.min(Math.max(1, page), pageCount);
   return { items: all.slice((p - 1) * pageSize, p * pageSize).map((x) => postView(L, x)), total: all.length, page: p, pageCount, pageSize };
@@ -373,6 +371,14 @@ const DEFAULT_VIEW = { sort: 'published-desc', columns: 2 };
 export function getAuthorView(authorId) { return { ...DEFAULT_VIEW, ...(lib().prefs.views[authorId] ?? {}) }; }
 export function saveAuthorView(authorId, view) { const L = lib(); L.prefs.views[authorId] = { ...getAuthorView(authorId), ...view }; savePrefs(L); }
 
+/**
+ * The gallery: how many files to a row (null: as many as suit the window), cropped or whole, and whether the titles of
+ * the posts are shown. scope: 'all' | 'platform:<id>' | 'author:<id>'; one that was never set goes by 'all'.
+ */
+const DEFAULT_GALLERY_VIEW = { columns: null, crop: false, titles: true };
+export function getGalleryView(scope) { const own = lib().prefs.gallery; return { ...DEFAULT_GALLERY_VIEW, ...own.all, ...own[scope] }; }
+export function saveGalleryView(scope, view) { const L = lib(); L.prefs.gallery[scope] = view; savePrefs(L); }
+
 // ------------------------------------------------------------------ search
 /** What is written in a document. The Go service reads it out of the file; here an upload brings it, the rest is made up. */
 function documentText(f, lang) {
@@ -392,8 +398,10 @@ export function searchDocs(L) {
       const name = `${f.name}.${f.ext}`, text = documentText(f, post.lang);
       return { id: f.id, name, kind: kindOfExt(f.ext), text, nName: norm(name), nText: norm(text) };
     });
+    const notes = own.flatMap((f) => (f.notes ?? []).map((n) => ({ fileId: f.id, name: `${f.name}.${f.ext}`, kind: mediaKindOf(f.ext), text: wordsOf(n) }))).filter((n) => n.text)
+      .map((n) => ({ ...n, nText: norm(n.text) }));
     const title = `${post.title} ${post.subtitle}`;
-    return { post, title, body, imageNames, files, nTitle: norm(title), nBody: norm(body), nImages: norm(imageNames.join(' ')) };
+    return { post, title, body, imageNames, files, notes, nTitle: norm(title), nBody: norm(body), nImages: norm(imageNames.join(' ')) };
   });
   return L.docs;
 }
