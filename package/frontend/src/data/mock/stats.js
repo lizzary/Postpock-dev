@@ -93,7 +93,7 @@ export function getStats() {
 }
 
 // ------------------------------------------------------------------ what takes up the room
-const MOST_POSTS = 300, TOP_POSTS = 12;
+const MOST_POSTS = 300, TOP_POSTS = 24;
 const byBytes = (a, b) => b.bytes - a.bytes || b.files - a.files;
 const coverOf = (L, p) => L.filesById.get(p.coverFileId)?.url ?? null;
 const authorLook = (L, id) => { const a = L.authorsById.get(id); return { id, name: a.name, avatar: a.avatar, platformId: a.platformId }; };
@@ -120,7 +120,7 @@ function postPart(L, p) {
 }
 function authorPart(L, a) {
   const posts = (L.postsByAuthor.get(a.id) ?? []).map((p) => postPart(L, p)).sort(byBytes);
-  return { type: 'author', ...authorLook(L, a.id), ...posts.reduce(add, empty()), authors: 1, parts: posts };
+  return { type: 'author', ...authorLook(L, a.id), cover: a.cover ?? a.banner, ...posts.reduce(add, empty()), authors: 1, parts: posts };
 }
 const without = ({ parts, ...part }) => part;
 

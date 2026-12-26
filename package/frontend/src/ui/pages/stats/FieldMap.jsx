@@ -45,10 +45,11 @@ function useCalmly(space) {
 
 /**
  * What takes up the room, as fields seen from above: as large as what they stand for, planted with the kinds of files
- * that are on them. Every name and every field leads to where it belongs.
+ * that are on them, and in front of them the covers. Every name and every field leads to where it belongs.
+ * look: 'covers', or 'kinds' for what is behind them
  * isolated: the only kind to be seen, or null · onRest: for what is too small to be shown on its own
  */
-export function FieldMap({ space: latest, measure, isolated, onRest }) {
+export function FieldMap({ space: latest, measure, look, isolated, onRest }) {
   const t = useT();
   const space = useCalmly(latest);
   const colours = useColours();
@@ -71,6 +72,7 @@ export function FieldMap({ space: latest, measure, isolated, onRest }) {
     stage.current = own; before.current = null;
     return () => own.end();
   }, []);
+  useEffect(() => { stage.current.reveal(look === 'kinds'); }, [look]);
   useLayoutEffect(() => {
     if (!plan) return;
     const was = before.current, how = was ? wayBetween(was.space, space) : 'cut';
@@ -91,15 +93,15 @@ export function FieldMap({ space: latest, measure, isolated, onRest }) {
     if (e.pointerType === 'touch') return;
     seen.current = { x, y };
     place(x, y);
-    const strip = field && !keyed ? field.strips[stripAt(divide(field), x - r.left, y - r.top)]?.kind ?? null : null;
-    if (field && e.type === 'pointerenter') {
-      stage.current.breeze(field.key, y - r.top);
+    const strip = field && !keyed && look === 'kinds' ? field.strips[stripAt(divide(field), x - r.left, y - r.top)]?.kind ?? null : null;
+    if (field && e.type !== 'pointermove') {
+      stage.current.point(field.key, y - r.top);
       const next = scopeOf(field.part, block);
       if (next) prepareSpace(next);
     }
     setTip((cur) => (cur && cur.block === block && cur.field === field && cur.strip === strip ? cur : { block, field, strip }));
-  }, []);
-  const leave = useCallback(() => setTip(null), []);
+  }, [look]);
+  const leave = useCallback(() => { setTip(null); stage.current.point(null); }, []);
 
   return (
     <div ref={box} className={s.map} style={{ height: h }}>
@@ -119,8 +121,7 @@ function scopeOf(part, block) {
 function leadsTo(part, block) {
   const scope = scopeOf(part, block);
   if (scope) return paths.stats(scope);
-  const post = part.type === 'post' && !part.rest ? part.id : block.part.type === 'post' && !block.part.rest ? block.part.id : null;
-  return post && paths.post(post);
+  return part.type === 'post' && !part.rest ? paths.post(part.id) : null;
 }
 
 /** A link to where a part belongs; what is only a rest leads to the list that has all of it. */
@@ -150,11 +151,10 @@ const Names = memo(function Names({ plan, measure, point, leave, onRest }) {
               // a narrow field has only the picture of its author, or the mark of its platform
               const own = f.part, pictured = !own.rest && (own.type === 'author' || own.type === 'platform'), named = f.h >= 32 && f.w >= (own.rest ? 54 : pictured ? 108 : 84);
               const tagged = !(f.whole && block.named) && (named || (pictured && f.w >= 30 && f.h >= 28));
-              const label = own.type === 'file' && !own.rest ? amount(measure, own[measure]) : nameOf(own, f.w < 124);
               return (
                 <Way key={f.key} to={leadsTo(own, block)} onRest={onRest} className={s.field} style={{ left: f.x - block.x, top: f.y - block.y, width: f.w, height: f.h }}
                   aria-label={`${nameOf(own)}, ${amount(measure, own[measure])}`} {...pointing(block, f)}>
-                  {tagged && <span className={s.tag} data-bare={!named} aria-hidden="true"><Look part={own} size={named ? 16 : 20} />{named && <span className={s.label}>{label}</span>}{named && f.w > 190 && own.type !== 'file' && <b className="num">{amount(measure, own[measure])}</b>}</span>}
+                  {tagged && <span className={s.tag} data-bare={!named} aria-hidden="true"><Look part={own} size={named ? 16 : 20} />{named && <span className={s.label}>{nameOf(own, f.w < 124)}</span>}{named && f.w > 190 && <b className="num">{amount(measure, own[measure])}</b>}</span>}
                 </Way>
               );
             })}
@@ -179,7 +179,7 @@ function Tip({ ref, tip: { block, field, strip }, space, measure }) {
   const count = useCount();
   const part = (field ?? block).part, whose = field && !field.whole && !block.part.rest ? block.part : null;
   const name = part.rest ? t(`stats.rest.${part.type}`, { n: fmt.number(part.rest) }) : part.name, share = part[measure] / space.sum[measure], within = space.author ?? space.platform;
-  const also = ['posts', 'files', 'bytes'].filter((m) => m !== measure && part[m] > 0 && !(part.type === 'file') && !(part.type === 'post' && !part.rest && m === 'posts'));
+  const also = ['posts', 'files', 'bytes'].filter((m) => m !== measure && part[m] > 0 && !(part.type === 'post' && !part.rest && m === 'posts'));
   return (
     <div ref={ref} className={s.tip} role="tooltip">
       <div className={s.tipHead}>
@@ -188,11 +188,9 @@ function Tip({ ref, tip: { block, field, strip }, space, measure }) {
       </div>
       <p className={`${s.tipSum} num`}><b>{amount(measure, part[measure])}</b><span>{t(within ? 'stats.shareOf' : 'stats.shareOfAll', { share: fmt.percent(share), whole: within?.name })}</span></p>
       {also.length > 0 && <p className={`${s.tipAlso} num`}>{also.map((m) => count(m, part[m])).join(' · ')}</p>}
-      {part.type !== 'file' && (
-        <ul className={`${s.tipKinds} num`}>
-          {byKind(part, measure).map((x) => <li key={x.kind} data-on={x.kind === strip}><i style={{ background: kindColour(x.kind) }} />{t(`stats.kinds.${x.kind}`)}<b>{amount(measure, x.value)}</b></li>)}
-        </ul>
-      )}
+      <ul className={`${s.tipKinds} num`}>
+        {byKind(part, measure).map((x) => <li key={x.kind} data-on={x.kind === strip}><i style={{ background: kindColour(x.kind) }} />{t(`stats.kinds.${x.kind}`)}<b>{amount(measure, x.value)}</b></li>)}
+      </ul>
     </div>
   );
 }

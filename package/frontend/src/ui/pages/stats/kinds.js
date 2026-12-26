@@ -13,9 +13,9 @@ export const byKind = (part, measure) => KINDS.map((kind) => ({ kind, value: par
 
 function read() {
   const css = getComputedStyle(document.documentElement), of = (name) => css.getPropertyValue(name).trim();
-  return { ...Object.fromEntries(KINDS.map((k) => [k, of(`--kind-${k}`)])), paper: of('--bg'), shade: of('--shade'), dusk: Number(of('--dusk')) };
+  return { ...Object.fromEntries(KINDS.map((k) => [k, of(`--kind-${k}`)])), paper: of('--bg'), panel: of('--line-2'), shade: of('--shade'), dusk: Number(of('--dusk')) };
 }
-/** The colours of the theme for what is painted: { [kind], paper, shade, dusk }. */
+/** The colours of the theme for what is painted: { [kind], paper, panel, shade, dusk }. */
 export function useColours() {
   const { theme } = useSettings();
   const [colours, setColours] = useState(read);

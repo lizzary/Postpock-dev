@@ -37,9 +37,9 @@ function squarify(items, { x, y, w, h }) {
 }
 
 const SUMS = ['authors', 'posts', 'files', 'bytes'];
-/** Several parts as one: { rest: how many, …sum }. */
+/** Several parts as one: { rest: how many, of: the parts, …sum }. */
 function together(parts) {
-  const sum = { rest: parts.length, type: parts[0].type, authors: 0, posts: 0, files: 0, bytes: 0, kinds: {} };
+  const sum = { rest: parts.length, of: parts, type: parts[0].type, authors: 0, posts: 0, files: 0, bytes: 0, kinds: {} };
   for (const p of parts) addTo(sum, p, 1);
   return sum;
 }
@@ -52,8 +52,8 @@ function addTo(sum, part, sign) {
 }
 /** What a whole has besides the parts that are listed, or null: only the largest may be. */
 function unlisted(whole, parts) {
-  const type = parts[0].type, count = { author: 'authors', post: 'posts', file: 'files' }[type];
-  const left = { ...whole, id: null, name: null, type, kinds: structuredClone(whole.kinds) };
+  const type = parts[0].type, count = { author: 'authors', post: 'posts' }[type];
+  const left = { ...whole, id: null, name: null, cover: null, parts: null, type, kinds: structuredClone(whole.kinds) };
   for (const p of parts) addTo(left, p, -1);
   return left[count] > 0 ? { ...left, rest: left[count] } : null;
 }
@@ -99,10 +99,14 @@ function landOf({ x, y, w, h }) {
 }
 const areaOf = ({ w, h }) => w * h;
 
+const MOST_COVERS = 48;
+/** What a part looks like: its cover, or the covers of what it consists of. */
+const coversOf = (part) => (part.cover ? [part.cover] : (part.of ?? part.parts ?? []).flatMap(coversOf).slice(0, MOST_COVERS));
+
 /**
  * space: see api.stats.space · measure: 'bytes' | 'files' | 'posts' · size: { w, h } of the map in px, narrow: on a phone
  * → { w, h, blocks: [{ key, part, x, y, w, h, named, fields: [field] }] }
- * field: { key, part, x, y, w, h, seed, strips: [{ kind, value }] }; part.rest: how many are together in one
+ * field: { key, part, x, y, w, h, seed, covers: [src], strips: [{ kind, value }] }; part.rest: how many are together in one
  */
 export function planFields(space, measure, { w, h, narrow }) {
   const leastBlock = narrow ? 2400 : 3400, leastField = narrow ? 4200 : 5200;
@@ -114,7 +118,8 @@ export function planFields(space, measure, { w, h, narrow }) {
     w, h,
     blocks: blocks.map(({ part, ...rect }) => {
       const key = part.id ?? 'rest', land = landOf(rect);
-      const parts = part.parts?.filter((p) => p[measure] > 0) ?? [], left = parts.length ? unlisted(part, part.parts) : null;
+      // a post is one field: posts are what is compared here
+      const parts = part.type === 'post' ? [] : part.parts?.filter((p) => p[measure] > 0) ?? [], left = parts.length ? unlisted(part, part.parts) : null;
       const inside = parts.length > 1 || left ? settle(left ? [...parts, left] : parts, land, { measure, least: leastField, keep: 0, net: (r) => areaOf({ w: r.w - 2 * PATH, h: r.h - 2 * PATH }) }) : [];
       // a single part and a sliver beside it: the strips of the whole say as much
       const divided = inside.length > 2 || (inside.length === 2 && inside.every((f) => Math.min(f.w, f.h) >= 34));
@@ -124,7 +129,7 @@ export function planFields(space, measure, { w, h, narrow }) {
         fields: fields.map((f) => ({
           key: `${key}/${f.whole ? '' : f.part.id ?? 'rest'}`, part: f.part, whole: !!f.whole,
           x: f.x + PATH, y: f.y + PATH, w: Math.max(1, f.w - 2 * PATH), h: Math.max(1, f.h - 2 * PATH),
-          seed: hash(f.part.id ?? key, 'field'), strips: slivers(byKind(f.part, measure), f),
+          seed: hash(f.part.id ?? key, 'field'), covers: coversOf(f.part), strips: slivers(byKind(f.part, measure), f),
         })).filter((f) => f.strips.length),
       };
     }),

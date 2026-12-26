@@ -20,7 +20,7 @@ import { ScopePicker } from './ScopePicker.jsx';
 import s from './Explorer.module.css';
 
 /** What the map was set to; coming back from a post or an author finds it again. */
-const kept = { measure: 'bytes', kind: null };
+const kept = { measure: 'bytes', kind: null, look: 'covers' };
 
 /**
  * What takes up the room: in the whole library, on a platform or of an author. The map, the kinds of files, what the
@@ -32,8 +32,11 @@ export function Explorer({ platformId, authorId }) {
   const { data: space } = useSpace(scope);
   const [measure, setMeasure] = useState(kept.measure);
   const [kind, setKind] = useState(kept.kind);              // the kind that was picked…
+  const [look, setLook] = useState(kept.look);              // what the map shows: the covers, or behind them the kinds of files
   const [glance, setGlance] = useState(null);               // …and the one that is only pointed at
-  useEffect(() => { kept.measure = measure; kept.kind = kind; }, [measure, kind]);
+  useEffect(() => { kept.measure = measure; kept.kind = kind; kept.look = look; }, [measure, kind, look]);
+  // a kind can only be seen behind the covers
+  const pick = (next) => { setKind(next); if (next) setLook('kinds'); };
   const lists = useRef(null);
   const toLists = useCallback(() => lists.current.scrollIntoView({ behavior: 'smooth', block: 'start' }), []);
   const kinds = space ? KINDS.filter((k) => space.sum.kinds[k]?.files > 0 || (measure === 'posts' && space.sum.kinds[k]?.posts > 0)) : null;
@@ -46,9 +49,9 @@ export function Explorer({ platformId, authorId }) {
   return (
     <section aria-label={t('stats.storage.title')}>
       <ScopeBar space={space} measure={measure} setMeasure={setMeasure} />
-      <Summary space={space} />
-      <FieldMap space={space} measure={measure} isolated={glance ?? (has ? kind : null)} onRest={toLists} />
-      <Kinds kinds={kinds} sum={space.sum} measure={measure} picked={kind} onPick={setKind} onGlance={setGlance} />
+      <Summary space={space} look={look} setLook={setLook} />
+      <FieldMap space={space} measure={measure} look={look} isolated={glance ?? (has ? kind : null)} onRest={toLists} />
+      <Kinds kinds={kinds} sum={space.sum} measure={measure} picked={kind} onPick={pick} onGlance={setGlance} />
       <div ref={lists} className={s.lists}>
         <Outline space={space} measure={measure} />
         <LargestFiles scope={space.author ? { authorId: space.author.id } : space.platform ? { platformId: space.platform.id } : {}} kind={has ? kind : null} />
@@ -87,8 +90,8 @@ function ScopeBar({ space: { platform, author }, measure, setMeasure }) {
   );
 }
 
-/** The scope in a sentence, and the way to its own page. */
-function Summary({ space: { platform, author, sum } }) {
+/** The scope in a sentence, the way to its own page, and what the map under it shows. */
+function Summary({ space: { platform, author, sum }, look, setLook }) {
   const t = useT();
   const count = useCount();
   const parts = [!author && 'authors', 'posts', 'files', 'bytes'].filter(Boolean).map((what) => count(what, sum[what]));
@@ -97,6 +100,7 @@ function Summary({ space: { platform, author, sum } }) {
       <p className="num">{parts.join(t('stats.comma'))}</p>
       {author ? <Link to={paths.author(author.id)} className={s.page}>{t('stats.toAuthor')}<Icon name="arrow-right" size={14} /></Link>
         : platform && <button type="button" className={s.page} onClick={() => showPlatform(platform.id)}>{t('stats.toPlatform')}<Icon name="arrow-right" size={14} /></button>}
+      <Segmented size="sm" className={s.look} value={look} onChange={setLook} label={t('stats.look')} options={['covers', 'kinds'].map((value) => ({ value, label: t(`stats.looks.${value}`) }))} />
     </div>
   );
 }

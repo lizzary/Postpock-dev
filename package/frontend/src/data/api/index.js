@@ -243,7 +243,7 @@ export const indexing = {
  *   ({ authorId }); null when there is no such platform or author:
  *   { platform, author: where the scope lies, or null; sum; parts: [part], the largest first }
  *   sum:  { authors, posts, files, bytes, kinds: { [kind of file]: { posts (that are mostly this), files, bytes } } }
- *   part: { type: 'platform' | 'author' | 'post' | 'file', id, name, what it looks like (color, icon | avatar | cover),
+ *   part: { type: 'platform' | 'author' | 'post' | 'file', id, name, what it looks like (color, icon | avatar, cover | cover),
  *           …sum, parts: what it consists of }. The whole library: platforms and all their authors. A platform: authors
  *           and only the largest of their posts. An author: posts and all their files.
  * files(query) → the largest files. query: { platformId | authorId, kind, ext, size (a class), limit }
