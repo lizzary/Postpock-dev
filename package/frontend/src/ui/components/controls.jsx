@@ -78,8 +78,8 @@ export function Tick({ state = 'off', size = 17 }) {
   );
 }
 
-/** Segmented choice with a sliding indicator. options: [{ value, label, icon }] */
-export function Segmented({ value, onChange, options, size = 'md', className, label, iconOnly }) {
+/** Segmented choice with a sliding indicator. options: [{ value, label, icon }] · tone 'art': on a painting */
+export function Segmented({ value, onChange, options, size = 'md', tone, className, label, iconOnly }) {
   const wrap = useRef(null);
   const [ind, setInd] = useState(null);
   useLayoutEffect(() => {
@@ -87,7 +87,7 @@ export function Segmented({ value, onChange, options, size = 'md', className, la
     if (el) setInd({ left: el.offsetLeft, width: el.offsetWidth });
   }, [value, options]);
   return (
-    <div ref={wrap} className={cx(s.seg, s[`seg_${size}`], className)} role="radiogroup" aria-label={label}>
+    <div ref={wrap} className={cx(s.seg, s[`seg_${size}`], tone === 'art' && s.segArt, className)} role="radiogroup" aria-label={label}>
       {ind && <span className={s.segInd} style={{ transform: `translateX(${ind.left}px)`, width: ind.width }} />}
       {options.map((o) => {
         const btn = (

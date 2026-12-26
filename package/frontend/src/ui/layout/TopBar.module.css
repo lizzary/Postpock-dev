@@ -25,7 +25,7 @@
   box-shadow: 0 1px 0 var(--line);
 }
 
-.left { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1 1 0; }
+.left { display: flex; align-items: center; gap: 4px; min-width: 132px; flex: 1 1 0; }        /* the name is always whole */
 .brand { display: inline-flex; align-items: center; gap: 10px; padding: 6px 8px 6px 2px; border-radius: var(--r-2); flex-shrink: 0; }
 .mark { --logo-pocket: currentColor; --logo-stitch: rgba(20, 26, 44, 0.45); transition: transform 500ms var(--ease-back); }
 .solid .mark { --logo-pocket: var(--ink); --logo-stitch: var(--bg); }
@@ -42,6 +42,7 @@
   align-items: center;
   gap: 10px;
   width: min(420px, 34vw);
+  min-width: 44px;                 /* it gives way before anything beside it does */
   height: 38px;
   padding: 0 8px 0 14px;
   border-radius: var(--r-3);
@@ -52,6 +53,7 @@
 .onArt .search:hover { background: rgba(12, 18, 38, 0.46); color: #fffaf0; }
 .solid .search { color: var(--ink-3); background: var(--field); box-shadow: 0 0 0 1px var(--line) inset; }
 .solid .search:hover { color: var(--ink-2); background: var(--field-hover); }
+.search > svg { flex-shrink: 0; }
 .searchText { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kbd {
   padding: 2px 7px;
@@ -111,6 +113,10 @@
   line-height: 15px;
   text-align: center;
 }
+
+/* the page that is open */
+.stats[aria-current] { background: var(--press); color: var(--ink); }
+.onArt .stats[aria-current] { background: rgba(246, 240, 228, 0.16); color: #fffaf0; }
 
 .serverDot { position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--bg); }
 .serverDot[data-state='pendingOn'], .serverDot[data-state='pendingOff'] { background: var(--warn); animation: taskBreath 1.8s ease-in-out infinite; }
@@ -179,18 +185,22 @@
   .kbd { display: none; }
 }
 @media (max-width: 860px) {
+  .inner { gap: 14px; }
+  .left { min-width: max-content; }
   .word { display: none; }
-  .search { width: auto; flex: 1; }
+  .search { width: auto; flex: 1; padding-left: 12px; }
 }
 /* a phone: every entry as an icon, so that the last of them is still on the screen */
 @media (max-width: 600px) {
   .inner { gap: 4px; }
-  .search { flex: 0 0 auto; width: 36px; height: 36px; padding: 0; justify-content: center; }
+  .search { flex: 0 0 auto; width: 36px; min-width: 0; height: 36px; padding: 0; justify-content: center; }
   .searchText, .divider, .dots, .connName, .taskNum, .taskMore { display: none; }
   .right { gap: 0; flex: 0 0 auto; }
   .action, .iconBtn, .right > button { width: 36px; padding: 0; justify-content: center; }
   .conn { gap: 5px; }
 }
+/* on a phone there is no room for one more beside the server button; the home page leads there as well */
+@media (max-width: 480px) { .right > .stats { display: none; } }
 
 /* switching pages: the bar takes its new look at once (see TopBar) */
 .bar[data-instant], .bar[data-instant] * { transition: none !important; }

@@ -10,9 +10,13 @@ export function makeFormat(lang, t) {
   const dLong = new Intl.DateTimeFormat(loc, { year: 'numeric', month: 'long', day: 'numeric' });
   const dShort = new Intl.DateTimeFormat(loc, { month: 'short', day: 'numeric' });
   const dMonth = new Intl.DateTimeFormat(loc, { year: 'numeric', month: 'long' });
+  const dMonthShort = new Intl.DateTimeFormat(loc, { month: 'short' });
+  const dYear = new Intl.DateTimeFormat(loc, { year: 'numeric' });
+  const dDay = new Intl.DateTimeFormat(loc, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
   const dTime = new Intl.DateTimeFormat(loc, { hour: '2-digit', minute: '2-digit', hour12: false });
   const dNum = new Intl.DateTimeFormat(loc, { year: 'numeric', month: '2-digit', day: '2-digit' });
   const num = new Intl.NumberFormat(loc);
+  const share = [0, 1].map((digits) => new Intl.NumberFormat(loc, { style: 'percent', maximumFractionDigits: digits }));
   const rel = new Intl.RelativeTimeFormat(loc, { numeric: 'auto' });
   const thisYear = new Date().getFullYear();
   return {
@@ -20,6 +24,10 @@ export function makeFormat(lang, t) {
     /** Short when it is this year. */
     dateSmart: (iso) => { const d = parse(iso); return d ? (d.getFullYear() === thisYear ? dShort.format(d) : dLong.format(d)) : ''; },
     month: (d) => dMonth.format(d),
+    monthShort: (d) => dMonthShort.format(d),
+    year: (d) => dYear.format(d),
+    /** With the day of the week. */
+    dayName: (iso) => (iso ? dDay.format(parse(iso)) : ''),
     time: (iso) => (iso ? dTime.format(parse(iso)) : ''),
     dateNum: (iso) => (iso ? dNum.format(parse(iso)) : ''),
     dateTime: (iso) => (iso ? `${dLong.format(parse(iso))} ${dTime.format(parse(iso))}` : ''),
@@ -40,6 +48,15 @@ export function makeFormat(lang, t) {
       return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${UNITS[i]}`;
     },
     number: (n) => num.format(n),
+    /** A share, 0–1: with a decimal while it is small. */
+    percent: (n) => (n > 0 && n < 0.001 ? `< ${share[1].format(0.001)}` : share[n < 0.0995 ? 1 : 0].format(n)),
+    /** A length of time in hours and minutes; from 100 hours on, only hours. */
+    span: (sec) => {
+      const m = Math.round(sec / 60), h = Math.floor(m / 60), minutes = (n) => t('time.minutes', { n });
+      if (!h) return minutes(!m && sec ? '< 1' : m);
+      const hours = t('time.hours', { n: num.format(h) });
+      return h >= 100 || !(m % 60) ? hours : `${hours} ${minutes(m % 60)}`;
+    },
     duration: (sec) => {
       if (!Number.isFinite(sec)) return '0:00';
       const m = Math.floor(sec / 60), s = Math.floor(sec % 60);

@@ -139,6 +139,30 @@ export default {
     reminder: { age: '上次索引为 {n} 小时前', why: '完成索引后才能通过模糊搜索找到它们。', ageWhy: '可以为之后新增和修改的内容建立索引。', started: '已在后台开始索引。', open: '前往索引页', progress: '查看进度', never: '不再提醒' },
     settings: { card: '索引状态', meta: '已索引 {n} / {total} 篇文章', textModel: '文本索引模型', imageModel: '图索引模型' },
   },
+  stats: {
+    title: '数据统计', open: '查看统计', activity: '每天的记录', nightLabel: '每天的记录，用方向键选择日期',
+    metric: '统计内容', metrics: { posts: '文章', files: '文件', bytes: '占用空间', seconds: '使用时长', views: '浏览' },
+    range: '时间范围', ranges: { half: '半年', year: '一年', all: '全部' }, table: '每日记录',
+    lead: {
+      posts: '从 {date}起，在 {days}里保存了 {amount}文章。', files: '从 {date}起，在 {days}里保存了 {amount}文件。', bytes: '从 {date}起，在 {days}里保存了 {amount} 的文件。',
+      seconds: '从 {date}起，在 {days}里使用了 {amount}。', views: '从 {date}起，在 {days}里打开了 {amount}文章。', none: '保存文章之后，这里会显示每天的记录。',
+    },
+    nDays: '{n} 天', amount: { posts: '{n} 篇', files: '{n} 个', views: '{n} 篇' }, count: { authors: '{n} 位作者', posts: '{n} 篇文章', files: '{n} 个文件' },
+    zones: { day: '当天', week: '截至当天的 7 天', total: '截至当天的总数' }, now: { day: '今天', week: '近 7 天', total: '总共' },
+    dayFacts: { posts: '保存的文章', files: '保存的文件', bytes: '占用空间', seconds: '使用时长', views: '打开的文章' }, nothingThatDay: '这一天没有记录。', snapshots: '{n} 个快照', made: '创建了快照', madeNamed: '创建了快照「{name}」', morePosts: '还有 {n} 篇', date: '日期', allPosts: '文章总数',
+    storage: {
+      title: '占用空间', total: '这个数据库一共占用 {size}。', free: '{disk} 盘还有 {size} 可用。', lasts: '{disk} 盘还有 {size} 可用，按最近三个月的增长速度，还够用大约 {time}。',
+      weeks: '{n} 周', months: '{n} 个月', years: '{n} 年', files: '文件', snapshots: '快照', index: '索引', posts: '文章',
+    },
+    scope: '统计范围', whole: '全部平台', findScope: '查找平台或作者', noPlatform: '没有找到这个平台', toAuthor: '打开作者页', toPlatform: '在首页查看', comma: '，',
+    measure: '按什么划分', measures: { bytes: '占用空间', files: '文件', posts: '文章' },
+    kinds: { archive: '压缩包', video: '视频', image: '图片', project: '工程文件', audio: '音频', document: '文档', other: '其他' },
+    mostly: { archive: '以压缩包为主', video: '以视频为主', image: '以图片为主', project: '以工程文件为主', audio: '以音频为主', document: '以文档为主', other: '其他' },
+    rest: { platform: '其他 {n} 个平台', author: '其他 {n} 位作者', post: '其他 {n} 篇', file: '其他 {n} 个文件' }, restShort: '+{n}', shareOf: '占 {whole} 的 {share}', shareOfAll: '占全部的 {share}', nothingOfThat: '这里没有这类文件。',
+    outline: { platforms: '平台与作者', authors: '作者与文章', posts: '文章与文件', name: '名称' }, showMore: '再显示 {n} 项',
+    files: { sizes: '文件大小', largest: '最大的文件', over: '{size} 以上', between: '{from} – {to}', under: '{size} 以下' },
+    emptyTitle: '还没有保存的文件', emptyBody: '同步文章之后，这里会显示各个平台、作者和文件占用的空间。',
+  },
   connections: {
     title: '连接管理', signIn: '登录 {platform}', signInAgain: '重新登录', awaiting: '已在浏览器中打开 {platform}，完成登录后回到这里。',
     iSignedIn: '我已登录', reopen: '重新打开浏览器', verifying: '正在校验登录凭证…', connectedAs: '{account}', since: '{date}连接',
@@ -265,5 +289,5 @@ export default {
     sections: { general: '常规', data: '数据与备份', index: '索引', access: '访问与安全', mcp: 'MCP' },
     backupNone: '还没有快照', backupMeta: '{n} 个快照 · 最近一次在{date}', backupPending: '{n} 处更改尚未保存到快照', backupClean: '所有更改都已保存到快照', open: '打开',
   },
-  time: { justNow: '刚刚' },
+  time: { justNow: '刚刚', minutes: '{n} 分钟', hours: '{n} 小时' },
 };

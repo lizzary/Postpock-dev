@@ -239,6 +239,11 @@ export function getPostIndex(postId) {
   const [own, ...files] = partsOf(L, post).map((x) => partStatus(L, x));
   return postState(own, files);
 }
+/** What the indexes take up: a vector of about 4.6 KB for each entry, and the words of every post for keyword search. */
+export function indexSize() {
+  const L = currentLibrary();
+  return state(L).entries.size * 4_710 + L.posts.length * 3_300;
+}
 /** How many posts of an author are not indexed; none are counted while there is no model to index them. */
 export function countUnindexed(authorId) {
   const L = currentLibrary();

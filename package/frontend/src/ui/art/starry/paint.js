@@ -327,7 +327,7 @@ function paintWindow(P, key, x, y, w, h, lit) {
   }
 }
 
-function paintHouse(P, hs, key, wave = null) {
+export function paintHouse(P, hs, key, wave = null) {
   const { x, yb, w, h, roof, side, type, roofC } = hs;
   const sc = w < 30 ? 0.6 : 1;
   const top = yb - h, dz = side * 0.35;

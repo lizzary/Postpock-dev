@@ -1,0 +1,40 @@
+.map { position: relative; }
+.canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.names { position: absolute; inset: 0; animation: arrive 380ms var(--ease-out) 480ms backwards; }
+@keyframes arrive { from { opacity: 0; } }
+.none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); }
+
+/* the names move along with the fields under them (MOVE_MS in fieldStage.js) */
+.block, .field { position: absolute; transition: left 640ms var(--ease-in-out), top 640ms var(--ease-in-out), width 640ms var(--ease-in-out), height 640ms var(--ease-in-out); }
+.head { position: absolute; top: 0; left: 0; z-index: 1; display: flex; align-items: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 4px 0 2px; border-radius: var(--r-1); font-size: 13px; text-align: left; transition: background-color var(--dur-1); }
+.head:hover { background: var(--hover); }
+.head > * { flex-shrink: 0; }
+.head > .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.value { font-size: 12.5px; color: var(--ink-3); }
+.field { display: block; border-radius: 2px; transition-property: left, top, width, height; }
+.field::after { content: ''; position: absolute; inset: -1px; border-radius: 3px; box-shadow: 0 0 0 2.5px var(--bg-raised), 0 0 0 4.5px var(--ink); opacity: 0; transition: opacity 140ms; pointer-events: none; }
+.field:hover, .field:focus-visible { z-index: 2; box-shadow: none; }
+.field:hover::after, .field:focus-visible::after, .head:hover ~ .field:only-of-type::after { opacity: 1; }
+/* a label stuck into the field */
+.tag { position: absolute; top: 7px; left: 7px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 14px); padding: 3px 8px 3px 6px; border-radius: 4px; background: color-mix(in srgb, var(--bg-raised) 94%, transparent); box-shadow: 0 1px 3px rgba(30, 24, 10, 0.28); font-size: 12.5px; line-height: 1.35; color: var(--ink); text-align: left; }
+.tag > * { flex-shrink: 0; }
+.tag > .label { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag[data-bare='true'] { padding: 2px; border-radius: 50%; }
+.tag > b { font-weight: 500; color: var(--ink-3); }
+
+.tip { position: fixed; left: clamp(130px, var(--x, -400px), 100vw - 130px); top: var(--y); z-index: 140; width: max-content; min-width: 176px; max-width: 250px; padding: 12px 14px 13px; border-radius: var(--r-3); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line), var(--shadow-3); transform: translate(-50%, calc(-100% - 16px)); animation: tipIn 160ms var(--ease-out); pointer-events: none; }
+.tip[data-below='true'] { transform: translate(-50%, 22px); }
+@keyframes tipIn { from { opacity: 0; } }
+.tipHead { display: flex; align-items: center; gap: 10px; }
+.tipCover { width: 46px; height: 32px; flex-shrink: 0; border-radius: 4px; object-fit: cover; }
+.tipName { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.tipName b { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+.tipName span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
+.tipSum { display: flex; align-items: baseline; gap: 8px; margin-top: 7px; }
+.tipSum b { font-size: 17px; font-weight: 640; }
+.tipSum span, .tipAlso { font-size: 12px; color: var(--ink-3); }
+.tipKinds { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-3); }
+.tipKinds li { display: flex; align-items: center; gap: 8px; line-height: 1.75; }
+.tipKinds i { flex-shrink: 0; width: 9px; height: 9px; border-radius: 2px; }
+.tipKinds b { margin-left: auto; padding-left: 14px; font-weight: 500; color: var(--ink-2); }
+.tipKinds li[data-on='true'], .tipKinds li[data-on='true'] b { font-weight: 640; color: var(--ink); }

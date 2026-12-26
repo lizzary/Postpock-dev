@@ -63,6 +63,19 @@
   --danger: #b2564a;
   --danger-soft: rgba(178, 86, 74, 0.11);
 
+  /* kinds of files. Light and dark ones take turns in the order they are always shown in (pages/stats/kinds.js), so that
+     neighbours differ for every kind of colour vision */
+  --kind-archive: #cf9d36;
+  --kind-video: #674f9f;
+  --kind-image: #5a94cb;
+  --kind-project: #3e8651;
+  --kind-audio: #d87a94;
+  --kind-document: #813820;
+  --kind-other: #a69b86;
+  /* what is painted on the page: its shadows, and how much deeper than the colours above it is painted (0–1) */
+  --shade: #6a5a86;
+  --dusk: 0;
+
   --shadow-1: 0 1px 1px rgba(52, 41, 25, 0.04), 0 2px 6px -2px rgba(52, 41, 25, 0.08);
   --shadow-2: 0 1px 2px rgba(52, 41, 25, 0.05), 0 12px 30px -12px rgba(52, 41, 25, 0.22);
   --shadow-3: 0 2px 6px rgba(52, 41, 25, 0.06), 0 28px 70px -20px rgba(52, 41, 25, 0.34);
@@ -120,6 +133,16 @@
   --warn-soft: rgba(221, 168, 93, 0.13);
   --danger: #dd8a7d;
   --danger-soft: rgba(221, 138, 125, 0.12);
+
+  --kind-archive: #be9738;
+  --kind-video: #6e5cad;
+  --kind-image: #52a1d2;
+  --kind-project: #408b58;
+  --kind-audio: #d47792;
+  --kind-document: #91452d;
+  --kind-other: #8b8373;
+  --shade: #4a4a7c;
+  --dusk: 0.07;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.32);
   --shadow-2: 0 1px 2px rgba(0, 0, 0, 0.3), 0 14px 34px -14px rgba(0, 0, 0, 0.7);

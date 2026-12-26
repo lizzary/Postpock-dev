@@ -189,6 +189,11 @@
 .seg_md .segOpt { height: 32px; padding: 0 14px; font-size: 13.5px; }
 .seg_sm .segOpt { height: 28px; padding: 0 10px; font-size: 13px; }
 .seg_sm .segOpt:has(svg:only-child) { width: 30px; padding: 0; }
+.segArt { background: rgba(12, 18, 38, 0.36); box-shadow: 0 0 0 1px rgba(246, 241, 228, 0.16) inset; backdrop-filter: blur(10px) saturate(1.1); }
+.segArt .segInd { background: rgba(246, 241, 228, 0.2); box-shadow: 0 0 0 1px rgba(246, 241, 228, 0.16) inset; }
+.segArt .segOpt { color: rgba(246, 241, 228, 0.76); }
+.segArt .segOpt:hover { color: rgba(246, 241, 228, 0.94); }
+.segArt .segOpt[data-selected='true'] { color: #fffaf0; }
 
 /* ------------------------------------------------------------------ fields */
 .field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

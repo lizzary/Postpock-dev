@@ -1,0 +1,130 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSpace } from '../../../bridge/index.js';
+import { Link, navigate, paths } from '../../../app/router.jsx';
+import { useT } from '../../../i18n/index.jsx';
+import { hash } from '../../art/starry/engine.js';
+import { Icon } from '../../icons/Icon.jsx';
+import { Button, Segmented } from '../../components/controls.jsx';
+import { Empty, Spinner } from '../../components/feedback.jsx';
+import { Avatar } from '../../components/media.jsx';
+import { PlatformMark } from '../../components/platform.jsx';
+import { Popover } from '../../components/overlay.jsx';
+import { showPlatform } from '../home/Library.jsx';
+import { KINDS, MEASURES, kindColour, useColours } from './kinds.js';
+import { useAmount, useCount } from './amounts.js';
+import { FieldMap } from './FieldMap.jsx';
+import { LargestFiles } from './LargestFiles.jsx';
+import { Outline } from './Outline.jsx';
+import { Painted } from './Painted.jsx';
+import { ScopePicker } from './ScopePicker.jsx';
+import s from './Explorer.module.css';
+
+/** What the map was set to; coming back from a post or an author finds it again. */
+const kept = { measure: 'bytes', kind: null };
+
+/**
+ * What takes up the room: in the whole library, on a platform or of an author. The map, the kinds of files, what the
+ * scope consists of, and its largest files all show the same scope, and each leads further into it.
+ */
+export function Explorer({ platformId, authorId }) {
+  const t = useT();
+  const scope = useMemo(() => (authorId ? { authorId } : platformId ? { platformId } : {}), [platformId, authorId]);
+  const { data: space } = useSpace(scope);
+  const [measure, setMeasure] = useState(kept.measure);
+  const [kind, setKind] = useState(kept.kind);              // the kind that was picked…
+  const [glance, setGlance] = useState(null);               // …and the one that is only pointed at
+  useEffect(() => { kept.measure = measure; kept.kind = kind; }, [measure, kind]);
+  const lists = useRef(null);
+  const toLists = useCallback(() => lists.current.scrollIntoView({ behavior: 'smooth', block: 'start' }), []);
+  const kinds = space ? KINDS.filter((k) => space.sum.kinds[k]?.files > 0 || (measure === 'posts' && space.sum.kinds[k]?.posts > 0)) : null;
+  // a kind that is not there would leave nothing to see
+  const has = !kind || !kinds || kinds.includes(kind);
+  useEffect(() => { if (!has) setKind(null); }, [has]);
+
+  if (space === undefined) return <section className={s.wait}><Spinner size={20} /></section>;
+  if (!space) return <section className={s.wait}><Empty compact title={t(authorId ? 'author.notFound' : 'stats.noPlatform')} action={<Button onClick={() => navigate(paths.stats())}>{t('stats.whole')}</Button>} /></section>;
+  return (
+    <section aria-label={t('stats.storage.title')}>
+      <ScopeBar space={space} measure={measure} setMeasure={setMeasure} />
+      <Summary space={space} />
+      <FieldMap space={space} measure={measure} isolated={glance ?? (has ? kind : null)} onRest={toLists} />
+      <Kinds kinds={kinds} sum={space.sum} measure={measure} picked={kind} onPick={setKind} onGlance={setGlance} />
+      <div ref={lists} className={s.lists}>
+        <Outline space={space} measure={measure} />
+        <LargestFiles scope={space.author ? { authorId: space.author.id } : space.platform ? { platformId: space.platform.id } : {}} kind={has ? kind : null} />
+      </div>
+    </section>
+  );
+}
+
+/** Where in the library this is, and what is measured. It stays in view above the map and the lists. */
+function ScopeBar({ space: { platform, author }, measure, setMeasure }) {
+  const t = useT();
+  const [picking, setPicking] = useState(false);
+  const anchor = useRef(null);
+  const steps = [
+    { key: 'whole', to: paths.stats(), look: <span className={s.wholeMark}><Icon name="layers" size={13} /></span>, name: t('stats.whole') },
+    platform && { key: platform.id, to: paths.stats({ platformId: platform.id }), look: <PlatformMark platform={platform} size={20} />, name: platform.name },
+    author && { key: author.id, to: paths.stats({ authorId: author.id }), look: <Avatar src={author.avatar} name={author.name} size={22} />, name: author.name },
+  ].filter(Boolean);
+  return (
+    <div className={s.bar}>
+      <nav className={s.steps} aria-label={t('stats.scope')}>
+        {steps.map((x, i) => (
+          <span key={x.key} className={s.step}>
+            {i > 0 && <Icon name="chevron-right" size={15} className={s.sep} />}
+            {i === steps.length - 1
+              ? <button ref={anchor} type="button" className={s.here} aria-expanded={picking} aria-haspopup="dialog" onClick={() => setPicking((v) => !v)}>{x.look}<span>{x.name}</span><Icon name="chevron-down" size={15} /></button>
+              : <Link to={x.to} className={s.up}>{x.look}<span>{x.name}</span></Link>}
+          </span>
+        ))}
+      </nav>
+      <Segmented size="sm" value={measure} onChange={setMeasure} label={t('stats.measure')} options={MEASURES.map((value) => ({ value, label: t(`stats.measures.${value}`) }))} />
+      <Popover open={picking} onClose={() => setPicking(false)} anchor={anchor} placement="bottom-start" label={t('stats.scope')} trapFocus={false}>
+        <ScopePicker current={author?.id ?? platform?.id ?? null} onPick={(scope) => { setPicking(false); navigate(paths.stats(scope)); }} />
+      </Popover>
+    </div>
+  );
+}
+
+/** The scope in a sentence, and the way to its own page. */
+function Summary({ space: { platform, author, sum } }) {
+  const t = useT();
+  const count = useCount();
+  const parts = [!author && 'authors', 'posts', 'files', 'bytes'].filter(Boolean).map((what) => count(what, sum[what]));
+  return (
+    <div className={s.summary}>
+      <p className="num">{parts.join(t('stats.comma'))}</p>
+      {author ? <Link to={paths.author(author.id)} className={s.page}>{t('stats.toAuthor')}<Icon name="arrow-right" size={14} /></Link>
+        : platform && <button type="button" className={s.page} onClick={() => showPlatform(platform.id)}>{t('stats.toPlatform')}<Icon name="arrow-right" size={14} /></button>}
+    </div>
+  );
+}
+
+const SWATCH = { w: 54, h: 38 };
+/** The kinds of files: what is planted on the map, and how much of each. One can be picked, which leaves only it. */
+function Kinds({ kinds, sum, measure, picked, onPick, onGlance }) {
+  const t = useT();
+  const amount = useAmount();
+  const colours = useColours();
+  return (
+    <ul className={s.kinds} onPointerLeave={() => onGlance(null)}>
+      {kinds.map((k) => (
+        <li key={k}>
+          <button type="button" className={s.kind} aria-pressed={picked === k} data-off={!!picked && picked !== k} onClick={() => onPick(picked === k ? null : k)}
+            onPointerEnter={(e) => { if (e.pointerType === 'mouse') onGlance(k); }} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) onGlance(k); }} onBlur={() => onGlance(null)}>
+            <Painted w={SWATCH.w} h={SWATCH.h} className={s.swatch}
+              job={{ type: 'field', w: SWATCH.w - 8, h: SWATCH.h - 8, seed: hash('swatch', k), strips: [{ kind: k, value: 1 }], colours: { [k]: colours[k] }, dusk: colours.dusk }}>
+              <span className={s.wash} style={{ background: kindColour(k) }} />
+            </Painted>
+            <span className={s.kindText}>
+              <span className={s.kindName}>{t(`stats.${measure === 'posts' ? 'mostly' : 'kinds'}.${k}`)}</span>
+              <b className="num">{amount(measure, sum.kinds[k][measure])}</b>
+              <span className={`${s.kindAlso} num`}>{measure === 'posts' ? '' : amount(measure === 'bytes' ? 'files' : 'bytes', sum.kinds[k][measure === 'bytes' ? 'files' : 'bytes'])}</span>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { settingsActions, useAccess, useBackup, useSettings } from '../../../bridge/index.js';
+import { settingsActions, useAccess, useBackup, useSettings, useStorage } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
@@ -9,6 +9,7 @@ import { Button, IconButton, Segmented } from '../../components/controls.jsx';
 import { Dialog } from '../../components/overlay.jsx';
 import { Spinner, toast } from '../../components/feedback.jsx';
 import { navigate, paths } from '../../../app/router.jsx';
+import { StackMark, useStorageWords } from '../../pages/stats/Storage.jsx';
 import { FolderPicker } from '../folders/FolderPicker.jsx';
 import { PasswordSetting, ServerSetting } from './AccessSettings.jsx';
 import { McpSetting } from './McpSettings.jsx';
@@ -89,7 +90,7 @@ export default function SettingsDialog({ open, onClose, section = 'general', foc
           </header>
           <div className={s.paneBody} key={current}>
             {current === 'general' && <General />}
-            {current === 'data' && <Data onOpenBackup={() => handOff('backup')} />}
+            {current === 'data' && <Data onOpenBackup={() => handOff('backup')} onOpenStats={() => { onClose(); navigate(paths.stats()); }} />}
             {current === 'access' && (
               <>
                 <PasswordSetting highlight={spot?.id === 'password' ? spot.n : 0} />
@@ -131,7 +132,7 @@ function General() {
   );
 }
 
-function Data({ onOpenBackup }) {
+function Data({ onOpenBackup, onOpenStats }) {
   const t = useT();
   const settings = useSettings();
   const [picking, setPicking] = useState(false);
@@ -176,9 +177,29 @@ function Data({ onOpenBackup }) {
           <span className={`${s.lanesValue} num`}>{t('settings.threadsValue', { n: threads })}</span>
         </div>
       </div>
+      <StorageCard onOpen={onOpenStats} />
       <BackupCard onOpen={onOpenBackup} />
       <FolderPicker open={browsing} onClose={() => setBrowsing(false)} onPick={applyDb} initialPath={settings.dbPath} kind="database" />
     </section>
+  );
+}
+
+/** What the database takes up, and the way to the statistics. */
+function StorageCard({ onOpen }) {
+  const t = useT();
+  const { data } = useStorage();
+  const words = useStorageWords();
+  const says = data && words(data);
+  return (
+    <button type="button" className={s.backup} onClick={onOpen}>
+      {data ? <StackMark storage={data.storage} /> : <span className={s.mini} />}
+      <span className={s.backupText}>
+        <span className={s.backupTitle}><Icon name="stats" size={16} />{t('stats.storage.title')}</span>
+        <span className={`${s.backupMeta} num`}>{says?.total ?? '\u00a0'}</span>
+        <span className={`${s.backupMeta} num`}>{says?.free ?? '\u00a0'}</span>
+      </span>
+      <span className={s.backupGo}>{t('stats.open')}<Icon name="arrow-right" size={15} /></span>
+    </button>
   );
 }
 

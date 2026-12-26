@@ -1,0 +1,55 @@
+/* a night, in both themes, like the painting on the home page */
+.night { position: relative; padding-bottom: 537px; color: #f6f0de; isolation: isolate; }        /* the days, the wind and the land (nightLayout.js) */
+
+.head { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; max-width: calc(var(--maxw) + 2 * var(--gutter)); margin: 0 auto; padding: calc(var(--bar-h) + 18px) var(--gutter) 0; pointer-events: none; }
+/* the title is as high for every metric, however long its sentence is: the scene under it would have to be painted anew */
+.words { flex: 1 1 480px; min-width: 0; }
+.title { font-size: clamp(34px, 3.2vw, 46px); font-weight: 400; line-height: 1.25; letter-spacing: 0.02em; text-shadow: 0 2px 24px rgba(6, 10, 30, 0.6); opacity: 0; transition: opacity 700ms var(--ease-out); }
+.title[data-ready='true'] { opacity: 1; }
+.title:lang(en) { letter-spacing: 0; }
+.lead { margin-top: 6px; font-size: 15px; color: rgba(246, 240, 222, 0.88); text-shadow: 0 1px 12px rgba(6, 10, 30, 0.8); text-wrap: pretty; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; pointer-events: auto; }
+
+/* ------------------------------------------------------------------ the scenery melts into the page */
+.scenery { position: absolute; inset: 0 0 auto; background: linear-gradient(180deg, #13204e, #1d3470 48%, #4272a6 88%); -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 92px), rgba(0, 0, 0, 0.72) calc(100% - 58px), rgba(0, 0, 0, 0.26) calc(100% - 24px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 92px), rgba(0, 0, 0, 0.72) calc(100% - 58px), rgba(0, 0, 0, 0.26) calc(100% - 24px), transparent); }
+.plain { position: absolute; inset: 0; }
+.plainWind { fill: none; stroke: rgba(200, 224, 222, 0.5); stroke-width: 7; stroke-linecap: round; }
+.plainLand { fill: #24483f; stroke: rgba(230, 226, 168, 0.8); stroke-width: 2.5; }
+.painted, .live { position: absolute; inset: 0 auto auto 0; width: 100%; height: 100%; }
+/* painted from the past to today; afterwards the mask goes, so that nothing has to be put together any more */
+.painted { opacity: 0; }
+.painted[data-on='true'] { opacity: 1; animation: painting 1500ms var(--ease-in-out); }
+@keyframes painting {
+  from { -webkit-mask: linear-gradient(90deg, #000 40%, transparent 60%) 100% 0 / 260% 100%; mask: linear-gradient(90deg, #000 40%, transparent 60%) 100% 0 / 260% 100%; }
+  to { -webkit-mask: linear-gradient(90deg, #000 40%, transparent 60%) 0 0 / 260% 100%; mask: linear-gradient(90deg, #000 40%, transparent 60%) 0 0 / 260% 100%; }
+}
+.live { z-index: 1; touch-action: pan-y; }
+.live[data-aim='true'] { cursor: pointer; }
+.live:focus-visible { box-shadow: 0 0 0 2px rgba(246, 240, 222, 0.7) inset; }
+
+/* ------------------------------------------------------------------ what is written in it */
+.labels { position: absolute; inset: 0; z-index: 1; pointer-events: none; font-size: 12px; line-height: 1; color: rgba(246, 240, 222, 0.76); text-shadow: 0 1px 6px rgba(6, 10, 30, 0.9); }
+.weekday { position: absolute; transform: translate(-100%, -50%); }
+.month { position: absolute; white-space: nowrap; }
+.now { position: absolute; display: flex; flex-direction: column; gap: 4px; white-space: nowrap; transform: translateY(-50%); }
+.now b, .nowRow b { font-size: 15px; font-weight: 640; color: #fffaf0; }
+.nowRow { position: absolute; left: var(--gutter); right: var(--gutter); z-index: 1; display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: rgba(246, 240, 222, 0.94); text-shadow: 0 1px 6px rgba(6, 10, 30, 0.9); pointer-events: none; }
+.nowRow span { display: flex; flex-direction: column; gap: 1px; }
+
+.tip { position: absolute; left: clamp(108px, var(--x, 0px), 100% - 108px); z-index: 3; display: flex; flex-direction: column; gap: 1px; width: max-content; padding: 9px 13px 10px; border-radius: var(--r-2); background: rgba(13, 20, 44, 0.93); box-shadow: 0 0 0 1px rgba(246, 240, 222, 0.16) inset, 0 12px 30px -10px rgba(0, 0, 0, 0.7); transform: translate(-50%, -100%); opacity: 0; transition: opacity 120ms; pointer-events: none; }
+.tip[data-on='true'] { opacity: 1; }
+.tipDay { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; font-size: 12.5px; color: rgba(246, 240, 222, 0.78); }
+.tipRow { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; color: rgba(246, 240, 222, 0.7); }
+.tipRow b { min-width: 58px; font-weight: 560; color: rgba(246, 240, 222, 0.86); }
+.tipRow[data-on='true'] { font-size: 13px; color: rgba(246, 240, 222, 0.9); }
+.tipRow[data-on='true'] b { font-size: 15.5px; font-weight: 660; color: #fffaf0; }
+.anchor { position: absolute; width: 1px; height: 1px; pointer-events: none; }
+
+@media (max-width: 700px) {
+  .night { padding-bottom: 530px; }
+  .head { padding-top: calc(var(--bar-h) + 10px); }
+  .lead { font-size: 14px; }
+  .controls { width: 100%; }
+  .controls > :first-child { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+}
+@media (max-width: 500px) { .lead { min-height: 2lh; } }

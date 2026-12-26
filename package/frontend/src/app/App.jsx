@@ -1,5 +1,5 @@
 import { Suspense, ViewTransition, useEffect, useLayoutEffect, useState } from 'react';
-import { preloadPage, useAccess, useSettings } from '../bridge/index.js';
+import { preloadPage, useAccess, useSettings, useUseClock } from '../bridge/index.js';
 import { I18nProvider } from '../i18n/index.jsx';
 import { OverlayProvider, PageMetaProvider, useOverlays } from './shell.jsx';
 import { currentRoute, useRoute } from './router.jsx';
@@ -10,6 +10,7 @@ import { Overlays } from '../ui/features/Overlays.jsx';
 import { HomePage } from '../ui/pages/home/HomePage.jsx';
 import { AuthorPage } from '../ui/pages/author/AuthorPage.jsx';
 import { PostPage } from '../ui/pages/post/PostPage.jsx';
+import { StatsPage } from '../ui/pages/stats/StatsPage.jsx';
 import { LoginPage } from '../ui/pages/login/LoginPage.jsx';
 
 export function App() {
@@ -53,6 +54,7 @@ function Gate() {
 function Library({ fadeIn }) {
   // one route for the bar and the page: they change in the same commit, so the page transition sees both new
   const route = useRoute();
+  useUseClock();
   return (
     <OverlayProvider>
       <PageMetaProvider>
@@ -68,7 +70,11 @@ function Library({ fadeIn }) {
 }
 
 function Pages({ route }) {
-  useLayoutEffect(() => { window.scrollTo(0, route.scroll ?? 0); }, [route.key, route.scroll]);
+  useLayoutEffect(() => {
+    if (route.scroll == null) return;
+    const place = route.to && document.querySelector(route.to);
+    window.scrollTo(0, place ? place.getBoundingClientRect().top + window.scrollY - 64 : route.scroll);       // 64: --bar-h
+  }, [route.key, route.scroll, route.to]);
   return (
     <PageErrorBoundary resetKey={route.key}>
       <Suspense fallback={<PageFallback />}>
@@ -77,6 +83,7 @@ function Pages({ route }) {
             {route.name === 'home' && <HomePage />}
             {route.name === 'author' && <AuthorPage id={route.id} />}
             {route.name === 'post' && <PostPage id={route.id} />}
+            {route.name === 'stats' && <StatsPage platformId={route.platformId} authorId={route.authorId} />}
           </main>
         </ViewTransition>
         <FirstRun />

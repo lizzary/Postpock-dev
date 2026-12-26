@@ -1,0 +1,24 @@
+.storage { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 28px 56px; }
+.words { flex: 1 1 340px; max-width: 520px; }
+.title { margin-bottom: 8px; font-size: 24px; font-weight: 560; letter-spacing: -0.01em; }
+.words p { font-size: 15px; line-height: 1.75; color: var(--ink-2); text-wrap: pretty; }
+.words p[data-tight='true'] { color: var(--warn); }
+
+.stacks { display: flex; align-items: flex-end; gap: 34px; }
+.part { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 76px; }
+.stack { display: grid; place-items: end center; }
+.label { display: flex; flex-direction: column; align-items: center; padding: 4px 10px 5px; border-radius: var(--r-2); line-height: 1.4; text-align: center; transition: background-color var(--dur-1); }
+button.label:hover { background: var(--hover); }
+.name { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; color: var(--ink-2); }
+.name svg { margin-right: -5px; color: var(--ink-4); transition: transform var(--dur-2) var(--ease-out), color var(--dur-2); }
+button.label:hover .name svg { color: var(--ink); transform: translateX(2px); }
+.size { font-size: 14px; font-weight: 600; }
+
+.mark { display: flex; align-items: flex-end; justify-content: center; gap: 16px; flex-shrink: 0; width: 140px; padding-right: 8px; }
+
+@media (max-width: 700px) {
+  .storage { gap: 22px; }
+  .stacks { justify-content: space-between; width: 100%; gap: 4px; }
+  .part { min-width: 0; flex: 1 1 0; }
+  .label { padding: 4px 4px 5px; }
+}

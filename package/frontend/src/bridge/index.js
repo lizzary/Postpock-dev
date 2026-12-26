@@ -1,10 +1,12 @@
 // The bridge: React hooks and actions over the data layer. UI components import from here and nowhere else.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as api from '../data/api/index.js';
-import { useQuery, useSuspenseQuery, useDebounced, preloadSuspense, replaceSuspense } from './query.js';
+import { useQuery, useSuspenseQuery, useDebounced, useSteady, preloadQuery, preloadSuspense, replaceSuspense } from './query.js';
 
 export { useDebounced };
 export const FILE_KINDS = api.FILE_KINDS;
+export const kindOfExt = api.kindOfExt;
+export { useUseClock } from './useClock.js';
 
 // ------------------------------------------------------------------ library
 // Page data suspends (see useSuspenseQuery); smaller pieces load in place.
@@ -13,6 +15,7 @@ const PAGE_DATA = {
   author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connections', 'checklists', 'index']],
   posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library']],
   post: (id) => [`post:${id}`, () => api.library.post(id), ['library', 'index']],
+  stats: () => ['stats', api.stats.overview, ['stats']],
 };
 /** How an author's posts are listed until the reader turns a page or picks another order. */
 export const POSTS_QUERY = { page: 1, pageSize: 12, sort: 'published-desc' };
@@ -20,10 +23,12 @@ export const useHome = () => useSuspenseQuery(...PAGE_DATA.home());
 export const useAuthor = (id) => useSuspenseQuery(...PAGE_DATA.author(id));
 export const usePosts = (authorId, query) => useSuspenseQuery(...PAGE_DATA.posts(authorId, query));
 export const usePost = (id) => useSuspenseQuery(...PAGE_DATA.post(id));
+export const useStats = () => useSuspenseQuery(...PAGE_DATA.stats());
 /** Load a page's data before it is shown, so that it opens whole (the first page of a visit, or after signing in). */
-export const preloadPage = ({ name, id }) => Promise.all([
+export const preloadPage = ({ name, id, ...scope }) => Promise.all([
   preloadSuspense(...PAGE_DATA[name](id)),
   name === 'author' && preloadSuspense(...PAGE_DATA.posts(id, POSTS_QUERY)),
+  name === 'stats' && prepareSpace(scope),
 ]);
 export const usePlatforms = () => useQuery('platforms', api.library.platforms, ['library', 'connections']);
 export const useAuthorList = () => useQuery('authors', api.library.authors, ['library']);
@@ -130,6 +135,17 @@ export const indexActions = {
 };
 /** At which multiples the rule about posts without an index speaks up, for its x. */
 export const reminderStep = api.reminderStep;
+
+// ------------------------------------------------------------------ statistics
+const spaceQuery = (scope) => [`space:${scope.platformId ?? ''}:${scope.authorId ?? ''}`, () => api.stats.space(scope), ['stats']];
+/** The same as useStats, for a place where the page data cannot be waited for. */
+export const useStorage = () => useQuery(...PAGE_DATA.stats());
+/** What takes up the room in a scope. `data` stays that of the scope before until the new one is here. */
+export function useSpace(scope) { const query = useQuery(...spaceQuery(scope)); return { ...query, data: useSteady(query.data) }; }
+/** Read a scope ahead, when it looks as if it is going to be opened. */
+export const prepareSpace = (scope) => preloadQuery(...spaceQuery(scope));
+export const useLargestFiles = (query) => useQuery(`largest-files:${JSON.stringify(query)}`, () => api.stats.files(query), ['stats']);
+export const useSavedOn = (day) => useQuery(day ? `saved-on:${day}` : null, () => api.stats.day(day), ['stats']);
 
 // ------------------------------------------------------------------ access: sign-in, server mode, MCP, first run
 export const useAccess = () => useLive(api.access);

@@ -169,7 +169,7 @@
 .card[data-dragging] .coverWrap { transform: none; }
 .indexHint { display: flex; align-items: center; gap: 6px; padding: 6px 14px 10px; font-size: 11.5px; color: var(--ink-3); }
 
-/* editing a platform is quiet: it shows when the wing is hovered or focused */
+/* editing a platform and its statistics are quiet: they show when the wing is hovered or focused */
 .editPlatform { opacity: 0; transition: opacity var(--dur-2), background-color var(--dur-1), color var(--dur-1); }
 .wing:hover .editPlatform, .editPlatform:focus-visible { opacity: 1; }
 @media (hover: none) { .editPlatform { opacity: 1; } }

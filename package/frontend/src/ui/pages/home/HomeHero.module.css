@@ -115,14 +115,23 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 18px;
-  margin-top: 22px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 14px 0 0 -10px;
+  padding: 7px 10px;
+  border-radius: var(--r-2);
+  pointer-events: auto;
+  transition: background-color var(--dur-2), color var(--dur-2);
   font-size: 13px;
   color: rgba(246, 240, 222, 0.68);
   text-shadow: 0 1px 10px rgba(6, 10, 30, 0.7);
   letter-spacing: 0.03em;
   animation: rise 900ms var(--ease-out) 560ms both;
 }
+.stats:hover { background: rgba(11, 17, 40, 0.42); color: #fffaf0; }
 .week { display: inline-flex; align-items: center; gap: 6px; color: #f1d78a; }
+.statsGo { margin-left: -8px; transition: transform var(--dur-3) var(--ease-out); }
+.stats:hover .statsGo { transform: translateX(3px); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 

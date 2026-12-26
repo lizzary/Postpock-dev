@@ -152,6 +152,10 @@ function storageOf(L) {
   return Math.round(bytes * 0.97) + ids.size * 2_048 + B.snapshots.length * 65_536;
 }
 
+/** What all snapshots of the open library take up together, and when each was made: [{ id, name, createdAt }], oldest first. */
+export const snapshotSize = () => storageOf(currentLibrary());
+export const snapshotDates = () => visible(state(currentLibrary())).map(({ id, name, createdAt }) => ({ id, name, createdAt }));
+
 /** Only the part of a difference that belongs to the chosen authors; platforms and page settings are library-wide. */
 function scoped(L, d, sel) {
   const mine = (ids) => ids.filter((id) => sel.has(postOf(L, id)?.authorId));

@@ -1,11 +1,10 @@
 // Files: how their types look wherever they are listed, and asking for local ones.
-import { libraryActions } from '../../bridge/index.js';
+import { kindOfExt, libraryActions } from '../../bridge/index.js';
 
 /** The icon of each kind of file (see FILE_KINDS). */
 export const FILE_ICON = { image: 'image', video: 'video', audio: 'audio', project: 'brush', document: 'file', archive: 'archive', other: 'file' };
-const TINT = { zip: '#c99a4a', rar: '#c99a4a', '7z': '#c99a4a', psd: '#4f7fbf', clip: '#5f9a78', pdf: '#c46a5e', mp4: '#8a6fc0', mp3: '#c0708f' };
-/** The colour a file is marked with, by its extension. */
-export const tintOf = (ext) => TINT[ext] ?? '#8a8f99';
+/** The colour a file is marked with: that of its kind. */
+export const tintOf = (ext) => `var(--kind-${kindOfExt(ext)})`;
 
 const ACCEPT = { image: 'image/*', video: 'video/*', audio: 'audio/*' };
 

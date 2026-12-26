@@ -200,7 +200,7 @@ export function Attachment({ file, bare }) {
   const reveal = async () => { await libraryActions.revealFile(file.id); toast(t('post.revealed'), { tone: 'ok', icon: 'folder-open' }); };
   return (
     <div className={s.file}>
-      <span className={s.ext} style={{ '--tint': tintOf(file.ext) }}>
+      <span className={`${s.ext} typed`} style={{ '--tint': tintOf(file.ext) }}>
         <Icon name={file.ext === 'zip' ? 'archive' : 'file'} size={20} />
         <b>{file.ext}</b>
       </span>

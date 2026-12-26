@@ -45,6 +45,12 @@ export function useQuery(key, fetcher, topics = []) {
   return { ...state, refetch: () => { for (const fn of active.get(full) ?? []) fn(); } };
 }
 
+/** Have a query's data in the cache before it is asked for. What is there already is left alone. */
+export function preloadQuery(key, fetcher, topics = []) {
+  const full = `${topics.join(',')}|${key}`;
+  if (!cache.has(full)) fetcher().then((data) => { if (!cache.has(full)) cache.set(full, data); }, () => {});
+}
+
 // ------------------------------------------------------------------ suspense queries (page data)
 // Pages read their data through Suspense, so a navigation inside startTransition keeps the current page on screen
 // until the next one is ready — and the view transition can morph between two complete pages.
@@ -104,6 +110,13 @@ export function useSuspenseQuery(key, fetcher, topics = []) {
   }, [full, e]);
   use(e.promise);
   return e.data;
+}
+
+/** The value as it was while a new one says the same, so that nothing is worked out again for data that was only read again. */
+export function useSteady(value) {
+  const kept = useRef(value);
+  if (kept.current !== value && JSON.stringify(kept.current) !== JSON.stringify(value)) kept.current = value;
+  return kept.current;
 }
 
 /** Debounce a changing value (for search-as-you-type and live previews). */

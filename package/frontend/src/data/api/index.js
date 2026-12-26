@@ -1,13 +1,16 @@
 // The data layer's public API. The UI never talks to the backend directly: it goes through the bridge hooks,
-// which call these functions. Today they are served by the in-memory mock backend (backend · access · snapshots · indexing);
+// which call these functions. Today they are served by the in-memory mock backend (backend · access · snapshots · indexing · stats);
 // replacing those modules with an HTTP/SSE client against the Go service keeps this surface unchanged.
 import * as backend from '../mock/backend.js';
 import * as accessBackend from '../mock/access.js';
 import * as snapshotBackend from '../mock/snapshots.js';
 import * as indexBackend from '../mock/indexing.js';
+import * as statsBackend from '../mock/stats.js';
 import { stripIllegal, validateTemplate } from '../domain/filename.js';
-export { FILE_KINDS } from '../domain/fileKinds.js';
+import { daySeries } from '../domain/stats.js';
+export { FILE_KINDS, kindOfExt } from '../domain/fileKinds.js';
 export { reminderStep } from '../domain/indexing.js';
+export { IDLE_AFTER } from '../domain/stats.js';
 
 const LATENCY = { read: [80, 200], write: [160, 320], auth: [420, 680], heavy: [1400, 2000] };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -60,7 +63,7 @@ function optimistic(store, key, save) {
 }
 
 // ------------------------------------------------------------------ change notifications
-/** Topics: library · checklists · connections · tasks · settings · access · mcp · snapshots · index · indexing */
+/** Topics: library · checklists · connections · tasks · settings · access · mcp · snapshots · index · indexing · stats */
 export const events = { subscribe: (fn) => backend.onChange(fn) };
 
 // ------------------------------------------------------------------ access: sign-in, server mode, MCP service, first run
@@ -138,7 +141,7 @@ export const library = {
   posts: (authorId, query) => call('read', () => backend.listPosts(authorId, query)),
   /** index: how the post stands (see indexing.map), or null while nothing has ever been set up for indexing */
   post: (id) => call('read', () => { const p = backend.getPost(id); return p && { ...p, index: indexBackend.getPostIndex(id) }; }),
-  recordView: (postId) => call('write', () => backend.recordView(postId)),
+  recordView: (postId) => call('write', () => { const before = backend.recordView(postId); if (before !== undefined) statsBackend.countView(postId, before); }),
   randomPost: (excludeId) => call('read', () => backend.randomPost(excludeId)),
   sampleCovers: (n) => call('read', () => backend.sampleCovers(n)),
   createAuthor: (input) => call('write', () => backend.createAuthor(input)),
@@ -228,6 +231,33 @@ export const indexing = {
   cancelGpuComponents: () => call('write', indexBackend.cancelGpuComponents),
   /** change: any of { enabled, devices } */
   setGpu: (change) => call('write', () => indexBackend.setGpu(change)),
+};
+
+// ------------------------------------------------------------------ statistics
+/**
+ * overview → { days: every day from the first one on record to today, see domain/stats.js,
+ *              snapshots: [{ id, name, createdAt }], oldest first,
+ *              storage: { files, snapshots, index, posts } (bytes of each part of the database folder),
+ *              disk: { name, free } (the disk it is on), growth (bytes a day the folder has grown by, last 90 days) }
+ * space(scope) → what takes up the room, in the whole library ({}), on a platform ({ platformId }) or of an author
+ *   ({ authorId }); null when there is no such platform or author:
+ *   { platform, author: where the scope lies, or null; sum; parts: [part], the largest first }
+ *   sum:  { authors, posts, files, bytes, kinds: { [kind of file]: { posts (that are mostly this), files, bytes } } }
+ *   part: { type: 'platform' | 'author' | 'post' | 'file', id, name, what it looks like (color, icon | avatar | cover),
+ *           …sum, parts: what it consists of }. The whole library: platforms and all their authors. A platform: authors
+ *           and only the largest of their posts. An author: posts and all their files.
+ * files(query) → the largest files. query: { platformId | authorId, kind, ext, size (a class), limit }
+ *   { kind (as asked for, or null), total, bytes: of all that match; items: [{ id, name, ext, kind, size, url (pictures), post: { id, title }, author }],
+ *     exts: [{ ext, files, bytes }]: the types there are of that kind; sizes: [{ id, from, files, bytes }]: by class }
+ */
+export const stats = {
+  overview: () => call('read', () => { const { days, ...rest } = statsBackend.getStats(); return { days: daySeries(days, statsBackend.today()), ...rest }; }),
+  /** → [{ id, title, cover, author }]: the posts saved on a day ('YYYY-MM-DD'), the latest first */
+  day: (day) => call('read', () => statsBackend.getDay(day)),
+  space: (scope) => call('read', () => statsBackend.getSpace(scope)),
+  files: (query) => call('read', () => statsBackend.getFiles(query)),
+  /** Time PostPock was in use, reported about once a minute. The only thing collected for the statistics alone. */
+  addUse: (seconds) => { call('write', () => statsBackend.addUse(seconds)).catch(() => {}); },
 };
 
 // ------------------------------------------------------------------ connections

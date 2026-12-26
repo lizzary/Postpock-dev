@@ -1,0 +1,19 @@
+.dialog { height: min(760px, calc(100vh - 48px)); min-width: 0; max-width: 860px; }
+.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.table th, .table td { height: 32px; padding: 0 0 0 16px; text-align: right; white-space: nowrap; font-weight: 400; }
+.table th:first-child { padding: 0; text-align: left; }
+.table thead th { position: sticky; top: -14px; z-index: 1; height: 40px; background: var(--bg-raised); box-shadow: 0 1px 0 var(--line); font-size: 12.5px; color: var(--ink-3); }
+.table tbody { content-visibility: auto; contain-intrinsic-size: auto 700px; }
+.table tbody tr:not(.month):hover { background: var(--hover); }
+.table tbody th { color: var(--ink-2); }
+.table [data-col='total'] { color: var(--ink-3); }
+.table .month > :is(th, td) { height: 44px; padding-top: 10px; font-weight: 600; color: var(--ink); }
+
+@media (max-width: 700px) {
+  .table [data-col='files'], .table [data-col='views'], .table [data-col='total'] { display: none; }
+  /* closer to the edges of the screen than other dialogs: it needs the room */
+  .dialog { width: calc(100% + 24px); }
+  .dialog > :last-child { padding-inline: 16px; }
+  .table { font-size: 12.5px; }
+  .table th, .table td { padding-left: 8px; }
+}

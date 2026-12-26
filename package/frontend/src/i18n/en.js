@@ -139,6 +139,30 @@ export default {
     reminder: { age: { one: 'Last indexed {n} hour ago', other: 'Last indexed {n} hours ago' }, why: 'Fuzzy search can’t find them until they are.', ageWhy: 'Index what has been added or changed since.', started: 'Indexing has started in the background.', open: 'Go to indexing', progress: 'See progress', never: 'Don’t remind me again' },
     settings: { card: 'What is indexed', meta: '{n} of {total} posts indexed', textModel: 'Text index model', imageModel: 'Image index model' },
   },
+  stats: {
+    title: 'Statistics', open: 'See statistics', activity: 'Day by day', nightLabel: 'Day by day. Use the arrow keys to choose a day',
+    metric: 'What to count', metrics: { posts: 'Posts', files: 'Files', bytes: 'Space', seconds: 'Time in use', views: 'Views' },
+    range: 'Period', ranges: { half: '6 months', year: 'Year', all: 'All' }, table: 'Daily records',
+    lead: {
+      posts: 'Since {date} you have saved {amount} on {days}.', files: 'Since {date} you have saved {amount} on {days}.', bytes: 'Since {date} you have saved {amount} of files on {days}.',
+      seconds: 'Since {date} you have used PostPock for {amount} on {days}.', views: 'Since {date} you have opened {amount} on {days}.', none: 'Once you have saved some posts, every day will be shown here.',
+    },
+    nDays: { one: '{n} day', other: '{n} days' }, amount: { posts: { one: '{n} post', other: '{n} posts' }, files: { one: '{n} file', other: '{n} files' }, views: { one: '{n} post', other: '{n} posts' } }, count: { authors: { one: '{n} author', other: '{n} authors' }, posts: { one: '{n} post', other: '{n} posts' }, files: { one: '{n} file', other: '{n} files' } },
+    zones: { day: 'that day', week: 'in the 7 days up to it', total: 'in total by then' }, now: { day: 'today', week: 'last 7 days', total: 'in total' },
+    dayFacts: { posts: 'Posts saved', files: 'Files saved', bytes: 'Space', seconds: 'Time in use', views: 'Posts opened' }, nothingThatDay: 'Nothing was recorded that day.', snapshots: { one: 'Snapshot', other: '{n} snapshots' }, made: 'Snapshot created', madeNamed: 'Snapshot “{name}” created', morePosts: '{n} more', date: 'Date', allPosts: 'All posts',
+    storage: {
+      title: 'Space', total: 'The database takes up {size}.', free: 'There is {size} free on {disk}.', lasts: 'There is {size} free on {disk}, enough for about {time} at the pace of the last three months.',
+      weeks: { one: '{n} week', other: '{n} weeks' }, months: { one: '{n} month', other: '{n} months' }, years: { one: '{n} year', other: '{n} years' }, files: 'Files', snapshots: 'Snapshots', index: 'Index', posts: 'Posts',
+    },
+    scope: 'Shown', whole: 'All platforms', findScope: 'Find a platform or an author', noPlatform: 'This platform could not be found', toAuthor: 'Go to the author', toPlatform: 'Show on the home page', comma: ', ',
+    measure: 'Divide by', measures: { bytes: 'Space', files: 'Files', posts: 'Posts' },
+    kinds: { archive: 'Archives', video: 'Video', image: 'Images', project: 'Project files', audio: 'Audio', document: 'Documents', other: 'Other' },
+    mostly: { archive: 'Mostly archives', video: 'Mostly video', image: 'Mostly images', project: 'Mostly projects', audio: 'Mostly audio', document: 'Mostly documents', other: 'Other' },
+    rest: { platform: '{n} other platforms', author: '{n} other authors', post: '{n} other posts', file: '{n} other files' }, restShort: '+{n}', shareOf: '{share} of {whole}', shareOfAll: '{share} of everything', nothingOfThat: 'There are no files like that here.',
+    outline: { platforms: 'Platforms and authors', authors: 'Authors and posts', posts: 'Posts and files', name: 'Name' }, showMore: 'Show {n} more',
+    files: { sizes: 'File sizes', largest: 'Largest files', over: 'Over {size}', between: '{from} – {to}', under: 'Under {size}' },
+    emptyTitle: 'No files saved yet', emptyBody: 'Sync some posts, and this page shows what each platform, author and file takes up.',
+  },
   connections: {
     title: 'Connections', signIn: 'Sign in to {platform}', signInAgain: 'Sign in again', awaiting: 'We opened {platform} in your browser. Come back here once you’ve signed in.',
     iSignedIn: 'I’ve signed in', reopen: 'Open the browser again', verifying: 'Checking your sign-in…', connectedAs: '{account}', since: 'Connected {date}',
@@ -265,5 +289,5 @@ export default {
     sections: { general: 'General', data: 'Data and backup', index: 'Indexing', access: 'Access and security', mcp: 'MCP' },
     backupNone: 'No snapshots yet', backupMeta: { one: '{n} snapshot · last {date}', other: '{n} snapshots · last {date}' }, backupPending: { one: '{n} change not in a snapshot yet', other: '{n} changes not in a snapshot yet' }, backupClean: 'Every change is saved in a snapshot', open: 'Open',
   },
-  time: { justNow: 'just now' },
+  time: { justNow: 'just now', minutes: '{n} min', hours: '{n} h' },
 };

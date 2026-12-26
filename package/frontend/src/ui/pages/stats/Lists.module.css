@@ -1,0 +1,96 @@
+/* ------------------------------------------------------------------ what the scope consists of */
+.outline table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.outline caption, .files h3 { padding-bottom: 6px; font-size: 18px; font-weight: 580; text-align: left; }
+.outline thead th { height: 34px; padding: 0; border-bottom: 1px solid var(--line-2); text-align: right; font-weight: 400; }
+.outline thead th:first-child { text-align: left; }
+.outline thead button { display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 2px 0 8px; border-radius: var(--r-1); font-size: 12.5px; color: var(--ink-3); transition: color var(--dur-1); }
+.outline thead th:first-child button { padding-left: 34px; }
+.outline thead button:hover, .outline thead [aria-sort] button { color: var(--ink); }
+.outline thead button svg { opacity: 0; }
+.outline thead [aria-sort] button svg { opacity: 1; }
+.outline [data-col='posts'], .outline [data-col='files'] { width: 78px; }
+.outline [data-col='bytes'] { width: 40%; }
+.outline tbody th, .outline tbody td { height: 46px; padding: 0; border-bottom: 1px solid var(--line); font-weight: 400; text-align: right; font-size: 13.5px; color: var(--ink-2); }
+.outline tbody th { text-align: left; }
+.outline tr[data-type='file'] > * { height: 34px; }
+.part { display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: calc(var(--depth) * 26px); }
+.part > * { flex-shrink: 0; }
+.fold { display: grid; place-items: center; width: 24px; height: 30px; margin-right: -4px; border-radius: var(--r-1); color: var(--ink-3); }
+button.fold:hover { background: var(--hover); color: var(--ink); }
+.fold svg { transition: transform var(--dur-2) var(--ease-out); }
+.fold[aria-expanded='true'] svg { transform: rotate(90deg); }
+.part > .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 540; color: var(--ink); }
+a.name:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--ink-4); }
+tr[data-type='file'] .name { font-size: 13px; font-weight: 400; color: var(--ink-2); }
+.also { font-size: 12.5px; color: var(--ink-3); }
+.cover { width: 42px; height: 28px; border-radius: 3px; }
+.fileIcon { margin: 0 3px; color: var(--ink-3); }
+.page { display: grid; place-items: center; width: 26px; height: 26px; margin-left: -6px; border-radius: var(--r-1); color: var(--ink-3); opacity: 0; transition: opacity var(--dur-1), background-color var(--dur-1); }
+.outline tr:hover .page, .page:focus-visible { opacity: 1; }
+.page:hover { background: var(--hover); color: var(--ink); }
+/* as long as what it stands for, and divided by the kinds of files */
+.measure { display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding-left: 26px; }
+/* the gaps shrink with the bar, or there would be nothing but gaps left of a short one */
+.bar { display: flex; gap: min(2px, var(--share) * 10px); flex: 1; height: 8px; }
+.bar::after { content: ''; flex: 0 0 calc((1 - var(--share)) * 100%); }
+.bar i { min-width: 1px; }
+tr[data-inner='true'] .bar { height: 5px; }
+.bar i:first-child { border-radius: 4px 0 0 4px; }
+.bar i:last-of-type { border-radius: 0 4px 4px 0; }
+.bar i:only-of-type { border-radius: 4px; }
+.amount { width: 62px; color: var(--ink); }
+/* the same in words, over the bar */
+.contents { display: grid; grid-template-columns: repeat(4, auto); align-items: center; gap: 3px 10px; padding: 3px 2px; }
+.contents > span { display: contents; }
+.contents i { width: 9px; height: 9px; border-radius: 2px; box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 42%, transparent); }
+.contents > span > span { padding-left: 6px; text-align: right; opacity: 0.78; }
+.contents b { text-align: right; font-weight: 600; }
+.outline .moreRow td { height: 42px; text-align: left; }
+.moreRow button { margin-left: calc(26px + var(--depth) * 26px); padding: 4px 8px; border-radius: var(--r-1); font-size: 13px; font-weight: 560; color: var(--accent); }
+.moreRow button:hover { background: var(--accent-soft); }
+.outline .waiting svg { margin: 0 auto; color: var(--ink-3); }
+
+/* ------------------------------------------------------------------ files, by size */
+.files { min-width: 0; }
+.files h3 + ul { margin-bottom: 34px; }
+.sizes { margin: 2px -10px 0; }
+.sizes button { display: grid; grid-template-columns: 104px minmax(0, 1fr) 62px 74px; align-items: center; gap: 12px; width: 100%; height: 34px; padding: 0 10px; border-radius: var(--r-2); text-align: right; font-size: 13px; transition: background-color var(--dur-1), box-shadow var(--dur-1), opacity var(--dur-2); }
+.sizes button:hover:not(:disabled) { background: var(--hover); }
+.sizes button[aria-pressed='true'] { background: var(--bg-raised); box-shadow: 0 0 0 1.5px var(--star) inset, var(--shadow-1); }
+.sizes button[data-off='true'], .sizes button:disabled { opacity: 0.5; }
+.sizeName { text-align: left; color: var(--ink-2); white-space: nowrap; }
+.sizeBar { height: 8px; }
+.sizeBar i { display: block; width: max(2px, calc(var(--share) * 100%)); height: 100%; border-radius: 1px 4px 4px 1px; background: var(--of, color-mix(in srgb, var(--ink) 46%, transparent)); transition: width 420ms var(--ease-out); }
+.sizeAmount { font-weight: 600; color: var(--ink); }
+.sizeCount { color: var(--ink-3); white-space: nowrap; }
+
+.exts { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.fileList { margin: 0 -10px; }
+.file { position: relative; display: flex; align-items: center; border-radius: var(--r-2); transition: background-color var(--dur-1); }
+.file:hover { background: var(--hover); }
+.fileLink { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 7px 10px; border-radius: inherit; }
+.thumb, .ext { flex-shrink: 0; width: 46px; height: 34px; border-radius: 4px; }
+.ext { display: grid; place-items: center; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.fileText { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.4; }
+.fileName, .filePost { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fileName { font-size: 13.5px; color: var(--ink); }
+.filePost { font-size: 12.5px; color: var(--ink-3); }
+.fileSize { flex-shrink: 0; font-size: 13.5px; font-weight: 600; transition: transform var(--dur-2) var(--ease-out); }
+/* the size steps aside for the button */
+.reveal { position: absolute; right: 6px; opacity: 0; transition: opacity var(--dur-1); }
+.file:hover .reveal, .reveal:focus-visible { opacity: 1; }
+.file:hover .fileSize, .file:has(.reveal:focus-visible) .fileSize { transform: translateX(-32px); }
+.more { margin: 8px 0 0 -10px; }
+.noFiles { padding: 28px 0; text-align: center; font-size: 13.5px; color: var(--ink-3); }
+
+@media (max-width: 700px) {
+  .outline [data-col='posts'], .outline [data-col='files'] { display: none; }
+  .outline [data-col='bytes'] { width: 46%; }
+  /* spanning columns that are not shown would bring them back */
+  .outline .moreRow, .outline .moreRow td { display: block; }
+  .measure { padding-left: 12px; gap: 10px; }
+  .part { padding-left: calc(var(--depth) * 14px); gap: 8px; }
+  .also, .page { display: none; }
+  .sizes button { grid-template-columns: 96px minmax(0, 1fr) 58px 66px; gap: 10px; }
+}
+@media (hover: none) { .page { opacity: 1; } .reveal { display: none; } }

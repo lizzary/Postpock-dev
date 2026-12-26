@@ -52,10 +52,11 @@ export function HomeHero({ home, heroRef }) {
           {stats.posts > 0 && <RandomDeck key={dbPath} excludeId={lastViewed?.post.id} />}
         </div>
         {stats.posts > 0 && (
-          <p className={s.stats}>
+          <Link to={paths.stats()} className={s.stats} title={t('stats.open')}>
             <span>{t('home.stats', { authors: fmt.number(stats.authors), posts: fmt.number(stats.posts), size: fmt.bytes(stats.bytes) })}</span>
             {stats.thisWeek > 0 && <span className={s.week}><Icon name="sparkle" size={14} />{t('home.thisWeek', { n: stats.thisWeek })}</span>}
-          </p>
+            <Icon name="arrow-right" size={15} className={s.statsGo} />
+          </Link>
         )}
       </div>
     </section>

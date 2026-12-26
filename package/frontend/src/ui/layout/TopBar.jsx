@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useAccess, useConnections, useTasks } from '../../bridge/index.js';
 import { useOverlays, usePageMetaValue } from '../../app/shell.jsx';
-import { Link, paths } from '../../app/router.jsx';
+import { Link, navigate, paths } from '../../app/router.jsx';
 import { useT } from '../../i18n/index.jsx';
 import { shortcut } from '../lib/keys.js';
 import { Icon } from '../icons/Icon.jsx';
@@ -16,8 +16,8 @@ import { IndexReminder } from '../features/indexing/IndexReminder.jsx';
 import s from './TopBar.module.css';
 
 /** Pages that open under artwork (the bar sits on it until scrolled past). */
-const OVER_ART = { home: true, author: true, post: false };
-const metaKey = (m) => (m.scope === 'home' ? 'home' : m.postId ? `post:${m.postId}` : `author:${m.authorId}`);
+const OVER_ART = { home: true, author: true, post: false, stats: true };
+const metaKey = (m) => m.page ?? (m.scope === 'home' ? 'home' : m.postId ? `post:${m.postId}` : `author:${m.authorId}`);
 
 export function TopBar({ route }) {
   const t = useT();
@@ -27,12 +27,12 @@ export function TopBar({ route }) {
   const seen = useRef(new Map());
   if (metaKey(live) === route.key) seen.current.set(route.key, live);
   const meta = metaKey(live) === route.key ? live
-    : seen.current.get(route.key) ?? { scope: route.name === 'home' ? 'home' : 'author', overArt: OVER_ART[route.name], artHeight: 600 };
+    : seen.current.get(route.key) ?? { scope: route.name === 'author' || route.name === 'post' ? 'author' : 'home', overArt: OVER_ART[route.name], artHeight: 600 };
   const predicted = metaKey(live) !== route.key;
   const { open } = useOverlays();
   const solidAt = (y) => !meta.overArt || y > Math.max(40, meta.artHeight - 120);
   const [solidLive, setSolid] = useState(false);
-  const solid = predicted ? solidAt(route.scroll ?? 0) : solidLive;
+  const solid = predicted ? !!route.to || solidAt(route.scroll ?? 0) : solidLive;
   // A new page sets the bar at once: the page transition already cross-fades it, and the bar's own fade would be
   // caught half-way in the transition's picture of the new page. Scrolling within a page keeps the fade.
   const [instant, setInstant] = useState(false);
@@ -88,6 +88,7 @@ export function TopBar({ route }) {
           </button>
           <span className={s.divider} />
           <IndexButton art={art} />
+          <IconButton icon="stats" label={t('stats.title')} tone={art ? 'art' : undefined} className={s.stats} aria-current={route.name === 'stats' ? 'page' : undefined} onClick={() => navigate(paths.stats(), { to: 'top' })} />
           <ServerButton art={art} />
           <TasksButton art={art} />
           <ConnectionButton art={art} platformId={meta.scope === 'home' ? null : meta.platformId} />

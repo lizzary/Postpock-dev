@@ -26,7 +26,7 @@ export function FilesTray({ post, picked, onPick }) {
         const body = (
           <>
             <span className={s.pic}>
-              {f.url ? <Picture src={f.url} className={s.img} /> : f.ext && <span className={s.type} style={{ '--tint': tintOf(f.ext) }}><Icon name={FILE_ICON[f.type] ?? 'file'} size={20} /><b>{f.ext}</b></span>}
+              {f.url ? <Picture src={f.url} className={s.img} /> : f.ext && <span className={`${s.type} typed`} style={{ '--tint': tintOf(f.ext) }}><Icon name={FILE_ICON[f.type] ?? 'file'} size={20} /><b>{f.ext}</b></span>}
               {f.kind && <span className={s.tick}><Tick state={on ? 'on' : 'off'} size={16} /></span>}
             </span>
             <span className={s.name}>{f.name}</span>

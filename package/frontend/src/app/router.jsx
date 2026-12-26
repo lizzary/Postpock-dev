@@ -1,15 +1,17 @@
-// Hash routing: #/ · #/author/:id · #/post/:id
+// Hash routing: #/ · #/author/:id · #/post/:id · #/stats, #/stats/platform/:id, #/stats/author/:id
 // Works from any folder the Go service serves the build from, and keeps back/forward native.
 import { startTransition, useEffect, useState } from 'react';
 
 function parse(hash) {
-  const [a, b] = hash.replace(/^#\/?/, '').split('/');
+  const [a, b, c] = hash.replace(/^#\/?/, '').split('/');
   if (a === 'author' && b) return { name: 'author', id: decodeURIComponent(b) };
   if (a === 'post' && b) return { name: 'post', id: decodeURIComponent(b) };
+  if (a === 'stats') return { name: 'stats', ...(c && (b === 'platform' || b === 'author') ? { [`${b}Id`]: decodeURIComponent(c), to: '[data-explorer]' } : {}) };
   return { name: 'home' };
 }
-const keyOf = (r) => (r.name === 'home' ? 'home' : `${r.name}:${r.id}`);
-/** The page in the address bar: { name, id? }. */
+/** What makes it another page: all parts of the statistics are one. */
+const keyOf = (r) => (r.id ? `${r.name}:${r.id}` : r.name);
+/** The page in the address bar: { name, id? }, for the statistics { name, platformId? | authorId? }. to: see navigate. */
 export const currentRoute = () => parse(location.hash);
 
 // Scroll positions per entry: a new navigation starts at the top, back/forward returns where you were.
@@ -20,15 +22,21 @@ const scrolls = new Map();
 let pushing = false;
 let current = location.hash || '#/';
 let returned = false;
+let target = null;
 
 /** Was the page now showing reached by back / forward? Pages that return should not replay their entrance. */
 export const cameBack = () => returned;
 
-export function navigate(path) {
+/**
+ * to: a selector for the place on the page to arrive at; some addresses have one of their own. Without it a page opens
+ * at its top, and one that is open already stays where it is, unless `to` is 'top'.
+ */
+export function navigate(path, { to = null } = {}) {
   const next = `#${path}`;
   if (next === current) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   scrolls.set(current, window.scrollY);
   pushing = true;
+  target = to;
   location.hash = path;
 }
 
@@ -37,12 +45,13 @@ export function useRoute() {
   useEffect(() => {
     const onChange = () => {
       if (!pushing) scrolls.set(current, window.scrollY);
-      const scroll = pushing ? 0 : scrolls.get(location.hash || '#/') ?? 0;
+      const r = currentRoute(), key = keyOf(r), stays = key === keyOf(parse(current));
+      const scroll = stays && !target ? null : pushing ? 0 : scrolls.get(location.hash || '#/') ?? 0, to = pushing && target !== 'top' ? target ?? r.to : null;
       returned = !pushing;
       pushing = false;
+      target = null;
       current = location.hash || '#/';
-      const r = currentRoute();
-      startTransition(() => setRoute({ ...r, key: keyOf(r), scroll }));
+      startTransition(() => setRoute({ ...r, key, scroll, to }));
     };
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
@@ -54,6 +63,8 @@ export const paths = {
   home: () => '/',
   author: (id) => `/author/${encodeURIComponent(id)}`,
   post: (id) => `/post/${encodeURIComponent(id)}`,
+  /** The whole library, or { platformId } or { authorId }. */
+  stats: ({ platformId, authorId } = {}) => `/stats${authorId ? `/author/${encodeURIComponent(authorId)}` : platformId ? `/platform/${encodeURIComponent(platformId)}` : ''}`,
 };
 
 /** An in-app link. Modified clicks fall through to the browser. */

@@ -223,11 +223,13 @@ export function getPost(id) {
   };
 }
 
+/** → what was viewed before it, { postId, at } or null; undefined when there is no such post. */
 export function recordView(postId) {
-  const L = lib();
-  if (!L.postsById.has(postId)) return;
+  const L = lib(), before = L.prefs.lastViewed;
+  if (!L.postsById.has(postId)) return undefined;
   L.prefs.lastViewed = { postId, at: nowIso() };
   saveDbPrefs(L.path, L.prefs);   // reading history is not an edit
+  return before;
 }
 
 export function randomPost(excludeId) {

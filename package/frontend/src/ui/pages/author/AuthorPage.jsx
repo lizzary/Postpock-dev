@@ -92,11 +92,14 @@ function Profile({ author }) {
           </div>
         )}
       </div>
-      <dl className={s.stats}>
-        <div><dd className="num">{fmt.number(author.postCount)}</dd><dt>{t('author.statPosts')}</dt></div>
-        <div><dd className="num">{fmt.number(author.stats.files)}</dd><dt>{t('author.statFiles')}</dt></div>
-        <div><dd className="num">{fmt.bytes(author.stats.bytes)}</dd><dt>{t('author.statSize')}</dt></div>
-      </dl>
+      <div className={s.stats}>
+        <dl>
+          <div><dd className="num">{fmt.number(author.postCount)}</dd><dt>{t('author.statPosts')}</dt></div>
+          <div><dd className="num">{fmt.number(author.stats.files)}</dd><dt>{t('author.statFiles')}</dt></div>
+          <div><dd className="num">{fmt.bytes(author.stats.bytes)}</dd><dt>{t('author.statSize')}</dt></div>
+        </dl>
+        {author.stats.files > 0 && <Link to={paths.stats({ authorId: author.id })} className={s.toStats}><Icon name="stats" size={15} />{t('stats.open')}<Icon name="arrow-right" size={14} /></Link>}
+      </div>
     </section>
   );
 }

@@ -1,7 +1,7 @@
 import { ViewTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useOverlays } from '../../../app/shell.jsx';
 import { libraryActions } from '../../../bridge/index.js';
-import { Link, cameBack, paths } from '../../../app/router.jsx';
+import { Link, cameBack, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -18,6 +18,8 @@ const norm = (x) => (x || '').normalize('NFKC').toLowerCase();
 // the open tab survives a trip to an author page and back
 const remembered = { get: () => { try { return sessionStorage.getItem('postpock.ui.homeTab') || 'all'; } catch { return 'all'; } },
   set: (v) => { try { sessionStorage.setItem('postpock.ui.homeTab', v); } catch { /* per-visit only */ } } };
+/** Go to the home page with one platform open, its authors in view. */
+export function showPlatform(id) { remembered.set(id); navigate(paths.home(), { to: '[data-library]' }); }
 const SORTS = {
   recent: (a, b) => (b.lastPostAt ?? '').localeCompare(a.lastPostAt ?? ''),
   name: (a, b) => a.name.localeCompare(b.name),
@@ -146,7 +148,7 @@ export function Library({ home }) {
   const total = groups.reduce((n, g) => n + g.shown.length, 0);
   return (
     <section className={s.library}>
-      <div ref={top} />
+      <div ref={top} data-library="" />
       <Navigator groups={groups} tab={tab} setTab={setTab} total={home.authors.length} matched={searching ? total : null}
         query={query} setQuery={setQuery} sort={view.sort} setSort={(sort) => setView({ sort })} onReorder={reorderPlatforms} />
       <div ref={body} className={s.wings} data-quiet={quiet}>
@@ -290,6 +292,7 @@ function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 
           ? <span className={s.conn} data-status={p.connection}><StatusDot status={p.connection} />{t(`status.${p.connection}`)}</span>
           : <span className={s.wingMeta}>{t('status.custom')}</span>}
         <span className={s.wingActions}>
+          {all.length > 0 && <IconButton icon="stats" size="sm" label={t('stats.open')} className={s.editPlatform} onClick={() => navigate(paths.stats({ platformId: p.id }))} />}
           <IconButton icon="edit" size="sm" label={t('editor.editPlatform')} className={s.editPlatform} onClick={() => open('editPlatform', { platform: p })} />
           <button type="button" className={s.textBtn} onClick={() => open('newAuthor', { platformId: p.id })}><Icon name="plus" size={14} />{t('home.addAuthor')}</button>
           {hidden > 0 && <button type="button" className={s.more} onClick={(e) => onMore(e.currentTarget.closest('[data-wing]'))}>{t('home.seeAll', { n: shown.length })}<Icon name="arrow-right" size={14} /></button>}

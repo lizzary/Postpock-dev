@@ -197,8 +197,6 @@
   width: 46px;
   height: 52px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--tint) 16%, transparent);
-  color: var(--tint);
 }
 .ext b { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; }
 .fileInfo { flex: 1; min-width: 0; }

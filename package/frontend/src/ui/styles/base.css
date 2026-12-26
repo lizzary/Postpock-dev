@@ -45,6 +45,8 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
 .num { font-variant-numeric: tabular-nums; }
 .kai { font-family: var(--font-kai); letter-spacing: 0.02em; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* what a type of file is written on, in the colour of its kind (--tint) */
+.typed { background: color-mix(in srgb, var(--tint) 20%, transparent); color: color-mix(in srgb, var(--tint) 50%, var(--ink)); }
 .clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 

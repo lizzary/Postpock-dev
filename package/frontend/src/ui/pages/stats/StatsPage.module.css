@@ -1,0 +1,4 @@
+.page { padding-bottom: 110px; }
+.land { max-width: calc(var(--maxw) + 2 * var(--gutter)); margin: 0 auto; padding: 12px var(--gutter) 0; }
+/* at least as high as the window, so that a link can arrive at it before it knows what to show */
+.explorer { min-height: calc(100vh - var(--bar-h)); margin-top: 40px; }
