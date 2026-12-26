@@ -102,8 +102,23 @@ function Summary({ space: { platform, author, sum }, look, setLook }) {
       <p className="num">{parts.join(t('stats.comma'))}</p>
       {author ? <Link to={paths.author(author.id)} className={s.page}>{t('stats.toAuthor')}<Icon name="arrow-right" size={14} /></Link>
         : platform && <button type="button" className={s.page} onClick={() => showPlatform(platform.id)}>{t('stats.toPlatform')}<Icon name="arrow-right" size={14} /></button>}
-      <Segmented size="sm" className={s.look} value={look} onChange={setLook} label={t('stats.look')} options={['covers', 'kinds'].map((value) => ({ value, label: t(`stats.looks.${value}`) }))} />
+      <LookButton look={look} setLook={setLook} />
     </div>
+  );
+}
+
+/** Opens the covers on the map, or closes them again. Its picture is one of them in little, and does the same. */
+function LookButton({ look, setLook }) {
+  const t = useT();
+  const next = look === 'covers' ? 'kinds' : 'covers';
+  return (
+    <button type="button" className={s.look} onClick={() => setLook(next)}>
+      <svg className={s.door} data-open={look === 'kinds'} width="20" height="15" viewBox="0 0 20 15" aria-hidden="true">
+        {['archive', 'video', 'image'].map((k, i) => <rect key={k} x={[0, 8, 14][i]} width={[8, 6, 6][i]} height="15" fill={kindColour(k)} />)}
+        <g className={s.panel}><rect width="20" height="15" /><circle cx="14" cy="4.6" r="1.7" /><path d="M0 11.4 6 6.6l4.4 4 2.8-2.2L20 13v2H0Z" /></g>
+      </svg>
+      {t(`stats.show.${next}`)}
+    </button>
   );
 }
 

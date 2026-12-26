@@ -155,7 +155,7 @@ export default {
       weeks: { one: '{n} week', other: '{n} weeks' }, months: { one: '{n} month', other: '{n} months' }, years: { one: '{n} year', other: '{n} years' }, files: 'Files', snapshots: 'Snapshots', index: 'Index', posts: 'Posts',
     },
     scope: 'Shown', whole: 'All platforms', findScope: 'Find a platform or an author', noPlatform: 'This platform could not be found', toAuthor: 'Go to the author', toPlatform: 'Show on the home page', comma: ', ',
-    look: 'Shown on the map', looks: { covers: 'Covers', kinds: 'File types' }, measure: 'Divide by', measures: { bytes: 'Space', files: 'Files', posts: 'Posts' },
+    show: { covers: 'Show covers', kinds: 'Show file types' }, measure: 'Divide by', measures: { bytes: 'Space', files: 'Files', posts: 'Posts' },
     kinds: { archive: 'Archives', video: 'Video', image: 'Images', project: 'Project files', audio: 'Audio', document: 'Documents', other: 'Other' },
     mostly: { archive: 'Mostly archives', video: 'Mostly video', image: 'Mostly images', project: 'Mostly projects', audio: 'Mostly audio', document: 'Mostly documents', other: 'Other' },
     rest: { platform: '{n} other platforms', author: '{n} other authors', post: '{n} other posts' }, restShort: '+{n}', shareOf: '{share} of {whole}', shareOfAll: '{share} of everything', nothingOfThat: 'There are no files like that here.',
