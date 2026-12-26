@@ -8,9 +8,13 @@ import { density, order } from '../../art/land/studio.js';
 import { calm, clamp01, easeInOut, easeOut, mix } from '../../lib/motion.js';
 
 const TURN_MS = 900, COVER_MS = 420, STAR_MS = 760, DONE = -1e9;
+const TWINKLE = 3.4;                   // s that a star lights up for, once in 40 to 80 s: a handful of them at a time
 const REST_MS = 6000;                  // without newer numbers, before they are painted: a sync brings some every few seconds
 const STEP = 4;                        // px: the width of the columns that wind and land are bent in
 const CREAM = '246, 240, 222', GOLD = '244, 222, 138';
+/** How many rings a star of that width has. */
+const ringsOf = (d) => Math.min(STAR.rings - 1, Math.max(0, Math.floor(d / 5.8)));
+const chance = (i, n) => { const s = Math.sin((i + 1) * n) * 43758.5453; return s - Math.floor(s); };
 const RIM = [14, 26];                  // px above and below the edge of the land that are moved, but not stretched
 
 /** Have the scenery of a night painted: { night, sky, wind, land }; at: the line that wind and land were painted along. */
@@ -37,7 +41,7 @@ export function createNightStage(scenic, live, onPainted) {
   let goal = null;                     // { wind, land }: the lines of the night, as functions of x
   let turn = null;                     // { from: { wind, land }, start } while the lines move there
   let cover = null;                    // when `coming` began to cover `shown`
-  let stars = new Map();               // day → { x, y, d (now), from, to, start, k (how far it swells under the pointer), turn, pace }
+  let stars = new Map();               // day → { i, from, to, start, had, rings (before and now), k (how far it swells under the pointer), look }
   let sheet = null, homes = null, sparks = [], point = null, picked = null;
   let raf = 0, later = 0, visible = true, tick = 0;
   let still = false;                   // the scenery is on the canvas as it should be
@@ -87,10 +91,14 @@ export function createNightStage(scenic, live, onPainted) {
       const from = at ?? { ...to, d: 0 };
       // the first time they light up one after the other, from the past to today
       const delay = before ? 0 : (s.i / night.count) * 700;
-      if (s.d || from.d) stars.set(s.day, { from, to, start: quiet ? DONE : now + delay, k: was?.k ?? 0, turn: was?.turn ?? (s.i * 2.39996) % 6.283, pace: 0.5 + ((s.i * 7) % 11) / 11, i: s.i });
+      if (s.d || from.d) stars.set(s.day, { from, to, start: quiet ? DONE : now + delay, had: was?.rings ?? ringsOf(s.d), rings: s.d || !was ? ringsOf(s.d) : was.rings, k: was?.k ?? 0, look: was?.look ?? lookOf(s.i), i: s.i });
     }
-    if (before) for (const [day, was] of old) if (!stars.has(day)) { const at = place(was, now); if (at.d > 0.5) stars.set(day, { ...was, from: at, to: { ...at, d: 0 }, start: now, gone: true }); }
+    if (before) for (const [day, was] of old) if (!stars.has(day)) { const at = place(was, now); if (at.d > 0.5) stars.set(day, { ...was, from: at, to: { ...at, d: 0 }, start: now, had: was.rings, gone: true }); }
   }
+  /** What tells stars of the same size apart: which picture they have, how it is turned, and when they twinkle. */
+  function lookOf(i) { const every = 40 + 40 * chance(i, 12.9); return { variant: i % STAR.variants, turn: i * 2.39996, every, at: every * chance(i, 78.2) }; }
+  /** How bright a star is at t seconds: 0, or for a moment up to 1. */
+  function gleam({ every, at }, t) { const u = ((t + at) % every) / TWINKLE; return u < 1 ? Math.sin(Math.PI * u) ** 2 : 0; }
   function place(s, now) { const t = easeOut(clamp01((now - s.start) / STAR_MS)); return { x: mix(s.from.x, s.to.x, t), y: mix(s.from.y, s.to.y, t), d: mix(s.from.d, s.to.d, t) }; }
 
   // ---------------------------------------------------------------- scenery
@@ -136,18 +144,21 @@ export function createNightStage(scenic, live, onPainted) {
   }
 
   // ---------------------------------------------------------------- what lives
-  function drawStar(x, y, d, angle, i, alpha = 1) {
+  /** d: how wide · light: how bright, 0–1 · t: how far it has changed from the rings it had to those it has */
+  function drawStar({ had, rings, look }, x, y, d, light, t) {
     if (d < 0.4) return;
-    const glow = front.createRadialGradient(x, y, d * 0.12, x, y, d * 0.85);
-    glow.addColorStop(0, `rgba(${GOLD}, ${0.34 * alpha})`); glow.addColorStop(1, `rgba(${GOLD}, 0)`);
+    const wide = d * (0.85 + 0.2 * light), glow = front.createRadialGradient(x, y, d * 0.12, x, y, wide);
+    glow.addColorStop(0, `rgba(${GOLD}, ${0.32 + 0.3 * light})`); glow.addColorStop(1, `rgba(${GOLD}, 0)`);
     front.fillStyle = glow;
-    front.beginPath(); front.arc(x, y, d * 0.85, 0, 7); front.fill();
-    const stars5 = sheet.picture, rings = Math.min(STAR.rings - 1, Math.max(0, Math.floor(d / 5.8)));
-    if (!stars5) { front.fillStyle = `rgba(252, 244, 206, ${0.92 * alpha})`; front.beginPath(); front.arc(x, y, d * 0.3, 0, 7); front.fill(); return; }
-    const one = stars5.width / STAR.rings, size = (d / starWidth(rings)) * STAR.size;
+    front.beginPath(); front.arc(x, y, wide, 0, 7); front.fill();
+    if (!sheet.picture) { front.fillStyle = 'rgba(252, 244, 206, 0.92)'; front.beginPath(); front.arc(x, y, d * 0.3, 0, 7); front.fill(); return; }
+    const one = sheet.picture.width / STAR.rings;
+    const put = (n, alpha) => { const size = (d / starWidth(n)) * STAR.size; front.globalAlpha = alpha; front.drawImage(sheet.picture, n * one, look.variant * one, one, one, -size / 2, -size / 2, size, size); };
     front.save();
-    front.translate(x, y); front.rotate(angle); front.globalAlpha = alpha;
-    front.drawImage(stars5, rings * one, (i % STAR.variants) * one, one, one, -size / 2, -size / 2, size, size);
+    front.translate(x, y); front.rotate(look.turn);
+    if (had !== rings && t < 1) put(had, 1 - t);
+    put(rings, had === rings ? 1 : t);
+    if (light > 0.01) { front.globalCompositeOperation = 'lighter'; put(rings, 0.42 * light); }
     front.restore();
   }
 
@@ -189,8 +200,8 @@ export function createNightStage(scenic, live, onPainted) {
       const near = point?.inRows ? Math.exp(-((p.x - point.x) ** 2 + (p.y - point.y) ** 2) / 1100) : 0, wish = Math.max(near * 0.5, focus?.i === s.i && !s.gone ? 0.62 : 0);
       s.k = quiet ? wish : s.k + (wish - s.k) * 0.22;
       if (Math.abs(wish - s.k) > 0.01) busy = true;
-      const breath = quiet || p.d < 11 ? 0 : 0.045 * Math.sin(t * (0.8 + s.pace) + s.turn * 3);
-      drawStar(p.x, p.y, p.d * (1 + breath) * (1 + s.k * Math.min(1, 15 / Math.max(8, p.d))), s.turn + (quiet ? 0 : t * 0.09 * (s.i % 2 ? 1 : -1) * s.pace), s.i);
+      // only the light changes by itself: the size is what the day came to
+      drawStar(s, p.x, p.y, p.d * (1 + s.k * Math.min(1, 15 / Math.max(8, p.d))), quiet ? 0 : gleam(s.look, t), clamp01(age / STAR_MS));
     }
     if (focus) { front.strokeStyle = `rgba(${CREAM}, 0.95)`; front.lineWidth = 1.4; front.beginPath(); front.arc(focus.x, focus.y, Math.max(6, focus.d * 0.5 * 1.45 + 3), 0, 7); front.stroke(); }
   }
