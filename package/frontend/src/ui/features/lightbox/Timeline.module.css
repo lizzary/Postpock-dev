@@ -6,7 +6,8 @@
 .track { position: absolute; left: 0; right: 0; bottom: 15px; height: 4px; overflow: hidden; border-radius: 2px; background: rgba(246, 241, 228, 0.22); }
 .track i { position: absolute; inset: 0; background: var(--star); transform: scaleX(var(--at, 0)); transform-origin: 0 50%; }
 .knob { position: absolute; left: calc(var(--at, 0) * 100%); bottom: 10px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fffaf0; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5); transform: scale(0.7); transition: transform 180ms var(--ease-out); pointer-events: none; }
-.line:hover .knob, .line:active .knob { transform: none; }
+.line:hover .knob { transform: none; }
+.time[data-held='true'] .knob { transform: scale(1.14); }
 
 /* a recording: the sound itself is the line */
 .time[data-wave='true'] .line { height: 92px; }
@@ -17,14 +18,18 @@
 .wave > [data-played='true'] { clip-path: inset(0 calc(100% - var(--at, 0) * 100%) 0 0); }
 .wave > [data-played='true'] i { background: var(--star); }
 .time[data-wave='true'] .knob { bottom: 4px; width: 2px; height: 78px; margin-left: -1px; border-radius: 1px; transform: none; }
+.time[data-wave='true'][data-held='true'] .knob { width: 4px; margin-left: -2px; }
 
 .aim { position: absolute; bottom: 30px; padding: 2px 7px; border-radius: var(--r-1); background: #fffaf0; color: #1c2340; font-size: 12px; font-weight: 600; transform: translateX(-50%); pointer-events: none; }
+/* over the flags, or under the sound */
+.time[data-flags='true'] .aim { bottom: 53px; }
 .time[data-wave='true'] .aim { bottom: -18px; }
 
-/* a flag for each note: its pole stands at the moment, its title is on the cloth */
-.flag { position: absolute; bottom: 14px; display: flex; align-items: flex-start; height: 32px; padding: 0 0 12px 1.5px; color: #1c2340; transition: transform var(--dur-2) var(--ease-out); }
+/* a flag for each note: its pole stands at the moment, its title is on the cloth. Only the cloth can be pressed: below it the line can be taken hold of anywhere */
+.flag { position: absolute; bottom: 14px; pointer-events: none; display: flex; align-items: flex-start; height: 32px; padding: 0 0 12px 1.5px; color: #1c2340; transition: transform var(--dur-2) var(--ease-out); }
 .time[data-wave='true'] .flag { bottom: 6px; height: 100px; }
 .flag::before { content: ''; position: absolute; left: -1px; top: 2px; bottom: 0; width: 2px; border-radius: 1px; background: #f3e2ae; }
+.flag::after { content: ''; position: absolute; inset: -5px -3px auto; height: 26px; pointer-events: auto; }
 .flag span { display: block; max-width: var(--room); height: 19px; padding: 0 8px 0 7px; overflow: hidden; text-overflow: ellipsis; border-radius: 1px 4px 4px 1px; background: rgba(243, 226, 174, 0.9); font-size: 11.5px; font-weight: 600; line-height: 19px; white-space: nowrap; transition: background-color var(--dur-2), max-width var(--dur-2) var(--ease-out); }
 .flag[data-turned='true'] { padding: 0 1.5px 12px 0; translate: -100% 0; }
 .flag[data-turned='true']::before { left: auto; right: -1px; }

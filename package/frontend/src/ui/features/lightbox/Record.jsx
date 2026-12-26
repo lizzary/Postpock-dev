@@ -18,11 +18,11 @@ function grooves() {
   return ['deep', 'mid', 'light', 'gold'].map((tone) => [tone, out.filter((x) => x.tone === tone).map((x) => x.d).join('')]);
 }
 
-/** A recording: its cover as a sleeve, and the record that looks out of it, further while it is played. */
-export function Record({ cover, playing }) {
+/** A recording: its cover as a sleeve, and the record that looks out of it, further while it is played. held: it stands still under a hand */
+export function Record({ cover, playing, held }) {
   const rings = useMemo(grooves, []);
   return (
-    <div className={s.record} data-playing={playing}>
+    <div className={s.record} data-playing={playing} data-held={held}>
       <div className={s.disc}>
         <svg viewBox="0 0 400 400" aria-hidden="true">
           <circle cx={R} cy={R} r="198" className={s.ground} />

@@ -24,7 +24,7 @@ export function Playable({ item, frame, box, looks, player, begin, time, slides,
   const video = item.kind === 'video';
   const { over } = slides;
   const play = usePlayback({ known: item.duration, from: time, onReady: (el) => { el.volume = volumeHabit.get(); if (begin) el.play().catch(() => { /* the browser wants a press first */ }); }, onEnded: over });
-  const { ref, bind, playing, started, dur, muted, volume, loop, toggle, pause, seek, set } = play;
+  const { ref, bind, playing, held, started, dur, muted, volume, loop, toggle, pause, seek, hold, release, set } = play;
   useEffect(() => onReady(null), [onReady]);              // its still or cover can be seen at once
   // in a slideshow it goes on and stops with it
   const { on, playing: running } = slides, was = useRef(running);
@@ -56,13 +56,13 @@ export function Playable({ item, frame, box, looks, player, begin, time, slides,
   return (
     <>
       <div ref={frame} className={video ? s.reel : s.sleeve} data-frame="" style={box} {...looks}>
-        {!video && <Record cover={item.preview} playing={playing} />}
+        {!video && <Record cover={item.preview} playing={playing} held={held} />}
         <Media {...bind} src={item.url} poster={video ? resolveArt(item.preview) ?? undefined : undefined} preload="auto" playsInline onError={onBroken} />
         {video && !started && !begin && <button type="button" className={s.start} onClick={toggle} aria-label={t('post.play')}><Icon name="play" size={30} /></button>}
       </div>
-      <div className={s.bar} data-kind={item.kind} data-paused={!playing} data-own="">
+      <div className={s.bar} data-kind={item.kind} data-paused={!playing || held} data-own="">
         <IconButton icon={playing ? 'pause' : 'play'} tone="art" size="lg" label={t(playing ? 'post.pause' : 'post.play')} placement="top" onClick={toggle} />
-        <Timeline media={ref} dur={dur} notes={item.notes} wave={video ? null : item.id} playing={playing} draft={draft} onSeek={seek} onNote={(n) => seek(n.at)}>
+        <Timeline media={ref} dur={dur} notes={item.notes} wave={video ? null : item.id} playing={playing} held={held} draft={draft} onSeek={seek} onHold={hold} onRelease={release} onNote={(n) => seek(n.at)}>
           {draft && <Composer key={draft.id ?? 'new'} draft={draft} at={ref} onCancel={() => onNoting(false)} onSave={keep} />}
         </Timeline>
         <span className={s.volume}>

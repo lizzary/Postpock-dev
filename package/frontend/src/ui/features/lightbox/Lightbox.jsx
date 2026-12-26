@@ -147,8 +147,8 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   }, [open]);
   // what was written in is gone, and the focus with it
   useEffect(() => { if (!noting && document.activeElement === document.body) root.current.focus({ preventScroll: true }); }, [noting]);
-  // a press on a button leaves the keys to the lightbox
-  const keepKeys = (e) => { if (e.target.closest('button') && !e.target.closest('[data-own-focus]')) e.preventDefault(); };
+  // a press on a button or on the time line leaves the keys to the lightbox
+  const keepKeys = (e) => { if (e.target.closest('button, [role="slider"]') && !e.target.closest('[data-own-focus]')) e.preventDefault(); };
 
   const title = item ? `${item.post.title} · ${item.name}.${item.ext}` : t('common.loading');
   return (
