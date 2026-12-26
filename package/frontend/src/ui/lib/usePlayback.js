@@ -64,8 +64,9 @@ export function usePlayback({ known = 0, from = 0, onReady, onEnded } = {}) {
       hold: (seconds) => {
         const el = ref.current;
         if (!el?.duration || measuring) return false;
-        if (!grip) { grip = { playing: !el.paused, next: null }; el.pause(); put({ held: true }); }
-        const to = Math.max(0, Math.min(el.duration - TAIL, seconds));
+        if (!grip) { grip = { playing: !el.paused, next: null }; el.pause(); }
+        const time = Math.max(0, Math.min(el.duration, seconds)), to = Math.min(el.duration - TAIL, time);
+        put({ held: true, time });
         // one moment after the other: a picture that is overtaken by the next one never appears
         if (el.seeking) grip.next = to; else el.currentTime = to;
         return true;

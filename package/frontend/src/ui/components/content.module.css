@@ -142,14 +142,15 @@
   opacity: 0;
   transition: opacity 260ms var(--ease-out);
 }
-.video:hover .controls, .video[data-started='true'][data-playing='false'] .controls, .video:focus-within .controls { opacity: 1; }
+.video:hover .controls, .video[data-started='true'][data-playing='false'] .controls, .video[data-held='true'] .controls, .video:focus-within .controls { opacity: 1; }
 .time { min-width: 40px; text-align: center; font-size: 12.5px; }
-.scrub { position: relative; flex: 1; height: 20px; cursor: pointer; touch-action: none; }
+.scrub { position: relative; flex: 1; height: 20px; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; }
 .scrub::before, .scrubFill { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1.5px; border-radius: 2px; }
 .scrub::before { background: rgba(255, 255, 255, 0.24); }
 .scrubFill { background: var(--star); transform-origin: 0 50%; }
 .scrubKnob { position: absolute; top: 50%; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); transform: scale(0); transition: transform 160ms var(--ease-out); }
 .scrub:hover .scrubKnob, .scrub:focus-visible .scrubKnob { transform: scale(1); }
+.scrub[data-held='true'] .scrubKnob { transform: scale(1.14); }
 
 /* ------------------------------------------------------------------ audio */
 .audio {
@@ -173,9 +174,12 @@
 button.audioTitle:hover { text-decoration: underline; text-decoration-color: var(--ink-4); text-underline-offset: 4px; }
 .audioOpen { align-self: center; margin: -6px -4px -6px -6px; }
 .audioTime { flex-shrink: 0; color: var(--ink-3); font-size: 12.5px; }
-.wave { display: flex; align-items: center; gap: 2px; height: 34px; cursor: pointer; }
+.wave { position: relative; display: flex; align-items: center; gap: 2px; height: 34px; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
 .wave span { flex: 1; min-width: 1px; border-radius: 2px; background: var(--ink-4); transition: background-color 200ms; }
 .wave span[data-on='true'] { background: var(--star); }
+.wave[data-held='true'] span { transition: none; }
+.waveKnob { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); opacity: 0; transition: opacity 160ms; pointer-events: none; }
+.wave:hover .waveKnob, .wave:focus-visible .waveKnob, .wave[data-held='true'] .waveKnob { opacity: 1; }
 .audioFile { font-size: 12px; color: var(--ink-3); }
 
 /* ------------------------------------------------------------------ files */

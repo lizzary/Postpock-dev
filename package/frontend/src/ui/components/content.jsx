@@ -7,6 +7,7 @@ import { useFormat } from '../lib/format.js';
 import { hostOf } from '../lib/address.js';
 import { tintOf } from '../lib/files.js';
 import { useDownload } from '../lib/useDownload.js';
+import { useGrip } from '../lib/useGrip.js';
 import { usePlayback } from '../lib/usePlayback.js';
 import { resolveArt } from '../art/banners/banners.js';
 import { Icon } from '../icons/Icon.jsx';
@@ -94,16 +95,33 @@ export function Figure({ block, onOpen }) {
   );
 }
 
+// ------------------------------------------------------------------ what is played
+const STEP = 0.05;               // of the whole, for an arrow key
+const shareOf = ({ time, dur }) => (dur ? Math.min(1, time / dur) : 0);
+/** How far a player is, to press or to drag. play: see usePlayback · children: what it looks like · scrolls: see useGrip */
+function Scrubber({ play, className, scrolls, children }) {
+  const t = useT();
+  const { dur, held, seek, hold, release } = play, p = shareOf(play);
+  const { line, bind } = useGrip({ dur, hold, release, scrolls });
+  return (
+    <div ref={line} className={className} role="slider" tabIndex={0} aria-label={t('lightbox.position')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)} data-held={held} {...bind}
+      onKeyDown={(e) => { const d = { ArrowRight: STEP, ArrowLeft: -STEP }[e.key]; if (d) seek((p + d) * dur); }}>
+      {children}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ video
 /** onOpen({ time }): show it large, from where it is; without it the player can only fill the screen. */
 export function VideoPlayer({ file, onOpen }) {
   const t = useT();
   const fmt = useFormat();
   const box = useRef(null);
-  const { bind, playing, started, time, dur, muted, toggle, pause, seek, set } = usePlayback({ known: file.duration });
+  const play = usePlayback({ known: file.duration }), { bind, playing, held, started, time, dur, muted, toggle, pause, set } = play;
+  const p = shareOf(play);
   const enlarge = onOpen ? () => { pause(); onOpen({ time }); } : null;
   return (
-    <div ref={box} className={s.video} data-playing={playing} data-started={started} data-media={onOpen ? file.id : undefined}>
+    <div ref={box} className={s.video} data-playing={playing} data-held={held} data-started={started} data-media={onOpen ? file.id : undefined}>
       <video {...bind} src={file.url} poster={resolveArt(file.poster)} preload="metadata" playsInline onClick={enlarge ?? toggle} />
       {!started && (
         <button type="button" className={s.bigPlay} onClick={enlarge ?? toggle} aria-label={t('post.play')}>
@@ -113,25 +131,14 @@ export function VideoPlayer({ file, onOpen }) {
       <div className={s.controls}>
         <IconButton icon={playing ? 'pause' : 'play'} size="sm" tone="art" label={playing ? t('post.pause') : t('post.play')} onClick={toggle} />
         <span className={`${s.time} num`}>{fmt.duration(time)}</span>
-        <Scrubber value={dur ? time / dur : 0} onSeek={(p) => seek(p * dur)} />
+        <Scrubber play={play} className={s.scrub}>
+          <span className={s.scrubFill} style={{ transform: `scaleX(${p})` }} />
+          <span className={s.scrubKnob} style={{ left: `${p * 100}%` }} />
+        </Scrubber>
         <span className={`${s.time} num`}>{fmt.duration(dur)}</span>
         <IconButton icon={muted ? 'volume-off' : 'volume'} size="sm" tone="art" label={muted ? t('post.unmute') : t('post.mute')} onClick={() => set({ muted: !muted })} />
         <IconButton icon="expand" size="sm" tone="art" label={t(enlarge ? 'multimedia.view' : 'post.fullscreen')} onClick={enlarge ?? (() => box.current.requestFullscreen?.())} />
       </div>
-    </div>
-  );
-}
-
-function Scrubber({ value, onSeek, className }) {
-  const ref = useRef(null);
-  const seek = (e) => { const r = ref.current.getBoundingClientRect(); onSeek(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))); };
-  return (
-    <div ref={ref} className={`${s.scrub} ${className ?? ''}`} role="slider" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)} tabIndex={0}
-      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); seek(e); }}
-      onPointerMove={(e) => { if (e.buttons) seek(e); }}
-      onKeyDown={(e) => { if (e.key === 'ArrowRight') onSeek(Math.min(1, value + 0.05)); if (e.key === 'ArrowLeft') onSeek(Math.max(0, value - 0.05)); }}>
-      <span className={s.scrubFill} style={{ transform: `scaleX(${value})` }} />
-      <span className={s.scrubKnob} style={{ left: `${value * 100}%` }} />
     </div>
   );
 }
@@ -141,10 +148,9 @@ function Scrubber({ value, onSeek, className }) {
 export function AudioPlayer({ file, title, onOpen }) {
   const t = useT();
   const fmt = useFormat();
-  const { bind, playing, time, dur, toggle, pause, seek } = usePlayback({ known: file.duration });
+  const play = usePlayback({ known: file.duration }), { bind, playing, time, dur, toggle, pause } = play;
   const bars = useMemo(() => waveOf(file.id ?? file.name, 72), [file.id, file.name]);
-  const p = dur ? time / dur : 0;
-  const seekAt = (e) => { const r = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * dur); };
+  const p = shareOf(play);
   const enlarge = () => { pause(); onOpen({ time }); };
   return (
     <div className={s.audio} data-playing={playing}>
@@ -161,9 +167,10 @@ export function AudioPlayer({ file, title, onOpen }) {
           <span className={`${s.audioTime} num`}>{fmt.duration(time)} / {fmt.duration(dur)}</span>
           {onOpen && <IconButton icon="expand" size="sm" label={t('multimedia.view')} className={s.audioOpen} onClick={enlarge} />}
         </div>
-        <div className={s.wave} onPointerDown={seekAt} role="slider" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)}>
+        <Scrubber play={play} className={s.wave} scrolls>
           {bars.map((b, i) => <span key={i} style={{ height: `${b * 100}%` }} data-on={i / bars.length < p} />)}
-        </div>
+          <i className={s.waveKnob} style={{ left: `${p * 100}%` }} />
+        </Scrubber>
         <div className={s.audioFile}>{file.name}.{file.ext} · {fmt.bytes(file.size)}</div>
       </div>
     </div>
