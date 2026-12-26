@@ -111,14 +111,11 @@ export const FRAME_STYLES = Object.keys(FRAMES);
 /** Room around a frame, for its shadow and the cord it hangs from. In units. */
 export const FRAME_ROOM = { side: 12, top: 38, bottom: 18 };
 
-/**
- * A frame around an opening of w × h that starts at 0, 0: b wide, hung from a nail above its middle. short: hung from
- * the one above instead · loose: there is no painted wall behind it to throw a shadow on
- */
-export function paintFrame(P, { w, h, b, style, seed, short, loose }) {
+/** A frame around an opening of w × h that starts at 0, 0: b wide, hung from a nail above its middle. short: hung from the one above instead */
+export function paintFrame(P, { w, h, b, style, seed, short }) {
   const inks = Object.fromEntries(Object.entries(FRAMES[style]).map(([k, v]) => [k, pal(v)])), R0 = rng(hash(seed, 'frame'));
   // the shadow it throws: to the right and down, the lamps are to the left as often as not
-  if (!loose) for (let k = 0; k < (w + h) / 5; k++) { const R = rng(hash(seed, 'shade', k)), side = R() < 0.55, u = R(); const [x, y] = side ? [w + b + 3 + R() * 4, lerp(4, h + b + 4, u)] : [lerp(-2, w + b + 5, u), h + b + 4 + R() * 6]; dash(P, side ? [[x, y - 9], [x, y + 9]] : [[x - 9, y], [x + 9, y]], 5, hx('#0d1636'), hx('#142a4f'), R, { h: 90, nb: 2, alpha: 0.5 }); }
+  for (let k = 0; k < (w + h) / 5; k++) { const R = rng(hash(seed, 'shade', k)), side = R() < 0.55, u = R(); const [x, y] = side ? [w + b + 3 + R() * 4, lerp(4, h + b + 4, u)] : [lerp(-2, w + b + 5, u), h + b + 4 + R() * 6]; dash(P, side ? [[x, y - 9], [x, y + 9]] : [[x - 9, y], [x + 9, y]], 5, hx('#0d1636'), hx('#142a4f'), R, { h: 90, nb: 2, alpha: 0.5 }); }
   const top = short ? -b - 26 : -b - 32;
   if (short) for (const x of [w * 0.2, w * 0.8]) dash(P, [[x, -b - 26], [x, -b + 1]], 1.6, hx('#cdbb8a'), hx('#8a7a58'), R0, { h: 190, nb: 2, ridge: false });
   else { for (const x of [w * 0.16, w * 0.84]) dash(P, [[w / 2, top], [(w / 2 + x) / 2, (top - b) / 2 + 1], [x, -b + 1]], 1.6, hx('#cdbb8a'), hx('#8a7a58'), R0, { h: 190, nb: 2, ridge: false }); fillCircle(P, w / 2, top, 2.6, hx('#e6d9ae'), 220); }

@@ -161,7 +161,7 @@ export function getHome() {
     view: getHomeView(),
     lastViewed: last ? { post: postView(L, last), author: authorChip(L, last.authorId), viewedAt: L.prefs.lastViewed.at } : null,
     stats: {
-      authors: L.authors.length, posts: posts.length, files: L.files.length, media: countMedia(L.files),
+      authors: L.authors.length, posts: posts.length, files: L.files.length,
       bytes: L.files.reduce((s, f) => s + f.size, 0),
       thisWeek: posts.filter((p) => p.archivedAt >= daysAgo(7, 0, 0)).length,
     },

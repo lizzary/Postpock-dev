@@ -11,7 +11,6 @@ const PICTURES = 24;             // that there are to choose from: enough for th
 
 /** The pictures that hang in the room today. round: others, as often as they are asked for · scope: { platforms, authors } */
 export const useHungPictures = (scope, round) => useMediaPicks(scope, PICTURES, `${dayKey(new Date())}:${round}`);
-export const EVERYTHING = { platforms: [], authors: [] };
 
 /** How the wall from x0 to x1 is divided: { bays, wide (px of each) }. */
 const divide = ({ x0, x1 }) => { const bays = Math.max(1, Math.floor((x1 - x0) / (x1 - x0 < 2 * BAY ? NARROW : BAY))); return { bays, wide: (x1 - x0) / bays }; };

@@ -23,7 +23,7 @@ const SWINGS = [[0, 0], [0.15, 1], [0.38, -0.7], [0.61, 0.4], [0.82, -0.16], [1,
  * Something that hangs from a nail (its transform-origin) is touched: it swings and comes to rest by itself, whether or
  * not it is still pointed at. Touched again meanwhile, it gets another push. far: degrees
  */
-export function sway(el, { far, ms, delay = 0 }) {
+export function sway(el, { far, ms }) {
   if (calm() || el.getAnimations().filter((a) => a.id === 'sway').length > 1) return;
-  el.animate(SWINGS.map(([offset, k]) => ({ offset, rotate: `${far * k}deg`, easing: 'ease-in-out' })), { id: 'sway', duration: ms, delay, composite: 'add' });
+  el.animate(SWINGS.map(([offset, k]) => ({ offset, rotate: `${far * k}deg`, easing: 'ease-in-out' })), { id: 'sway', duration: ms, composite: 'add' });
 }
