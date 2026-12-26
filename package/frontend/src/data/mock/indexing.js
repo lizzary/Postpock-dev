@@ -8,7 +8,7 @@ import {
 } from './backend.js';
 import { asked, saveDbPrefs } from './persist.js';
 import { daysAgo, isoOf } from './seed.js';
-import { closenessTo, likenessTo, meaningOf } from './similarity.js';
+import { closenessTo, describedBy, likenessTo, meaningOf } from './similarity.js';
 import { dueRules, indexKindOf, postState, reminderStep, ruleHolds } from '../domain/indexing.js';
 import { writtenOn } from '../domain/media.js';
 import { fieldsIn } from '../domain/search.js';
@@ -457,20 +457,34 @@ export function setGpu({ enabled, devices }) {
 }
 
 // ------------------------------------------------------------------ searching with the indexes
-const LIMIT = 60, CLOSE_ENOUGH = 0.5;
+const SIMILAR = 40, CLOSE_ENOUGH = 0.5;
+/** Is there a model for this kind of index that works? */
+export const works = (kind) => !!working(kind);
 /** Can this be found through its index: there, and made with the model in use? */
 const findable = (L, id, kind) => { const e = state(L).entries.get(id), m = working(kind); return !!m && !!e && !e.error && e.model === m.id; };
 const longest = (list, near) => list.reduce((best, text) => { const score = near(text); return score > best.score ? { text, score } : best; }, { text: null, score: 0 });
 
-/** Keyword search, and after its results the posts whose meaning is close to the words. */
-export function fuzzySearch(text, domains) {
-  const L = currentLibrary(), exact = search(text, domains);
-  if (!text.trim() || !working('text')) return exact;
-  const near = closenessTo(text), fieldsOf = fieldsIn(domains), found = new Set(exact.posts.map((h) => h.postId));
-  const hits = [];
-  for (const d of exact.total > LIMIT ? [] : searchDocs(L)) {
+// A model is read into memory when it is needed, which takes the longer the larger it is, and leaves it again after five
+// minutes without work.
+const STAYS = 5 * 60_000, inMemory = new Map();                 // model id → { from (when it can be used), until }
+const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
+/** The time a model takes to look at what is searched for. onStage: 'loading' while it is not in memory yet, then 'running' */
+export async function think(kind, onStage) {
+  const m = working(kind);
+  if (!m) throw new Error(`There is no ${kind} index model to search with`);
+  const now = Date.now(), kept = inMemory.get(m.id), from = kept && now < kept.until ? kept.from : now + 1200 + Math.min(2400, (m.size / GB) * 480);
+  inMemory.set(m.id, { from, until: Math.max(now, from) + STAYS });
+  if (from > now) { onStage?.('loading'); await wait(from - now); onStage?.('running'); }
+  await wait(kind === 'text' ? 520 + Math.random() * 560 : 760 + Math.random() * 640);
+}
+
+/** Posts whose meaning is close to the words, the closest first, without those that have the words themselves. → { posts, total } */
+export async function searchByMeaning(text, domains, onStage) {
+  await think('text', onStage);
+  const L = currentLibrary(), near = closenessTo(text), fieldsOf = fieldsIn(domains), exact = new Set(search(text, domains).ids), hits = [];
+  for (const d of searchDocs(L)) {
     const { post } = d;
-    if (found.has(post.id)) continue;
+    if (exact.has(post.id)) continue;
     const look = fieldsOf(post), own = findable(L, post.id, 'text');
     const title = look.title && own ? near(meaningOf(post.title, post.lang)) : 0;
     const body = look.body && own ? longest(d.body.split('\n'), near) : { score: 0 };
@@ -487,8 +501,7 @@ export function fuzzySearch(text, domains) {
     });
   }
   hits.sort((a, b) => b.score - a.score || hashString(a.postId) - hashString(b.postId));
-  const shown = hits.slice(0, LIMIT - exact.posts.length).map(({ score, ...h }) => ({ ...h, ...postOf(L, h.postId) }));
-  return { ...exact, posts: [...exact.posts, ...shown], total: exact.total + hits.length };
+  return { posts: hits.slice(0, SIMILAR).map(({ score, ...h }) => ({ ...h, ...postOf(L, h.postId) })), total: hits.length };
 }
 
 /** → (post, { title, notes: [text] }) => is it close in meaning to the words? What is asked about is found through the text index of the post. */
@@ -503,22 +516,32 @@ export function meansTheSame(text) {
   };
 }
 
+const seen = (L, f) => indexKindOf(f.ext) === 'image' && f.url && L.postsById.has(f.postId) && findable(L, f.id, 'image');
+function imagesOf(L, files) {
+  return files.slice(0, SIMILAR).map((f) => { const { post, author } = postOf(L, f.postId); return { id: f.id, url: f.url, name: `${f.name}.${f.ext}`, post: { id: post.id, title: post.title }, author }; });
+}
+const byScore = (a, b) => b.score - a.score || hashString(a.f.id) - hashString(b.f.id);
+/** Pictures that show what the words say, each of them once. → { images } */
+export async function searchForImages(text, onStage) {
+  await think('image', onStage);
+  const L = currentLibrary(), fits = describedBy(text), there = new Set();
+  const scored = L.files.filter((f) => seen(L, f)).map((f) => ({ f, score: fits(f) })).filter((x) => x.score >= CLOSE_ENOUGH).sort(byScore);
+  return { images: imagesOf(L, scored.map((x) => x.f).filter((f) => !there.has(f.url) && there.add(f.url))) };
+}
 /** Those of the files that look like the picture at `url`, the most alike first. → { searched (pictures looked at), files } */
 export async function alikeTo(url, files) {
   const L = currentLibrary(), like = await likenessTo(url);
-  const seen = files.filter((f) => indexKindOf(f.ext) === 'image' && f.url && findable(L, f.id, 'image'));
-  const scored = like ? await Promise.all(seen.map(async (f) => ({ f, score: await like(f) }))) : [];
-  return { searched: seen.length, files: scored.filter((x) => x.score > 0.45).sort((a, b) => b.score - a.score || hashString(a.f.id) - hashString(b.f.id)).map((x) => x.f) };
+  const pictures = files.filter((f) => seen(L, f));
+  const scored = like ? await Promise.all(pictures.map(async (f) => ({ f, score: await like(f) }))) : [];
+  return { searched: pictures.length, files: scored.filter((x) => x.score > 0.45).sort(byScore).map((x) => x.f) };
 }
 /** Pictures that look like the one at `url`. scope: { platforms, authors }; both empty means the whole library. */
-export async function searchByImage(url, { platforms, authors }) {
+export async function searchByImage(url, { platforms, authors }, onStage) {
+  await think('image', onStage);
   const L = currentLibrary(), scoped = platforms.length || authors.length;
   const { searched, files } = await alikeTo(url, L.files.filter((f) => {
     const p = L.postsById.get(f.postId);
     return p && (!scoped || platforms.includes(p.platformId) || authors.includes(p.authorId));
   }));
-  return {
-    searched,
-    images: files.slice(0, 40).map((f) => { const { post, author } = postOf(L, f.postId); return { id: f.id, url: f.url, name: `${f.name}.${f.ext}`, post: { id: post.id, title: post.title }, author }; }),
-  };
+  return { searched, images: imagesOf(L, files) };
 }

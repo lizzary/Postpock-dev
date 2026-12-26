@@ -1,0 +1,13 @@
+.signIn { padding-top: 12px; }
+/* cut off below while it grows, with room around it for what the buttons have on their outside */
+.now { margin: 0 -10px -6px; padding: 0 10px 6px; overflow: clip; }
+.fresh { animation: fresh 340ms var(--ease-out); }
+@keyframes fresh { from { opacity: 0; transform: translateY(4px); } }
+.text { font-size: 13.5px; line-height: 1.6; color: var(--ink-2); text-wrap: pretty; }
+.text > span { display: block; padding-top: 11px; }
+.text > [data-again='true'] { font-weight: 560; color: color-mix(in srgb, var(--warn) 78%, var(--ink)); }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; }
+.actions > :last-child { margin: 0 -10px 0 auto; }
+/* nothing to do but wait: one line */
+.now[data-status='verifying'] { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.now[data-status='verifying'] .actions { flex-shrink: 0; }

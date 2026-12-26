@@ -82,7 +82,7 @@
 .wingMeta { font-size: 13px; color: var(--ink-3); white-space: nowrap; }
 .conn { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-3); white-space: nowrap; }
 .conn[data-status='connected'] { color: var(--ok); }
-.conn[data-status='expired'] { color: var(--warn); }
+.conn:is([data-status='expired'], [data-status='blocked']) { color: var(--warn); }
 .wingActions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .textBtn, .more { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: var(--r-2); font-size: 13px; color: var(--ink-3); white-space: nowrap; transition: background-color var(--dur-1), color var(--dur-1); }
 .textBtn:hover, .more:hover { background: var(--hover); color: var(--ink); }

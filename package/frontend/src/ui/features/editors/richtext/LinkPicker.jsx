@@ -22,11 +22,11 @@ export function LinkPicker({ initial = '', onPick, autoFocus }) {
   const list = useRef(null);
   const target = linkTarget(text);
   const { data: pasted, loading: looking } = useFoundPost(target?.postId ?? null);
-  const { data: found, loading: searching, settledText } = useSearch(target ? '' : text, BY_TITLE);
+  const { found, text: words } = useSearch(target ? '' : text, BY_TITLE);
   const posts = target?.postId ? (pasted ? [pasted] : []) : found.posts.map((h) => ({ ...h.post, author: h.author }));
   const rows = target?.href ? [{ href: target.href }] : posts;
   const pick = (row) => { if (row) onPick(row.href ? { href: row.href } : { postId: row.id }, row.href ? undefined : row); };
-  useEffect(() => { setAt(0); }, [settledText, text]);
+  useEffect(() => { setAt(0); }, [words, text]);
   useEffect(() => { list.current?.querySelector('[data-on="true"]')?.scrollIntoView({ block: 'nearest' }); }, [at]);
 
   const onKeyDown = (e) => {
@@ -35,7 +35,7 @@ export function LinkPicker({ initial = '', onPick, autoFocus }) {
     else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(0, i - 1)); }
     else if (e.key === 'Enter') { e.preventDefault(); pick(rows[at]); }
   };
-  const none = text.trim() && !rows.length && !looking && !searching && (target || settledText === text.trim());
+  const none = text.trim() && !rows.length && !looking && found.done && (target || words === text.trim());
   return (
     <div className={s.picker} data-own="">
       <label className={s.field}>

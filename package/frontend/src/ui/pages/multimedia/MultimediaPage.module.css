@@ -2,11 +2,17 @@
 .body { max-width: calc(var(--maxw) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
 .missing { margin: 14px 0 0; }
 .sum { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 30px; margin: 14px 0 2px; font-size: 13.5px; color: var(--ink-3); }
+.sum i { margin-left: 12px; font-style: normal; animation: looking 1.8s ease-in-out infinite; }
+@keyframes looking { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .sum i { animation: none; } }
 .sum button { display: inline-flex; align-items: center; gap: 5px; height: 30px; margin-right: -8px; padding: 0 8px; border-radius: var(--r-2); font-size: 13px; transition: background-color var(--dur-1), color var(--dur-1); }
 .sum button:hover { background: var(--hover); color: var(--ink); }
 .walls { min-height: 40vh; transition: opacity 260ms var(--ease-out); }
 .walls:empty { min-height: 0; }
 .walls[data-pending='true'] { opacity: 0.55; }
+/* where what is still searched for is going to hang */
+.places { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.places > * { aspect-ratio: 4 / 3; }
 .pager { margin-top: 64px; }
 /* a picture held over the window: search with it */
 .drop { position: fixed; inset: 12px; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; border: 2px dashed var(--star); border-radius: var(--r-4); background: color-mix(in srgb, var(--bg-raised) 88%, transparent); backdrop-filter: blur(6px); font-size: 17px; font-weight: 560; text-align: center; pointer-events: none !important; animation: over 200ms var(--ease-out); }

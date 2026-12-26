@@ -5,8 +5,8 @@ import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import s from './Arrivals.module.css';
 
-/** New files that wait beside the wall: how many, a glimpse of the first ones, and the way to them. low: there is a heading in the place under the tools */
-export function Arrivals({ ids, low, onShow }) {
+/** New files that wait beside the wall: how many, a glimpse of the first ones, and the way to them. searched: they are among what was searched for · low: there is a heading in the place under the tools */
+export function Arrivals({ ids, searched, low, onShow }) {
   const t = useT();
   const fmt = useFormat();
   const first = useMemo(() => ids.slice(0, 3), [ids]);
@@ -16,7 +16,7 @@ export function Arrivals({ ids, low, onShow }) {
       {ids.length > 0 && (
         <button type="button" className={`${s.label} num`} onClick={onShow}>
           <span className={s.stack}>{first.map((id) => <span key={id}>{get(id)?.preview ? <img src={get(id).preview} alt="" draggable={false} /> : <Icon name={get(id)?.kind ?? 'image'} size={13} />}</span>)}</span>
-          {t('multimedia.arrived', { n: fmt.number(ids.length) })}
+          {t(searched ? 'multimedia.more' : 'multimedia.arrived', { n: fmt.number(ids.length) })}
         </button>
       )}
     </div>

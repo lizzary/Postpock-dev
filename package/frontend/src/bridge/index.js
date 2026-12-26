@@ -4,7 +4,8 @@ import * as api from '../data/api/index.js';
 import { useQuery, useSuspenseQuery, useDebounced, useSteady, preloadQuery, preloadSuspense, replaceSuspense } from './query.js';
 import { loadMedia, saveNotes, useMediaItems } from './media.js';
 
-export { useDebounced, useMediaItems };
+export { useMediaItems };
+export { useSearch } from './search.js';
 export const FILE_KINDS = api.FILE_KINDS;
 export const kindOfExt = api.kindOfExt;
 export const mediaKindOf = api.mediaKindOf;
@@ -35,8 +36,18 @@ export const useAuthor = (id) => useSuspenseQuery(...PAGE_DATA.author(id));
 export const usePosts = (authorId, query) => useSuspenseQuery(...PAGE_DATA.posts(authorId, query));
 export const usePost = (id) => useSuspenseQuery(...PAGE_DATA.post(id));
 export const useStats = () => useSuspenseQuery(...PAGE_DATA.stats());
-/** What the multimedia page finds for a query, and how it is set: { found (see api.media.find), view }. */
-export function useMultimedia(...asked) { const { found, view } = useSuspenseQuery(...PAGE_DATA.multimedia(...asked)); return { found: useSteady(found), view }; }
+/**
+ * What the multimedia page finds for a query, and how it is set: { found (see api.media.find), view, … }. For what is close
+ * in meaning a model takes its time, so what has the words is there before it. done: that was all · failed: the rest could
+ * not be found
+ */
+export function useMultimedia({ fuzzy, ...words }, scope, first) {
+  const all = fuzzy ? [`multimedia-all:${JSON.stringify(words)}`, () => api.media.find({ ...words, fuzzy }), ['library', 'index']] : [null];
+  if (fuzzy) preloadQuery(...all);                       // at the same time as the words, not after them
+  const { found, view } = useSuspenseQuery(...PAGE_DATA.multimedia(words, scope, first));
+  const { data, settled, error } = useQuery(...all);
+  return { found: useSteady(settled ? data : found), done: !fuzzy || settled || !!error, failed: !!error, view };
+}
 export const preloadMultimedia = (...asked) => preloadSuspense(...PAGE_DATA.multimedia(...asked));
 /** Load a page's data before it is shown, so that it opens whole (the first page of a visit, or after signing in). */
 export const preloadPage = ({ name, id, ...scope }) => Promise.all([
@@ -91,18 +102,6 @@ export function useAuthorView(authorId) {
   }, [authorId]);
   return [view, update];
 }
-
-// ------------------------------------------------------------------ search
-const EMPTY_RESULT = { authors: [], posts: [], total: 0 };
-export function useSearch(text, domains, { fuzzy = false } = {}) {
-  const q = useDebounced(text.trim(), 140);
-  const key = q ? `search:${fuzzy ? 'fuzzy:' : ''}${q}:${JSON.stringify(domains)}` : null;
-  const res = useQuery(key, () => api.search.query(q, domains, { fuzzy }), fuzzy ? ['library', 'index'] : ['library']);
-  return { ...res, data: (q && res.data) || EMPTY_RESULT, settledText: q };
-}
-/** Pictures of the library that look like the one at `url` (from importImage), or `data` undefined without one. */
-export const useImageSearch = (url, { platforms, authors }) => useQuery(url ? `search-image:${url}:${platforms}:${authors}` : null,
-  () => api.search.byImage(url, { platforms, authors }), ['library', 'index']);
 
 // ------------------------------------------------------------------ media
 /** The media of a post, in its order: { ids, … }, for turning over in the lightbox. `data` is undefined until it is read. */

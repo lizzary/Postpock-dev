@@ -26,6 +26,7 @@ export function getAccess() {
   return {
     locked: c.password.enabled && !hasSession(),
     firstRun: !c.setupDone,
+    local: typeof location === 'undefined' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname),
     password: { enabled: c.password.enabled, changedAt: c.password.changedAt, minLength: MIN_PASSWORD },
     server: {
       enabled: c.server.enabled, running: RUNNING_SERVER, port: port(),

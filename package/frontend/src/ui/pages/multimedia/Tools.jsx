@@ -10,14 +10,15 @@ import s from './Tools.module.css';
 const KINDS = ['all', 'image', 'video', 'audio'];
 
 /**
- * What stays in view above the wall: what is looked for, and how it hangs. state, set: what the page shows ·
+ * What stays in view above the wall: what is looked for, and how it hangs. state, set: what the page shows · ways: how far
+ * the search for it is ·
  * view, setView: its page settings · can: { text, image }, the index models that work · onPlay: null when there is nothing to play
  */
-export function Tools({ ref, state, set, setScope, view, setView, columns, most, can, onRefused, onPicture, onPaste, selecting, onSelect, onPlay }) {
+export function Tools({ ref, state, ways, set, setScope, view, setView, columns, most, can, onRefused, onPicture, onPaste, selecting, onSelect, onPlay }) {
   const t = useT();
   return (
     <div ref={ref} className={s.tools}>
-      <SearchField state={state} set={set} setScope={setScope} can={can} onRefused={onRefused} onPicture={onPicture} onPaste={onPaste} />
+      <SearchField state={state} ways={ways} set={set} setScope={setScope} can={can} onRefused={onRefused} onPicture={onPicture} onPaste={onPaste} />
       <div className={s.rest}>
         <Segmented size="sm" label={t('multimedia.kind')} value={state.kind ?? 'all'} onChange={(k) => set({ kind: k === 'all' ? null : k })} options={KINDS.map((value) => ({ value, label: t(`multimedia.kinds.${value}`) }))} />
         {/* what is most alike comes first: there is nothing to sort */}

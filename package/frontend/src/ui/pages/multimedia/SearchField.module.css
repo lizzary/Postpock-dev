@@ -2,7 +2,7 @@
 .field { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 5px 0 12px; border-radius: var(--r-3); background: var(--field); box-shadow: 0 0 0 1px var(--line) inset; cursor: text; transition: background-color var(--dur-2), box-shadow var(--dur-2); }
 .field:hover { background: var(--field-hover); }
 .box[data-open='true'] .field { background: var(--bg-raised); box-shadow: 0 0 0 1px var(--accent) inset, 0 0 0 4px var(--accent-soft); }
-.lead { flex-shrink: 0; margin-right: 3px; color: var(--ink-3); pointer-events: none; }
+.lead { margin-right: 5px; pointer-events: none; }
 .field > input { flex: 1; min-width: 64px; height: 100%; padding: 0; border: 0; background: none; font-size: 14px; color: var(--ink); text-overflow: ellipsis; }
 .field > input:focus-visible { box-shadow: none; }
 .token { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 58px; max-width: 170px; height: 27px; padding: 0 7px 0 4px; border-radius: var(--r-2); background: var(--star-soft); font-size: 13px; animation: token 260ms var(--ease-back); }
@@ -24,8 +24,9 @@
 .way[aria-disabled='true'], .way[aria-disabled='true']:hover { background: none; color: var(--ink-4); }
 
 /* the other choices, for as long as the field is in use */
-.panel { position: absolute; top: calc(100% + 8px); left: 0; z-index: 2; min-width: 100%; border-radius: var(--r-3); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line), var(--shadow-3); animation: unroll 240ms var(--ease-out); }
+.panel { position: absolute; top: calc(100% + 8px); left: 0; z-index: 2; min-width: max(100%, min(344px, 100vw - 2 * var(--gutter))); border-radius: var(--r-3); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line), var(--shadow-3); animation: unroll 240ms var(--ease-out); }
 @keyframes unroll { from { opacity: 0; transform: translateY(-6px); } }
+.lanes { --basis: auto; padding: 4px 12px 0; }
 .offers { padding: 6px 6px 2px; }
 .offers li { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: var(--r-2); cursor: pointer; font-size: 14px; }
 .offers li[aria-selected='true'] { background: var(--hover); }

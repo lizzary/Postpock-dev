@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useAuthorList, useImageSearch, useIndexing, usePlatforms, useSearch } from '../../../bridge/index.js';
+import { useAuthorList, useIndexing, usePlatforms, useSearch } from '../../../bridge/index.js';
 import { navigate, paths } from '../../../app/router.jsx';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
-import { FILE_ICON } from '../../lib/files.js';
 import { useFormat } from '../../lib/format.js';
 import { fuzzyHabit } from '../../lib/habit.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -11,26 +10,18 @@ import { PlatformMark } from '../../components/platform.jsx';
 import { PlatformPicker } from '../../components/PlatformPicker.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
 import { Popover, Portal, Tooltip, useEscape, usePresence, useScrollLock } from '../../components/overlay.jsx';
-import { Spinner, toast } from '../../components/feedback.jsx';
-import { Avatar, Picture } from '../../components/media.jsx';
+import { toast } from '../../components/feedback.jsx';
+import { Avatar } from '../../components/media.jsx';
 import { MissingModel } from './MissingModel.jsx';
+import { SearchLanes, SearchMark } from './SearchProgress.jsx';
+import { SearchResults } from './SearchResults.jsx';
 import { usePicture } from './usePicture.js';
 import s from './SearchPalette.module.css';
 
 const MAX_TOKENS = 8;
-const FEW_IMAGES = 8;          // two rows, when there are results for words under them
+const FEW = { picture: 8, scenes: 4 };          // pictures that are shown at first, when there are results for words under them: two rows, and one
 const FIELDS = [['title', 'text'], ['body', 'file'], ['image', 'image'], ['files', 'archive'], ['notes', 'note']];
 
-function Marked({ text, ranges }) {
-  if (!ranges?.length) return text;
-  const out = [];
-  let at = 0;
-  ranges.forEach(([a, b], i) => { out.push(text.slice(at, a), <mark key={i}>{text.slice(a, b)}</mark>); at = b; });
-  out.push(text.slice(at));
-  return out;
-}
-
-const NO_IMAGES = [];
 const CAN_DROP = !matchMedia('(hover: none) and (pointer: coarse)').matches;      // not on a phone
 const initialDomains = (authorId) => (authorId
   ? { platforms: [], authors: [authorId], title: false, body: false, image: false, files: false, notes: false }
@@ -42,13 +33,12 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
   const { mounted, state } = usePresence(open, 220);
   const [text, setText] = useState('');
   const [domains, setDomains] = useState(() => initialDomains(authorId));
-  const [active, setActive] = useState(0);
   const [pickAuthors, setPickAuthors] = useState(false);
   const [pickPlatforms, setPickPlatforms] = useState(false);
   const platformBtn = useRef(null);
   const input = useRef(null);
   const authorChip = useRef(null);
-  const list = useRef(null);
+  const results = useRef(null);
   const { open: openOverlay } = useOverlays();
   const { data: platforms } = usePlatforms();
   const { data: authors } = useAuthorList();
@@ -65,38 +55,46 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
     onBad: () => toast(t('search.notImage'), { tone: 'warn' }),
   });
   const url = picture?.url ?? null;
-  const { data, loading, settledText } = useSearch(text, domains, { fuzzy });
-  const { data: alike, loading: comparing } = useImageSearch(url, domains);
+  const { question, text: words, found } = useSearch(text, domains, { fuzzy, picture: url });
   useScrollLock(mounted);
   useEscape(open, onClose);
 
   // every opening starts from its page's scope
-  useEffect(() => { if (open) { setDomains(initialDomains(authorId)); setText(''); setActive(0); bring.clear(); setRefused(null); setTimeout(() => input.current?.focus(), 30); } }, [open, nonce, authorId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setActive(0); }, [settledText, domains, url, fuzzy]);
+  useEffect(() => { if (open) { setDomains(initialDomains(authorId)); setText(''); bring.clear(); setRefused(null); setTimeout(() => input.current?.focus(), 30); } }, [open, nonce, authorId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleFuzzy = () => {
     if (!ready.text) { setRefused('fuzzy'); return; }
     setWantsFuzzy(!fuzzy); fuzzyHabit.set(!fuzzy); setRefused(null);
   };
 
-  const [allImages, setAllImages] = useState(false);
-  useEffect(() => setAllImages(false), [url]);
-  const found = (url && alike?.images) || NO_IMAGES;
-  const similar = useMemo(() => (settledText && !allImages ? found.slice(0, FEW_IMAGES) : found), [found, settledText, allImages]);
+  const [whole, setWhole] = useState({});                    // the ways whose pictures are all shown, not just the first few
+  useEffect(() => setWhole({}), [url, words]);
+  const pictures = useMemo(() => {
+    const some = (way, list) => (words && !whole[way] ? list.slice(0, FEW[way]) : list);
+    return { picture: some('picture', found.images), scenes: some('scenes', found.scenes) };
+  }, [found.images, found.scenes, words, whole]);
   const items = useMemo(() => [
-    ...similar.map((x) => ({ kind: 'image', id: x.id, go: () => navigate(paths.post(x.post.id)) })),
-    ...data.authors.map((a) => ({ kind: 'author', id: a.id, go: () => navigate(paths.author(a.id)) })),
-    ...data.posts.map((p) => ({ kind: 'post', id: p.post.id, go: () => navigate(paths.post(p.post.id)) })),
-  ], [data, similar]);
-  const choose = (item) => { if (!item) return; onClose(); item.go(); };
+    ...Object.entries(pictures).flatMap(([way, list]) => list.map((x) => ({ key: `${way}:${x.id}`, to: paths.post(x.post.id) }))),
+    ...found.authors.map((a) => ({ key: `author:${a.id}`, to: paths.author(a.id) })),
+    ...found.posts.map((h) => ({ key: `post:${h.post.id}`, to: paths.post(h.post.id) })),
+  ], [found, pictures]);
+  // the first result is the one that Enter opens, until another is pointed at. It stays the same one while more are coming in
+  const [pin, setPin] = useState({ question: null, key: null });
+  if (pin.question !== question || (pin.key == null && items.length)) setPin({ question, key: items[0]?.key ?? null });
+  const at = Math.max(0, items.findIndex((x) => x.key === pin.key)), active = items[at]?.key;
+  const point = (key) => setPin({ question, key });
+  const choose = (key) => { const item = items.find((x) => x.key === key); if (item) { onClose(); navigate(item.to); } };
   const onKey = (e) => {
     const typing = e.target === input.current;             // on a button these keys are the button's
     if (e.key === 'Backspace' && typing && url && !text) { e.preventDefault(); bring.clear(); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(items.length - 1, a + 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
-    else if (e.key === 'Enter' && typing && !e.nativeEvent.isComposing) { e.preventDefault(); choose(items[active]); }
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length) {
+      e.preventDefault();
+      const { key } = items[Math.min(items.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)))];
+      point(key);
+      results.current.reveal(key);
+    }
+    else if (e.key === 'Enter' && typing && !e.nativeEvent.isComposing) { e.preventDefault(); choose(active); }
   };
-  useEffect(() => { list.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' }); }, [active]);
 
   if (!mounted) return null;
   const toggle = (k) => setDomains((d) => ({ ...d, [k]: !d[k] }));
@@ -108,10 +106,8 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
     ...(authors ?? []).filter((a) => domains.authors.includes(a.id))
       .map((a) => ({ key: `a:${a.id}`, name: a.name, mark: <Avatar src={a.avatar} name={a.name} size={18} />, remove: () => toggleAuthor(a.id) })),
   ];
-  let k = -1;
   const goIndex = (props) => { onClose(); openOverlay('index', props); };
-  const busy = loading || (url && comparing && !alike);
-  const nothing = !busy && !items.length && (settledText || url);
+  const nothing = question && found.done && !items.length, failed = found.ways.some((w) => w.state === 'failed');
 
   return (
     <Portal>
@@ -119,7 +115,7 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
         <div className={s.scrim} onPointerDown={onClose} />
         <div className={s.palette} role="dialog" aria-modal="true" aria-label={t('bar.search')} onKeyDown={onKey}>
           <div className={s.inputRow}>
-            {busy ? <Spinner size={20} className={s.lead} /> : <Icon name="search" size={21} className={s.lead} />}
+            <SearchMark ways={found.ways} className={s.lead} />
             {picture && (
               <span className={s.picture}>
                 <img src={url} alt={picture.name} draggable={false} />
@@ -173,94 +169,22 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
             )}
           </div>
 
-          <div ref={list} className={s.results}>
-            {!settledText && !url && <div className={s.hint}><Icon name="sparkle" size={18} />{t(ready.image && CAN_DROP ? 'search.idleImage' : 'search.idle')}</div>}
+          <SearchLanes ways={found.ways} className={s.lanes} onGo={(way) => results.current.goTo(way)} />
+          <p className="sr-only" role="status">{question ? t(found.done ? 'search.results' : 'search.soFar', { n: found.total + found.similar + found.authors.length + found.scenes.length + found.images.length }) : ''}</p>
+
+          <SearchResults ref={results} found={found} question={question} words={words} pictures={pictures} active={active} onPoint={point} onChoose={choose} onAll={(way) => setWhole((cur) => ({ ...cur, [way]: true }))}>
+            {!question && !found.ways.length && <div className={s.hint}><Icon name="sparkle" size={18} />{t(ready.image && CAN_DROP ? 'search.idleImage' : 'search.idle')}</div>}
             {nothing && (
               <div className={s.hint}>
                 <Icon name="search" size={18} />
-                {t(settledText ? 'search.none' : alike?.searched ? 'search.noneImage' : 'search.noneIndexed')}
-                {!settledText && !alike?.searched && <button type="button" onClick={() => goIndex({ pick: true, authorId: domains.authors.length === 1 ? domains.authors[0] : undefined })}>{t('search.goIndex')}</button>}
+                {t(failed ? 'search.failed' : words ? 'search.none' : found.searched ? 'search.noneImage' : 'search.noneIndexed')}
+                {!failed && !words && !found.searched && <button type="button" onClick={() => goIndex({ pick: true, authorId: domains.authors.length === 1 ? domains.authors[0] : undefined })}>{t('search.goIndex')}</button>}
               </div>
             )}
-            {similar.length > 0 && (
-              <section>
-                <h4 className={s.section}>
-                  {t('search.resultsImages')}
-                  {similar.length < found.length && <button type="button" className={s.showAll} onClick={() => setAllImages(true)}>{t('search.allImages', { n: found.length })}</button>}
-                </h4>
-                <div className={s.images}>
-                  {similar.map((x) => {
-                    const idx = ++k;
-                    return (
-                      <button key={x.id} type="button" className={s.imageHit} style={{ '--i': Math.min(idx, 14) }} data-active={idx === active} onPointerEnter={() => setActive(idx)} onClick={() => choose(items[idx])}>
-                        <Picture src={x.url} alt={x.name} className={s.imagePic} />
-                        <span className={s.imageTitle}>{x.post.title}</span>
-                        <span className={s.imageAuthor}><Avatar src={x.author.avatar} name={x.author.name} size={14} />{x.author.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-            {data.authors.length > 0 && (
-              <section>
-                <h4 className={s.section}>{t('search.resultsAuthors')}</h4>
-                <div className={s.authors}>
-                  {data.authors.map((a) => {
-                    const idx = ++k;
-                    return (
-                      <button key={a.id} type="button" className={s.authorHit} data-active={idx === active} onPointerEnter={() => setActive(idx)} onClick={() => choose(items[idx])}>
-                        <Avatar src={a.avatar} name={a.name} size={34} />
-                        <span className={s.authorName}>{a.name}</span>
-                        <span className={s.authorMeta}>{t('home.posts', { n: a.postCount })}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-            {data.posts.length > 0 && (
-              <section>
-                <h4 className={s.section}>{t('search.resultsPosts')}<span className={s.count}>{t('search.results', { n: data.total })}</span></h4>
-                <ul>
-                  {data.posts.map((h) => {
-                    const idx = ++k;
-                    return (
-                      <li key={h.post.id}>
-                        <button type="button" className={s.hit} data-active={idx === active} onPointerEnter={() => setActive(idx)} onClick={() => choose(items[idx])}>
-                          <Picture src={h.post.cover?.url} className={s.hitCover} />
-                          <span className={s.hitBody}>
-                            <span className={s.hitTitle}><Marked text={h.post.title} ranges={h.titleRanges} /></span>
-                            {h.snippet && <span className={s.snippet}><Marked text={h.snippet.text} ranges={h.snippet.ranges} /></span>}
-                            {h.image && <span className={s.snippet}><Icon name="image" size={13} /> {h.image}</span>}
-                            {h.files?.slice(0, 2).map((f) => (
-                              <span key={f.id} className={s.fileHit}>
-                                <Icon name={FILE_ICON[f.kind] ?? 'file'} size={13} /><b><Marked text={f.name} ranges={f.ranges} /></b>
-                                {f.snippet && <span><Marked text={f.snippet.text} ranges={f.snippet.ranges} /></span>}
-                              </span>
-                            ))}
-                            {h.notes?.slice(0, 2).map((n, i) => (
-                              <span key={i} className={s.fileHit}><Icon name="note" size={13} /><span className={s.noteHit}><Marked text={n.snippet.text} ranges={n.snippet.ranges} /></span></span>
-                            ))}
-                            <span className={s.hitMeta}>
-                              <Avatar src={h.author.avatar} name={h.author.name} size={16} />{h.author.name}
-                              <span className={s.dot}>·</span>{fmt.dateSmart(h.post.publishedAt)}
-                              {h.matched.map((m) => <span key={m} className={s.badge}>{t(`search.matched.${m}`)}</span>)}
-                              {h.similar && <span className={s.badge} data-similar=""><Icon name="fuzzy" size={11} />{t('search.similar')}</span>}
-                            </span>
-                          </span>
-                          <Icon name="arrow-right" size={16} className={s.go} />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            )}
-            {fuzzy && settledText && !loading && unindexed > 0 && (
+            {fuzzy && words && found.done && unindexed > 0 && (
               <p className={s.left}><span className="num">{t('search.notIndexed', { n: fmt.number(unindexed) })}</span><button type="button" onClick={() => goIndex({ filter: 'none', pick: true })}>{t('search.goIndex')}</button></p>
             )}
-          </div>
+          </SearchResults>
           {over && (
             <div className={s.drop} data-refused={!ready.image}>
               <Icon name={ready.image ? 'image-search' : 'alert'} size={26} />{t(ready.image ? 'search.drop' : 'search.imageNeeds')}

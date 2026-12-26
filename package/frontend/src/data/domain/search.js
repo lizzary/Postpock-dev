@@ -70,5 +70,19 @@ export function searchLibrary(docs, authors, text, domains, limit = 60) {
     notes: notes.map((n) => ({ fileId: n.fileId, name: n.name, kind: n.kind, snippet: snippet(n.text, n.nText, q) })),
   }));
   const people = authors.filter((a) => norm(a.name).includes(q) || norm(a.handle).includes(q)).slice(0, 6).map((a) => a.id);
-  return { authors: people, posts, total: hits.length };
+  return { authors: people, posts, total: hits.length, ids: hits.map((h) => h.d.post.id) };
+}
+
+/**
+ * What several ways to search have found so far, as one result. Each part is missing until its way is done.
+ * words: see searchLibrary · meaning: { posts, total }: posts close in meaning that do not have the words · scenes: { images } ·
+ * picture: { images, searched }
+ * What has the words stays in front, so that nothing somebody is looking at moves when the rest comes in.
+ */
+export function gather({ words, meaning, scenes, picture }) {
+  const authors = words?.authors ?? [], exact = words?.posts ?? [], there = new Set(exact.map((h) => h.post.id));
+  return {
+    authors, posts: [...exact, ...(meaning?.posts ?? []).filter((h) => !there.has(h.post.id))], total: words?.total ?? 0, similar: meaning?.total ?? 0,
+    scenes: scenes?.images ?? [], images: picture?.images ?? [], searched: picture?.searched ?? null,
+  };
 }

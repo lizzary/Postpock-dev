@@ -8,6 +8,7 @@ import * as indexBackend from '../mock/indexing.js';
 import * as statsBackend from '../mock/stats.js';
 import * as mediaBackend from '../mock/media.js';
 import { stripIllegal, validateTemplate } from '../domain/filename.js';
+import { gather } from '../domain/search.js';
 import { daySeries } from '../domain/stats.js';
 export { FILE_KINDS, kindOfExt } from '../domain/fileKinds.js';
 export { reminderStep } from '../domain/indexing.js';
@@ -25,12 +26,12 @@ async function call(kind, fn) {
   return copy(await fn());
 }
 
-/** A pushed value (tasks, connections, settings): subscribe + current snapshot, for useSyncExternalStore. */
-function live(topic, read) {
+/** A pushed value (tasks, connections, settings): subscribe + current snapshot, for useSyncExternalStore. topics: one, or several */
+function live(topics, read) {
   let snapshot = copy(read());
   const subs = new Set();
   backend.onChange((t) => {
-    if (t !== topic) return;
+    if (![topics].flat().includes(t)) return;
     snapshot = copy(read());
     for (const fn of subs) fn();
   });
@@ -71,7 +72,7 @@ export const events = { subscribe: (fn) => backend.onChange(fn) };
 
 // ------------------------------------------------------------------ access: sign-in, server mode, MCP service, first run
 /**
- * Live: { locked, firstRun, password: { enabled, changedAt, minLength },
+ * Live: { locked, firstRun, local (this is the computer PostPock runs on, not another device), password: { enabled, changedAt, minLength },
  *         server: { enabled, running, port, addresses: [{ id, kind, name, ip, url }] },
  *         mcp: { enabled, endpoint, keys, lastUsedAt } }
  * Server mode is read when the service starts: `enabled` is the saved choice, `running` what is in effect now.
@@ -174,30 +175,68 @@ export const homeView = {
   save: (view) => { call('write', () => backend.saveHomeView(view)).catch(() => {}); },
 };
 
+/** The ways to search. of(query): what a way needs to know of it, or null when it is not wanted · ask(that, onStage) → its part of the result, see gather() */
+const WAYS = {
+  words: { of: (q) => q.text && [q.text, q.domains], ask: ([text, domains]) => call('read', () => { const { ids, ...found } = backend.search(text, domains); return found; }) },
+  meaning: { of: (q) => q.text && q.fuzzy && [q.text, q.domains], ask: ([text, domains], onStage) => call('read', () => indexBackend.searchByMeaning(text, domains, onStage)) },
+  scenes: { of: (q) => q.text && q.domains.image && indexBackend.works('image') && [q.text], ask: ([text], onStage) => call('read', () => indexBackend.searchForImages(text, onStage)) },
+  picture: { of: (q) => q.picture && [q.picture, { platforms: q.domains.platforms, authors: q.domains.authors }], ask: ([url, scope], onStage) => call('read', () => indexBackend.searchByImage(url, scope, onStage)) },
+};
+/** What each way was asked last, for as long as the library stays the same: another word is no reason to look at a picture again. */
+const jobs = new Map();          // way → { key, state, part, heard: who wants to know }
+backend.onChange((topic) => { if (topic === 'library' || topic === 'index' || topic === 'settings') jobs.clear(); });
+function jobOf(id, about) {
+  const key = JSON.stringify(about), kept = jobs.get(id);
+  if (kept?.key === key && kept.state !== 'failed') return kept;
+  const job = { key, state: 'running', part: null, heard: new Set() };
+  const set = (state, part = null) => { Object.assign(job, { state, part }); for (const fn of job.heard) fn(); };
+  WAYS[id].ask(about, (stage) => set(stage)).then((part) => set('done', part), () => set('failed'));
+  jobs.set(id, job);
+  return job;
+}
+const amountOf = ({ total, authors, images }) => images?.length ?? total + (authors?.length ?? 0);
 /**
- * domains: { platforms: [id], authors: [id], title, body, image, files, notes } — the places to look, taken together
- * query → { authors, posts: [{ post, author, matched: ['title' | 'body' | 'image' | 'files' | 'notes'], titleRanges, snippet, image,
- *           files: [{ id, name, kind, ranges, snippet }], notes: [{ fileId, name, kind, snippet }], similar }], total }
- *   fuzzy: also the posts close in meaning, after the others and marked `similar`; needs a working text index model
- * byImage → { searched (indexed pictures looked at), images: [{ id, url, name, post: { id, title }, author }] }, the most
- *   alike first; needs a working image index model. platforms and authors, when given, are the only places it looks.
+ * run(query, tell) → stop(). Searches in several ways at once, and each takes the time it takes:
+ *   'words'   the letters themselves, and the names of authors. Quick
+ *   'meaning' what is close in meaning (fuzzy); needs a working text index model
+ *   'scenes'  pictures that show what the words say, when the domain 'image' is chosen; left out without a working image index model
+ *   'picture' pictures that look like another one (picture: its address); needs a working image index model
+ * query: { text, domains, fuzzy, picture }. domains: { platforms: [id], authors: [id], title, body, image, files, notes }: the
+ *   places to look, taken together; for a picture only platforms and authors count, and none means everywhere
+ * tell(found): at once, and again whenever one of the ways is further. The search is only over when `done` says so:
+ *   { ways: [{ id, state: 'loading' (its model is not in memory yet) | 'running' | 'done' | 'failed', found (how much, once it is done) }], done,
+ *     authors, posts: [{ post, author, matched: ['title' | 'body' | 'image' | 'files' | 'notes'], titleRanges, snippet, image,
+ *       files: [{ id, name, kind, ranges, snippet }], notes: [{ fileId, name, kind, snippet }], similar (found by its meaning only) }],
+ *     total, similar: how many posts have the words, and how many more are close in meaning; the first ones of each are in `posts`,
+ *     scenes, images: what 'scenes' and 'picture' have found, the closest first: [{ id, url, name, post: { id, title }, author }],
+ *     searched: how many indexed pictures were compared with `picture` }
+ *   What came first stays where it is: posts that are only similar follow those that have the words.
  */
 export const search = {
-  query: (text, domains, { fuzzy } = {}) => call('read', () => (fuzzy ? indexBackend.fuzzySearch(text, domains) : backend.search(text, domains))),
-  byImage: (url, domains) => call('read', () => indexBackend.searchByImage(url, domains)),
+  run(query, tell) {
+    const mine = Object.keys(WAYS).filter((id) => WAYS[id].of(query)).map((id) => ({ id, job: jobOf(id, WAYS[id].of(query)) }));
+    const say = () => tell({
+      ways: mine.map(({ id, job: { state, part } }) => ({ id, state, found: part && amountOf(part) })), done: mine.every(({ job }) => job.state === 'done' || job.state === 'failed'),
+      ...gather(Object.fromEntries(mine.map(({ id, job }) => [id, job.part]))),
+    });
+    for (const { job } of mine) job.heard.add(say);
+    say();
+    return () => { for (const { job } of mine) job.heard.delete(say); };
+  },
 };
 
 // ------------------------------------------------------------------ media: the multimedia page and the lightbox
 /**
  * find(query) → every picture, video and recording that is asked about (covers are none of them), by id: lists of many thousands stay light, and
- *   what is looked at keeps its order while new posts arrive. The files themselves are read with `items`.
+ *   what is looked at keeps its order while new posts arrive. The files themselves are read with `items`. With `fuzzy` or
+ *   `like` a model has to do its part first: whoever is in a hurry asks for the words alone as well.
  *   query: { platforms: [id], authors: [id] (where to look, taken together; neither: everywhere) or postId,
  *            kind: 'image' | 'video' | 'audio', noted (only with notes), unindexed (the picture, or the notes on it),
  *            text, fields: { title (of the post, with its author), name (of the file), notes } (where the words are looked for), fuzzy (also what is close in meaning),
  *            like: address of a picture (only what looks like it, the most alike first; needs a working image index model),
  *            sort: 'library' (platforms and authors in the order of the home page, posts in that of each author's page, files
  *                  as in the post) | 'published-desc' | 'published-asc' | 'archived-desc' | 'size-desc' | 'random' (by `seed`) }
- *   → { ids, starts (where in ids another post begins), counts: { image, video, audio } (whatever `kind` is set to),
+ *   → { ids, similar (how many of them are only close in meaning), starts (where in ids another post begins), counts: { image, video, audio } (whatever `kind` is set to),
  *       groups: [{ start, count, posts, author | month ('YYYY-MM') }] for the orders that have some,
  *       parts: the platforms, or with one platform chosen its authors: [{ type, id, name, count, preview, color, icon | avatar }],
  *       searched: with `like`, how many indexed pictures were looked at }
@@ -299,10 +338,27 @@ export const stats = {
 };
 
 // ------------------------------------------------------------------ connections
+/**
+ * Live: [{ platformId, name, color, icon, status, account, authors (how many are on the list of the account), since, … }]
+ * status: 'connected' | 'expired' | 'disconnected', and from startLogin on, until it is one of these again:
+ *   'awaiting'  a window to sign in has opened on the computer PostPock runs on (the `opened`-th one). It waits for
+ *               confirmLogin, ten minutes at most
+ *   'verifying' step: 'closing' the window · the 'account' is confirmed · its 'authors' are read, page by page, which can
+ *               take minutes; found: so many by now
+ *   'blocked'   the window could not be closed and somebody has to do it, then confirmLogin goes on. again: they said so,
+ *               but it was still open. Ten minutes at most, too
+ * The account, the list of its authors (which may be empty) and the session are saved together, once all of it was read.
+ * error: why the last attempt came to nothing; what there was before it is kept. Until the next one:
+ *   'timeout' (nobody went on with it) | 'signedOut' | 'challenge' (the platform wants an extra check) | 'rateLimit' | 'network' |
+ *   'incomplete' (the list could not be read to its end) | 'noBrowser' (neither Chrome nor Edge was found)
+ */
 export const connections = {
-  ...live('connections', backend.getConnections),
+  ...live(['connections', 'sign-in'], backend.getConnections),
+  /** Opens the window; while one is open, another in its place. */
   startLogin: (platformId) => call('write', () => backend.startLogin(platformId)),
+  /** What was waited for is done: signed in ('awaiting'), or the window closed ('blocked'). */
   confirmLogin: (platformId) => call('write', () => backend.confirmLogin(platformId)),
+  /** Ends the attempt, at any time before it is through. */
   cancelLogin: (platformId) => call('write', () => backend.cancelLogin(platformId)),
   disconnect: (platformId) => call('write', () => backend.disconnect(platformId)),
 };

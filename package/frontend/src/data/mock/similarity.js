@@ -1,5 +1,5 @@
-// Stand-ins for the index models: how close a query is to a text, and an uploaded picture to the pictures of the
-// library. The Go service compares vectors; here shared letters, related words and colours do the job.
+// Stand-ins for the index models: how close a query is to a text, or to what a picture shows, and an uploaded picture to
+// the pictures of the library. The Go service compares vectors; here shared letters, related words and colours do the job.
 import { norm } from '../domain/search.js';
 import { KIN, TITLES } from './content.js';
 import { PALETTES } from './art.js';
@@ -37,6 +37,19 @@ export function meaningOf(title, lang) {
 }
 
 // ------------------------------------------------------------------ pictures
+/** What there is to see in a picture, by its motif (see STYLES in art.js), in words that somebody may look for. */
+const SEEN = {
+  hills: 'hills mountains landscape birds sun 山 丘陵 风景 太阳 鸟 丘 風景 太陽 鳥', moonlit: 'moon night sky stars moonlight 月亮 夜晚 星空 夜空 月光 月 夜 星',
+  sea: 'sea ocean island horizon water sunset 大海 海边 水面 日落 岛 海 水平線 島 夕日', botanic: 'flowers plants leaves blossom 花 花朵 植物 叶子 草花 葉',
+  bauhaus: 'shapes geometry circles abstract pattern 几何 图形 圆形 抽象 图案 幾何 図形 円 模様', waves: 'waves pattern 波浪 海浪 花纹 波 模様',
+  town: 'city town buildings windows night moon 城市 街道 楼房 窗户 夜景 月亮 街 ビル 窓 夜 月',
+};
+/** → (file) => 0…1: how well the words describe what is to be seen in a picture of the library. */
+export function describedBy(query) {
+  const near = closenessTo(query);
+  return (file) => near(SEEN[file.motif]);
+}
+
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const TONES = new Map(Object.entries(PALETTES).map(([name, p]) => [name, [...p.sky, ...p.layers, p.paper].map(rgb)]));
 const far = (a, b) => Math.hypot((a[0] - b[0]) * 0.55, (a[1] - b[1]) * 0.75, (a[2] - b[2]) * 0.4);

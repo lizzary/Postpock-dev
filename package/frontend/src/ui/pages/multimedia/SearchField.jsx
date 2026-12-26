@@ -8,6 +8,7 @@ import { Avatar } from '../../components/media.jsx';
 import { Popover, Tooltip, useEscape } from '../../components/overlay.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { PlatformPicker } from '../../components/PlatformPicker.jsx';
+import { SearchLanes, SearchMark } from '../../features/search/SearchProgress.jsx';
 import { FIELDS } from './plan.js';
 import s from './SearchField.module.css';
 
@@ -18,9 +19,9 @@ const norm = (x) => (x || '').normalize('NFKC').toLowerCase();
 /**
  * Searching the multimedia page: where (the platforms and authors in the field), for which words, by meaning, or for what looks
  * like a picture. Names of authors and platforms are offered while they are typed. The rest of the choices are out of
- * the way until the field is in use.
+ * the way until the field is in use. ways: how far the search is
  */
-export function SearchField({ state, set, setScope, can, onRefused, onPicture, onPaste }) {
+export function SearchField({ state, ways, set, setScope, can, onRefused, onPicture, onPaste }) {
   const t = useT();
   const { data: platforms = [] } = usePlatforms();
   const { data: authors = [] } = useAuthorList();
@@ -80,7 +81,7 @@ export function SearchField({ state, set, setScope, can, onRefused, onPicture, o
   return (
     <div ref={box} className={s.box} role="search" data-open={open}>
       <div className={s.field} onClick={(e) => { if (e.target === e.currentTarget) input.current.focus(); }}>
-        <Icon name="search" size={17} className={s.lead} />
+        <SearchMark ways={ways} size={17} className={s.lead} />
         {tokens.slice(0, MANY).map((x) => <button key={x.key} type="button" className={s.token} onClick={x.drop} title={t('common.remove')}>{x.mark}<span>{x.name}</span><Icon name="close" size={12} /></button>)}
         {tokens.length > MANY && <span className={`${s.others} num`}>+{tokens.length - MANY}</span>}
         {like && can.image && <span className={s.like}><img src={like.url} alt={like.name} draggable={false} /><button type="button" onClick={() => set({ like: null })} aria-label={t('search.removeImage')}><Icon name="close" size={10} stroke={2.4} /></button></span>}
@@ -93,6 +94,7 @@ export function SearchField({ state, set, setScope, can, onRefused, onPicture, o
       </div>
       {open && (
         <div className={s.panel}>
+          {ways.length > 0 && <SearchLanes ways={ways} className={s.lanes} />}
           {offers.length > 0 && (
             <ul className={s.offers} role="listbox" aria-label={t('multimedia.scopes')}>
               {offers.map((x, i) => (

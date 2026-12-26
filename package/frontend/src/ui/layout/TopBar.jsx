@@ -11,6 +11,7 @@ import { Popover, Tooltip } from '../components/overlay.jsx';
 import { StatusDot } from '../components/feedback.jsx';
 import { TasksPanel } from '../features/tasks/TasksPanel.jsx';
 import { ConnectionsPanel } from '../features/connections/ConnectionsPanel.jsx';
+import { useConnectionNews } from '../features/connections/useConnectionNews.js';
 import { ServerPanel } from '../features/server/ServerPanel.jsx';
 import { IndexReminder } from '../features/indexing/IndexReminder.jsx';
 import s from './TopBar.module.css';
@@ -182,13 +183,15 @@ function ConnectionButton({ art, platformId }) {
   const t = useT();
   const list = useConnections();
   const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(null);               // the platform that there was news of
   const ref = useRef(null);
+  useConnectionNews((id) => { setShown(id); setOpen(true); });
   const one = platformId ? list.find((c) => c.platformId === platformId) : null;
   const label = one ? `${one.name} · ${t(`status.${one.status}`)}` : list.map((c) => `${c.name} ${t(`status.${c.status}`)}`).join(' · ');
   return (
     <>
       <Tooltip label={label}>
-        <button ref={ref} type="button" aria-label={t('bar.connections')} aria-expanded={open} className={`${s.conn} ${art ? s.connArt : ''} ${open ? s.iconOn : ''}`} onClick={() => setOpen((o) => !o)}>
+        <button ref={ref} type="button" aria-label={t('bar.connections')} aria-expanded={open} className={`${s.conn} ${art ? s.connArt : ''} ${open ? s.iconOn : ''}`} onClick={() => { setShown(null); setOpen((o) => !o); }}>
           <Icon name="plug" size={17} />
           {one
             ? <><StatusDot status={one.status} /><span className={s.connName}>{one.name}</span></>
@@ -196,7 +199,7 @@ function ConnectionButton({ art, platformId }) {
         </button>
       </Tooltip>
       <Popover open={open} onClose={() => setOpen(false)} anchor={ref} placement="bottom-end" label={t('connections.title')} className={s.panel}>
-        <ConnectionsPanel focus={platformId} />
+        <ConnectionsPanel focus={shown ?? platformId} />
       </Popover>
     </>
   );

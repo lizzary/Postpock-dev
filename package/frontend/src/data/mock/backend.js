@@ -64,6 +64,7 @@ function openLibrary(path) {
     // the sample library remembers a post you were reading earlier today
     if (seededLib && !L.prefs.lastViewed) L.prefs.lastViewed = { postId: L.postsByAuthor.get('a_kotori')?.[1]?.id, at: daysAgo(0, Math.max(0, new Date().getHours() - 2), 14) };
     libraries.set(path, L);
+    for (const [id, c] of Object.entries(L.connections)) if (c.account) c.authors = L.authors.filter((a) => a.platformId === id).length;
     if (seededLib) seedTasks(L);
   }
   return L;
@@ -394,11 +395,12 @@ export function searchDocs(L) {
   });
   return L.docs;
 }
+/** Posts that have the words, and authors of that name. ids: of all of them, not only of those that are shown */
 export function search(text, domains) {
   const L = lib();
   const res = searchLibrary(searchDocs(L), L.authors, text, domains);
   return {
-    total: res.total,
+    total: res.total, ids: res.ids,
     authors: res.authors.map((id) => authorView(L, L.authorsById.get(id))),
     posts: res.posts.map((h) => ({ ...h, ...postOf(L, h.postId) })),
   };
@@ -407,37 +409,77 @@ export function search(text, domains) {
 export function postOf(L, id) { const p = L.postsById.get(id); return { post: postView(L, p), author: authorChip(L, p.authorId) }; }
 
 // ------------------------------------------------------------------ connections
+// Signing in as the Go service does it. Somebody signs in in a window of their own browser; it has to be closed before a
+// hidden browser can take over the session from it, find out whose account it is, and read the list of its authors. Only
+// what was read to the end is saved. One attempt at a time for a platform: `run` changes with every one, and what is still
+// under way for an earlier one comes to nothing.
+const SIGNING_IN = ['awaiting', 'verifying', 'blocked'];
+const PATIENCE = 10 * 60_000;                 // for how long a window waits for somebody to sign in
+const PAGE = 4;                               // authors on a page of the list
+const PUBLIC = ['status', 'account', 'authors', 'since', 'step', 'found', 'again', 'opened', 'error'];
+/** What the sample platforms do: a window that does not let itself be closed, a site that wants to see somebody first. */
+const STUBBORN = new Set(['patreon']), WARY = new Set(['x']);
+
 export function getConnections() {
   const L = lib();
-  return builtins(L).map((p) => ({ platformId: p.id, name: p.name, color: p.color, icon: p.icon ?? null, ...L.connections[p.id] }));
+  return builtins(L).map((p) => ({ platformId: p.id, name: p.name, color: p.color, icon: p.icon ?? null, ...pick(L.connections[p.id], PUBLIC) }));
 }
+const connectionOf = (platformId) => lib().connections[platformId];
+/** Leave everything about the attempt behind; what the platform was before it stays. */
+const settle = (c, rest) => { Object.assign(c, { run: null, step: null, found: null, again: false }, rest); emit('connections'); };
+const giveUp = (c, error) => settle(c, { status: c.before, error });
+const later = (c, ms, fn) => { const { run } = c; setTimeout(() => { if (c.run === run) fn(); }, ms); };
+/** Another status concerns every page that shows the platform; how far a sign-in is, only who watches it. */
+const show = (c, rest) => { const same = (rest.status ?? c.status) === c.status; Object.assign(c, rest); emit(same ? 'sign-in' : 'connections'); };
+
+/** Opens a window to sign in; while one is open, another in its place. */
 export function startLogin(platformId) {
-  const c = lib().connections[platformId];
-  if (c.status === 'awaiting' || c.status === 'verifying') return;
-  c.prev = c.status; c.status = 'awaiting';
-  emit('connections');
+  const c = connectionOf(platformId);
+  if (c.status === 'verifying' || c.status === 'blocked') return;
+  if (c.status !== 'awaiting') c.before = c.status;
+  c.run = {};
+  show(c, { status: 'awaiting', error: null, opened: (c.opened ?? 0) + 1 });
+  later(c, PATIENCE, () => giveUp(c, 'timeout'));
 }
 export function cancelLogin(platformId) {
-  const c = lib().connections[platformId];
-  if (c.status !== 'awaiting') return;
-  c.status = c.prev ?? 'disconnected';
-  emit('connections');
+  const c = connectionOf(platformId);
+  if (SIGNING_IN.includes(c.status)) settle(c, { status: c.before });
 }
+/** What the window was waiting for is done: somebody has signed in, or has closed it. */
 export function confirmLogin(platformId) {
+  const c = connectionOf(platformId);
+  if (c.status !== 'awaiting' && c.status !== 'blocked') return;
+  const asked = c.status === 'blocked', closed = asked ? Date.now() - c.askedAt > 1500 : !STUBBORN.has(platformId);
+  c.run = {};
+  show(c, { status: 'verifying', step: 'closing', again: false });
+  later(c, 900, () => {
+    if (closed) { check(c, platformId); return; }
+    c.askedAt = Date.now();
+    show(c, { status: 'blocked', step: null, again: asked });
+    later(c, PATIENCE, () => giveUp(c, 'timeout'));
+  });
+}
+function check(c, platformId) {
   const L = lib();
-  const c = L.connections[platformId];
-  if (c.status !== 'awaiting') return;
-  c.status = 'verifying';
-  emit('connections');
-  setTimeout(() => {
-    c.status = 'connected'; c.account = c.account || 'mio_collects'; c.since = nowIso(); delete c.prev;
-    emit('connections'); emit('library');
-  }, 1900);
+  show(c, { step: 'account' });
+  later(c, 1300, () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { giveUp(c, 'network'); return; }
+    if (WARY.has(platformId) && !c.seen) { c.seen = true; giveUp(c, 'challenge'); return; }
+    const authors = L.authors.filter((a) => a.platformId === platformId).length;
+    const read = (found) => {
+      show(c, { step: 'authors', found });
+      later(c, 420, () => {
+        if (found < authors) { read(Math.min(authors, found + PAGE)); return; }
+        settle(c, { status: 'connected', account: c.account || 'mio_collects', authors, since: nowIso() });
+        emit('library');
+      });
+    };
+    read(Math.min(authors, PAGE));
+  });
 }
 export function disconnect(platformId) {
-  const c = lib().connections[platformId];
-  c.status = 'disconnected'; delete c.account; delete c.since;
-  emit('connections'); emit('library');
+  settle(connectionOf(platformId), { status: 'disconnected', account: null, authors: null, since: null, error: null });
+  emit('library');
 }
 
 // ------------------------------------------------------------------ tasks

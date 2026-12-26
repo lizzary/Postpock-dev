@@ -28,6 +28,19 @@ export function queryOf({ platforms, authors, text, fields, fuzzy, like, kind, n
     ...(words && { text: words, fields, ...(fuzzy && can.text && { fuzzy }) }), ...(like && can.image && { like: like.url }),
   };
 }
+/**
+ * How far each way to search is, and what it has found (see SearchProgress). asked: the question the controls stand for ·
+ * found: the answer to it (see api.media.find), null as long as there is none · done, failed: whether what is close in
+ * meaning is in it
+ */
+export function waysOf(asked, found, { done, failed }) {
+  const first = found ? 'done' : 'running';
+  return [
+    asked.text && { id: 'words', state: first, found: !found || asked.like ? null : found.ids.length - found.similar },
+    asked.fuzzy && { id: 'meaning', state: !found || !done ? 'running' : failed ? 'failed' : 'done', found: found && done ? found.similar : null },
+    asked.like && { id: 'picture', state: first, found: found && found.ids.length },
+  ].filter(Boolean);
+}
 export const isNarrowed = (s) => !!(s.text.trim() || s.like || s.kind || s.noted || s.unindexed);
 
 // ------------------------------------------------------------------ columns

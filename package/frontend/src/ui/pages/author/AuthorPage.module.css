@@ -46,7 +46,7 @@
 .platform:hover .out { transform: translate(2px, -2px); color: var(--ink); }
 .conn { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-3); }
 .conn[data-status='connected'] { color: var(--ok); }
-.conn[data-status='expired'] { color: var(--warn); }
+.conn:is([data-status='expired'], [data-status='blocked']) { color: var(--warn); }
 .bio { max-width: 760px; margin-top: 16px; color: var(--ink-2); font-size: 15px; line-height: 1.8; cursor: pointer; }
 .syncLine { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 14px; font-size: 13px; color: var(--ink-3); }
 .syncLine > span { display: inline-flex; align-items: center; gap: 6px; }

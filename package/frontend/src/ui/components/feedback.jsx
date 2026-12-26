@@ -63,7 +63,7 @@ export function Empty({ title, children, action, compact }) {
   );
 }
 
-/** Connection status dot. status: connected | disconnected | expired | awaiting | verifying */
+/** Connection status dot. status: connected | disconnected | expired | awaiting | verifying | blocked */
 export function StatusDot({ status, className }) {
   return <span className={`${s.dot} ${s[`dot_${status}`] ?? ''} ${className ?? ''}`} aria-hidden="true" />;
 }

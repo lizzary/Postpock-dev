@@ -2,7 +2,7 @@
 // Notes belong to their file and are saved with the post it is in; the text index of a post covers them.
 import { authorView, currentLibrary, emit, getAuthorView, getHomeView, getPlatforms, notePostEdit, reindex, revise } from './backend.js';
 import { contentOf, entryOf } from './files.js';
-import { alikeTo, meansTheSame, statusOfMedia } from './indexing.js';
+import { alikeTo, meansTheSame, statusOfMedia, think } from './indexing.js';
 import { packZip } from './zip.js';
 import { sanitizeValue, uniqueName } from '../domain/filename.js';
 import { MEDIA_KINDS, mediaKindOf, mediaKindOfFile, tidyNotes, writtenOn } from '../domain/media.js';
@@ -50,14 +50,17 @@ const SORTS = {
 
 /** See api.media.find for the query and what comes back. */
 export async function findMedia(query) {
+  await Promise.all([query.fuzzy && think('text'), query.like && think('image')]);
   const L = currentLibrary(), { platforms = [], authors = [], postId, kind, text = '', like, sort = 'library', seed } = query;
   const post = postId && L.postsById.get(postId), scoped = platforms.length || authors.length;
   let list = postId ? (post ? mediaOf(L, post) : []) : arranged(L, (a) => !scoped || platforms.includes(a.platformId) || authors.includes(a.id));
   if (query.noted) list = list.filter((x) => x.file.notes?.length);
   if (query.unindexed) list = list.filter((x) => Object.values(statusOfMedia(L, x.file, x.post)).some((status) => ['none', 'stale', 'failed'].includes(status)));
+  const similar = new Set();
   if (text.trim()) {
-    const find = wordsFinder(L, query), found = list.map((x) => [find(x), x]);
-    list = ['exact', 'similar'].flatMap((how) => found.filter(([is]) => is === how).map(([, x]) => x));
+    const find = wordsFinder(L, query), exact = [];
+    for (const x of list) { const how = find(x); if (how === 'exact') exact.push(x); else if (how) similar.add(x); }
+    list = [...exact, ...similar];
   }
   let searched = null;
   if (like) {
@@ -71,7 +74,7 @@ export async function findMedia(query) {
   if (!like) SORTS[sort]?.(list, seed);
 
   const starts = list.flatMap((x, i) => (x.post === list[i - 1]?.post ? [] : [i]));
-  return { ids: list.map((x) => x.file.id), starts, counts, groups: like ? [] : groupsOf(L, list, sort, !!text.trim()), parts: postId ? [] : partsOf(L, list, platforms, authors), searched };
+  return { ids: list.map((x) => x.file.id), similar: list.filter((x) => similar.has(x)).length, starts, counts, groups: like ? [] : groupsOf(L, list, sort, !!text.trim()), parts: postId ? [] : partsOf(L, list, platforms, authors), searched };
 }
 
 /** Runs of files that belong together: those of an author, or of a month. */

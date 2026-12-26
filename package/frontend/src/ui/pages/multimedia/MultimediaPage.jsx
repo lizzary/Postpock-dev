@@ -7,13 +7,13 @@ import { useFormat } from '../../lib/format.js';
 import { useRowPicking } from '../../lib/useRowPicking.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
-import { Empty, toast } from '../../components/feedback.jsx';
+import { Empty, Skeleton, toast } from '../../components/feedback.jsx';
 import { Pagination } from '../../components/media.jsx';
 import { Portal, useEscape } from '../../components/overlay.jsx';
 import { NotFound } from '../../layout/PageStates.jsx';
 import { MissingModel } from '../../features/search/MissingModel.jsx';
 import { usePictureIntake } from '../../features/search/usePicture.js';
-import { columnsFor, filesOn, firstFiles, isNarrowed, layPage, likelyWidth, mostColumns, opened, partFor, placeOf, queryOf, scopeOf, unfoldTo } from './plan.js';
+import { columnsFor, filesOn, firstFiles, isNarrowed, layPage, likelyWidth, mostColumns, opened, partFor, placeOf, queryOf, scopeOf, unfoldTo, waysOf } from './plan.js';
 import { useInMidst, useStill } from './useStill.js';
 import { arrive, arrived, keep } from './ways.js';
 import { Arrivals } from './Arrivals.jsx';
@@ -58,7 +58,7 @@ function Multimedia({ part, address, state, setState, author }) {
   const { ready } = useIndexing();
   const can = { text: !!ready.text, image: !!ready.image };
   const query = queryOf(state, can);
-  const { found: newest, view: saved } = useMultimedia(query, state.scope, firstFiles(state));
+  const { found: newest, done, failed, view: saved } = useMultimedia(query, state.scope, firstFiles(state));
 
   // ---------------------------------------------------------------- changing what is shown
   // the controls answer at once; the wall follows as soon as the files for it are there
@@ -82,6 +82,7 @@ function Multimedia({ part, address, state, setState, author }) {
   const [own, setOwn] = useState(null);           // the page settings as they were changed here; they are saved in the background
   const view = own?.scope === state.scope ? own.view : saved;
   const setView = (patch) => { const next = { ...view, ...patch }; setOwn({ scope: state.scope, view: next }); mediaActions.saveView(state.scope, next); };
+  const asked = queryOf(shown, can), ways = waysOf(asked, JSON.stringify(asked) === JSON.stringify(query) ? newest : null, { done, failed });
 
   // ---------------------------------------------------------------- the page
   const [wall, width] = useWidth();
@@ -186,6 +187,7 @@ function Multimedia({ part, address, state, setState, author }) {
   });
 
   const [quiet] = useState(cameBack);             // back from a post everything is simply there again
+  const looking = !done || (found !== newest && !found.ids.length);               // or what was found is about to be hung
   const narrowed = isNarrowed(state), empty = !found.ids.length, walls = plan.sections.filter((x) => x.left != null), unfolded = walls.length > 0 && walls.every((x) => !x.folded);
   const unfoldAll = () => goTo({ unfolded: unfolded ? {} : { ...state.unfolded, ...Object.fromEntries(walls.map((x) => [x.group.author.id, state.unfolded[x.group.author.id] ?? unfoldTo()])) } });
   const clear = () => set({ text: '', like: null, kind: null, noted: false, unindexed: false });
@@ -196,19 +198,23 @@ function Multimedia({ part, address, state, setState, author }) {
     <div className={s.page} style={{ '--tools-h': `${toolsHeight}px` }} {...intake.dropping}>
       <Room key={state.scope} ref={art} scope={whole} author={author} platform={author ? null : platform} onView={viewHung} />
       <div ref={top} />
-      <Tools ref={tools} state={shown} set={set} setScope={setScope} view={view} setView={setView} columns={columns} most={mostColumns(width)} can={can}
+      <Tools ref={tools} state={shown} ways={ways} set={set} setScope={setScope} view={view} setView={setView} columns={columns} most={mostColumns(width)} can={can}
         onRefused={setRefused} onPicture={intake.choose} onPaste={intake.paste} selecting={selecting} onSelect={() => (selecting ? stopSelecting() : setChoosing(true))} onPlay={empty ? null : on.play} />
 
       <div className={s.body}>
         {refused && <MissingModel what={refused} className={s.missing} onArrived={allowed} onClose={() => setRefused(null)} />}
         {found.parts.length > 1 && <Parts parts={found.parts} key={state.scope} />}
-        {!empty && (
+        {(!empty || (looking && query.text)) && (
           <div className={s.sum}>
-            <span className="num" role="status">{t('multimedia.files', { n: fmt.number(found.ids.length) })}{plan.walls && `${t('stats.comma')}${t('multimedia.authors', { n: fmt.number(found.groups.length) })}`}</span>
+            <span className="num" role="status">
+              {empty ? t('search.noneWords') : t(looking ? 'multimedia.soFar' : 'multimedia.files', { n: fmt.number(found.ids.length) })}{plan.walls && `${t('stats.comma')}${t('multimedia.authors', { n: fmt.number(found.groups.length) })}`}
+              {found.similar > 0 && `${t('stats.comma')}${t(found.similar < found.ids.length ? 'multimedia.similar' : 'multimedia.allSimilar', { n: fmt.number(found.similar) })}`}
+              {!done && <i>{t('search.moreSimilar')}</i>}
+            </span>
             {walls.length > 0 && <button type="button" onClick={unfoldAll}><Icon name={unfolded ? 'chevron-up' : 'chevron-down'} size={14} />{t(unfolded ? 'multimedia.foldAll' : 'multimedia.unfoldAll')}</button>}
           </div>
         )}
-        <Arrivals ids={waiting} low={headed} onShow={() => take(() => setState((x) => ({ ...x, at: waiting[0] })))} />
+        <Arrivals ids={waiting} searched={!!query.text} low={headed} onShow={() => take(() => setState((x) => ({ ...x, at: waiting[0] })))} />
         <div ref={wall} className={s.walls} data-pending={pending} data-quiet={quiet}>
           {plan.sections.map((section) => {
             const { group } = section, by = group?.author, before = platformBefore;
@@ -222,7 +228,8 @@ function Multimedia({ part, address, state, setState, author }) {
             );
           })}
         </div>
-        {empty && <Nothing narrowed={narrowed} state={state} searched={found.searched} onClear={clear} />}
+        {empty && (looking ? <div className={s.places} style={{ '--columns': columns }} aria-hidden="true">{Array.from({ length: columns }, (_, i) => <Skeleton key={i} />)}</div>
+          : <Nothing narrowed={narrowed} state={state} searched={found.searched} onClear={clear} />)}
         <div className={s.pager}>
           <Pagination page={Math.min(shown.page, plan.pageCount)} pageCount={plan.pageCount} onChange={turn} labels={{ nav: t('common.pages'), prev: t('common.prev'), next: t('common.next') }} />
         </div>

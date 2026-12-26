@@ -5,6 +5,7 @@ import { events } from '../data/api/index.js';
 
 const cache = new Map();        // key → last data
 const active = new Map();       // key → Set(refetch)
+const ahead = new Map();        // key → what was asked for before anybody needed it, while it is on its way
 
 events.subscribe((topic) => {
   for (const [key, set] of active) {
@@ -15,40 +16,49 @@ events.subscribe((topic) => {
 });
 
 /**
- * useQuery(key, fetcher, topics) → { data, loading, error, refetch }
- * The previous data stays visible while a new key loads (no flashes between pages).
+ * useQuery(key, fetcher, topics) → { data, settled, loading, error, refetch }
+ * The previous data stays visible while a new key loads (no flashes between pages); settled: it is that of this key.
  * Pass key = null to skip.
  */
 export function useQuery(key, fetcher, topics = []) {
   const full = key == null ? null : `${topics.join(',')}|${key}`;
-  const [state, setState] = useState(() => ({ data: full ? cache.get(full) : undefined, loading: full != null, error: null }));
+  const [state, setState] = useState(() => ({ data: full ? cache.get(full) : undefined, of: cache.has(full) ? full : null, loading: full != null, error: null }));
   const fetchRef = useRef(fetcher);
   fetchRef.current = fetcher;
 
   useEffect(() => {
-    if (full == null) { setState({ data: undefined, loading: false, error: null }); return undefined; }
-    let alive = true, seq = 0;
-    const run = () => {
-      const mine = ++seq;
-      setState((s) => ({ data: cache.has(full) ? cache.get(full) : s.data, loading: true, error: null }));
-      fetchRef.current().then(
-        (data) => { if (!alive || mine !== seq) return; cache.set(full, data); setState({ data, loading: false, error: null }); },
-        (error) => { if (!alive || mine !== seq) return; setState((s) => ({ ...s, loading: false, error })); },
+    if (full == null) { setState({ data: undefined, of: null, loading: false, error: null }); return undefined; }
+    let alive = true, busy = false, changed = false;
+    const ask = (request) => {
+      busy = true;
+      changed = false;
+      setState((s) => ({ ...(cache.has(full) ? { data: cache.get(full), of: full } : { data: s.data, of: s.of }), loading: true, error: null }));
+      const settle = (done) => { if (!alive) return; busy = false; done(); if (changed) run(); };
+      request.then(
+        (data) => settle(() => { cache.set(full, data); setState({ data, of: full, loading: false, error: null }); }),
+        (error) => settle(() => setState((s) => ({ ...s, loading: false, error }))),
       );
     };
-    run();
+    // one at a time: what changes while the answer is on its way is asked for after it, however often it does
+    const run = () => { if (busy) changed = true; else ask(fetchRef.current()); };
+    ask(ahead.get(full) ?? fetchRef.current());
     if (!active.has(full)) active.set(full, new Set());
     active.get(full).add(run);
     return () => { alive = false; active.get(full)?.delete(run); if (!active.get(full)?.size) active.delete(full); };
   }, [full]);
 
-  return { ...state, refetch: () => { for (const fn of active.get(full) ?? []) fn(); } };
+  return { ...state, settled: full != null && state.of === full, refetch: () => { for (const fn of active.get(full) ?? []) fn(); } };
 }
 
-/** Have a query's data in the cache before it is asked for; resolves once it is. What is there already is left alone. */
+/**
+ * Have a query's data in the cache before it is asked for; resolves once it is. What is there already is left alone, and
+ * who asks while it is on its way gets the same answer.
+ */
 export async function preloadQuery(key, fetcher, topics = []) {
   const full = `${topics.join(',')}|${key}`;
-  if (!cache.has(full)) await fetcher().then((data) => { if (!cache.has(full)) cache.set(full, data); }, () => {});
+  if (cache.has(full)) return;
+  if (!ahead.has(full)) ahead.set(full, fetcher().then((data) => { if (!cache.has(full)) cache.set(full, data); return data; }).finally(() => ahead.delete(full)));
+  await ahead.get(full).catch(() => {});
 }
 
 // ------------------------------------------------------------------ suspense queries (page data)

@@ -200,7 +200,7 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
   const addFile = (f) => { const file = { id: nextFileId(), postId, ...f, indexInPost: ++indexInPost }; files.push(file); return file.id; };
 
   const [cw, ch] = COVER_DIMS[spec.platform] ?? [1200, 760];
-  const coverId = addFile({ name: 'cover', ext: 'jpg', size: r.int(180, 640) * 1024, resource: 'cover', width: cw, height: ch, tone: toneOf(style, palette), url: artwork(`${meta.remoteId}-cover`, style, palette, cw, ch) });
+  const coverId = addFile({ name: 'cover', ext: 'jpg', size: r.int(180, 640) * 1024, resource: 'cover', width: cw, height: ch, tone: toneOf(style, palette), motif: style, url: artwork(`${meta.remoteId}-cover`, style, palette, cw, ch) });
 
   const p = (k) => PARAGRAPHS[lang][(meta.i + k) % PARAGRAPHS[lang].length];
   const blocks = [{ type: 'paragraph', children: [{ text: p(0) }] }];
@@ -214,7 +214,7 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
     const look = k % 2 && spec.styles.length > 1 ? spec.styles[(spec.styles.indexOf(style) + 1) % spec.styles.length] : style;
     const fileId = addFile({
       name: `${slug}_${String(n).padStart(2, '0')}`, ext: r.chance(0.75) ? 'png' : 'jpg', size: Math.round(w * h * r.range(0.35, 0.8)),
-      resource: 'image', width: w, height: h, imageIndex: n, tone: toneOf(look, palette),
+      resource: 'image', width: w, height: h, imageIndex: n, tone: toneOf(look, palette), motif: look,
       url: artwork(`${meta.remoteId}-img${n}`, look, palette, w, h),
       alt: `${meta.title} · ${CAPTIONS[lang][k % CAPTIONS[lang].length]}`,
     });
@@ -224,10 +224,10 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
   // now and then a post is a whole set of pictures; they show the same few motifs again, which costs nothing to draw
   const set = seeded(`${spec.key}|set|${meta.remoteId}`), motifs = files.filter((f) => f.resource === 'image');
   for (let left = nImages > 1 && set.chance(0.09) ? set.int(8, 44) : 0; left > 0; left--) {
-    const n = ++imageIndex, { width, height, tone, url } = motifs[n % motifs.length];
+    const n = ++imageIndex, { width, height, tone, motif, url } = motifs[n % motifs.length];
     blocks.push({ type: 'image', caption: null, fileId: addFile({
       name: `${slug}_${String(n).padStart(2, '0')}`, ext: set.chance(0.75) ? 'png' : 'jpg', size: Math.round(width * height * set.range(0.35, 0.8)),
-      resource: 'image', width, height, imageIndex: n, tone, url, alt: `${meta.title} · ${n}`,
+      resource: 'image', width, height, imageIndex: n, tone, motif, url, alt: `${meta.title} · ${n}`,
     }) });
   }
   if (kind === 'timelapse' || kind === 'process' || r.chance(0.07)) {
@@ -242,7 +242,7 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
   if (['psd_release', 'wallpaper', 'uniform_set', 'character_sheet'].includes(kind) || r.chance(0.22)) {
     const a = ['psd_release', 'character_sheet'].includes(kind) ? ATTACHMENTS[0] : kind === 'wallpaper' ? ATTACHMENTS[2] : r.pick(ATTACHMENTS);
     const shows = {
-      image: () => ({ tone: toneOf(style, palette), width: 1600, height: 1200, url: artwork(`${meta.remoteId}-extra`, style, palette, 1600, 1200) }),
+      image: () => ({ tone: toneOf(style, palette), motif: style, width: 1600, height: 1200, url: artwork(`${meta.remoteId}-extra`, style, palette, 1600, 1200) }),
       video: () => ({ width: 1280, height: 720, ...MEDIA.video, poster: artwork(`${meta.remoteId}-extra`, style, palette, 16, 9) }),
       audio: () => MEDIA.audio,
     }[mediaKindOf(a.ext)]?.();
