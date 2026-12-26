@@ -103,34 +103,42 @@ const MOST_COVERS = 48;
 /** What a part looks like: its cover, or the covers of what it consists of. */
 const coversOf = (part) => (part.cover ? [part.cover] : (part.of ?? part.parts ?? []).flatMap(coversOf).slice(0, MOST_COVERS));
 
+/** A rectangle without the paths around it: what is left for the field, and the field itself. */
+const fieldArea = (r) => areaOf({ w: r.w - 2 * PATH, h: r.h - 2 * PATH });
+const fieldOf = (block, { part, whole, x, y, w, h }, measure) => ({
+  key: `${block}/${whole ? '' : part.id ?? 'rest'}`, part, whole: !!whole,
+  x: x + PATH, y: y + PATH, w: Math.max(1, w - 2 * PATH), h: Math.max(1, h - 2 * PATH),
+  seed: hash(part.id ?? block, 'field'), covers: coversOf(part), strips: slivers(byKind(part, measure), { w, h }),
+});
+
 /**
  * space: see api.stats.space · measure: 'bytes' | 'files' | 'posts' · size: { w, h } of the map in px, narrow: on a phone
- * → { w, h, blocks: [{ key, part, x, y, w, h, named, fields: [field] }] }
+ * → { w, h, blocks: [{ key, part, x, y, w, h, named, fields: [field] }] }; the posts of an author are the fields of a
+ *   single block that is the whole map, without a name or a part of its own
  * field: { key, part, x, y, w, h, seed, covers: [src], strips: [{ kind, value }] }; part.rest: how many are together in one
  */
 export function planFields(space, measure, { w, h, narrow }) {
   const leastBlock = narrow ? 2400 : 3400, leastField = narrow ? 4200 : 5200;
   if (!space.parts.length) return { w, h, blocks: [] };
-  const missing = unlisted(space.sum, space.parts);
+  const missing = unlisted(space.sum, space.parts), all = missing ? [...space.parts, missing] : space.parts;
+  if (space.author) {
+    const posts = settle(all, { x: -PATH, y: -PATH, w: w + 2 * PATH, h: h + 2 * PATH }, { measure, least: leastBlock, keep: 1, net: fieldArea });
+    return { w, h, blocks: [{ key: space.author.id, part: null, named: false, x: 0, y: 0, w, h, fields: posts.map((f) => fieldOf(space.author.id, f, measure)).filter((f) => f.strips.length) }] };
+  }
   // the gaps around the blocks run off the edge, so that the land itself lines up with the page
-  const blocks = settle(missing ? [...space.parts, missing] : space.parts, { x: -GAP, y: 0, w: w + 2 * GAP, h: h + GAP }, { measure, least: leastBlock, keep: 1, net: (r) => areaOf(landOf(r)) });
+  const blocks = settle(all, { x: -GAP, y: 0, w: w + 2 * GAP, h: h + GAP }, { measure, least: leastBlock, keep: 1, net: (r) => areaOf(landOf(r)) });
   return {
     w, h,
     blocks: blocks.map(({ part, ...rect }) => {
       const key = part.id ?? 'rest', land = landOf(rect);
-      // a post is one field: posts are what is compared here
-      const parts = part.type === 'post' ? [] : part.parts?.filter((p) => p[measure] > 0) ?? [], left = parts.length ? unlisted(part, part.parts) : null;
-      const inside = parts.length > 1 || left ? settle(left ? [...parts, left] : parts, land, { measure, least: leastField, keep: 0, net: (r) => areaOf({ w: r.w - 2 * PATH, h: r.h - 2 * PATH }) }) : [];
+      const parts = part.parts?.filter((p) => p[measure] > 0) ?? [], left = parts.length ? unlisted(part, part.parts) : null;
+      const inside = parts.length > 1 || left ? settle(left ? [...parts, left] : parts, land, { measure, least: leastField, keep: 0, net: fieldArea }) : [];
       // a single part and a sliver beside it: the strips of the whole say as much
       const divided = inside.length > 2 || (inside.length === 2 && inside.every((f) => Math.min(f.w, f.h) >= 34));
       const fields = divided ? inside : [{ part, whole: true, ...land }];
       return {
         key, part, named: isNamed(rect), x: land.x, y: rect.y, w: land.w, h: land.y - rect.y + land.h,
-        fields: fields.map((f) => ({
-          key: `${key}/${f.whole ? '' : f.part.id ?? 'rest'}`, part: f.part, whole: !!f.whole,
-          x: f.x + PATH, y: f.y + PATH, w: Math.max(1, f.w - 2 * PATH), h: Math.max(1, f.h - 2 * PATH),
-          seed: hash(f.part.id ?? key, 'field'), covers: coversOf(f.part), strips: slivers(byKind(f.part, measure), f),
-        })).filter((f) => f.strips.length),
+        fields: fields.map((f) => fieldOf(key, f, measure)).filter((f) => f.strips.length),
       };
     }),
   };

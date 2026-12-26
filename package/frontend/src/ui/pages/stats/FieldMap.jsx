@@ -115,7 +115,7 @@ export function FieldMap({ space: latest, measure, look, isolated, onRest }) {
 
 /** The scope a part of the map opens, or null when it leads to a page. */
 function scopeOf(part, block) {
-  if (part.rest) return part.type === 'author' && block.part.type === 'platform' ? { platformId: block.part.id } : part.type === 'post' && block.part.type === 'author' ? { authorId: block.part.id } : null;
+  if (part.rest) return part.type === 'author' && block.part?.type === 'platform' ? { platformId: block.part.id } : part.type === 'post' && block.part?.type === 'author' ? { authorId: block.part.id } : null;
   return part.type === 'platform' ? { platformId: part.id } : part.type === 'author' ? { authorId: part.id } : null;
 }
 function leadsTo(part, block) {
@@ -137,24 +137,27 @@ const Names = memo(function Names({ plan, measure, point, leave, onRest }) {
   return (
     <div className={s.names}>
       {plan.blocks.map((block) => {
-        const { part } = block, value = amount(measure, part[measure]);
+        const { part } = block;
         return (
           <div key={block.key} className={s.block} style={{ left: block.x, top: block.y, width: block.w, height: block.h }}>
             {block.named && (
               <Way to={leadsTo(part, block)} onRest={onRest} className={s.head} {...pointing(block, null)}>
                 <Look part={part} size={16} />
                 <span className={s.name}>{nameOf(part, block.w < 118)}</span>
-                {block.w > 128 && <span className={`${s.value} num`}>{value}</span>}
+                {block.w > 128 && <span className={`${s.value} num`}>{amount(measure, part[measure])}</span>}
               </Way>
             )}
             {block.fields.map((f) => {
               // a narrow field has only the picture of its author, or the mark of its platform
-              const own = f.part, pictured = !own.rest && (own.type === 'author' || own.type === 'platform'), named = f.h >= 32 && f.w >= (own.rest ? 54 : pictured ? 108 : 84);
-              const tagged = !(f.whole && block.named) && (named || (pictured && f.w >= 30 && f.h >= 28));
+              const own = f.part, pictured = !own.rest && (own.type === 'author' || own.type === 'platform');
+              // posts differ by a few files only: there the number is what tells them apart, and stands on every field that has room for it
+              const counted = own.type === 'post' && !own.rest && measure === 'files' && !block.part && f.w >= 44 && f.h >= 32;
+              const named = f.h >= 32 && f.w >= (own.rest ? 54 : pictured ? 108 : 84);
+              const tagged = !(f.whole && block.named) && (named || counted || (pictured && f.w >= 30 && f.h >= 28));
               return (
                 <Way key={f.key} to={leadsTo(own, block)} onRest={onRest} className={s.field} style={{ left: f.x - block.x, top: f.y - block.y, width: f.w, height: f.h }}
                   aria-label={`${nameOf(own)}, ${amount(measure, own[measure])}`} {...pointing(block, f)}>
-                  {tagged && <span className={s.tag} data-bare={!named} aria-hidden="true"><Look part={own} size={named ? 16 : 20} />{named && <span className={s.label}>{nameOf(own, f.w < 124)}</span>}{named && f.w > 190 && <b className="num">{amount(measure, own[measure])}</b>}</span>}
+                  {tagged && <span className={s.tag} data-bare={!named && !counted} data-stacked={named && counted && f.w < 150 && f.h >= 56} aria-hidden="true"><Look part={own} size={named ? 16 : 20} />{named && <span className={s.label}>{nameOf(own, f.w < 124)}</span>}{(counted || (named && f.w > 190)) && <b className="num">{counted && f.w < 70 ? fmt.number(own.files) : amount(measure, own[measure])}</b>}</span>}
                 </Way>
               );
             })}
@@ -177,7 +180,7 @@ function Tip({ ref, tip: { block, field, strip }, space, measure }) {
   const fmt = useFormat();
   const amount = useAmount();
   const count = useCount();
-  const part = (field ?? block).part, whose = field && !field.whole && !block.part.rest ? block.part : null;
+  const part = (field ?? block).part, whose = field && !field.whole && block.part && !block.part.rest ? block.part : null;
   const name = part.rest ? t(`stats.rest.${part.type}`, { n: fmt.number(part.rest) }) : part.name, share = part[measure] / space.sum[measure], within = space.author ?? space.platform;
   const also = ['posts', 'files', 'bytes'].filter((m) => m !== measure && part[m] > 0 && !(part.type === 'post' && !part.rest && m === 'posts'));
   return (

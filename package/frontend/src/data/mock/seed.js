@@ -221,6 +221,15 @@ export function buildPost(spec, author, meta, postId, nextFileId) {
     blocks.push({ type: 'image', fileId, caption: k > 0 && r.chance(0.4) ? CAPTIONS[lang][k % CAPTIONS[lang].length] : null });
     if (k === 0 && nImages > 2 && r.chance(0.6)) blocks.push({ type: 'paragraph', children: [{ text: p(1) }] });
   }
+  // now and then a post is a whole set of pictures; they show the same few motifs again, which costs nothing to draw
+  const set = seeded(`${spec.key}|set|${meta.remoteId}`), motifs = files.filter((f) => f.resource === 'image');
+  for (let left = nImages > 1 && set.chance(0.09) ? set.int(8, 44) : 0; left > 0; left--) {
+    const n = ++imageIndex, { width, height, tone, url } = motifs[n % motifs.length];
+    blocks.push({ type: 'image', caption: null, fileId: addFile({
+      name: `${slug}_${String(n).padStart(2, '0')}`, ext: set.chance(0.75) ? 'png' : 'jpg', size: Math.round(width * height * set.range(0.35, 0.8)),
+      resource: 'image', width, height, imageIndex: n, tone, url, alt: `${meta.title} · ${n}`,
+    }) });
+  }
   if (kind === 'timelapse' || kind === 'process' || r.chance(0.07)) {
     const fileId = addFile({ name: kind === 'timelapse' ? 'timelapse' : 'making_of', ext: 'mp4', size: r.int(60, 320) * 1024 * 1024, resource: 'video', width: 1280, height: 720, url: MEDIA.video, poster: artwork(`${meta.remoteId}-poster`, style, palette, 16, 9) });
     blocks.push({ type: 'paragraph', children: [{ text: p(2) }] });

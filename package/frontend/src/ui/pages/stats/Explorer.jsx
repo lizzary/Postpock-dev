@@ -30,11 +30,13 @@ export function Explorer({ platformId, authorId }) {
   const t = useT();
   const scope = useMemo(() => (authorId ? { authorId } : platformId ? { platformId } : {}), [platformId, authorId]);
   const { data: space } = useSpace(scope);
-  const [measure, setMeasure] = useState(kept.measure);
+  const [chosen, setMeasure] = useState(kept.measure);
+  // every post of an author is one post: there is nothing to divide by
+  const measures = authorId ? MEASURES.filter((m) => m !== 'posts') : MEASURES, measure = measures.includes(chosen) ? chosen : measures[0];
   const [kind, setKind] = useState(kept.kind);              // the kind that was picked…
   const [look, setLook] = useState(kept.look);              // what the map shows: the covers, or behind them the kinds of files
   const [glance, setGlance] = useState(null);               // …and the one that is only pointed at
-  useEffect(() => { kept.measure = measure; kept.kind = kind; kept.look = look; }, [measure, kind, look]);
+  useEffect(() => { kept.measure = chosen; kept.kind = kind; kept.look = look; }, [chosen, kind, look]);
   // a kind can only be seen behind the covers
   const pick = (next) => { setKind(next); if (next) setLook('kinds'); };
   const lists = useRef(null);
@@ -48,7 +50,7 @@ export function Explorer({ platformId, authorId }) {
   if (!space) return <section className={s.wait}><Empty compact title={t(authorId ? 'author.notFound' : 'stats.noPlatform')} action={<Button onClick={() => navigate(paths.stats())}>{t('stats.whole')}</Button>} /></section>;
   return (
     <section aria-label={t('stats.storage.title')}>
-      <ScopeBar space={space} measure={measure} setMeasure={setMeasure} />
+      <ScopeBar space={space} measures={measures} measure={measure} setMeasure={setMeasure} />
       <Summary space={space} look={look} setLook={setLook} />
       <FieldMap space={space} measure={measure} look={look} isolated={glance ?? (has ? kind : null)} onRest={toLists} />
       <Kinds kinds={kinds} sum={space.sum} measure={measure} picked={kind} onPick={pick} onGlance={setGlance} />
@@ -61,7 +63,7 @@ export function Explorer({ platformId, authorId }) {
 }
 
 /** Where in the library this is, and what is measured. It stays in view above the map and the lists. */
-function ScopeBar({ space: { platform, author }, measure, setMeasure }) {
+function ScopeBar({ space: { platform, author }, measures, measure, setMeasure }) {
   const t = useT();
   const [picking, setPicking] = useState(false);
   const anchor = useRef(null);
@@ -82,7 +84,7 @@ function ScopeBar({ space: { platform, author }, measure, setMeasure }) {
           </span>
         ))}
       </nav>
-      <Segmented size="sm" value={measure} onChange={setMeasure} label={t('stats.measure')} options={MEASURES.map((value) => ({ value, label: t(`stats.measures.${value}`) }))} />
+      <Segmented size="sm" value={measure} onChange={setMeasure} label={t('stats.measure')} options={measures.map((value) => ({ value, label: t(`stats.measures.${value}`) }))} />
       <Popover open={picking} onClose={() => setPicking(false)} anchor={anchor} placement="bottom-start" label={t('stats.scope')} trapFocus={false}>
         <ScopePicker current={author?.id ?? platform?.id ?? null} onPick={(scope) => { setPicking(false); navigate(paths.stats(scope)); }} />
       </Popover>
