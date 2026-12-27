@@ -10,3 +10,12 @@
 .title { font-size: 16.5px; font-weight: 600; }
 .card textarea { font-family: var(--font-kai); font-size: 15.5px; line-height: 1.6; border-top: 1px solid var(--line); }
 .foot { display: flex; justify-content: flex-end; gap: 6px; margin: 6px -4px -2px 0; }
+
+.card[data-docked='true'] { position: fixed; left: 0; right: 0; bottom: var(--keyboard); z-index: 130; width: auto; padding: 14px max(18px, var(--safe-r)) calc(12px + var(--safe-b)) max(18px, var(--safe-l)); border-radius: 12px 12px 0 0; translate: none; }
+.card[data-docked='true']::after { display: none; }
+.card[data-docked='true'] .at { font-size: 13px; }
+.card[data-docked='true'] input { height: 44px; }
+.card[data-docked='true'] textarea { padding-top: 10px; font-size: 16.5px; }
+.card[data-docked='true'] .foot { gap: 10px; margin: 8px 0 0; }
+.card[data-docked='true'] .foot button { flex: 1; height: 46px; }
+@media (max-height: 500px) { .card[data-docked='true'] { flex-direction: row; flex-wrap: wrap; gap: 0 16px; } .card[data-docked='true'] .at { flex: 1 0 100%; } .card[data-docked='true'] :is(input, textarea) { flex: 1; width: 0; height: 44px; border: 0; } .card[data-docked='true'] .foot { margin: 0; } }

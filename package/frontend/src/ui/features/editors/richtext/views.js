@@ -43,7 +43,7 @@ export class UnitView {
   remove() {
     const { view } = this.session, pos = this.getPos();
     view.dispatch(view.state.tr.delete(pos, pos + this.node.nodeSize));
-    view.focus();
+    this.session.back();
   }
 
   /** Go on writing under the block. */

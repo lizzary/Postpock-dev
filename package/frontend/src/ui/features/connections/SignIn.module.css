@@ -11,3 +11,4 @@
 /* nothing to do but wait: one line */
 .now[data-status='verifying'] { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .now[data-status='verifying'] .actions { flex-shrink: 0; }
+@media (max-width: 700px) { .text { font-size: 14.5px; } .actions { gap: 8px; } .actions > :first-child:not(:only-child) { flex: 1 0 100%; height: 46px; } }

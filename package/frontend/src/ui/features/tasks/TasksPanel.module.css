@@ -57,3 +57,20 @@
   .cancel { opacity: 1; }
   .task:has(.cancel) .line { padding-right: 26px; }
 }
+@media (pointer: coarse) {
+  .cancel { top: 3px; right: 0; }
+  .task { padding-block: 13px; }
+  .type { font-size: 14.5px; }
+  .scope { font-size: 14px; }
+  .meta { font-size: 13.5px; }
+}
+@media (max-width: 700px) {
+  .panel { max-height: none; min-height: 46dvh; }
+  .head { padding: 2px 12px 4px 20px; }
+  .title { font-size: 17px; }
+  .scroll { padding: 0 10px 14px; }
+  .section { font-size: 13px; letter-spacing: 0.03em; }
+  .empty { padding: 60px 0; font-size: 15px; }
+  /* a line for what it is and one for whose it is: there is no room for both beside the button */
+  .task:has(.cancel) .line { padding-right: 34px; }
+}

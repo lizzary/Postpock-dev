@@ -8,6 +8,7 @@ import { hostOf } from '../lib/address.js';
 import { tintOf } from '../lib/files.js';
 import { useDownload } from '../lib/useDownload.js';
 import { useGrip } from '../lib/useGrip.js';
+import { useNarrow } from '../lib/useNarrow.js';
 import { usePlayback } from '../lib/usePlayback.js';
 import { resolveArt } from '../art/banners/banners.js';
 import { Icon } from '../icons/Icon.jsx';
@@ -136,7 +137,7 @@ export function VideoPlayer({ file, onOpen }) {
           <span className={s.scrubKnob} style={{ left: `${p * 100}%` }} />
         </Scrubber>
         <span className={`${s.time} num`}>{fmt.duration(dur)}</span>
-        <IconButton icon={muted ? 'volume-off' : 'volume'} size="sm" tone="art" label={muted ? t('post.unmute') : t('post.mute')} onClick={() => set({ muted: !muted })} />
+        <IconButton icon={muted ? 'volume-off' : 'volume'} size="sm" tone="art" className={s.mute} label={muted ? t('post.unmute') : t('post.mute')} onClick={() => set({ muted: !muted })} />
         <IconButton icon="expand" size="sm" tone="art" label={t(enlarge ? 'multimedia.view' : 'post.fullscreen')} onClick={enlarge ?? (() => box.current.requestFullscreen?.())} />
       </div>
     </div>
@@ -183,6 +184,7 @@ export function Attachment({ file, bare, onOpen }) {
   const t = useT();
   const fmt = useFormat();
   const download = useDownload();
+  const narrow = useNarrow();                            // there the name needs the room: what can be done has only its picture
   return (
     <div className={s.file} data-media={onOpen ? file.id : undefined}>
       <span className={`${s.ext} typed`} style={{ '--tint': tintOf(file.ext) }}>
@@ -195,8 +197,8 @@ export function Attachment({ file, bare, onOpen }) {
       </div>
       {!bare && (
         <>
-          <Button variant={onOpen ? 'ghost' : 'secondary'} size="sm" icon="download" onClick={() => download(file.id)}>{t('common.download')}</Button>
-          {onOpen && <Button variant="secondary" size="sm" onClick={onOpen}>{t('multimedia.view')}</Button>}
+          <Button variant={onOpen ? 'ghost' : 'secondary'} size="sm" icon="download" aria-label={t('common.download')} onClick={() => download(file.id)}>{narrow ? null : t('common.download')}</Button>
+          {onOpen && <Button variant="secondary" size="sm" icon={narrow ? 'expand' : undefined} aria-label={t('multimedia.view')} onClick={onOpen}>{narrow ? null : t('multimedia.view')}</Button>}
         </>
       )}
     </div>

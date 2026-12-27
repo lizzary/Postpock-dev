@@ -188,12 +188,60 @@
 .endpointValue { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13.5px/1 var(--font-sans); letter-spacing: 0.01em; color: var(--ink); }
 .footnote { max-width: 520px; margin-top: 18px; font-size: 12.5px; line-height: 1.65; color: var(--ink-3); }
 
+@media (pointer: coarse) {
+  .navItem { height: 46px; font-size: 15px; }
+  .path { height: 50px; }
+  .lanes { height: 44px; }
+  .lane { width: 13px; }
+  .noticeAction { min-height: 40px; margin-block: -10px; }
+  .endpoint { height: 48px; }
+}
+/* on a phone the sections share the width of the screen under the title, where they can all be seen */
 @media (max-width: 760px) {
-  .layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .nav { flex-direction: row; align-items: center; gap: 8px; padding: 12px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .dialog { height: calc(100dvh - var(--safe-t) - var(--keyboard) - 20px); background: color-mix(in srgb, var(--field) 55%, var(--bg-raised)); }
+  .pane { background: var(--bg-raised); }
+  .layout { flex: 1; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: auto; }
+  .nav { padding: 0 8px; background: none; border-right: 0; border-bottom: 1px solid var(--line); }
   .title, .about { display: none; }
-  .navList { flex-direction: row; }
-  .navItem { white-space: nowrap; }
-  .formPair { grid-template-columns: 1fr; }
+  .navList { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; }
+  .navItem { position: relative; flex-direction: column; justify-content: flex-start; gap: 5px; height: 100%; min-height: 60px; padding: 5px 2px 10px; border-radius: 0; font-size: 11.5px; line-height: 1.3; text-align: center; color: var(--ink-3); }
+  .navItem > svg:first-child { width: 21px; height: 21px; }
+  .navItem[data-on='true'] { background: none; }
+  .navItem::after { content: ''; position: absolute; left: 12%; right: 12%; bottom: -1px; height: 2px; background: var(--star); transform: scaleX(0); transition: transform var(--dur-3) var(--ease-out); }
+  .navItem[data-on='true']::after { transform: none; }
+  .navLabel { display: -webkit-box; flex: none; max-width: 100%; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .navStatus { position: absolute; top: 4px; left: calc(50% + 9px); }
+  .navStatus svg { width: 12px; height: 12px; }
+  .paneHead { padding: 8px 6px 2px 20px; }
+  .paneTitle { font-size: 18px; }
+  .paneBody { padding: 2px 20px calc(26px + var(--safe-b)); overscroll-behavior: contain; }
+
+  .label { font-size: 15.5px; }
+  .row { flex-wrap: wrap; gap: 10px 16px; min-height: 68px; padding: 11px 0; }
+  .lanesWrap { flex: 1 0 100%; margin-left: -10px; }
+  .lanes { flex: 1; }
+  .lane { flex: 1; }
+  .lanesValue { min-width: 0; text-align: right; font-size: 14px; white-space: nowrap; }
+
+  /* a card says what it is first; its little picture gets what is left */
+  .backup, .keysCard { flex-wrap: wrap; gap: 12px 14px; padding: 15px 16px; }
+  .backup > :first-child { order: 2; }
+  .backupText { flex: 1 0 calc(100% - 90px); }
+  .keysCard .backupText { flex: 1 0 calc(100% - 78px); }
+  .backupTitle { font-size: 15.5px; }
+  .backupMeta, .backupState { font-size: 13.5px; white-space: normal; }
+  .backupGo { order: 3; margin-left: auto; align-self: flex-end; min-height: 32px; font-size: 14px; }
+
+  .blockHead { gap: 12px; }
+  .blockTitle { font-size: 16px; }
+  .blockDesc { font-size: 13.5px; }
+  .formPair { grid-template-columns: minmax(0, 1fr); }
+  .formActions > button { flex: 1; height: 46px; }
   .blockBody { margin-left: 0; }
+  .metaRow { flex-wrap: wrap; }
+  .metaText { flex: 1 0 100%; min-height: 32px; font-size: 13.5px; }
+  .metaRow > button:first-of-type { margin-left: -14px; }
+  .notice { flex-wrap: wrap; font-size: 13.5px; }
+  .notice > span { flex: 1; }
+  .noticeAction { flex: 1 0 100%; margin: 0; padding-left: 24px; text-align: left; }
 }

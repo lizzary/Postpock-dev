@@ -229,3 +229,33 @@ button.audioTitle:hover { text-decoration: underline; text-decoration-color: var
 .cardDesc { font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
 .cardHost { display: inline-flex; align-items: center; gap: 6px; margin-top: auto; font-size: 12.5px; color: var(--ink-3); }
 .cardMissing { align-items: center; justify-content: center; gap: 10px; color: var(--ink-3); font-size: 14px; box-shadow: 0 0 0 1px var(--line) inset; background: transparent; margin: 14px auto 34px; }
+
+/* ------------------------------------------------------------------ for a finger, and on a phone */
+@media (hover: none) { .controls { opacity: 1; } .zoomHint { display: none; } .scrubKnob { transform: scale(1); } }
+@media (pointer: coarse) { .scrub { height: 40px; } .audioFile { font-size: 12.5px; } }
+@media (max-width: 700px) {
+  .text > :is(p, ul, ol, blockquote) { font-size: 16.5px; line-height: 1.86; }
+  .text:lang(en) > :is(p, ul, ol, blockquote) { line-height: 1.72; }
+  .text h2 { padding-top: 16px; font-size: 23px; }
+  .text h3 { padding-top: 10px; font-size: 20px; }
+  .text pre { padding: 13px 14px; font-size: 14px; }
+
+  /* what is there to be looked at takes the whole width of the screen */
+  .body > .figure, .body > .video { width: calc(100% + 2 * var(--gutter)); margin: 8px calc(var(--gutter) * -1) 26px; }
+  .body > .figure .imgBtn { width: min(100%, calc(86svh * var(--ratio))); border-radius: 0; box-shadow: none; }
+  .body > .figure .caption { padding: 0 var(--gutter); font-size: 13.5px; }
+  .body > .video { border-radius: 0; box-shadow: none; }
+  .bigPlay { width: 68px; height: 68px; }
+  .controls { gap: 2px; padding: 26px 6px 4px; }
+  .mute { display: none; }
+
+  .audio { gap: 13px; margin: 8px 0 26px; padding: 11px; }
+  .audioArt { width: 76px; height: 76px; }
+  .audioMain { gap: 6px; }
+  .file { gap: 12px; padding: 10px; }
+  .file > button { padding: 0 13px; }
+  .fileName { font-size: 14.5px; }
+  .cardRow { margin: 8px 0 26px; }
+  .cardImg { width: 118px; }
+  .cardText { gap: 4px; padding: 12px 14px; }
+}

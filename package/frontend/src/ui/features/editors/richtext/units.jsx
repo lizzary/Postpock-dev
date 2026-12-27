@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { useT } from '../../../../i18n/index.jsx';
 import { hostOf } from '../../../lib/address.js';
 import { bringIn, chooseFiles } from '../../../lib/files.js';
+import { isTouch } from '../../../lib/useNarrow.js';
 import { Icon } from '../../../icons/Icon.jsx';
 import { IconButton } from '../../../components/controls.jsx';
 import { Attachment, AudioPlayer, LinkCard, VideoPlayer } from '../../../components/content.jsx';
@@ -57,8 +58,9 @@ function Tools({ unit, replace, onEdit }) {
     if (kind === replace) unit.set({ file }); else toast(t('editor.notPicture'), { tone: 'warn' });
   };
   const move = (dir) => unit.session.run(moveBlock(dir, unit.getPos()));
+  // with a finger: a text that is written in stays so
   return (
-    <div className={s.tools} contentEditable={false}>
+    <div className={s.tools} contentEditable={false} onMouseDown={(e) => { if (isTouch()) e.preventDefault(); }}>
       <span className={s.grip} data-grip=""><Icon name="grip" size={16} /></span>
       <IconButton icon="chevron-up" size="sm" label={t('editor.moveUp')} onClick={() => move(-1)} />
       <IconButton icon="chevron-down" size="sm" label={t('editor.moveDown')} onClick={() => move(1)} />

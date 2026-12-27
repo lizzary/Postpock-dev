@@ -1,4 +1,4 @@
-.tools { position: sticky; top: var(--bar-h); z-index: 20; display: flex; align-items: center; gap: 10px 14px; padding: 10px max(var(--gutter), calc((100% - var(--maxw)) / 2)); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(10px) saturate(1.1); }
+.tools { position: sticky; top: var(--stick); z-index: 20; display: flex; align-items: center; gap: 10px 14px; padding: 10px max(var(--gutter), calc((100% - var(--maxw)) / 2)); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(10px) saturate(1.1); }
 .rest { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .sort { width: max-content; }
 .sep { flex-shrink: 0; width: 1px; height: 20px; margin: 0 4px; background: var(--line-2); }
@@ -26,4 +26,34 @@
   .rest { flex: 1 0 100%; margin: 0 calc(var(--gutter) * -1); padding: 0 var(--gutter); overflow-x: auto; scrollbar-width: none; }
   .rest > * { flex-shrink: 0; }
   .rest::-webkit-scrollbar { display: none; }
+}
+
+@media (pointer: coarse) {
+  .options { min-width: 240px; font-size: 15.5px; }
+  .options > label { min-height: 48px; }
+  .perRow { font-size: 14px; }
+  .perRow input { --track: 4px; width: 140px; height: 40px; }
+  .perRow input::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: calc((var(--track) - 22px) / 2); border-radius: 6px; }
+  .perRow input::-moz-range-thumb { width: 22px; height: 22px; border-radius: 6px; }
+}
+/* what is searched for goes with the page, what is shown of it stays (SEARCH in MultimediaPage.jsx) */
+@media (max-width: 700px) {
+  .tools { top: calc(var(--stick) - 52px); flex-wrap: wrap; gap: 8px; padding-block: 8px; }
+  .rest { flex: 1 1 100%; gap: 4px; min-width: 0; margin: 0; padding: 0; overflow: visible; }
+  .kinds { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .kinds button { flex: 1 0 auto; padding: 0 clamp(8px, 2.9vw, 13px); }
+  .gap { flex: 1; }
+  .rest > :last-child { margin-right: -8px; }
+
+  .options { gap: 0; padding: 0 8px 12px; }
+  .options > label { padding: 0 12px; }
+  .options hr { margin: 6px 12px; }
+  .line { display: flex; gap: 8px; margin: 0 12px 12px; }
+  .line > * { flex: 1; justify-content: center; }
+  .line > button:not(:first-child) { flex: 0 0 auto; }
+  .line .sort, .line .play { height: 46px; margin: 0; }
+  .line [role='radio'] { flex: 1; }
+  .perRow { justify-content: space-between; }
+  .perRow > span { flex: 0 0 82px; font-size: 14.5px; color: var(--ink); }
+  .perRow input { flex: 1; width: auto; }
 }

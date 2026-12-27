@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { accessActions, preloadPage } from '../../../bridge/index.js';
 import { currentRoute } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { useNarrow } from '../../lib/useNarrow.js';
 import { StarryNight } from '../../art/starry/StarryNight.jsx';
 import { Icon } from '../../icons/Icon.jsx';
 import { LogoMark } from '../../icons/Logo.jsx';
@@ -26,6 +27,7 @@ export function LoginPage({ opening, onOpened }) {
   const [stage, setStage] = useState('closed');        // closed | settle (into the home page) | leave (to another page)
   const [help, setHelp] = useState(false);
   const [shake, setShake] = useState(0);
+  const narrow = useNarrow();
   const input = useRef(null);
   const opened = useRef(onOpened);
   opened.current = onOpened;
@@ -103,7 +105,7 @@ export function LoginPage({ opening, onOpened }) {
           </form>
         </div>
       </section>
-      <header className={`${bar.bar} ${bar.onArt}`}>
+      <header className={`${bar.bar} ${bar.onArt} ${narrow ? bar.phone : ''}`}>
         <div className={bar.inner}>
           <div className={bar.left}>
             <span className={bar.brand}><LogoMark size={28} className={bar.mark} /><span className={bar.word}>PostPock</span></span>

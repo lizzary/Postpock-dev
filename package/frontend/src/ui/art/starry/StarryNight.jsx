@@ -12,6 +12,7 @@ import { W, H, C0, STARS, MOON, CYP } from './composition.js';
 import s from './StarryNight.module.css';
 
 const ANCHOR_X = 0.72;                 // which part of the panel stays in view when the page is narrow
+const UPRIGHT = 0.8;                   // …and where across an upright page, which shows but a sixth of it, the great spiral stands
 const BASE_SPIN = 0.045;               // rad/s of the great spiral when nothing touches it
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -75,7 +76,8 @@ export function StarryNight({ className, onReady }) {
       const r = el.getBoundingClientRect();
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const k = Math.max(r.width / W, r.height / H);
-      view = { w: r.width, h: r.height, dpr, k, ox: (r.width - W * k) * ANCHOR_X, oy: 0 };
+      const ox = r.width < r.height ? clamp(r.width * UPRIGHT - C0.x * k, r.width - W * k, 0) : (r.width - W * k) * ANCHOR_X;
+      view = { w: r.width, h: r.height, dpr, k, ox, oy: 0 };
       for (const cv of [base, top]) {
         cv.width = Math.max(1, Math.round(r.width * dpr));
         cv.height = Math.max(1, Math.round(r.height * dpr));

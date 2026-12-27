@@ -12,7 +12,7 @@ export default {
   },
   bar: {
     search: '搜索', searchHint: '搜索作者、标题或正文', sync: '同步', export: '导出', tasks: '任务', connections: '连接管理',
-    settings: '设置', home: '首页', connectionStatus: '连接状态', running: '{n} 个任务进行中',
+    settings: '设置', home: '首页', main: '主导航', connectionStatus: '连接状态', running: '{n} 个任务进行中',
   },
   home: {
     greeting: { morning: '早上好', noon: '中午好', afternoon: '下午好', evening: '晚上好', night: '夜深了' },
@@ -41,7 +41,7 @@ export default {
     play: '播放', pause: '暂停', mute: '静音', unmute: '取消静音', fullscreen: '全屏',
   },
   fields: {
-    banner: '头图', avatar: '头像', cover: '封面', coverAuto: '从头图裁剪', coverHint: '拖动选框调整裁剪位置', name: '名字', platform: '平台', handle: '平台 ID',
+    banner: '头图', avatar: '头像', cover: '封面', coverAuto: '从头图裁剪', coverAutoShort: '取自头图', coverHint: '拖动选框调整裁剪位置', name: '名字', platform: '平台', handle: '平台 ID',
     url: '主页链接', bio: '简介', builtIn: '默认头图', title: '标题', subtitle: '副标题 / 简介', published: '发布日期', archived: '存档日期',
     platformName: '平台名称', color: '颜色', icon: '图标', iconLetters: '字母', iconSymbols: '图形', iconInitial: '使用名称的首字', site: '网址', authorUrl: '作者主页格式',
   },
@@ -56,7 +56,7 @@ export default {
     newPlatform: '新增自定义平台', createPlatform: '创建平台', platformCreated: '已新增平台「{name}」', editPlatform: '编辑平台', platformSaved: '已保存平台信息',
     addPost: '添加文章', createPost: '添加', postCreated: '已添加文章', addCover: '添加封面', removeCover: '移除封面', required: '请填写{field}',
     content: '正文', hintEmpty: '写点什么，或输入 / 插入内容', hintLine: '输入 / 插入内容',
-    format: '格式', style: '文本样式', size: '字号', sizeDefault: '默认', clearFormat: '清除格式', redo: '重做', outline: '大纲', insert: '插入',
+    format: '格式', style: '文本样式', size: '字号', sizeDefault: '默认', clearFormat: '清除格式', redo: '重做', indent: '增加缩进', outdent: '减少缩进', hideKeyboard: '收起键盘', outline: '大纲', insert: '插入',
     marks: { bold: '加粗', italic: '斜体', underline: '下划线', strike: '删除线', code: '行内代码' },
     items: {
       text: '文本', heading1: '标题 1', heading2: '标题 2', heading3: '标题 3', bulletList: '无序列表', orderedList: '有序列表', quote: '引用', codeBlock: '代码块', divider: '分割线',
@@ -130,7 +130,7 @@ export default {
   },
   notes: {
     title: '备注', inText: '备注属于这篇文章的文本索引', add: '添加备注', none: '还没有备注', done: '完成', saved: '已保存备注', count: '{n} / {most}', write: '写下备注', box: '添加文本框', full: '每张图片最多 {n} 条备注', onlyMarks: '只有标记，没有文字',
-    remove: '删除备注', move: '移动备注', pen: '画笔颜色', pens: { yellow: '黄色', red: '红色', blue: '蓝色', white: '白色' }, how: { draw: '绘制', zoom: '缩放', pan: '移动' },
+    remove: '删除备注', move: '移动备注', pen: '画笔颜色', pens: { yellow: '黄色', red: '红色', blue: '蓝色', white: '白色' }, how: { touch: '单指绘制，双指缩放和移动', draw: '绘制', zoom: '缩放', pan: '移动' },
     addAt: '{time} 的备注', edit: '编辑备注', heading: '标题', text: '正文', goTo: '跳转到 {time}',
   },
   indexing: {
@@ -191,7 +191,7 @@ export default {
     },
     nDays: '{n} 天', amount: { posts: '{n} 篇', files: '{n} 个', views: '{n} 篇' }, count: { authors: '{n} 位作者', posts: '{n} 篇文章', files: '{n} 个文件' },
     zones: { day: '当天', week: '截至当天的 7 天', total: '截至当天的总数' }, now: { day: '今天', week: '近 7 天', total: '总共' },
-    dayFacts: { posts: '保存的文章', files: '保存的文件', bytes: '占用空间', seconds: '使用时长', views: '打开的文章' }, nothingThatDay: '这一天没有记录。', snapshots: '{n} 个快照', made: '创建了快照', madeNamed: '创建了快照「{name}」', morePosts: '还有 {n} 篇', date: '日期', allPosts: '文章总数',
+    dayFacts: { posts: '保存的文章', files: '保存的文件', bytes: '占用空间', seconds: '使用时长', views: '打开的文章' }, nothingThatDay: '这一天没有记录。', dayBefore: '前一天', dayAfter: '后一天', snapshots: '{n} 个快照', made: '创建了快照', madeNamed: '创建了快照「{name}」', morePosts: '还有 {n} 篇', date: '日期', allPosts: '文章总数',
     storage: {
       title: '占用空间', total: '这个数据库一共占用 {size}。', free: '{disk} 盘还有 {size} 可用。', lasts: '{disk} 盘还有 {size} 可用，按最近三个月的增长速度，还够用大约 {time}。',
       weeks: '{n} 周', months: '{n} 个月', years: '{n} 年', files: '文件', snapshots: '快照', index: '索引', posts: '文章',

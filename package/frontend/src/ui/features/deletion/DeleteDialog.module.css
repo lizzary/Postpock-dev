@@ -30,3 +30,8 @@
 .first { align-self: flex-start; font-size: 14px; }
 .refused { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--danger); }
 .refused svg { flex-shrink: 0; }
+@media (max-width: 700px) {
+  .rail { gap: 9px; margin: 0 -20px; padding-inline: 20px; }
+  .says { font-size: 14.5px; }
+  .first { min-height: 44px; margin: -6px 0; font-size: 15px; }
+}

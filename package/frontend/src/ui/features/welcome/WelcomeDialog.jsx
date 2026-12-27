@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { accessActions, mcpActions, settingsActions, useAccess, useAuthorDirectory, useSettings } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { isTouch } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Field, Segmented, Switch, TextInput } from '../../components/controls.jsx';
 import { Dialog } from '../../components/overlay.jsx';
@@ -31,7 +32,7 @@ export default function WelcomeDialog({ open, onClose }) {
   const [finishing, setFinishing] = useState(false);
   const pwRef = useRef(null);
 
-  useEffect(() => { if (STEPS[step] === 'password' && choice.password) requestAnimationFrame(() => pwRef.current?.focus()); }, [step, choice.password]);
+  useEffect(() => { if (STEPS[step] === 'password' && choice.password && !isTouch()) requestAnimationFrame(() => pwRef.current?.focus()); }, [step, choice.password]);
 
   const min = access.password.minLength;
   const pwErrors = {

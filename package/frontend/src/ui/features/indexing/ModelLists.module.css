@@ -43,3 +43,4 @@
   .actions { margin-left: 41px; }
   .name { flex-wrap: wrap; gap: 1px 8px; }
 }
+@media (pointer: coarse) { .name { font-size: 15px; } .title { font-size: 16px; } .desc, .meta { font-size: 13px; } }

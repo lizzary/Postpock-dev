@@ -1,24 +1,30 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { indexActions, useIndexing } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { Link, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { useNarrow } from '../../lib/useNarrow.js';
+import { usePull } from '../../lib/usePull.js';
 import { IconButton } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
+import { useEscape } from '../../components/overlay.jsx';
 import s from './Details.module.css';
 
-/** Everything that is known about a file, and its notes. onHot(id): a note is pointed at · onNote, onEdit, onRemove: with the note · onLeave: another window is opened from here */
+/** Everything that is known about a file, and its notes; on a phone it comes up from below, under the picture. onHot(id): a note is pointed at · onNote, onEdit, onRemove: with the note · onLeave: another window is opened from here */
 export function Details({ open, item, onHot, onClose, onLeave, onNote, onEdit, onRemove }) {
   const t = useT();
   const kept = useRef(item);                       // while the panel goes, and until the next file is read
   if (item) kept.current = item;
   const f = kept.current;
+  const panel = useRef(null), narrow = useNarrow(), pull = usePull(panel, onClose, narrow);
+  useLayoutEffect(() => { if (open) { panel.current.style.translate = ''; panel.current.scrollTop = 0; } }, [open]);
+  useEscape(open && narrow, onClose);
   return (
-    <aside className={s.panel} data-open={open} inert={!open || undefined} aria-label={t('lightbox.details')} data-scrolls="">
-      <header className={s.head}><h2>{t('lightbox.details')}</h2><IconButton icon="close" size="sm" tone="art" label={t('common.close')} className={s.close} onClick={onClose} /></header>
+    <aside ref={panel} className={s.panel} data-open={open} inert={!open || undefined} aria-label={t('lightbox.details')} data-scrolls="">
+      <header className={s.head} {...pull}><h2>{t('lightbox.details')}</h2><IconButton icon="close" size="sm" tone="art" label={t('common.close')} className={s.close} onClick={onClose} /></header>
       {f && <Facts f={f} onLeave={onLeave} />}
       {f && <Notes f={f} onLeave={onLeave} onHot={onHot} onNote={onNote} onEdit={onEdit} onRemove={onRemove} />}
     </aside>
@@ -68,7 +74,7 @@ function Notes({ f, onLeave, onHot, onNote, onEdit, onRemove }) {
   const fmt = useFormat();
   const timed = f.kind !== 'image';
   return (
-    <section className={s.notes}>
+    <section className={s.notes} data-still={!timed}>
       <header>
         <h3>{t('notes.title')}{f.notes.length > 0 && <span className="num">{f.notes.length}</span>}</h3>
         {f.notesIndex && <IndexState state={f.notesIndex} kind="text" id={f.post.id} onLeave={onLeave} className={s.notesIndex} title={t('notes.inText')} />}

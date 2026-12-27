@@ -1,10 +1,13 @@
 // Picking rows in a long list. A click toggles a row; with Shift it picks everything since the last one; pressing and
-// dragging does to the next rows what it did to the first. A finger scrolls the list instead, and picks with a tap.
+// dragging does to the next rows what it did to the first. A finger scrolls the list instead, and picks with a tap. Resting
+// on a row for a moment it takes hold of it: then it does to everything from there to where it is dragged what it did to that one.
 import { useCallback, useEffect, useRef } from 'react';
+import { rest, runAlong } from './hold.js';
 
 /**
  * list: { order: the keys as they are listed, isOn(key), set(keys, on) }
- * → (key) => the handlers of its row. The function stays the same between renders.
+ * → (key) => the handlers of its row, and data-pick, by which a finger finds it. The function stays the same between renders.
+ * The list needs scrollsUnlessHeld as a ref.
  */
 export function useRowPicking(list) {
   const now = useRef(list);
@@ -28,10 +31,27 @@ export function useRowPicking(list) {
       set([key], on);
       return { on };
     };
+    const pickAlong = (row) => {
+      const { order, isOn, set } = now.current, before = new Set(order.filter(isOn)), start = order.indexOf(key), { on } = pick(false);
+      let [lo, hi] = [start, start];
+      runAlong(row, (el) => {
+        const at = order.indexOf(el?.closest('[data-pick]')?.dataset.pick);
+        if (at < 0) return;
+        const [a, b] = [Math.min(start, at), Math.max(start, at)];
+        if (a === lo && b === hi) return;
+        // what it has come back from is as it was
+        const left = [...order.slice(lo, Math.min(a, hi + 1)), ...order.slice(Math.max(b + 1, lo), hi + 1)];
+        for (const was of [true, false]) { const back = left.filter((k) => before.has(k) === was); if (back.length) set(back, was); }
+        set(order.slice(a, b + 1), on);
+        [lo, hi] = [a, b];
+      });
+    };
     return {
+      'data-pick': key,
       onPointerDown: (e) => {
         finger.current = e.pointerType === 'touch';
-        if (e.button !== 0 || finger.current) return;
+        if (e.button !== 0) return;
+        if (finger.current) { const row = e.currentTarget; rest(e, () => pickAlong(row)); return; }
         e.preventDefault();
         paint.current = pick(e.shiftKey);
       },

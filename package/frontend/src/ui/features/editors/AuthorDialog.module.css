@@ -65,3 +65,21 @@
 .coverResult { aspect-ratio: 16 / 10; overflow: hidden; border-radius: var(--r-2); box-shadow: 0 0 0 1px var(--line), var(--shadow-1); background: var(--field); }
 .coverResult img { width: 100%; height: 100%; object-fit: cover; }
 .cover:has(.coverResult:only-child) { grid-template-columns: 280px; }
+
+@media (hover: none) { .avatarHover { inset: auto -2px -2px auto; width: 34px; height: 34px; background: var(--ink); color: var(--bg); box-shadow: 0 0 0 2.5px var(--bg-raised); opacity: 1; } }
+@media (max-width: 700px) {
+  .preview { margin: 0 0 54px; }
+  .banner { aspect-ratio: 2.5 / 1; }
+  .overlayBtn { right: 10px; top: 10px; bottom: auto; min-height: 42px; padding: 0 14px; font-size: 14px; }
+  .avatarBtn { left: 16px; }
+  .fields { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .fields [aria-haspopup='listbox'] { width: 100%; }
+  .bannerMenu { width: auto; padding: 0 16px 16px; }
+  .menuTitle { display: none; }
+  .menuUpload { height: 46px; }
+  /* the crop over the whole width, or there would be nothing to take hold of */
+  .cover { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .cover:has(.coverResult:only-child) { grid-template-columns: minmax(0, 1fr); }
+  .cropGrip { width: 40px; height: 40px; margin: -20px 0 0 -20px; }
+  .cropBox + .coverResult { width: 62%; justify-self: center; }
+}

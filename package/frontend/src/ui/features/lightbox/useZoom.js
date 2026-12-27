@@ -4,6 +4,11 @@ const LEAST_MOST = 4;            // however large the picture is shown already, 
 const BLOWN_UP = 3;              // px of the screen for one of a small picture, at the most, until it is zoomed
 const HOME = { z: 1, x: 0, y: 0 };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+/** All of something in a room, as large as that allows: { fit (px of the screen for one of its own), w, h } */
+export function fitIn({ width, height }, room, margin) {
+  const w = room ? Math.max(40, room.w - 2 * margin) : 0, h = room ? Math.max(40, room.h - 2 * margin) : 0, fit = Math.min(w / width, h / height, BLOWN_UP);
+  return { fit, w: width * fit, h: height * fit };
+}
 
 /**
  * How large something is shown on a stage, and which part of it. It starts as large as the stage allows (z = 1).
@@ -24,8 +29,7 @@ export function useZoom({ size, margin, loose }) {
     return () => ro.disconnect();
   }, []);
 
-  const { width, height } = size, w = room ? Math.max(40, room.w - 2 * margin) : 0, h = room ? Math.max(40, room.h - 2 * margin) : 0;
-  const fit = Math.min(w / width, h / height, BLOWN_UP), frame = { w: width * fit, h: height * fit }, most = clamp(2 / fit, LEAST_MOST, 16);
+  const { width, height } = size, { fit, ...frame } = fitIn(size, room, margin), most = clamp(2 / fit, LEAST_MOST, 16);
   const now = useRef(null);
   now.current = { room, frame, most, loose };
   /** Not further than its edges, or (loose) than its edges in the middle. */

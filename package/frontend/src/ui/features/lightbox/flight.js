@@ -18,6 +18,8 @@ function lyingOn(frame, place) {
   return { dx, dy, k, now, clip: `inset(${cut(a.height, own.h)} ${cut(a.width, own.w)} round ${(3 / k).toFixed(1)}px)` };
 }
 const lift = (place) => { place.style.opacity = '0'; return () => { place.style.opacity = ''; }; };
+/** Its place on the page is empty while it is held. → puts it back there */
+export const raise = (id, pressed) => { const place = placeOnPage(id, pressed); return place && lift(place); };
 
 /** The frame comes from its place on the page. */
 export function flyIn(frame, id, pressed) {

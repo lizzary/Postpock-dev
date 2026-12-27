@@ -114,9 +114,44 @@
   .main { display: block; overflow: auto; }
   .config { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
 }
-@media (max-width: 700px) {
-  /* the days under the presets, not beside them */
-  .datePop { flex-direction: column; width: 304px; }
-  .presetList { flex-direction: row; flex-wrap: wrap; width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
-  .cancel { display: none; }
+@media (pointer: coarse) {
+  .miniActions button { min-height: 40px; padding: 0 12px; font-size: 13.5px; }
+  .miniActions { margin: -10px -10px -10px 0; }
+  .authorField, .pickField { min-height: 54px; padding-inline: 13px; }
+  .authorNames, .pickMain { font-size: 15px; }
+  .authorMeta, .pickSub { font-size: 12.5px; }
+  .presetList button { height: 42px; font-size: 14.5px; }
+  .kindRow { min-height: 50px; }
+  .kindTick { width: 42px; height: 46px; }
+  .kindMain { height: 46px; }
+  .kindName { font-size: 14.5px; }
+  .kindMeta { font-size: 12.5px; }
+  .exts { gap: 6px; padding-left: 46px; }
+  .ext { height: 36px; padding: 0 12px; font-size: 13.5px; }
+  .dayHead { min-height: 48px; }
+  .dayRow { min-height: 52px; }
+  .dayTitle { font-size: 14px; }
 }
+@media (max-width: 700px) {
+  .head { padding: 6px 6px 6px var(--gutter); }
+  .main { overscroll-behavior: contain; }
+  .config { padding: 0 var(--gutter) 16px; }
+  .section { padding: 16px 0; }
+  .sectionTitle, .nameHead { font-size: 15px; }
+  .step { width: 22px; height: 22px; font-size: 12px; }
+  .result { gap: 18px; padding: 16px var(--gutter) 24px; }
+  .errors li { font-size: 13.5px; }
+
+  /* the days under the presets, not beside them */
+  .datePop { flex-direction: column; }
+  .presetList { flex-direction: row; flex-wrap: wrap; gap: 8px; width: auto; padding: 4px 16px 14px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .presetList button { width: auto; padding: 0 14px; box-shadow: 0 0 0 1px var(--line-2) inset; }
+  .presetList button[data-on='true'] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--star) 55%, transparent) inset; }
+  .calPop { padding: 12px 16px 20px; }
+
+  .foot { padding: 10px var(--gutter) calc(10px + var(--safe-b)); }
+  .foot > button { height: 48px; }
+  .cancel { display: none; }
+  .summary { line-height: 1.35; }
+}
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) { .head { padding-block: 4px; } .foot { padding-block: 6px; } }

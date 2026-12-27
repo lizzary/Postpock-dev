@@ -59,3 +59,9 @@
   transform: translateX(-50%);
 }
 .pageGap { width: 24px; text-align: center; color: var(--ink-4); }
+@media (pointer: coarse) {
+  .page, .pageArrow { min-width: 44px; height: 44px; font-size: 15px; }
+  .pageOn::after { bottom: 7px; }
+  .pageGap { width: 18px; }
+}
+@media (max-width: 380px) { .pager { gap: 0; } .page { min-width: 38px; padding: 0 4px; } }

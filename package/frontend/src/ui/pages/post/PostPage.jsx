@@ -6,6 +6,7 @@ import { useT } from '../../../i18n/index.jsx';
 import { deferred, useDeferred, warm } from '../../lib/deferred.js';
 import { useFormat } from '../../lib/format.js';
 import { useKept } from '../../lib/useKept.js';
+import { isTouch, useNarrow } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
@@ -26,8 +27,9 @@ export function PostPage({ id }) {
   const t = useT();
   const [deleting, setDeleting] = useState(false);
   const post = useKept(usePost(id), deleting);
+  const under = useNarrow() && !!post?.cover;                                      // on a phone the cover reaches up behind the bar
   usePageMeta(post
-    ? { scope: 'author', authorId: post.authorId, platformId: post.platformId, postId: id, postDay: post.publishedAt.slice(0, 10), overArt: false, artHeight: 0,
+    ? { scope: 'author', authorId: post.authorId, platformId: post.platformId, postId: id, postDay: post.publishedAt.slice(0, 10), overArt: under, artHeight: under ? 250 : 0,
         crumbs: [{ label: post.platform.name }, { label: post.author.name, to: paths.author(post.authorId) }] }
     : { scope: 'home', overArt: false, artHeight: 0 });
   useEffect(() => { if (post) libraryActions.recordView(id); }, [id, post]);
@@ -68,8 +70,9 @@ function PostView({ post, deleting, onDeleting }) {
     // will be; a microtask comes after that, and still before anything is drawn
     queueMicrotask(() => {
       if (!page.current) return;
-      if (editing && at) text.current.focus(at.index);
-      else if (editing) {
+      // with a finger the caret goes where the text is touched, and the keyboard waits for that
+      if (editing && !isTouch() && at) text.current.focus(at.index);
+      else if (editing && !isTouch()) {
         title.current.focus({ preventScroll: true });
         title.current.setSelectionRange(-1, -1);
         title.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -103,6 +106,10 @@ function PostView({ post, deleting, onDeleting }) {
     keepPlace(); drop(); close();
   };
   useSaveKey(editing ? save : null);
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-editing', editing);
+    return () => document.documentElement.removeAttribute('data-editing');
+  }, [editing]);
   // leaving with unsaved changes loses nothing: they wait for the reader to come back
   useEffect(() => {
     if (!editing) return undefined;
@@ -124,7 +131,7 @@ function PostView({ post, deleting, onDeleting }) {
   const cover = editing && draft.cover !== undefined ? draft.cover : post.cover;
   const c = post.counts;
   return (
-    <div ref={page} className={`${s.page} ${editing ? s.editing : ''}`} inert={saving || deleting}>
+    <div ref={page} className={`${s.page} ${editing ? s.editing : ''}`} data-covered={!!cover} inert={saving || deleting}>
       <header className={s.head}>
         <CoverFrame cover={cover} onChange={editing ? (next) => change({ cover: next }) : undefined} picture={cover && (
           <ViewTransition name={`post-art-${post.id}`} share="morph">

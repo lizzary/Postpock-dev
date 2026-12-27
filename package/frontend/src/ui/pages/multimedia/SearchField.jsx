@@ -85,7 +85,7 @@ export function SearchField({ state, ways, set, setScope, can, onRefused, onPict
         {tokens.slice(0, MANY).map((x) => <button key={x.key} type="button" className={s.token} onClick={x.drop} title={t('common.remove')}>{x.mark}<span>{x.name}</span><Icon name="close" size={12} /></button>)}
         {tokens.length > MANY && <span className={`${s.others} num`}>+{tokens.length - MANY}</span>}
         {like && can.image && <span className={s.like}><img src={like.url} alt={like.name} draggable={false} /><button type="button" onClick={() => set({ like: null })} aria-label={t('search.removeImage')}><Icon name="close" size={10} stroke={2.4} /></button></span>}
-        <input ref={input} value={text} placeholder={t(like ? 'search.withImage' : 'multimedia.search')} aria-label={t('multimedia.search')} spellCheck={false}
+        <input ref={input} value={text} placeholder={t(like ? 'search.withImage' : 'multimedia.search')} aria-label={t('multimedia.search')} spellCheck={false} enterKeyHint="search"
           onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(e) => { setText(e.target.value); setOpen(true); }} onKeyDown={onKey} onPaste={onPaste}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={(e) => { setComposing(false); setText(e.target.value); }} />
         {text && <button type="button" className={s.clear} onClick={() => { setText(''); input.current.focus(); }} aria-label={t('common.clear')}><Icon name="close" size={13} /></button>}

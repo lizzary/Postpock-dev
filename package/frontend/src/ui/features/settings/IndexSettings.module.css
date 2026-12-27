@@ -24,8 +24,13 @@
 .step[data-state='failed'] .stepResult { color: var(--warn); }
 
 @media (max-width: 760px) {
-  .line { grid-template-columns: minmax(0, 1fr) repeat(3, 50px) 40px; }
-  .title { font-size: 14px; }
-  .column { font-size: 11.5px; }
+  .line { grid-template-columns: minmax(0, 1fr) repeat(3, 48px) 50px; gap: 0 2px; min-height: 58px; }
+  .title { font-size: 14.5px; line-height: 1.35; }
+  .column { font-size: 12px; }
+  .name { font-size: 14px; line-height: 1.35; }
   .name svg { display: none; }
+  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 0; }
+  .step:nth-child(2)::before { display: none; }
+  .gpuHead { flex-wrap: wrap; }
+  .check { flex: 1 0 100%; height: 46px; margin-top: 2px; }
 }

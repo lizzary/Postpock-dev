@@ -97,9 +97,37 @@
   --dur-3: 380ms;
   --dur-4: 640ms;
 
-  --gutter: clamp(20px, 4.2vw, 64px);
+  /* what a phone keeps for itself at the edges of the screen: rounded corners, the camera, the line to swipe on */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --keyboard: 0px;                            /* how much of the window the on-screen keyboard covers (lib/keyboard.js) */
+
+  --gutter: max(clamp(20px, 4.2vw, 64px), var(--safe-l), var(--safe-r));
   --maxw: 1520px;
   --bar-h: 64px;
+  --stick: var(--bar-h);                      /* where what stays in view at the top of a page comes to rest */
+  --float: 28px;                              /* how far above the lower edge what floats over a page is */
+}
+
+/* ------------------------------------------------------------------ phones
+   (max-width: 700px) is a phone held upright, or a window as narrow as one; useNarrow.js asks the same. (max-height: 500px)
+   is a phone on its side. (pointer: coarse) is everything that is used with a finger, tablets too. */
+@media (max-width: 700px) {
+  :root {
+    --gutter: 16px;
+    --bar-h: calc(56px + var(--safe-t));
+    --stick: var(--safe-t);                   /* the top bar goes with the page: the way around is at the lower edge */
+    --nav-h: calc(58px + var(--safe-b));      /* …in the bottom bar */
+    --float: calc(var(--nav-h) + 12px);
+  }
+  /* on the way down a page the bottom bar steps aside (lib/useWayDown.js) */
+  :root[data-down] { --float: calc(var(--safe-b) + 14px); }
+}
+:root[data-typing] { --safe-b: 0px; }         /* the keyboard lies over it */
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) {
+  :root { --gutter: max(20px, var(--safe-l), var(--safe-r)); --bar-h: calc(54px + var(--safe-t)); --stick: var(--safe-t); --float: calc(var(--safe-b) + 14px); }
 }
 
 :root[data-theme='dark'] {

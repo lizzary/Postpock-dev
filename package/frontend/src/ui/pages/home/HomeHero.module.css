@@ -138,3 +138,14 @@
 /* the tracking above suits CJK; Latin reads better tight */
 .hello:lang(en) { letter-spacing: 0; }
 .prompt:lang(en), .stats:lang(en) { letter-spacing: 0.005em; }
+
+@media (max-width: 700px) {
+  .hero { height: clamp(540px, 84svh, 720px); }
+  .veil { background: radial-gradient(ellipse 96% 58% at 22% 44%, rgba(8, 13, 32, 0.5), rgba(8, 13, 32, 0) 74%), linear-gradient(180deg, rgba(8, 13, 32, 0.34), rgba(8, 13, 32, 0) 30%); }
+  .content { padding-top: calc(var(--bar-h) + clamp(18px, 6svh, 64px)); }
+  .hello { font-size: clamp(40px, 12.4vw, 54px); }
+  .prompt { margin-top: 8px; font-size: 17px; }
+  .row { gap: 10px; margin-top: clamp(20px, 3.6svh, 34px); }
+  .last, .deck { width: 100%; }
+  .stats { gap: 4px 16px; min-height: 44px; margin-top: 8px; font-size: 14px; color: rgba(246, 240, 222, 0.82); }
+}

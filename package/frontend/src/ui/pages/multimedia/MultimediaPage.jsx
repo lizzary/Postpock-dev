@@ -4,6 +4,10 @@ import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
 import { cameBack, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { scrollsUnlessHeld } from '../../lib/hold.js';
+import { stickTop } from '../../lib/stick.js';
+import { useNarrow } from '../../lib/useNarrow.js';
+import { usePinch } from '../../lib/usePinch.js';
 import { useRowPicking } from '../../lib/useRowPicking.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
@@ -25,6 +29,7 @@ import { Section } from './Section.jsx';
 import s from './MultimediaPage.module.css';
 
 const NONE = new Set();
+const SEARCH = 52;               // px of the tools that are scrolled away on a phone: the row with the search field
 /** "This one": a ring around a file that stays for a moment. */
 const pointOut = (el) => el.animate([{ outline: '3px solid var(--star)' }, { outline: '3px solid var(--star)', offset: 0.6 }, { outline: '3px solid transparent' }].map((k) => ({ ...k, outlineOffset: '3px' })), { duration: 2600, easing: 'ease-in' });
 /** Read what the page opens with, so that it is there as a whole. */
@@ -86,7 +91,9 @@ function Multimedia({ part, address, state, setState, author }) {
 
   // ---------------------------------------------------------------- the page
   const [wall, width] = useWidth();
-  const columns = columnsFor(width, view.columns);
+  const columns = columnsFor(width, view.columns), most = mostColumns(width);
+  const narrow = useNarrow();
+  const pinch = usePinch((d) => { const next = Math.min(most, Math.max(2, columns - d)); if (next !== columns) setView({ columns: next }); }, '[data-media]');
   const [picked, setPicked] = useState(NONE);
   const [choosing, setChoosing] = useState(false);
   const selecting = choosing || picked.size > 0;
@@ -143,16 +150,16 @@ function Multimedia({ part, address, state, setState, author }) {
   useLayoutEffect(() => {
     if (placing.current) {
       placing.current = false;
-      const y = top.current.getBoundingClientRect().top + window.scrollY - 64;       // --bar-h
+      const y = top.current.getBoundingClientRect().top + window.scrollY - stickTop() + (narrow ? SEARCH : 0);
       if (window.scrollY > y) window.scrollTo({ top: y });
     }
     reach();
-  }, [found, plan, state, reach]);
+  }, [found, plan, state, reach]); // eslint-disable-line react-hooks/exhaustive-deps
   const scope = useRef(state.scope);
   useLayoutEffect(() => {
     if (scope.current === state.scope) return;
     scope.current = state.scope;
-    if (!cameBack()) window.scrollTo({ top: Math.min(window.scrollY, top.current.getBoundingClientRect().top + window.scrollY - 64) });
+    if (!cameBack()) window.scrollTo({ top: Math.min(window.scrollY, top.current.getBoundingClientRect().top + window.scrollY - stickTop()) });
   }, [state.scope]);
   useEffect(() => { if (state.at) { wanted.current = true; follow(state.at); setState((x) => ({ ...x, at: null })); } }, [state.at, follow, setState]);
 
@@ -198,10 +205,10 @@ function Multimedia({ part, address, state, setState, author }) {
     <div className={s.page} style={{ '--tools-h': `${toolsHeight}px` }} {...intake.dropping}>
       <Room key={state.scope} ref={art} scope={whole} author={author} platform={author ? null : platform} onView={viewHung} />
       <div ref={top} />
-      <Tools ref={tools} state={shown} ways={ways} set={set} setScope={setScope} view={view} setView={setView} columns={columns} most={mostColumns(width)} can={can}
+      <Tools ref={tools} state={shown} ways={ways} set={set} setScope={setScope} view={view} setView={setView} columns={columns} most={most} can={can}
         onRefused={setRefused} onPicture={intake.choose} onPaste={intake.paste} selecting={selecting} onSelect={() => (selecting ? stopSelecting() : setChoosing(true))} onPlay={empty ? null : on.play} />
 
-      <div className={s.body}>
+      <div ref={scrollsUnlessHeld} className={s.body}>
         {refused && <MissingModel what={refused} className={s.missing} onArrived={allowed} onClose={() => setRefused(null)} />}
         {found.parts.length > 1 && <Parts parts={found.parts} key={state.scope} />}
         {(!empty || (looking && query.text)) && (
@@ -215,7 +222,7 @@ function Multimedia({ part, address, state, setState, author }) {
           </div>
         )}
         <Arrivals ids={waiting} searched={!!query.text} low={headed} onShow={() => take(() => setState((x) => ({ ...x, at: waiting[0] })))} />
-        <div ref={wall} className={s.walls} data-pending={pending} data-quiet={quiet}>
+        <div ref={pinch} className={s.hung}><div ref={wall} className={s.walls} data-pending={pending} data-quiet={quiet}>
           {plan.sections.map((section) => {
             const { group } = section, by = group?.author, before = platformBefore;
             platformBefore = by?.platformId ?? null;
@@ -227,7 +234,7 @@ function Multimedia({ part, address, state, setState, author }) {
                 onFold={() => goTo({ unfolded: { ...state.unfolded, [by.id]: undefined } })} />
             );
           })}
-        </div>
+        </div></div>
         {empty && (looking ? <div className={s.places} style={{ '--columns': columns }} aria-hidden="true">{Array.from({ length: columns }, (_, i) => <Skeleton key={i} />)}</div>
           : <Nothing narrowed={narrowed} state={state} searched={found.searched} onClear={clear} />)}
         <div className={s.pager}>

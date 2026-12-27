@@ -84,7 +84,10 @@ export function Segmented({ value, onChange, options, size = 'md', tone, classNa
   const [ind, setInd] = useState(null);
   useLayoutEffect(() => {
     const el = wrap.current?.querySelector('[data-selected="true"]');
-    if (el) setInd({ left: el.offsetLeft, width: el.offsetWidth });
+    if (!el) return;
+    setInd({ left: el.offsetLeft, width: el.offsetWidth });
+    // where there is no room for all of them, what is chosen is in view
+    if (wrap.current.scrollWidth > wrap.current.clientWidth) wrap.current.scrollLeft = el.offsetLeft - (wrap.current.clientWidth - el.offsetWidth) / 2;
   }, [value, options]);
   return (
     <div ref={wrap} className={cx(s.seg, s[`seg_${size}`], tone === 'art' && s.segArt, className)} role="radiogroup" aria-label={label}>

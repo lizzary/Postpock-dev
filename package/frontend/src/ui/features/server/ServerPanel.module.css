@@ -16,3 +16,9 @@
 .more:hover { color: var(--ink); background: var(--hover); }
 .more svg { transition: transform 260ms var(--ease-out); }
 .more:hover svg { transform: translateX(2px); }
+@media (pointer: coarse) { .more { min-height: 44px; padding: 0 10px; font-size: 14px; } }
+@media (max-width: 700px) {
+  .panel { gap: 12px; width: auto; padding: 6px 16px 12px; }
+  .title { font-size: 17px; }
+  .note, .hint { font-size: 13.5px; }
+}

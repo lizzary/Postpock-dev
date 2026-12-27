@@ -40,3 +40,4 @@
 .tipKinds i { flex-shrink: 0; width: 9px; height: 9px; border-radius: 2px; }
 .tipKinds b { margin-left: auto; padding-left: 14px; font-weight: 500; color: var(--ink-2); }
 .tipKinds li[data-on='true'], .tipKinds li[data-on='true'] b { font-weight: 640; color: var(--ink); }
+@media (pointer: coarse) { .head::after { content: ''; position: absolute; inset: -8px 0 -3px; } }

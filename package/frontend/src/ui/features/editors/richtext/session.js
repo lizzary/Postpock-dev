@@ -9,6 +9,7 @@ import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
 import 'prosemirror-gapcursor/style/gapcursor.css';
 import { linkTarget } from '../../../lib/address.js';
+import { isNarrow, isTouch } from '../../../lib/useNarrow.js';
 import content from '../../../components/content.module.css';
 import { describe } from './commands.js';
 import { markdownSlice, markdownText } from './markdown.js';
@@ -138,10 +139,11 @@ export class Session {
 
   mount(place, attributes) {
     const unit = (node, view, getPos) => new UnitView(node, getPos, this);
+    // the bars at the top and bottom of the page cover part of it
+    const margin = isNarrow() ? { top: 72, right: 0, bottom: 128, left: 0 } : { top: 150, right: 0, bottom: 110, left: 0 };
     this.view = new EditorView({ mount: place }, {
       state: this.state, attributes: { class: `${content.text} ${s.surface}`, role: 'textbox', 'aria-multiline': 'true', ...attributes },
-      // the bars at the top and bottom of the page cover part of it
-      scrollMargin: { top: 150, right: 0, bottom: 110, left: 0 }, scrollThreshold: { top: 150, right: 0, bottom: 110, left: 0 },
+      scrollMargin: margin, scrollThreshold: margin,
       nodeViews: { image: unit, video: unit, audio: unit, file: unit, link_card: unit, code_block: (node, view, getPos) => new CodeView(node, view, getPos, this.host.languageLabel) },
       dispatchTransaction: (tr) => {
         const before = this.view.state;
@@ -151,21 +153,28 @@ export class Session {
       },
     });
     this.settled = true;
+    window.visualViewport?.addEventListener('resize', this.#inView);
     this.#publish();
   }
   /** Lets go of the page but keeps the state, so that mounting again goes on where it was. */
   unmount() {
+    window.visualViewport?.removeEventListener('resize', this.#inView);
     this.state = this.view.state;
     this.view.destroy();
     this.view = null;
     this.settled = false;
   }
 
+  /** The on-screen keyboard has come up over the text: the line that is written on stays in view. */
+  #inView = () => { if (isTouch() && this.view.hasFocus()) this.view.dispatch(this.view.state.tr.scrollIntoView()); };
+
   /** Run a command and return to the text. */
   run(command) {
     command(this.view.state, this.view.dispatch, this.view);
-    this.view.focus();
+    this.back();
   }
+  /** Return to the text. With a finger only where it has not been left: the keyboard comes up for somebody who wants to write. */
+  back() { if (!isTouch() || this.view.hasFocus()) this.view.focus(); }
   /** Put the caret at the start of the text, or into the block with this index. */
   focusBlock(index = 0) {
     const { doc, tr } = this.view.state;
@@ -177,7 +186,7 @@ export class Session {
   goTo(pos) {
     const { doc, tr } = this.view.state;
     this.view.dispatch(tr.setSelection(Selection.near(doc.resolve(pos + doc.nodeAt(pos).nodeSize - 1), -1)));
-    this.view.focus();
+    this.back();
     this.view.nodeDOM(pos).scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 

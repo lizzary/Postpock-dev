@@ -3,7 +3,7 @@
 .platform { display: flex; align-items: center; gap: 10px; padding: 18px 0 4px; font-size: 20px; font-weight: 640; letter-spacing: -0.015em; }
 
 /* whose wall it is, in view for as long as the wall is */
-.head { position: sticky; top: calc(var(--bar-h) + var(--tools-h, 57px)); z-index: 10; display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0 -12px; padding: 0 12px; border-radius: 0 0 var(--r-2) var(--r-2); background: color-mix(in srgb, var(--bg) 93%, transparent); }
+.head { position: sticky; top: calc(var(--stick) + var(--tools-h, 57px)); z-index: 10; display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0 -12px; padding: 0 12px; border-radius: 0 0 var(--r-2) var(--r-2); background: color-mix(in srgb, var(--bg) 93%, transparent); }
 .tick { display: grid; place-items: center; width: 28px; height: 28px; margin: 0 -6px 0 -5px; border-radius: var(--r-2); }
 .tick:hover { background: var(--hover); }
 .author { display: inline-flex; align-items: center; gap: 10px; min-width: 0; font-size: 16px; font-weight: 560; }
@@ -27,6 +27,15 @@
 .more:hover { background: var(--press); color: var(--ink); }
 
 @media (hover: none) { .only { opacity: 1; } }
+@media (pointer: coarse) {
+  .tick, .fold { height: 40px; }
+  .tick { width: 40px; margin: 0 -10px 0 -12px; }
+  .fold { font-size: 14px; }
+  .peek span { height: 42px; font-size: 14.5px; }
+  .more { height: 50px; font-size: 14.5px; }
+}
 @media (max-width: 700px) {
+  .head { top: calc(var(--stick) + var(--tools-h, 109px) - 52px); }        /* 52px: see Tools.module.css */
   .author + .meta, .only { display: none; }
 }
+@media (pointer: coarse) { .author { position: relative; } .author::after { content: ''; position: absolute; inset: -8px 0; } }

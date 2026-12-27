@@ -191,17 +191,27 @@
   .word { display: none; }
   .search { width: auto; flex: 1; padding-left: 12px; }
 }
-/* a phone: every entry as an icon, so that the last of them is still on the screen */
-@media (max-width: 600px) {
-  .inner { gap: 4px; }
-  .search { flex: 0 0 auto; width: 36px; min-width: 0; height: 36px; padding: 0; justify-content: center; }
-  .searchText, .divider, .dots, .connName, .taskNum, .taskMore { display: none; }
-  .right { gap: 0; flex: 0 0 auto; }
-  .action, .iconBtn, .right > button { width: 36px; padding: 0; justify-content: center; }
-  .conn { gap: 5px; }
+/* on a phone (see PhoneBar): it lies on the page, and goes with it */
+.phone { position: absolute; right: 0; padding-top: var(--safe-t); }
+.phone.solid { background: none; backdrop-filter: none; box-shadow: none; }
+/* what it lies on can be as light as paper there */
+.phone.onArt { background: none; }
+.phone.onArt::before { content: ''; position: absolute; inset: 0 0 -30px; z-index: -1; background: linear-gradient(rgba(8, 13, 32, 0.66), rgba(8, 13, 32, 0.44) 46%, rgba(8, 13, 32, 0.14) 78%, transparent); pointer-events: none; }
+.phone .inner { gap: 8px; padding: 0 calc(var(--gutter) - 6px) 0 var(--gutter); }
+/* the name is only there when all of it fits beside the mark: otherwise it goes to a second line, which is not seen */
+.phone .brand { flex: 1 1 0; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; min-width: 34px; height: 40px; overflow: hidden; }
+.phone .mark { height: 28px; margin-bottom: 20px; }
+.phone .word { display: inline; height: 28px; font-size: 18px; line-height: 28px; }
+.phone .right { flex: 0 0 auto; gap: 6px; margin-left: auto; }
+.phone .right > button { height: 40px; }
+.back { margin-left: -12px; }
+
+@media (pointer: coarse) and (min-width: 701px) {
+  .action, .iconBtn, .conn, .taskPill, .search { height: 44px; }
+  .action, .iconBtn { width: 44px; }
 }
-/* on a phone there is no room for them beside the server button; the home page leads there as well */
-@media (max-width: 480px) { .right > .page { display: none; } }
+/* on its side a phone has no height to give away: the bar goes with the page there too */
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) { .bar { position: absolute; padding-top: var(--safe-t); } }
 
 /* switching pages: the bar takes its new look at once (see TopBar) */
 .bar[data-instant], .bar[data-instant] * { transition: none !important; }

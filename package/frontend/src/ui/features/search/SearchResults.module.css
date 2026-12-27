@@ -48,4 +48,14 @@
 .line + .line { width: 38%; }
 .wordless { padding: 14px 12px 4px; font-size: 13.5px; color: var(--ink-3); }
 
-@media (max-width: 700px) { .hitCover { width: 72px; } }
+@media (max-width: 700px) {
+  .results { padding: 4px 6px calc(16px + var(--safe-b)); overscroll-behavior: contain; }
+  .section { padding: 12px 10px 8px; font-size: 13px; letter-spacing: 0.03em; }
+  .showAll { padding: 8px 0; margin-block: -8px; }
+  .authors { gap: 2px; padding: 0 0 6px; }
+  .authorHit { min-height: 50px; }
+  .hit { gap: 12px; padding: 9px 10px; }
+  .hitCover { width: 84px; }
+  .go { display: none; }
+  .images { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 2px 8px; }
+}

@@ -69,9 +69,9 @@ const Tile = memo(function Tile({ id, item, box, order, crop, stop, picked, sele
   const t = useT();
   const { onPointerDown, onPointerEnter, onClick, onKeyDown } = on.pick(id);
   const choose = selecting ? { onPointerDown, onPointerEnter, onClick, onKeyDown, role: 'checkbox', 'aria-checked': picked }
-    : { onClick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) on.setMany([id], true); else on.view(id); } };
+    : { onClick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) on.setMany([id], true); else on.view(id); }, onPointerDown: (e) => { if (e.pointerType === 'touch') onPointerDown(e); } };      // a finger that rests on a file chooses it
   return (
-    <div className={s.tile} style={{ ...placed(box), '--i': Math.min(order, 30) }} data-media={id} data-post={item?.post.id} data-picked={picked} inert={hidden || undefined}>
+    <div className={s.tile} style={{ ...placed(box), '--i': Math.min(order, 30) }} data-media={id} data-pick={id} data-post={item?.post.id} data-picked={picked} inert={hidden || undefined}>
       <button type="button" className={s.face} data-face="" tabIndex={stop ? 0 : -1} onFocus={() => onStop(order)} aria-label={item ? `${item.post.title} · ${item.name}.${item.ext}` : undefined} {...choose}>
         {item && <Face item={item} crop={crop} />}
       </button>

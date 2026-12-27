@@ -29,3 +29,4 @@ button.tile:active .pic { transform: scale(0.98); }
   .tray, .none { margin: 2px 0 10px; }
   .tray { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); padding: 10px; }
 }
+@media (pointer: coarse) { .name { font-size: 12.5px; } .state { font-size: 12px; } }

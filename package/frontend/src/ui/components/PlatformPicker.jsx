@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useT } from '../../i18n/index.jsx';
 import { Icon } from '../icons/Icon.jsx';
+import { isTouch } from '../lib/useNarrow.js';
 import { Checkbox } from './controls.jsx';
 import { PlatformMark } from './platform.jsx';
 import s from './PlatformPicker.module.css';
@@ -15,7 +16,7 @@ export function PlatformPicker({ platforms, authors, value, onToggle, onClear })
     <div className={s.picker}>
       <div className={s.search}>
         <Icon name="search" size={15} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('home.findPlatform')} autoFocus />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('home.findPlatform')} autoFocus={!isTouch()} enterKeyHint="search" />
       </div>
       <ul className={s.list}>
         {shown.map((p) => (

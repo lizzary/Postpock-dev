@@ -9,7 +9,7 @@
 /* ------------------------------------------------------------------ navigator */
 .nav {
   position: sticky;
-  top: var(--bar-h);
+  top: var(--stick);
   z-index: 20;
   display: flex;
   align-items: center;
@@ -157,20 +157,7 @@
 .addTile:hover .addPlus { transform: rotate(90deg); }
 
 
-@media (max-width: 760px) {
-  .find { width: 140px; }
-  .navSep { display: none; }
-  .indexGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .wingHead { flex-wrap: wrap; }
-}
-/* on a phone what can be done with a platform fits on a line of its own, most of it as icons */
-@media (max-width: 480px) {
-  .find { width: 132px; }
-  .wingActions { flex: 1 0 100%; gap: 2px; margin-left: -6px; }
-  .wingActions > .textBtn { width: 30px; justify-content: center; padding: 0; }
-  .wingActions > .textBtn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .more { margin-left: auto; padding-right: 0; }
-}
+@media (max-width: 960px) { .find { width: 140px; } .navSep { display: none; } }
 
 /* ------------------------------------------------------------------ reordering */
 .marker { position: fixed; z-index: 300; border-radius: 2px; background: var(--star); box-shadow: 0 0 0 2px var(--bg), 0 0 12px color-mix(in srgb, var(--star) 60%, transparent); pointer-events: none; }
@@ -207,6 +194,68 @@
 .wing[data-flash='true'] .wingHead { animation: found 1.4s var(--ease-out); border-radius: var(--r-3); }
 @keyframes found { 0% { background: var(--star-soft); box-shadow: 0 0 0 8px var(--star-soft); } 100% { background: transparent; box-shadow: 0 0 0 8px transparent; } }
 /* one platform fills at least a screen under the bars, so a short list never pulls the page back up into the painting */
-.full { min-height: calc(100vh - var(--bar-h) - 54px); }
+.full { min-height: calc(100vh - var(--stick) - 54px); }
 /* coming back is not arriving: the overview is simply there again, without its entrance */
 .wings[data-quiet='true'] .wing, .wings[data-quiet='true'] .card, .wings[data-quiet='true'] .addTile { animation: none; }
+
+/* ------------------------------------------------------------------ for a finger, and on a phone */
+@media (pointer: coarse) {
+  .edge { display: none; }
+  .tab { height: 40px; padding: 0 13px; font-size: 14.5px; }
+  .find, .indexSearch { height: 44px; padding: 0 4px 0 13px; }
+  .find input, .indexSearch input { height: 100%; font-size: 15.5px; }
+  .find button { width: 40px; height: 40px; }
+  .textBtn, .more, .toMultimedia { height: 40px; }
+  .indexItem { min-height: 52px; }
+  .indexName { font-size: 14.5px; }
+  .indexMeta { font-size: 12.5px; }
+  .back { min-height: 40px; font-size: 14.5px; }
+  .card, .tab, .indexItem { -webkit-touch-callout: none; user-select: none; }
+}
+@media (max-width: 700px) {
+  .library { margin-top: -5svh; padding-bottom: calc(var(--nav-h) + 40px); }
+
+  /* finding and sorting go with the page; only the platforms stay (FIND and TABS in Library.jsx) */
+  .nav { top: calc(var(--stick) - 54px); flex-wrap: wrap; gap: 6px 8px; padding: 10px var(--gutter) 7px; }
+  .find { order: 1; flex: 1; width: auto; min-width: 0; }
+  .sort { order: 2; flex: 0 1 auto; height: 44px; padding: 0 9px 0 13px; }
+  .sort > svg:first-child { display: none; }
+  .addPlatform { order: 3; margin: 0 -10px 0 -4px; }
+  .nav::before { content: ''; order: 4; flex: 0 0 100%; height: 0; margin-bottom: -6px; }
+  .allTab, .tabSep, .tabsWrap { order: 5; }
+  .tabSep { margin: 0 -2px; }
+  .indexBtn { order: 6; margin: -2px -12px -2px -4px; }
+
+  .index { width: auto; max-height: min(78dvh, 100dvh - var(--keyboard) - 110px); }
+  .indexSearch { margin: 0 16px 6px; box-shadow: 0 0 0 1px var(--line) inset; }
+  .indexGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 4px 10px 12px; overscroll-behavior: contain; }
+
+  .wings { padding-top: 0; }
+  .wing { padding: 16px 0 18px; }
+  .wingHead { gap: 9px; margin-bottom: 8px; }
+  .wingName { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 19px; }
+  .wingName > button { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; height: 40px; overflow: hidden; }
+  .wingName svg { flex-shrink: 0; margin-top: 2px; color: var(--ink-3); }
+  .wing:not(.full) .wingHead > .wingMeta, .wing:not(.full) .conn { flex-shrink: 100; min-width: 0; overflow: hidden; }
+  .wing:not(.full) :is(.wingMeta, .conn > span + span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wingMenu { flex-shrink: 0; margin: -2px -12px -2px auto; color: var(--ink-3); }
+  /* what is as it should be needs no words */
+  .wing:not(.full) :is(.custom, .conn[data-status='connected'] > span + span) { display: none; }
+
+  /* a row to swipe along, from edge to edge; the next card always looks in */
+  .grid[data-swiped='true'] { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: calc((100vw - 2 * var(--gutter) - 12px) / 2.24); gap: 12px; margin: 0 calc(var(--gutter) * -1); padding: 4px var(--gutter) 6px; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding: 0 var(--gutter); scrollbar-width: none; }
+  .grid[data-swiped='true']::-webkit-scrollbar { display: none; }
+  .grid[data-swiped='true'] > * { scroll-snap-align: start; }
+  .grid[data-swiped='true']:has(> [data-dragging]) { scroll-snap-type: none; }
+  .compact .foot { overflow: hidden; white-space: nowrap; }
+  .compact .foot > span + span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .full { padding-top: 10px; }
+  .full .wingName { font-size: 25px; }
+  .full .wingHead { margin-bottom: 14px; }
+  .full .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 14px; }
+  .allTile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; aspect-ratio: 16 / 9; border-radius: var(--r-2); background: var(--field); font-size: 14px; font-weight: 540; color: var(--ink-2); }
+  .allTile:active { background: var(--field-hover); }
+  .addTile { aspect-ratio: 16 / 9; }
+  .addPlus { width: 38px; height: 38px; }
+}
+@media (max-width: 359px) { .wing:not(.full) .wingHead > .wingMeta { display: none; } }

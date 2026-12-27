@@ -40,7 +40,7 @@
 .toasts {
   position: fixed;
   left: 50%;
-  bottom: 28px;
+  bottom: var(--float);
   z-index: 160;
   display: flex;
   flex-direction: column-reverse;
@@ -96,3 +96,17 @@
 .toast:hover .toastTime, .toast:focus-within .toastTime { animation-play-state: paused; }
 @keyframes time-out { to { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { .toastTime { display: none; } }
+
+/* on a phone as wide as the screen. While a window is open they come from above: at its lower edge are the buttons it was opened for */
+@media (max-width: 700px) {
+  .toasts { left: 12px; right: 12px; align-items: stretch; transform: none; }
+  .toast { min-width: 0; max-width: none; padding: 13px 10px 13px 16px; font-size: 14.5px; }
+  .pile { justify-items: stretch; }
+  .toastAction { flex-shrink: 0; margin: -6px 0 -6px 4px; padding: 0 14px; height: 38px; font-size: 14px; }
+  :global(:root[data-choosing]) .toasts { bottom: calc(var(--safe-b) + 134px); }
+  :global(:root[data-dark]) .toasts, :global(#layers:has([aria-modal='true'])) .toasts { top: calc(var(--safe-t) + 10px); bottom: auto; flex-direction: column; }
+  :global(:root[data-dark]) .toast, :global(#layers:has([aria-modal='true'])) .toast { animation-name: toast-down; }
+  :global(:root[data-dark]) .toast[data-state='out'], :global(#layers:has([aria-modal='true'])) .toast[data-state='out'] { animation-name: toast-up; }
+}
+@keyframes toast-down { from { opacity: 0; transform: translateY(-16px) scale(0.97); } }
+@keyframes toast-up { to { opacity: 0; transform: translateY(-10px) scale(0.98); } }

@@ -5,6 +5,7 @@ import { useOverlays } from '../../../app/shell.jsx';
 import { navigate, paths } from '../../../app/router.jsx';
 import { useLang, useT } from '../../../i18n/index.jsx';
 import { dayKey } from '../../lib/format.js';
+import { useNarrow } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
@@ -26,6 +27,7 @@ export default function PostComposer({ authorId, ...props }) {
 function Composer({ open, onClose, authorId, nonce }) {
   const t = useT();
   const lang = useLang();
+  const narrow = useNarrow();
   const { open: openOverlay } = useOverlays();
   const { data: authors } = useAuthorList();
   const author = authors?.find((a) => a.id === authorId);
@@ -82,7 +84,7 @@ function Composer({ open, onClose, authorId, nonce }) {
         <RichEditor key={draft.id} ref={text} saved={draft.saved.body} body={draft.body} onChange={(body) => change({ body })} label={t('editor.content')} lang={lang} />
       </div>
       <footer className={s.foot}>
-        <span className={s.index}><AddOptionsButton where="onCreate" placement="top-start" /></span>
+        <span className={s.index}><AddOptionsButton where="onCreate" placement="top-start" short={narrow} /></span>
         <Button variant="ghost" onClick={cancel}>{t('common.cancel')}</Button>
         <Button variant="primary" icon="plus" loading={saving} onClick={submit}>{t('editor.createPost')}</Button>
       </footer>

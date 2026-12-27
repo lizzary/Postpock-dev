@@ -25,6 +25,7 @@
 .arriving[data-failed='true'] .arrivingState { color: var(--danger); }
 .bar { position: absolute; left: 14px; right: 0; bottom: 0; }
 
+@media (max-width: 700px) { .list { width: auto; max-height: none; box-shadow: none; } }
 @media (max-width: 760px) {
   .row { grid-template-columns: minmax(0, 1fr); }
   .label { min-height: 0; }

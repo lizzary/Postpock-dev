@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { accessActions, useAccess } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { isTouch } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Field, Switch } from '../../components/controls.jsx';
 import { PasswordInput } from '../../components/password.jsx';
@@ -50,7 +51,7 @@ export function PasswordSetting({ highlight }) {
     ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     if (!password.enabled) begin('set');
   }, [highlight]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (mode) requestAnimationFrame(() => first.current?.focus()); }, [mode]);
+  useEffect(() => { if (mode && !isTouch()) requestAnimationFrame(() => first.current?.focus()); }, [mode]);
   const set = (patch) => { setForm((f) => ({ ...f, ...patch })); if ('current' in patch) setWrong(false); };
   const min = password.minLength;
   const needsNew = mode === 'set' || mode === 'change';

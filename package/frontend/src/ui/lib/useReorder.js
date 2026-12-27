@@ -1,10 +1,12 @@
 // Pointer-driven reordering for a list or grid of elements that carry `data-reorder-id`.
 // The dragged element follows the pointer, an insertion marker shows where it will land, and the scroll area
 // (an element, or the page) scrolls by itself while the pointer rests near one of its edges.
+// A finger has to rest on an element for a moment to take hold of it; before that it scrolls.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { rest, scrollsUnlessHeld } from './hold.js';
 
 const THRESHOLD = 5;     // px the pointer travels before a press becomes a drag
-const EDGE = 56;         // px from a scroll edge where auto-scroll starts
+const EDGE = 56;         // px from a scroll edge where auto-scroll starts, or a fifth of an area that is narrow
 const SPEED = 16;        // px per frame at the very edge
 
 const scrollPos = (el) => (el ? [el.scrollLeft, el.scrollTop] : [window.scrollX, window.scrollY]);
@@ -15,7 +17,7 @@ const scrollPos = (el) => (el ? [el.scrollLeft, el.scrollTop] : [window.scrollX,
  * @param {React.RefObject<HTMLElement>} [o.scrollRef] scrolling element (default: the page)
  * @param {'row'|'grid'} [o.mode]   'row': one horizontal line; 'grid': rows that wrap
  * @param {'x'|'y'} [o.axis]        direction that auto-scrolls
- * @param {{top?:number,bottom?:number}} [o.inset] parts of the scroll area covered by sticky bars
+ * @param {{top?:() => number}} [o.inset] px of the scroll area that are covered by sticky bars
  * @param {(id: string, index: number) => void} o.onDrop index = position among the other items
  * @returns {{ dragId: string|null, marker: {left:number,top:number,width:number,height:number}|null, handle: (id: string) => object }}
  */
@@ -78,10 +80,15 @@ export function useReorder({ listRef, scrollRef, mode = 'grid', axis = 'y', inse
     }
   }, []);
   useEffect(() => () => end(false), [end]);
+  useEffect(() => scrollsUnlessHeld(disabled ? null : listRef.current), [listRef, disabled]);
 
   const begin = (e, id) => {
     if (disabled || e.button !== 0 || st.current) return;
-    const el = e.currentTarget;
+    const press = { el: e.currentTarget, clientX: e.clientX, clientY: e.clientY };
+    if (e.pointerType === 'touch') rest(e, () => follow(press, id).lift()); else follow(press, id);
+  };
+  /** From here on it follows the pointer: as soon as that has gone a little way, or when it is lifted. */
+  const follow = ({ el, ...e }, id) => {
     const s = { id, el, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, sc0: scrollPos(scrollRef?.current), active: false, drop: null, raf: 0 };
     // A transformed item counts toward its scroller's overflow, so dragging it past the edge would enlarge the
     // scroll area and auto-scroll would chase it forever. Keep it inside the area's extent as it was at the start.
@@ -93,6 +100,7 @@ export function useReorder({ listRef, scrollRef, mode = 'grid', axis = 'y', inse
     const sw = sc ? sc.scrollWidth : doc.scrollWidth, sh = sc ? sc.scrollHeight : doc.scrollHeight;
     const gx = er.width * 0.02, gy = er.height * 0.02;   // room for the 3% lift
     s.bound = { x: [gx - ax, sw - ax - er.width - gx], y: [gy - ay, sh - ay - er.height - gy] };
+    const covered = inset?.top?.() ?? 0;
     const place = () => {
       const [sx, sy] = scrollPos(scrollRef?.current);
       const clamp = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
@@ -105,12 +113,12 @@ export function useReorder({ listRef, scrollRef, mode = 'grid', axis = 'y', inse
     const tick = () => {
       s.raf = requestAnimationFrame(tick);
       const area = scrollRef?.current?.getBoundingClientRect() ?? { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
-      const lo = axis === 'x' ? area.left : area.top + (inset?.top ?? 0);
-      const hi = axis === 'x' ? area.right : area.bottom - (inset?.bottom ?? 0);
-      const p = axis === 'x' ? s.x : s.y;
+      const lo = axis === 'x' ? area.left : area.top + covered;
+      const hi = axis === 'x' ? area.right : area.bottom;
+      const p = axis === 'x' ? s.x : s.y, edge = Math.min(EDGE, (hi - lo) / 5);
       let v = 0;
-      if (p < lo + EDGE) v = -SPEED * Math.min(1, (lo + EDGE - p) / EDGE);
-      else if (p > hi - EDGE) v = SPEED * Math.min(1, (p - hi + EDGE) / EDGE);
+      if (p < lo + edge) v = -SPEED * Math.min(1, (lo + edge - p) / edge);
+      else if (p > hi - edge) v = SPEED * Math.min(1, (p - hi + edge) / edge);
       // resting at an edge speeds up (up to 3×), so long rows and pages are quick to cross
       s.edgeT = v ? (s.edgeT ?? performance.now()) : null;
       if (v) v *= 1 + Math.min(2, (performance.now() - s.edgeT) / 700);
@@ -120,20 +128,20 @@ export function useReorder({ listRef, scrollRef, mode = 'grid', axis = 'y', inse
         place();
       }
     };
+    s.lift = () => {
+      s.active = true;
+      setDragId(id);
+      document.documentElement.style.cursor = 'grabbing';
+      document.body.style.userSelect = 'none';
+      el.style.transition = 'none';
+      el.style.zIndex = '30';
+      el.style.pointerEvents = 'none';
+      s.raf = requestAnimationFrame(tick);
+      place();
+    };
     s.move = (ev) => {
       s.x = ev.clientX; s.y = ev.clientY;
-      if (!s.active) {
-        if (Math.hypot(s.x - s.x0, s.y - s.y0) < THRESHOLD) return;
-        s.active = true;
-        setDragId(id);
-        document.documentElement.style.cursor = 'grabbing';
-        document.body.style.userSelect = 'none';
-        el.style.transition = 'none';
-        el.style.zIndex = '30';
-        el.style.pointerEvents = 'none';
-        s.raf = requestAnimationFrame(tick);
-      }
-      place();
+      if (s.active) place(); else if (Math.hypot(s.x - s.x0, s.y - s.y0) >= THRESHOLD) s.lift();
     };
     s.up = () => end(true);
     s.cancel = () => end(false);
@@ -143,6 +151,7 @@ export function useReorder({ listRef, scrollRef, mode = 'grid', axis = 'y', inse
     window.addEventListener('pointercancel', s.cancel);
     window.addEventListener('keydown', s.key, true);
     st.current = s;
+    return s;
   };
 
   /** Props for one draggable item. */
@@ -157,7 +166,7 @@ export function useReorder({ listRef, scrollRef, mode = 'grid', axis = 'y', inse
 
 /** Move `id` so it sits at `index` among the other ids. */
 export function moveTo(ids, id, index) {
-  const rest = ids.filter((x) => x !== id);
-  rest.splice(Math.max(0, Math.min(index, rest.length)), 0, id);
-  return rest;
+  const others = ids.filter((x) => x !== id);
+  others.splice(Math.max(0, Math.min(index, others.length)), 0, id);
+  return others;
 }

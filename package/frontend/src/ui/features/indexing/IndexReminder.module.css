@@ -36,3 +36,13 @@
 .actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
 .mute { margin-left: -6px; padding: 4px 6px; border-radius: var(--r-1); font-size: 12.5px; color: var(--ink-3); }
 .mute:hover { background: var(--hover); color: var(--ink); }
+
+/* on the bottom bar of a phone, and with it out of the way (see useWayDown) */
+.card[data-docked='true'] { --origin-x: calc(100% - 28px); top: auto; left: 12px; bottom: var(--float); width: calc(100vw - 24px); transform-origin: var(--origin-x) 100%; }
+.card[data-docked='true']::before { top: auto; bottom: -5px; border-radius: 0 0 3px 0; box-shadow: 1px 1px 0 var(--line); }
+.card[data-docked='true']:is([data-state='enter'], [data-state='exit']) { transform: translateY(12px) scale(0.95); }
+:global(:root[data-down]) .card[data-docked='true'] { opacity: 0; transform: translateY(40px); pointer-events: none; }
+@media (pointer: coarse) {
+  .close { top: 4px; right: 4px; width: 44px; height: 44px; }
+  .mute { min-height: 40px; font-size: 13.5px; }
+}
