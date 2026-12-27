@@ -26,7 +26,7 @@ var en = text{
 	libraryDown: "Library unavailable",
 	libraryFix:  "Choose another folder in the web app’s settings.",
 	problems: [4]string{
-		"It was made by a different version of PostPock.",
+		"The file is not a valid PostPock database.",
 		"It is on a network drive, which PostPock cannot use.",
 		"PostPock cannot read or write the folder.",
 		"The folder could not be opened.",
@@ -68,7 +68,7 @@ var en = text{
 	},
 	moreTasks: func(n int) string { return fmt.Sprintf("+ %d more · /tasks", n) },
 	types: map[string]string{
-		"status-check": "Status check", "sync": "Sync", "update-check": "Update check", "ingest": "New post",
+		"status-check": "Status check", "sync": "Sync", "update-check": "Update check", "ingest": "Save post",
 		"index": "Index", "export": "Export", "model-download": "Model download",
 		"gpu-check": "GPU check", "gpu-install": "GPU runtime", "gpu-remove": "GPU removal",
 		"snapshot-create": "Snapshot", "snapshot-load": "Snapshot restore",
@@ -100,7 +100,7 @@ var en = text{
 		"nothing": "Nothing changed since the last snapshot", "busy": "PostPock was busy",
 		"switching": "The library was being switched", "databaseUnavailable": "The library is unavailable",
 		"internal": "Unexpected error · see /log", "conflict": "Changed meanwhile", "notFound": "No longer there",
-		"invalid": "Invalid request",
+		"invalid": "Invalid request", "tooLarge": "Content too large",
 	},
 	units:   [5]string{"", "posts", "files", "", "authors"},
 	unitSep: " ",

@@ -3,11 +3,14 @@ package app
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
+	"slices"
 
 	"postpock/internal/host"
 	"postpock/internal/httpapi"
 	"postpock/internal/store"
+	"postpock/internal/tasks"
 	"postpock/internal/tui"
 	"postpock/internal/workspace"
 )
@@ -25,7 +28,7 @@ func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 	var state tui.Library
 	var language string
 	var platforms []tui.Platform
-	lib, prefs, release, err := m.Acquire(ctx)
+	lib, prefs, _, release, err := m.Acquire(ctx)
 	if errors.Is(err, workspace.ErrSwitching) {
 		return
 	}
@@ -49,8 +52,8 @@ func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 	if problem != nil {
 		kind := tui.ProblemOther
 		switch {
-		case errors.Is(problem, store.ErrVersion):
-			kind = tui.ProblemVersion
+		case errors.Is(problem, store.ErrInvalidDatabase):
+			kind = tui.ProblemInvalidDatabase
 		case errors.Is(problem, host.ErrNetwork):
 			kind = tui.ProblemNetwork
 		case errors.Is(problem, os.ErrPermission):
@@ -92,11 +95,50 @@ func (a *App) Snapshot() tui.Snapshot {
 		snap.Web.Reason = tui.WebUnreadable
 	}
 	if api != nil {
+		for _, v := range api.Tasks.List() {
+			snap.Tasks = append(snap.Tasks, terminalTask(v))
+		}
 		for _, ad := range api.Addresses() {
 			snap.Access.Addresses = append(snap.Access.Addresses, tui.Address{Name: ad.Name, Wireless: ad.Wireless, URL: ad.URL})
 		}
 	}
 	return snap
+}
+
+var taskStates = map[string]tui.TaskState{
+	tasks.Active: tui.Active, tasks.Queued: tui.Queued, tasks.Done: tui.Done,
+	tasks.Failed: tui.Failed, tasks.Canceled: tui.Canceled,
+}
+
+var taskUnits = map[string]tui.Unit{
+	"posts": tui.Posts, "files": tui.Files, "bytes": tui.Bytes, "authors": tui.Authors,
+}
+
+func terminalTask(v tasks.View) tui.Task {
+	t := tui.Task{
+		ID: v.ID, Type: v.Type, State: taskStates[v.State], Stage: v.Stage,
+		Platform: v.Platform, Subject: v.Subject, Error: v.Error,
+		Done: v.Done, Total: v.Total, Unit: taskUnits[v.Unit], Queue: v.Queue,
+	}
+	if v.Author != "" {
+		t.Authors, t.AuthorN = []string{v.Author}, 1
+	}
+	if v.Started != nil {
+		t.Started = *v.Started
+	}
+	if v.Finished != nil {
+		t.Finished = *v.Finished
+	}
+	t.Result = taskCounts(v.Result)
+	return t
+}
+
+func taskCounts(result tasks.Result) []tui.Count {
+	var out []tui.Count
+	for _, key := range slices.Sorted(maps.Keys(result)) {
+		out = append(out, tui.Count{Key: key, N: result[key]})
+	}
+	return out
 }
 
 func (a *App) LogAfter(seq uint64) []tui.LogEntry {

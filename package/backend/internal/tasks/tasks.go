@@ -1,0 +1,283 @@
+// Package tasks schedules in-memory background work and limits shared CPU resources.
+package tasks
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"runtime/debug"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+	"golang.org/x/sync/semaphore"
+
+	"postpock/internal/events"
+)
+
+const (
+	Queued   = "queued"
+	Active   = "active"
+	Done     = "done"
+	Canceled = "canceled"
+	Failed   = "failed"
+
+	historyLimit = 200
+)
+
+var (
+	ErrStopped  = errors.New("task stopped for shutdown or library switch")
+	ErrNotFound = errors.New("task not found")
+	ErrConflict = errors.New("task is no longer cancelable")
+)
+
+type failure struct {
+	code string
+	error
+}
+
+// Fail exposes a stable code while keeping the underlying error in the log.
+func Fail(code string, err error) error { return &failure{code, err} }
+
+type Result map[string]int64
+
+// Run takes ownership of the work when a lane opens. If canceled while
+// queued, OnCancel runs instead. ErrStopped distinguishes an interrupted
+// operation from a user cancellation, which may require different cleanup.
+type Job struct {
+	Type, Platform, AuthorID, Author, Subject, PostID string
+	Unit                                              string
+	Total                                             int64
+	Run                                               func(context.Context, *Task) (Result, error)
+	OnCancel                                          func(cause error)
+}
+
+type View struct {
+	ID         string     `json:"id"`
+	Type       string     `json:"type"`
+	State      string     `json:"state"`
+	Stage      string     `json:"stage"`
+	Platform   string     `json:"platform,omitempty"`
+	AuthorID   string     `json:"authorId,omitempty"`
+	Author     string     `json:"author,omitempty"`
+	PostID     string     `json:"postId,omitempty"`
+	Subject    string     `json:"subject,omitempty"`
+	Done       int64      `json:"done"`
+	Total      int64      `json:"total"`
+	Unit       string     `json:"unit"`
+	Queue      int        `json:"queue"`
+	Cancelable bool       `json:"cancelable"`
+	Started    *time.Time `json:"started"`
+	Finished   *time.Time `json:"finished"`
+	Result     Result     `json:"result"`
+	Error      string     `json:"error,omitempty"`
+}
+
+type Scheduler struct {
+	bus               *events.Bus
+	log               *slog.Logger
+	compute, document *semaphore.Weighted
+
+	mu      sync.Mutex
+	closed  bool
+	running map[string]int
+	live    []*Task // submission order, including queued work
+	history []View  // completion order, without any worker or payload
+}
+
+type Task struct {
+	s        *Scheduler
+	view     View
+	job      Job
+	lane     string
+	ctx      context.Context
+	cancel   context.CancelCauseFunc
+	finished chan struct{}
+}
+
+func New(parallelism int, bus *events.Bus, log *slog.Logger) *Scheduler {
+	return &Scheduler{
+		bus: bus, log: log, running: make(map[string]int),
+		compute:  semaphore.NewWeighted(int64(parallelism)),
+		document: semaphore.NewWeighted(1),
+	}
+}
+
+func acquire(ctx context.Context, sem *semaphore.Weighted) (func(), error) {
+	if err := sem.Acquire(ctx, 1); err != nil {
+		return nil, err
+	}
+	return func() { sem.Release(1) }, nil
+}
+
+func (s *Scheduler) Compute(ctx context.Context) (func(), error) {
+	return acquire(ctx, s.compute)
+}
+
+func (s *Scheduler) Document(ctx context.Context) (func(), error) {
+	return acquire(ctx, s.document)
+}
+
+func lane(j Job) (string, int, error) {
+	switch j.Type {
+	case "ingest", "export":
+		return j.Type, 2, nil
+	case "model-download":
+		return "download", 2, nil
+	case "index":
+		return "index", 1, nil
+	case "gpu-check", "gpu-install", "gpu-remove":
+		return "gpu", 1, nil
+	case "snapshot-create", "snapshot-load", "snapshot-export", "snapshot-import":
+		return "snapshot", 1, nil
+	case "status-check", "update-check", "sync":
+		if j.Platform == "" {
+			return "", 0, errors.New("platform required for platform task")
+		}
+		if j.Type == "sync" {
+			return "sync:" + j.Platform, 1, nil
+		}
+		return "check:" + j.Platform, 1, nil
+	default:
+		return "", 0, fmt.Errorf("unsupported task type %q", j.Type)
+	}
+}
+
+func (s *Scheduler) Submit(j Job) (string, error) {
+	key, limit, err := lane(j)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return "", ErrStopped
+	}
+	id := "task_" + ulid.Make().String()
+	ctx, cancel := context.WithCancelCause(context.Background())
+	t := &Task{
+		s: s, job: j, lane: key, ctx: ctx, cancel: cancel, finished: make(chan struct{}),
+		view: View{ID: id, Type: j.Type, State: Queued, Cancelable: true,
+			Platform: j.Platform, AuthorID: j.AuthorID, Author: j.Author, Subject: j.Subject, PostID: j.PostID,
+			Unit: j.Unit, Total: j.Total},
+	}
+	s.live = append(s.live, t)
+	if s.running[key] < limit {
+		t.start()
+	}
+	s.mu.Unlock()
+	s.changed(false)
+	return id, nil
+}
+
+// Reserve a place under the scheduler lock before starting the goroutine.
+// Queued tasks consume neither a goroutine nor a compute slot.
+func (t *Task) start() {
+	t.s.running[t.lane]++
+	now := time.Now()
+	t.view.State, t.view.Started, t.view.Stage = Active, &now, "preparing"
+	go t.execute()
+}
+
+func (s *Scheduler) changed(progress bool) {
+	s.bus.Publish(events.Change{Topic: events.Tasks, Progress: progress})
+}
+
+func (t *Task) execute() {
+	var result Result
+	var err error
+	defer func() {
+		// A worker panic must free its lane. The panic value may be private.
+		if recover() != nil {
+			err = fmt.Errorf("panic handling task: %s", debug.Stack())
+		}
+		t.finish(result, err)
+	}()
+	if t.view.State == Queued {
+		if t.job.OnCancel != nil {
+			t.job.OnCancel(context.Cause(t.ctx))
+		}
+		return
+	}
+	t.s.log.Info("Task started", "taskId", t.view.ID, "type", t.job.Type)
+	result, err = t.job.Run(t.ctx, t)
+}
+
+func (t *Task) Progress(stage string, done, total int64) {
+	s := t.s
+	s.mu.Lock()
+	if !t.view.Cancelable {
+		s.mu.Unlock()
+		return
+	}
+	progress := t.view.Stage == stage
+	t.view.Stage, t.view.Done, t.view.Total = stage, done, total
+	s.mu.Unlock()
+	s.changed(progress)
+}
+
+// Commit is the point of no return. Cancellation and entry into the
+// non-interruptible section compete under the same lock.
+func (t *Task) Commit() error {
+	s := t.s
+	s.mu.Lock()
+	if !t.view.Cancelable {
+		s.mu.Unlock()
+		if err := context.Cause(t.ctx); err != nil {
+			return err
+		}
+		return ErrConflict
+	}
+	t.view.Stage, t.view.Cancelable = "committing", false
+	s.mu.Unlock()
+	s.changed(false)
+	return nil
+}
+
+func (t *Task) finish(result Result, err error) {
+	s := t.s
+	s.mu.Lock()
+	v := &t.view
+	now := time.Now()
+	v.Finished, v.Cancelable = &now, false
+	i := slices.Index(s.live, t)
+	s.live = slices.Delete(s.live, i, i+1)
+	if v.State == Active {
+		s.running[t.lane]--
+		for _, next := range s.live {
+			if next.lane == t.lane && next.view.State == Queued && next.view.Cancelable {
+				next.start()
+				break
+			}
+		}
+	}
+	switch {
+	case t.ctx.Err() != nil:
+		v.State = Canceled
+	case err != nil:
+		v.State, v.Error = Failed, "internal"
+		var f *failure
+		if errors.As(err, &f) {
+			v.Error = f.code
+		}
+	default:
+		v.State, v.Result = Done, maps.Clone(result)
+	}
+	t.cancel(nil)
+	if len(s.history) == historyLimit {
+		s.history = slices.Delete(s.history, 0, 1)
+	}
+	s.history = append(s.history, *v)
+	s.mu.Unlock()
+
+	if v.State == Failed {
+		s.log.Error("Task failed", "taskId", v.ID, "type", v.Type, "code", v.Error, "error", err)
+	} else {
+		s.log.Info("Task finished", "taskId", v.ID, "type", v.Type, "state", v.State)
+	}
+	s.changed(false)
+	close(t.finished)
+}

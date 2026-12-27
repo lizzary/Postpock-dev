@@ -18,13 +18,17 @@ import (
 const (
 	driverName    = "postpock-sqlite3"
 	applicationID = 0x50504F4B
-	schemaVersion = 1
 )
 
 //go:embed schema.sql
 var schema string
 
-var ErrVersion = errors.New("incompatible PostPock database")
+var ErrInvalidDatabase = errors.New("invalid PostPock database")
+
+func DiskFull(err error) bool {
+	var dbErr sqlite3.Error
+	return errors.As(err, &dbErr) && dbErr.Code == sqlite3.ErrFull
+}
 
 // Vector tables use different rowid domains. Never mix file and chunk IDs.
 var TextVectorTables = [...]string{"vec_qwen3_06b_int8", "vec_qwen3_06b", "vec_qwen3_4b_int8", "vec_qwen3_4b"}
@@ -43,9 +47,8 @@ type DB struct {
 	writer *sql.DB
 }
 
-// Open initializes only files it has created exclusively. An existing empty,
-// foreign or incompatible database must never be reinitialized.
-func Open(ctx context.Context, path string) (*DB, error) {
+// Open initializes only files it has created exclusively.
+func Open(ctx context.Context, path string, parallelism int) (*DB, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("resolve database path: %w", err)
@@ -66,7 +69,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	uri := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(path)}
 	dsn := uri.String() + "?_busy_timeout=5000&_foreign_keys=on"
 	db := new(DB)
-	if err := db.open(ctx, dsn, fresh); err != nil {
+	if err := db.open(ctx, dsn, fresh, max(4, parallelism)); err != nil {
 		_ = db.Close()
 		if fresh {
 			_ = os.Remove(path)
@@ -76,19 +79,19 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	return db, nil
 }
 
-func (db *DB) open(ctx context.Context, dsn string, fresh bool) error {
+func (db *DB) open(ctx context.Context, dsn string, fresh bool, readers int) error {
 	var err error
 	db.reader, err = sql.Open(driverName, dsn+"&mode=ro&_query_only=on")
 	if err != nil {
 		return err
 	}
-	db.reader.SetMaxOpenConns(64)
-	db.reader.SetMaxIdleConns(8)
+	db.reader.SetMaxOpenConns(readers)
+	db.reader.SetMaxIdleConns(readers)
 
 	// Read the identity before opening a writable connection or changing
 	// the journal mode of a file selected by the user.
 	if !fresh {
-		if err := db.checkVersion(ctx); err != nil {
+		if err := db.checkApplicationID(ctx); err != nil {
 			return err
 		}
 	}
@@ -111,27 +114,23 @@ func (db *DB) open(ctx context.Context, dsn string, fresh bool) error {
 		}); err != nil {
 			return fmt.Errorf("initialize schema: %w", err)
 		}
-		return db.checkVersion(ctx)
+		return db.checkApplicationID(ctx)
 	}
 	return nil
 }
 
-func (db *DB) checkVersion(ctx context.Context) error {
-	var app, version int
-	err := db.reader.QueryRowContext(ctx,
-		"SELECT application_id, user_version FROM pragma_application_id, pragma_user_version").Scan(&app, &version)
+func (db *DB) checkApplicationID(ctx context.Context) error {
+	var app int
+	err := db.reader.QueryRowContext(ctx, "PRAGMA application_id").Scan(&app)
 	if err != nil {
 		var sqliteErr sqlite3.Error
 		if errors.As(err, &sqliteErr) && sqliteErr.Code == sqlite3.ErrNotADB {
-			return fmt.Errorf("%w: not a SQLite file", ErrVersion)
+			return fmt.Errorf("%w: not a SQLite file", ErrInvalidDatabase)
 		}
-		return fmt.Errorf("read database version: %w", err)
+		return fmt.Errorf("read database application ID: %w", err)
 	}
 	if app != applicationID {
-		return fmt.Errorf("%w: missing PostPock application ID", ErrVersion)
-	}
-	if version != schemaVersion {
-		return fmt.Errorf("%w: schema version %d, expected %d", ErrVersion, version, schemaVersion)
+		return fmt.Errorf("%w: missing PostPock application ID", ErrInvalidDatabase)
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,14 @@ import (
 	"postpock/internal/store"
 )
 
+func (s *Service) CreateAuthor(ctx context.Context, in AuthorInput) (Author, error) {
+	return s.SaveAuthor(ctx, newID("author"), true, in, nil)
+}
+
+func (s *Service) UpdateAuthor(ctx context.Context, id string, in AuthorInput) (Author, error) {
+	return s.SaveAuthor(ctx, id, false, in, nil)
+}
+
 func testLibrary(t *testing.T) *Service {
 	t.Helper()
 	dir := t.TempDir()
@@ -26,7 +35,7 @@ func testLibrary(t *testing.T) *Service {
 			t.Error(err)
 		}
 	})
-	db, err := store.Open(t.Context(), filepath.Join(dir, "postpock.db"))
+	db, err := store.Open(t.Context(), filepath.Join(dir, "postpock.db"), 4)
 	if err != nil {
 		t.Fatal(err)
 	}

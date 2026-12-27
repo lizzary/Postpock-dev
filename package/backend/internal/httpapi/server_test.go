@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"postpock"
 )
 
 const origin = "http://127.0.0.1:6180"
@@ -73,7 +75,7 @@ func TestHostOriginAndSize(t *testing.T) {
 func TestInfoAndWebRoot(t *testing.T) {
 	dir := t.TempDir()
 	a := accessAPI(t, dir)
-	a.Version = "0.1.0"
+	a.Version = postpock.Version()
 	get := func(name string, code int) *httptest.ResponseRecorder {
 		return request(t, a, httptest.NewRequest("GET", origin+name, nil), code)
 	}
@@ -102,7 +104,8 @@ func TestInfoAndWebRoot(t *testing.T) {
 			t.Errorf("index %s: %v", name, w.Header())
 		}
 	}
-	for _, name := range []string{"/api/unknown", "/missing.js", "/media/image", "/mcp", "/config.toml", "/..%5Cconfig.toml", "/%2e%2e/config.toml"} {
+	get("/media/image", 503)
+	for _, name := range []string{"/api/unknown", "/missing.js", "/media/unknown/other/path", "/mcp", "/config.toml", "/..%5Cconfig.toml", "/%2e%2e/config.toml"} {
 		get(name, 404)
 	}
 	var info struct {

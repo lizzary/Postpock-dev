@@ -8,25 +8,31 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"postpock/internal/config"
 	"postpock/internal/events"
+	"postpock/internal/ingest"
 	"postpock/internal/library"
+	"postpock/internal/media"
 	"postpock/internal/settings"
 	"postpock/internal/store"
+	"postpock/internal/tasks"
 	"postpock/internal/workspace"
 )
 
 // Only the gate protects the active connections. Status remains readable
 // while a switch is in progress or no library could be opened.
 type databases struct {
-	gate   *workspace.Gate
-	config *config.Store
-	bus    *events.Bus
-	log    *slog.Logger
-	port   int
-	active *database
-	closed bool
+	gate       *workspace.Gate
+	config     *config.Store
+	bus        *events.Bus
+	log        *slog.Logger
+	port       int
+	active     *database
+	tasks      *tasks.Scheduler
+	programDir string
+	closed     bool
 
 	mu      sync.RWMutex
 	path    string
@@ -38,6 +44,7 @@ type database struct {
 	db       *store.DB
 	library  *library.Service
 	settings *settings.Service
+	ingest   *ingest.Service
 }
 
 func (m *databases) Status() (string, uint64, error) {
@@ -52,20 +59,20 @@ func (m *databases) status(path string, err error) {
 	m.path, m.problem = path, err
 }
 
-func (m *databases) Acquire(ctx context.Context) (*library.Service, *settings.Service, func(), error) {
+func (m *databases) Acquire(ctx context.Context) (*library.Service, *settings.Service, *ingest.Service, func(), error) {
 	release, err := m.gate.Enter(ctx)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	if m.active == nil {
 		release()
-		return nil, nil, nil, workspace.ErrUnavailable
+		return nil, nil, nil, nil, workspace.ErrUnavailable
 	}
-	return m.active.library, m.active.settings, release, nil
+	return m.active.library, m.active.settings, m.active.ingest, release, nil
 }
 
 func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit *settings.Values) (*database, error) {
-	db, err := store.Open(ctx, dir.File())
+	db, err := store.Open(ctx, dir.File(), m.config.Snapshot().Parallelism())
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +81,8 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 		return nil, errors.Join(err, db.Close())
 	}
 	lib := library.New(db, dir.Root, m.bus, m.log)
-	return &database{dir, db, lib, s}, nil
+	files := ingest.New(dir.Root, lib, media.New(m.programDir), m.tasks, m.gate, m.log)
+	return &database{dir, db, lib, s, files}, nil
 }
 
 func (d *database) prepare(ctx context.Context) error {
@@ -85,6 +93,7 @@ func (d *database) prepare(ctx context.Context) error {
 }
 
 func (d *database) disconnect() error {
+	d.ingest.Close()
 	d.library.Wait()
 	return d.db.Close()
 }
@@ -111,7 +120,15 @@ func (m *databases) start(ctx context.Context, path string) (err error) {
 		return errors.Join(err, lock.Close())
 	}
 	m.active = d
+	m.startIngest(d)
+	d.ingest.Activate()
 	return nil
+}
+
+func (m *databases) startIngest(d *database) {
+	if err := d.ingest.Start(context.Background()); err != nil {
+		m.log.Error("Read pending submissions", "error", err)
+	}
 }
 
 func (m *databases) listen(port int) error {
@@ -127,6 +144,7 @@ func (m *databases) Switch(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	var opening *database
 	err = m.gate.Switch(ctx, func() error {
 		if m.closed {
 			return workspace.ErrUnavailable
@@ -142,6 +160,9 @@ func (m *databases) Switch(ctx context.Context, path string) error {
 
 		var inherit *settings.Values
 		if old != nil {
+			if err := m.tasks.CancelLibrary(context.WithoutCancel(ctx)); err != nil {
+				return errors.Join(err, dir.Close())
+			}
 			if dir.New {
 				v := old.settings.Snapshot()
 				inherit = &v
@@ -177,10 +198,14 @@ func (m *databases) Switch(ctx context.Context, path string) error {
 					m.status(old.dir.Path, reopenErr)
 					return errors.Join(err, fmt.Errorf("reopen original library: %w", reopenErr), old.dir.Close())
 				}
+				opening = restored
+				m.startIngest(restored)
 			}
 			return err
 		}
 		m.active = next
+		opening = next
+		m.startIngest(next)
 		m.status(target, nil)
 		if old != nil {
 			if err := old.dir.Close(); err != nil {
@@ -189,6 +214,9 @@ func (m *databases) Switch(ctx context.Context, path string) error {
 		}
 		return nil
 	})
+	if opening != nil {
+		opening.ingest.Activate()
+	}
 	if err != nil {
 		return fmt.Errorf("switch database: %w", err)
 	}
@@ -197,6 +225,9 @@ func (m *databases) Switch(ctx context.Context, path string) error {
 }
 
 func (m *databases) close() error {
+	if err := m.tasks.Shutdown(context.Background()); err != nil {
+		return err
+	}
 	return m.gate.Close(func() error {
 		m.closed = true
 		if m.active == nil {
@@ -209,11 +240,12 @@ func (m *databases) close() error {
 }
 
 func (m *databases) maintain(ctx context.Context) {
-	lib, _, release, err := m.Acquire(ctx)
+	lib, _, files, release, err := m.Acquire(ctx)
 	if err != nil {
 		return
 	}
 	defer release()
+	files.Expire(time.Now())
 	if err := lib.PurgeExpired(ctx); err != nil {
 		m.log.Error("Purge expired posts", "error", err)
 	}

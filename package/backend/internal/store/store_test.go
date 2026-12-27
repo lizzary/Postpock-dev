@@ -14,7 +14,7 @@ import (
 
 func openTestDB(t *testing.T, path string) *DB {
 	t.Helper()
-	db, err := Open(t.Context(), path)
+	db, err := Open(t.Context(), path, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,14 +28,14 @@ func openTestDB(t *testing.T, path string) *DB {
 
 func TestRejectExistingDatabase(t *testing.T) {
 	ctx := t.Context()
-	for _, name := range []string{"empty", "foreign", "version"} {
+	for _, name := range []string{"empty", "foreign", "otherApplication"} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "postpock.db")
 			switch name {
-			case "version":
+			case "otherApplication":
 				db := openTestDB(t, path)
 				if err := db.Write(ctx, func(tx *sql.Tx) error {
-					_, err := tx.Exec("PRAGMA user_version=99")
+					_, err := tx.Exec("PRAGMA application_id=1234")
 					return err
 				}); err != nil {
 					t.Fatal(err)
@@ -56,12 +56,12 @@ func TestRejectExistingDatabase(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			db, err := Open(ctx, path)
+			db, err := Open(ctx, path, 4)
 			if db != nil {
 				_ = db.Close()
 			}
-			if !errors.Is(err, ErrVersion) {
-				t.Fatalf("expected incompatible database, got %v", err)
+			if !errors.Is(err, ErrInvalidDatabase) {
+				t.Fatalf("expected invalid database, got %v", err)
 			}
 			after, err := os.ReadFile(path)
 			if err != nil || !bytes.Equal(before, after) {
@@ -132,6 +132,9 @@ func TestWALWithFiftyReaders(t *testing.T) {
 		return nil
 	}
 	const readers = 50
+	// This stress case holds 50 simultaneous snapshots behind a barrier.
+	// Use a larger pool than the application's bounded queue.
+	db.reader.SetMaxOpenConns(readers)
 	start := make(chan struct{})
 	ready := make(chan struct{}, readers)
 	committed := make(chan struct{})

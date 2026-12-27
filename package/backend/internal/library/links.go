@@ -100,6 +100,7 @@ func (p *postRow) resolveLinks(ctx context.Context, tx *sql.Tx, links []content.
 		}
 		// 自引用取这次提交的新内容。
 		if resolved.PostID != nil && *resolved.PostID == p.ID {
+			resolved.CoverID = p.CoverID
 			resolved.Title, resolved.Description = &p.Title, optionalText(p.Subtitle)
 			if resolved.Description == nil {
 				resolved.Description = excerpt(p.Body)

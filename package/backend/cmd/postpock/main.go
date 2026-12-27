@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"os"
 
+	"postpock"
 	"postpock/internal/app"
+	"postpock/internal/doctext"
 	"postpock/internal/host"
 )
 
-var version = "dev"
-
 func main() {
+	if doctext.IsWorker() {
+		os.Exit(doctext.RunWorker())
+	}
 	noTUI := flag.Bool("no_tui", false, "print logs and read commands without the terminal UI")
 	showVersion := flag.Bool("version", false, "print the PostPock version and exit")
 	flag.Parse()
@@ -20,12 +23,12 @@ func main() {
 		os.Exit(2)
 	}
 	if *showVersion {
-		fmt.Println(version)
+		fmt.Println(postpock.Version())
 		return
 	}
 	dir, err := host.ProgramDir()
 	if err == nil {
-		err = app.Run(dir, version, *noTUI)
+		err = app.Run(dir, postpock.Version(), *noTUI)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "PostPock:", err)

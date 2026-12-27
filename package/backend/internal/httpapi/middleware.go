@@ -95,7 +95,7 @@ func (a *API) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if r.ContentLength > maxBody {
+	if r.ContentLength > maxBody && !(r.Method == http.MethodPost && r.URL.Path == "/api/uploads") {
 		writeProblem(w, r, tooLarge)
 		return
 	}

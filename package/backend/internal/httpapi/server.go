@@ -19,6 +19,7 @@ import (
 	"postpock/internal/access"
 	"postpock/internal/events"
 	"postpock/internal/host"
+	"postpock/internal/tasks"
 )
 
 func Listen(port int, lan bool) (net.Listener, error) {
@@ -44,6 +45,7 @@ type Options struct {
 	Port                          int
 	Access                        *access.Service
 	Events                        *events.Bus
+	Tasks                         *tasks.Scheduler
 	Logger                        *slog.Logger
 }
 
@@ -71,6 +73,8 @@ func New(opts Options) *API {
 	a.mux.HandleFunc("GET /api/host/folders", a.endpoint(folders))
 	a.mux.HandleFunc("POST /api/host/folders", a.endpoint(createFolder))
 	a.databaseRoutes()
+	a.fileRoutes()
+	a.taskRoutes()
 	a.mux.HandleFunc("/", a.static)
 	return a
 }

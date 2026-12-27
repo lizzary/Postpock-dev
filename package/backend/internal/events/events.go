@@ -12,6 +12,7 @@ const (
 	Access   = "access"
 	Library  = "library"
 	Settings = "settings"
+	Tasks    = "tasks"
 	Reset    = "reset"
 )
 
@@ -98,13 +99,14 @@ func (s *Subscription) enqueue(c Change) {
 	if c.Topic == Reset {
 		// IDs from the old library must never be delivered after the reset.
 		s.pending = slices.DeleteFunc(s.pending, func(p *batch) bool {
-			if p.Topic == Library || p.Topic == Settings {
+			if p.Topic == Library || p.Topic == Settings || p.Topic == Tasks {
 				p.cancelDelay()
 				return true
 			}
 			return false
 		})
 		delete(s.last, Library)
+		delete(s.last, Tasks)
 	}
 	for _, p := range s.pending {
 		if p.Topic == c.Topic {
@@ -155,7 +157,7 @@ func (c Change) interval() time.Duration {
 		return 300 * time.Millisecond
 	case "stats":
 		return 5 * time.Second
-	case "tasks":
+	case Tasks:
 		if c.Progress {
 			return 500 * time.Millisecond
 		}

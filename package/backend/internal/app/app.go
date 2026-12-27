@@ -22,6 +22,7 @@ import (
 	"postpock/internal/httpapi"
 	"postpock/internal/logging"
 	"postpock/internal/store"
+	"postpock/internal/tasks"
 	"postpock/internal/tui"
 	"postpock/internal/workspace"
 )
@@ -108,8 +109,15 @@ func Run(dir, version string, noTUI bool) (err error) {
 	if err = store.CheckExtensions(); err != nil {
 		return err
 	}
-	dbs := &databases{gate: workspace.NewGate(), config: configStore, bus: &a.bus, log: a.log.Logger().With("module", "workspace")}
+	queue := tasks.New(cfg.Parallelism(), &a.bus, a.log.Logger().With("module", "tasks"))
+	dbs := &databases{gate: workspace.NewGate(), config: configStore, bus: &a.bus, log: a.log.Logger().With("module", "workspace"), tasks: queue, programDir: dir}
+	forced := false
 	defer func() {
+		// A forced process exit must not wait a second time or release
+		// the directory lock from under a worker that is still committing.
+		if forced {
+			return
+		}
 		a.step(tui.StepClose)
 		err = errors.Join(err, dbs.close())
 	}()
@@ -142,7 +150,7 @@ func Run(dir, version string, noTUI bool) (err error) {
 	}
 	api := httpapi.New(httpapi.Options{
 		Version: version, ProgramDir: dir, Port: port, Access: a.access, Events: &a.bus,
-		Databases: dbs, ModelDir: resolve(dir, cfg.Models.Directory),
+		Databases: dbs, ModelDir: resolve(dir, cfg.Models.Directory), Tasks: queue,
 		Logger: a.log.Logger().With("module", "httpapi"),
 	})
 	srv := api.Server()
@@ -199,14 +207,35 @@ func Run(dir, version string, noTUI bool) (err error) {
 			err = errors.Join(err, srv.Close())
 		}
 	case <-a.quit:
+		forced = true
 		err = errors.Join(err, srv.Close())
 	case <-signals:
+		forced = true
 		err = errors.Join(err, srv.Close())
 	}
 	if serving != nil {
 		if serveErr := <-serving; !errors.Is(serveErr, http.ErrServerClosed) {
 			err = errors.Join(err, serveErr)
 		}
+	}
+	a.step(tui.StepTasks)
+	drain, abort := context.WithTimeout(ctx, 10*time.Second)
+	defer abort()
+	if forced {
+		abort()
+	}
+	go func() {
+		select {
+		case <-a.quit:
+			abort()
+		case <-signals:
+			abort()
+		case <-drain.Done():
+		}
+	}()
+	if taskErr := queue.Shutdown(drain); taskErr != nil {
+		forced = true
+		a.log.Logger().Warn("Task shutdown interrupted", "error", taskErr)
 	}
 	return err
 }

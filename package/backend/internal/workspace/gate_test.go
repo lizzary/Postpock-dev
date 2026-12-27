@@ -7,6 +7,35 @@ import (
 	"testing/synctest"
 )
 
+func TestAcceptedTaskSurvivesRejectedSwitch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := NewGate()
+		result := make(chan error, 1)
+		err := g.Switch(t.Context(), func() error {
+			go func() {
+				release, err := g.EnterTask(t.Context())
+				if err == nil {
+					release()
+				}
+				result <- err
+			}()
+			synctest.Wait()
+			select {
+			case e := <-result:
+				t.Fatalf("task entered or failed while evaluating target: %v", e)
+			default:
+			}
+			return ErrOccupied
+		})
+		if err != ErrOccupied {
+			t.Fatal(err)
+		}
+		if err := <-result; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestGateDrainsReadersAndRejectsConcurrentSwitch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()

@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"postpock/internal/filestore"
 )
 
 type Author struct {
@@ -39,7 +41,7 @@ type AuthorInput struct {
 
 // Profile pictures and link previews occupy space, but aren't exported or
 // counted as article files.
-const articleFile = `role IN ('cover','image','video','audio','attachment')`
+const articleFile = `post_id IS NOT NULL AND role IN ('cover','image','video','audio','attachment')`
 
 func authors(ctx context.Context, tx *sql.Tx, id string) ([]Author, error) {
 	q := `SELECT a.id,p.id,NULLIF(a.handle,''),a.name,NULLIF(a.bio,''),NULLIF(a.url,''),p.author_url,
@@ -108,21 +110,8 @@ func (s *Service) Author(ctx context.Context, id string) (a Author, err error) {
 	return a, err
 }
 
-func (s *Service) CreateAuthor(ctx context.Context, in AuthorInput) (Author, error) {
-	if in.PlatformID == nil {
-		return Author{}, invalid("platformId")
-	}
-	if in.Name == nil {
-		return Author{}, invalid("name")
-	}
-	return s.saveAuthor(ctx, "", in)
-}
-
-func (s *Service) UpdateAuthor(ctx context.Context, id string, in AuthorInput) (Author, error) {
-	if id == "" {
-		return Author{}, ErrNotFound
-	}
-	return s.saveAuthor(ctx, id, in)
+func (in AuthorInput) Pictures() map[string]*string {
+	return map[string]*string{"avatar": in.Avatar, "header": in.Header, "cover": in.Cover}
 }
 
 func (in AuthorInput) validate() error {
@@ -141,7 +130,7 @@ func (in AuthorInput) validate() error {
 	if in.Crop != nil && (*in.Crop < 0 || *in.Crop > 1) {
 		return invalid("crop")
 	}
-	for field, pattern := range map[string]*string{"header": in.Header, "avatar": in.Avatar, "cover": in.Cover} {
+	for field, pattern := range in.Pictures() {
 		if pattern != nil && *pattern != "" && !patternName.MatchString(*pattern) {
 			return invalid(field)
 		}
@@ -167,16 +156,23 @@ func (in AuthorInput) edited(previous string) (string, error) {
 	return string(data), err
 }
 
-func (s *Service) saveAuthor(ctx context.Context, id string, in AuthorInput) (Author, error) {
+func (s *Service) SaveAuthor(ctx context.Context, id string, create bool, in AuthorInput, pictures map[string]filestore.File) (Author, error) {
+	if create && in.PlatformID == nil {
+		return Author{}, invalid("platformId")
+	}
+	if create && in.Name == nil {
+		return Author{}, invalid("name")
+	}
 	if err := in.validate(); err != nil {
 		return Author{}, err
 	}
 	var result Author
+	var removed []filestore.File
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		var oldPlatform, platform, pk int64
 		var name string
 		edited := "[]"
-		if id != "" {
+		if !create {
 			err := tx.QueryRowContext(ctx, "SELECT pk,platform_id,name,edited FROM authors WHERE id=?", id).Scan(&pk, &oldPlatform, &name, &edited)
 			if err == sql.ErrNoRows {
 				return ErrNotFound
@@ -200,8 +196,7 @@ func (s *Service) saveAuthor(ctx context.Context, id string, in AuthorInput) (Au
 			return err
 		}
 		updatedName := changeText(name, in.Name)
-		if id == "" {
-			id = newID("author")
+		if create {
 			_, err = tx.ExecContext(ctx, `INSERT INTO authors(id,platform_id,name,handle,bio,url,avatar,header,cover,crop,edited)
                 VALUES(?,?,?,trim(coalesce(?,'')),coalesce(?,''),coalesce(?,''),coalesce(?,''),coalesce(?,''),coalesce(?,''),coalesce(?,0.5),?)`,
 				id, platform, updatedName, in.Handle, in.Bio, in.URL, in.Avatar, in.Header, in.Cover, in.Crop, edited)
@@ -224,10 +219,41 @@ func (s *Service) saveAuthor(ctx context.Context, id string, in AuthorInput) (Au
 		if err != nil {
 			return err
 		}
+		for role, ref := range in.Pictures() {
+			if ref == nil {
+				continue
+			}
+			var old filestore.File
+			err = tx.QueryRowContext(ctx, `SELECT id,extension FROM files WHERE post_id IS NULL AND role=?
+				AND author_id=(SELECT pk FROM authors WHERE id=?)`, role, id).Scan(&old.ID, &old.Extension)
+			if err != nil && err != sql.ErrNoRows {
+				return err
+			}
+			if old.ID == *ref {
+				continue
+			}
+			if old.ID != "" {
+				if _, err = tx.ExecContext(ctx, "DELETE FROM files WHERE id=?", old.ID); err != nil {
+					return err
+				}
+				removed = append(removed, old)
+			}
+			if f, ok := pictures[role]; ok {
+				if f.ID != *ref || f.Kind != "image" {
+					return invalid(role)
+				}
+				if err = insertFile(ctx, tx, id, 0, File{File: f, Role: role}, nil); err != nil {
+					return err
+				}
+			} else if strings.HasPrefix(*ref, "file_") || strings.HasPrefix(*ref, "upload_") {
+				return invalid(role)
+			}
+		}
 		result, err = author(ctx, tx, id)
 		return err
 	})
 	if err == nil {
+		s.removeFiles(id, "", removed)
 		s.changed([]string{id}, nil)
 	}
 	return result, err

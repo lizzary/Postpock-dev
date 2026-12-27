@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"net/url"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -47,6 +48,13 @@ type Config struct {
 	Setup struct {
 		Done bool `toml:"done" comment:"是否已完成首次启动引导。"`
 	} `toml:"setup"`
+}
+
+func (c Config) Parallelism() int {
+	if n := c.Performance.Parallelism; n > 0 {
+		return n
+	}
+	return min(8, max(2, runtime.NumCPU()/2))
 }
 
 func defaults() Config {

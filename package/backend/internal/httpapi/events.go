@@ -69,7 +69,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 		return send("event: " + topic + "\ndata: " + string(data) + "\n\n")
 	}
 	pushSettings := func() bool {
-		_, prefs, release, err := a.Databases.Acquire(r.Context())
+		_, prefs, _, release, err := a.Databases.Acquire(r.Context())
 		if err != nil {
 			return true
 		}
@@ -77,7 +77,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 		release()
 		return emit(events.Settings, value)
 	}
-	if !pushSettings() {
+	if !pushSettings() || !emit(events.Tasks, a.Tasks.List()) {
 		return
 	}
 	heartbeat := time.NewTicker(25 * time.Second)
@@ -106,6 +106,10 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 					if !pushSettings() {
 						return
 					}
+				case events.Tasks:
+					if !emit(c.Topic, a.Tasks.List()) {
+						return
+					}
 				case events.Library:
 					if !emit(c.Topic, struct {
 						AuthorIDs []string `json:"authorIds,omitempty"`
@@ -114,7 +118,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 				case events.Reset:
-					if !emit(c.Topic, struct{}{}) || !pushSettings() {
+					if !emit(c.Topic, struct{}{}) || !pushSettings() || !emit(events.Tasks, a.Tasks.List()) {
 						return
 					}
 				}

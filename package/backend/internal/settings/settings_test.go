@@ -14,7 +14,7 @@ import (
 
 func TestUpdatePreservesOtherFieldsAndPublishesAfterCommit(t *testing.T) {
 	ctx := t.Context()
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "postpock.db"))
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "postpock.db"), 4)
 	if err != nil {
 		t.Fatal(err)
 	}

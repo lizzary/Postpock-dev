@@ -1,0 +1,134 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+
+	"postpock/internal/host"
+	"postpock/internal/media"
+)
+
+func (a *API) fileRoutes() {
+	a.mux.HandleFunc("POST /api/uploads", a.endpoint(a.upload))
+	noBody(a, "DELETE /api/uploads/{id}", func(o operation) (any, error) { return nil, o.files.Discard(o.id) })
+	a.mux.HandleFunc("GET /media/{fileId}", a.serveFile)
+	a.mux.HandleFunc("GET /media/{fileId}/{size}", a.serveFile)
+	a.mux.HandleFunc("GET /api/files/{id}/download", a.serveFile)
+}
+
+func (a *API) upload(w http.ResponseWriter, r *http.Request) (any, error) {
+	q, err := query(r, "name")
+	if err != nil {
+		return nil, err
+	}
+	if q.Get("name") == "" {
+		return nil, invalid("name")
+	}
+	if r.ContentLength > 0 {
+		dir, _, dbProblem := a.Databases.Status()
+		if dbProblem == nil {
+			free, err := host.FreeSpace(dir)
+			if err == nil && uint64(r.ContentLength) > free {
+				return nil, &problem{status: 507, Code: "diskFull", Message: "Not enough free disk space.", Data: map[string]uint64{"additionalBytes": uint64(r.ContentLength) - free}}
+			}
+		}
+	}
+	_, _, files, release, err := a.Databases.Acquire(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	release()
+	// The ordinary JSON read deadline is too short for a multi-GB stream.
+	input := &uploadReader{r.Body, http.NewResponseController(w)}
+	result, err := files.Upload(r.Context(), q.Get("name"), input)
+	if errors.Is(err, context.Canceled) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, invalid("body")
+	}
+	return result, err
+}
+
+type uploadReader struct {
+	src  io.Reader
+	ctrl *http.ResponseController
+}
+
+func (r *uploadReader) Read(buf []byte) (int, error) {
+	r.ctrl.SetReadDeadline(time.Now().Add(time.Minute))
+	return r.src.Read(buf)
+}
+
+func (a *API) serveFile(w http.ResponseWriter, r *http.Request) {
+	if err := a.streamFile(w, r); err != nil {
+		writeProblem(w, r, err)
+	}
+}
+
+func (a *API) openFile(r *http.Request, id, size string) (*os.File, string, string, error) {
+	if size != "" {
+		switch size {
+		case "small", "medium", "large":
+		default:
+			return nil, "", "", invalid("size")
+		}
+		free, err := a.Tasks.Compute(r.Context())
+		if err != nil {
+			return nil, "", "", err
+		}
+		defer free()
+	}
+	_, _, files, release, err := a.Databases.Acquire(r.Context())
+	if err != nil {
+		return nil, "", "", err
+	}
+	defer release()
+	return files.Open(r.Context(), id, size)
+}
+
+func (a *API) streamFile(w http.ResponseWriter, r *http.Request) error {
+	if _, err := query(r); err != nil {
+		return err
+	}
+	size := r.PathValue("size")
+	id := r.PathValue("fileId")
+	download := id == ""
+	if download {
+		id = r.PathValue("id")
+	}
+	// An open Windows file remains readable across a deletion. No shared
+	// gate or compute slot should be kept for the duration of the download.
+	f, name, typ, err := a.openFile(r, id, size)
+	if errors.Is(err, media.ErrNoPreview) {
+		return &problem{status: 404, Code: "notFound", Message: "No preview is available.", Data: map[string]string{"reason": "noPreview"}}
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	visibility := "public"
+	if a.Access.State(sessionID(r)).PasswordEnabled {
+		visibility = "private"
+	}
+	w.Header().Set("Cache-Control", visibility+", max-age=31536000, immutable")
+	w.Header().Set("ETag", strconv.Quote(id+"-"+size))
+	if download || !media.Inline(typ) {
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+		typ = "application/octet-stream"
+	} else {
+		// A standalone browser player embeds this URL as its media source.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; base-uri 'none'")
+	}
+	w.Header().Set("Content-Type", typ)
+	http.ServeContent(w, r, name, info.ModTime(), f)
+	return nil
+}

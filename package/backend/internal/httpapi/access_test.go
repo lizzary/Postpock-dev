@@ -13,8 +13,10 @@ import (
 	"postpock/internal/access"
 	"postpock/internal/config"
 	"postpock/internal/events"
+	"postpock/internal/ingest"
 	"postpock/internal/library"
 	"postpock/internal/settings"
+	"postpock/internal/tasks"
 	"postpock/internal/workspace"
 )
 
@@ -23,8 +25,8 @@ import (
 type unavailable struct{}
 
 func (unavailable) Status() (string, uint64, error) { return "", 0, workspace.ErrUnavailable }
-func (unavailable) Acquire(context.Context) (*library.Service, *settings.Service, func(), error) {
-	return nil, nil, nil, workspace.ErrUnavailable
+func (unavailable) Acquire(context.Context) (*library.Service, *settings.Service, *ingest.Service, func(), error) {
+	return nil, nil, nil, nil, workspace.ErrUnavailable
 }
 func (unavailable) Switch(context.Context, string) error { return workspace.ErrUnavailable }
 
@@ -40,7 +42,8 @@ func accessAPI(t *testing.T, dir string) *API {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	return New(Options{Port: 6180, ProgramDir: dir, Access: s, Events: &bus, Databases: unavailable{}, Logger: slog.New(slog.DiscardHandler)})
+	logger := slog.New(slog.DiscardHandler)
+	return New(Options{Port: 6180, ProgramDir: dir, Access: s, Events: &bus, Databases: unavailable{}, Logger: logger, Tasks: tasks.New(2, &bus, logger)})
 }
 
 type accessClient struct {

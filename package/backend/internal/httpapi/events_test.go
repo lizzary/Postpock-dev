@@ -51,6 +51,15 @@ func TestEventLifecycle(t *testing.T) {
 			go func() { defer close(w.frames); a.ServeHTTP(w, r) }()
 			return w
 		}
+		initial := func(w *eventRecorder, want string) {
+			t.Helper()
+			if frame := w.next(t); !strings.HasPrefix(frame, "event: access\ndata: ") || !strings.Contains(frame, want) {
+				t.Fatalf("stale access status: %s", frame)
+			}
+			if frame := w.next(t); frame != "event: tasks\ndata: []\n\n" {
+				t.Fatalf("missing task snapshot: %s", frame)
+			}
+		}
 		expired := func(w *eventRecorder) {
 			t.Helper()
 			if frame := w.next(t); !strings.Contains(frame, `"loginRequired":true`) {
@@ -71,15 +80,11 @@ func TestEventLifecycle(t *testing.T) {
 		}
 		request(t, a, httptest.NewRequest("GET", origin+"/api/events", strings.NewReader("{}")), 400)
 		anonymous := open()
-		if frame := anonymous.next(t); !strings.HasPrefix(frame, "event: access\ndata: ") {
-			t.Fatal(frame)
-		}
+		initial(anonymous, `"loginRequired":false`)
 		client.call(t, "POST /api/setup", `{"password":"event-test"}`, 200)
 		expired(anonymous)
 		w := open()
-		if frame := w.next(t); !strings.Contains(frame, `"loginRequired":false`) {
-			t.Fatal(frame)
-		}
+		initial(w, `"loginRequired":false`)
 		if frame := w.next(t); frame != ": heartbeat\n\n" {
 			t.Fatal(frame)
 		}
@@ -92,9 +97,7 @@ func TestEventLifecycle(t *testing.T) {
 		request(t, a, httptest.NewRequest("GET", origin+"/api/events", nil), 401)
 		client.call(t, "POST /api/session", `{"password":"event-test"}`, 200)
 		w = open()
-		if frame := w.next(t); !strings.Contains(frame, `"serverEnabled":true`) {
-			t.Fatal("stale snapshot on reconnect")
-		}
+		initial(w, `"serverEnabled":true`)
 		if err := a.Server().Shutdown(context.Background()); err != nil {
 			t.Fatal(err)
 		}

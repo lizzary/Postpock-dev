@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"slices"
@@ -10,6 +11,22 @@ import (
 
 	"postpock/internal/content"
 )
+
+func (s *Service) CreatePost(ctx context.Context, author string, in NewPost) (Post, error) {
+	e, err := s.PreparePost(ctx, newID("post"), author, in.Patch(), nil)
+	if err != nil {
+		return Post{}, err
+	}
+	return s.SavePost(ctx, e, "")
+}
+
+func (s *Service) UpdatePost(ctx context.Context, id string, in PostPatch) (Post, error) {
+	e, err := s.PreparePost(ctx, id, "", in, nil)
+	if err != nil {
+		return Post{}, err
+	}
+	return s.SavePost(ctx, e, "")
+}
 
 func paragraph(text string) content.Body {
 	return content.Body{{Type: "paragraph", Runs: []content.Run{{Text: text}}}}

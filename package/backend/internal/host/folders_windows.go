@@ -81,6 +81,26 @@ func checkVolume(path string) error {
 	return nil
 }
 
+// LocalFilePath resolves the current local path of an already open handle.
+func LocalFilePath(f *os.File) (string, error) {
+	buf := make([]uint16, 32768)
+	n, err := windows.GetFinalPathNameByHandle(windows.Handle(f.Fd()), &buf[0], uint32(len(buf)), 0)
+	if err != nil {
+		return "", err
+	}
+	if int(n) >= len(buf) {
+		return "", ErrPath
+	}
+	actual := strings.TrimPrefix(windows.UTF16ToString(buf[:n]), `\\?\`)
+	if strings.HasPrefix(actual, `UNC\`) {
+		return "", ErrNetwork
+	}
+	if err := checkVolume(actual); err != nil {
+		return "", err
+	}
+	return actual, nil
+}
+
 // LocalPath resolves existing ancestors too, so a junction cannot hide a
 // network drive or a database containing the proposed directory.
 func LocalPath(path string) (string, error) {
@@ -99,19 +119,8 @@ func LocalPath(path string) (string, error) {
 			if !fi.IsDir() {
 				return "", ErrPath
 			}
-			buf := make([]uint16, 32768)
-			n, err := windows.GetFinalPathNameByHandle(windows.Handle(f.Fd()), &buf[0], uint32(len(buf)), 0)
+			actual, err := LocalFilePath(f)
 			if err != nil {
-				return "", err
-			}
-			if int(n) >= len(buf) {
-				return "", ErrPath
-			}
-			actual := strings.TrimPrefix(windows.UTF16ToString(buf[:n]), `\\?\`)
-			if strings.HasPrefix(actual, `UNC\`) {
-				return "", ErrNetwork
-			}
-			if err := checkVolume(actual); err != nil {
 				return "", err
 			}
 			return filepath.Join(actual, path[len(base):]), nil

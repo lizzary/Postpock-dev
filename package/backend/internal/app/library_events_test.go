@@ -42,6 +42,7 @@ func TestLibraryStream(t *testing.T) {
 	}
 	check("access", "loginRequired")
 	check("settings", `"theme":"light"`)
+	check("tasks", "[]")
 	c.call(t, "PATCH settings", `{"theme":"dark"}`, 200)
 	check("settings", `"theme":"dark"`)
 	c.call(t, "PUT views/home", `{"columns":1}`, 200)
@@ -50,6 +51,7 @@ func TestLibraryStream(t *testing.T) {
 	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, filepath.Join(c.ProgramDir, "other")), 200)
 	check("reset", "{}")
 	check("settings", `"theme":"dark"`)
+	check("tasks", "[]")
 }
 
 // A body can start in one library, take time to arrive, and finish in

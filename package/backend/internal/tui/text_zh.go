@@ -27,7 +27,7 @@ var zh = text{
 	libraryDown: "无法打开文章库",
 	libraryFix:  "请在网页的设置中选择其他文件夹。",
 	problems: [4]string{
-		"它由其他版本的 PostPock 创建。",
+		"该文件不是有效的 PostPock 数据库。",
 		"它位于网络驱动器上，PostPock 无法使用。",
 		"PostPock 无法读写这个文件夹。",
 		"无法打开这个文件夹。",
@@ -69,7 +69,7 @@ var zh = text{
 	},
 	moreTasks: func(n int) string { return fmt.Sprintf("还有 %d 个任务 · /tasks", n) },
 	types: map[string]string{
-		"status-check": "同步状态检查", "sync": "同步", "update-check": "更新检查", "ingest": "新建文章",
+		"status-check": "同步状态检查", "sync": "同步", "update-check": "更新检查", "ingest": "保存文章",
 		"index": "索引", "export": "导出", "model-download": "下载模型",
 		"gpu-check": "GPU 环境检查", "gpu-install": "下载 GPU 推理依赖", "gpu-remove": "删除 GPU 推理依赖",
 		"snapshot-create": "创建快照", "snapshot-load": "载入快照",
@@ -101,7 +101,7 @@ var zh = text{
 		"nothing": "自上一个快照以来没有更改", "busy": "PostPock 正忙",
 		"switching": "正在切换文章库", "databaseUnavailable": "文章库无法打开",
 		"internal": "意外错误 · 详见 /log", "conflict": "内容已被修改", "notFound": "目标已不存在",
-		"invalid": "请求不合法",
+		"invalid": "请求不合法", "tooLarge": "内容超出大小限制",
 	},
 	units:   [5]string{"", "篇", "个文件", "", "位作者"},
 	unitSep: " ",

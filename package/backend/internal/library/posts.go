@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"postpock/internal/content"
+	"postpock/internal/filestore"
 )
 
 type NewPost struct {
@@ -15,6 +16,7 @@ type NewPost struct {
 	PublishedAt *time.Time   `json:"publishedAt"`
 	ArchivedAt  *time.Time   `json:"archivedAt"`
 	Body        content.Body `json:"body"`
+	CoverID     string       `json:"coverId"`
 }
 
 type PostPatch struct {
@@ -24,60 +26,83 @@ type PostPatch struct {
 	PublishedAt *time.Time    `json:"publishedAt"`
 	ArchivedAt  *time.Time    `json:"archivedAt"`
 	Body        *content.Body `json:"body"`
+	CoverID     *string       `json:"coverId"`
 }
 
-func (s *Service) CreatePost(ctx context.Context, authorID string, in NewPost) (Post, error) {
-	var p postRow
-	p.ID = newID("post")
-	p.AuthorID = authorID
-	p.PublishedAt = s.now()
-	p.ArchivedAt = p.PublishedAt
-	patch := PostPatch{Title: &in.Title, Subtitle: &in.Subtitle, PublishedAt: in.PublishedAt, ArchivedAt: in.ArchivedAt, Body: &in.Body}
-	return s.savePost(ctx, p, patch, nil)
+func (in NewPost) Patch() PostPatch {
+	if in.Body == nil {
+		in.Body = content.Body{}
+	}
+	now := time.Now()
+	if in.PublishedAt == nil {
+		in.PublishedAt = &now
+	}
+	if in.ArchivedAt == nil {
+		in.ArchivedAt = &now
+	}
+	return PostPatch{Title: &in.Title, Subtitle: &in.Subtitle, PublishedAt: in.PublishedAt, ArchivedAt: in.ArchivedAt, Body: &in.Body, CoverID: &in.CoverID}
 }
 
-func (s *Service) UpdatePost(ctx context.Context, id string, in PostPatch) (Post, error) {
-	if in.Revision < 1 {
-		return Post{}, invalid("revision")
-	}
-	if in == (PostPatch{Revision: in.Revision}) {
-		return Post{}, invalid("body")
-	}
-	var p postRow
-	var files map[string]bool
-	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		var err error
-		p, err = readPost(ctx, tx, id)
-		if err != nil {
+type Edit struct {
+	post        postRow
+	previous    map[string]File
+	removed     []filestore.File
+	bodyFiles   map[string]bool
+	textChanged bool
+	Documents   map[string]*Document
+}
+
+func (e *Edit) AuthorID() string { return e.post.AuthorID }
+
+// PreparePost freezes a validated edit before a background worker starts.
+// The revision in this snapshot is checked again by the write transaction.
+func (s *Service) PreparePost(ctx context.Context, id, author string, in PostPatch, added []filestore.File) (*Edit, error) {
+	e := &Edit{previous: map[string]File{}, bodyFiles: map[string]bool{}, Documents: map[string]*Document{}}
+	p := &e.post
+	if author != "" {
+		p.ID, p.AuthorID = id, author
+		if in.Body == nil || in.PublishedAt == nil || in.ArchivedAt == nil || in.Revision != 0 {
+			return nil, invalid("body")
+		}
+	} else {
+		if in.Revision < 1 {
+			return nil, invalid("revision")
+		}
+		if in == (PostPatch{Revision: in.Revision}) {
+			return nil, invalid("body")
+		}
+		err := s.db.Read(ctx, func(tx *sql.Tx) error {
+			var err error
+			*p, err = readPost(ctx, tx, id)
 			return err
+		})
+		if err != nil {
+			return nil, err
 		}
 		if p.Revision != in.Revision {
-			return ErrConflict
+			return nil, ErrConflict
 		}
-		if in.Body == nil {
-			return nil
-		}
-		rows, err := tx.QueryContext(ctx, "SELECT id FROM files WHERE post_id=?", p.pk)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		files = make(map[string]bool)
-		for rows.Next() {
-			var fileID string
-			if err := rows.Scan(&fileID); err != nil {
-				return err
-			}
-			files[fileID] = true
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		return Post{}, err
+		edited := time.UnixMilli(s.now().UnixMilli())
+		p.EditedAt = &edited
 	}
-	edited := time.UnixMilli(s.now().UnixMilli())
-	p.EditedAt = &edited
-	return s.savePost(ctx, p, in, files)
+	for _, f := range p.Files {
+		e.previous[f.ID] = f
+		e.bodyFiles[f.ID] = true
+	}
+	for _, f := range added {
+		e.bodyFiles[f.ID] = true
+	}
+	oldTitle, oldSubtitle, oldBody := p.Title, p.Subtitle, p.bodyJSON
+	if err := p.apply(in, e.bodyFiles); err != nil {
+		return nil, err
+	}
+	e.textChanged = oldTitle != p.Title || oldSubtitle != p.Subtitle || oldBody != p.bodyJSON
+	if in.Body != nil || in.CoverID != nil {
+		if err := e.arrange(added); err != nil {
+			return nil, err
+		}
+	}
+	return e, nil
 }
 
 func (p *postRow) apply(in PostPatch, files map[string]bool) error {
@@ -114,6 +139,10 @@ func (p *postRow) apply(in PostPatch, files map[string]bool) error {
 		}
 		p.bodyJSON = encoded
 	}
+	if in.CoverID != nil {
+		p.explicitCover = *in.CoverID
+	}
+	p.ExplicitCoverID = optionalText(p.explicitCover)
 	if p.fingerprint != nil {
 		original := content.Original{Title: p.Title, Subtitle: p.Subtitle, PublishedAt: p.PublishedAt.UnixMilli(), CoverID: p.explicitCover, Body: p.bodyJSON}
 		p.LocalModified = original.Fingerprint() != *p.fingerprint
@@ -121,31 +150,28 @@ func (p *postRow) apply(in PostPatch, files map[string]bool) error {
 	return nil
 }
 
-func (s *Service) savePost(ctx context.Context, p postRow, in PostPatch, files map[string]bool) (Post, error) {
+func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, error) {
 	// 正文转换、规范化和指纹计算在写事务外做。写回时再次核对修订号。
-	oldTitle, oldSubtitle, oldBody := p.Title, p.Subtitle, p.bodyJSON
-	if err := p.apply(in, files); err != nil {
-		return Post{}, err
-	}
-	textChanged := oldTitle != p.Title || oldSubtitle != p.Subtitle || oldBody != p.bodyJSON
+	p := &e.post
+	textChanged := e.textChanged
 	var titleText, bodyText string
 	if textChanged {
 		titleText = content.Normalize(p.Title + " " + p.Subtitle)
 		bodyText = content.Normalize(p.Body.Text())
 		p.Language = content.Language(titleText + " " + bodyText)
 	}
-	if err := s.prepareLinks(ctx, &p); err != nil {
+	if err := s.prepareLinks(ctx, p); err != nil {
 		return Post{}, err
 	}
 	titleKey := content.TitleKey(p.Title)
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		if p.pk == 0 {
 			err := tx.QueryRowContext(ctx, `INSERT INTO posts
-                (id,author_id,title,subtitle,title_key,published_at,archived_at,body,language)
-                SELECT ?,pk,?,?,?,?,?,?,? FROM authors WHERE id=?
+                (id,author_id,title,subtitle,title_key,published_at,archived_at,body,language,cover_id)
+                SELECT ?,pk,?,?,?,?,?,?,?,? FROM authors WHERE id=?
                 RETURNING pk,revision,text_revision`,
 				p.ID, p.Title, p.Subtitle, titleKey, p.PublishedAt.UnixMilli(), p.ArchivedAt.UnixMilli(),
-				p.bodyJSON, p.Language, p.AuthorID).Scan(&p.pk, &p.Revision, &p.TextRevision)
+				p.bodyJSON, p.Language, p.ExplicitCoverID, p.AuthorID).Scan(&p.pk, &p.Revision, &p.TextRevision)
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -155,15 +181,30 @@ func (s *Service) savePost(ctx context.Context, p postRow, in PostPatch, files m
 		} else {
 			// 作者改名只会递增文字修订号，所以在数据库内累加，不能直接覆盖。
 			err := tx.QueryRowContext(ctx, `UPDATE posts SET title=?,subtitle=?,title_key=?,published_at=?,archived_at=?,
-                body=?,language=?,local_modified=?,edited_at=?,revision=revision+1,text_revision=text_revision+?
+                body=?,language=?,local_modified=?,edited_at=?,cover_id=?,revision=revision+1,text_revision=text_revision+?
                 WHERE pk=? AND revision=? RETURNING revision,text_revision`,
 				p.Title, p.Subtitle, titleKey, p.PublishedAt.UnixMilli(), p.ArchivedAt.UnixMilli(),
-				p.bodyJSON, p.Language, p.LocalModified, p.EditedAt.UnixMilli(), textChanged, p.pk, in.Revision).
+				p.bodyJSON, p.Language, p.LocalModified, p.EditedAt.UnixMilli(), p.ExplicitCoverID, textChanged, p.pk, p.Revision).
 				Scan(&p.Revision, &p.TextRevision)
 			if errors.Is(err, sql.ErrNoRows) {
+				var exists bool
+				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM posts WHERE pk=?)", p.pk).Scan(&exists); err != nil {
+					return err
+				}
+				if !exists {
+					return ErrNotFound
+				}
 				return ErrConflict
 			}
 			if err != nil {
+				return err
+			}
+		}
+		if err := e.writeFiles(ctx, tx); err != nil {
+			return err
+		}
+		if receipt != "" {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO app_state(key,value) VALUES(?,?)", "ingest:"+receipt, p.ID); err != nil {
 				return err
 			}
 		}
@@ -181,5 +222,6 @@ func (s *Service) savePost(ctx context.Context, p postRow, in PostPatch, files m
 		return Post{}, err
 	}
 	s.changed([]string{p.AuthorID}, []string{p.ID})
+	s.removeFiles(p.AuthorID, p.ID, e.removed)
 	return p.Post, nil
 }

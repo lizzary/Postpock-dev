@@ -141,7 +141,7 @@ func TestUndoExpiryAndResync(t *testing.T) {
 					if err := s.db.Close(); err != nil {
 						t.Fatal(err)
 					}
-					reopened, err := store.Open(ctx, s.root.Name()+"/postpock.db")
+					reopened, err := store.Open(ctx, s.root.Name()+"/postpock.db", 4)
 					if err != nil {
 						t.Fatal(err)
 					}

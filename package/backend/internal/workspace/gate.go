@@ -31,19 +31,33 @@ func (g *Gate) Generation() uint64 { return g.generation.Load() }
 // Enter guards a single unit of work. A queued edit must not land in a
 // different library, even if the whole switch finished while it waited.
 func (g *Gate) Enter(ctx context.Context) (func(), error) {
+	return g.enter(ctx, false)
+}
+
+// EnterTask lets an already accepted unit wait for the outcome of a
+// switch. A rejected target leaves it runnable. An actual switch cancels
+// the task context before disconnecting the old library.
+func (g *Gate) EnterTask(ctx context.Context) (func(), error) {
+	return g.enter(ctx, true)
+}
+
+func (g *Gate) enter(ctx context.Context, task bool) (func(), error) {
 	version := g.Generation()
-	if g.switching.Load() {
+	if !task && g.switching.Load() {
 		return nil, ErrSwitching
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	if !task {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
 	if err := g.sem.Acquire(ctx, 1); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, ErrBusy
 		}
 		return nil, err
 	}
-	if g.switching.Load() || version != g.Generation() {
+	if !task && g.switching.Load() || version != g.Generation() {
 		g.sem.Release(1)
 		return nil, ErrSwitching
 	}

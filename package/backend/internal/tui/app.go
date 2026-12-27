@@ -112,9 +112,9 @@ type Problem struct {
 type ProblemKind int
 
 const (
-	ProblemVersion ProblemKind = iota // the database was made by a different version of PostPock
-	ProblemNetwork                    // the folder is on a network drive, which SQLite's WAL mode does not support
-	ProblemAccess                     // the folder cannot be created, read or written
+	ProblemInvalidDatabase ProblemKind = iota // the file is not a PostPock database
+	ProblemNetwork                            // the folder is on a network drive, which SQLite's WAL mode does not support
+	ProblemAccess                             // the folder cannot be created, read or written
 	ProblemOther
 )
 

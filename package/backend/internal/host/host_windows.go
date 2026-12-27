@@ -2,6 +2,7 @@
 package host
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -36,6 +37,10 @@ func OpenBrowser(address string) error {
 		return fmt.Errorf("open default browser: %w", err)
 	}
 	return nil
+}
+
+func DiskFull(err error) bool {
+	return errors.Is(err, windows.ERROR_DISK_FULL) || errors.Is(err, windows.ERROR_HANDLE_DISK_FULL)
 }
 
 // FreeSpace reports the number of bytes available to this user, including any quota.

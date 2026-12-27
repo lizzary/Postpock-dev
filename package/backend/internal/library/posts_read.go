@@ -28,12 +28,14 @@ type PostSummary struct {
 
 type Post struct {
 	PostSummary
-	RemoteID   *string        `json:"remoteId"`
-	SourceURL  *string        `json:"sourceUrl"`
-	Body       content.Body   `json:"body"`
-	Links      []ResolvedLink `json:"links"`
-	PreviousID *string        `json:"previousId"`
-	NextID     *string        `json:"nextId"`
+	RemoteID        *string        `json:"remoteId"`
+	SourceURL       *string        `json:"sourceUrl"`
+	Body            content.Body   `json:"body"`
+	Files           []File         `json:"files"`
+	ExplicitCoverID *string        `json:"explicitCoverId"`
+	Links           []ResolvedLink `json:"links"`
+	PreviousID      *string        `json:"previousId"`
+	NextID          *string        `json:"nextId"`
 }
 
 type PostQuery struct {
@@ -95,7 +97,9 @@ func readPost(ctx context.Context, tx *sql.Tx, id string) (postRow, error) {
 	if err := json.Unmarshal([]byte(p.bodyJSON), &p.Body); err != nil {
 		return postRow{}, fmt.Errorf("decode post %s: %w", id, err)
 	}
-	return p, nil
+	p.ExplicitCoverID = optionalText(p.explicitCover)
+	p.Files, err = postFiles(ctx, tx, p.pk)
+	return p, err
 }
 
 func (p *postRow) neighbors(ctx context.Context, tx *sql.Tx) error {

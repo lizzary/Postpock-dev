@@ -9,6 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"postpock"
 )
 
 // fakeApp is an app with fixed state that records the commands it is given.
@@ -46,7 +48,7 @@ func running(lang string) *fakeApp {
 	long := strings.Repeat("長い名前の作者", 6)
 	a := &fakeApp{snap: Snapshot{
 		Language: lang,
-		Service:  Service{Version: "0.1.0", Phase: Running, Started: now.Add(-time.Hour), URL: "http://127.0.0.1:6181", Port: 6181, Wanted: 6180},
+		Service:  Service{Version: postpock.Version(), Phase: Running, Started: now.Add(-time.Hour), URL: "http://127.0.0.1:6181", Port: 6181, Wanted: 6180},
 		Access: Access{ServerSaved: true, ServerOn: true, Password: true, MCP: true, MCPURL: "http://127.0.0.1:6181/mcp",
 			Addresses: []Address{{Name: "Wi-Fi", Wireless: true, URL: "http://192.168.1.20:6181"}, {Name: "以太网", URL: "http://10.0.0.5:6181"}}},
 		Library:   Library{Path: `D:\PostPock\` + long, Authors: 128, Posts: 2431, Files: 18204, Size: -1},

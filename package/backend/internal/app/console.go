@@ -7,6 +7,9 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+
+	"postpock/internal/tasks"
+	"postpock/internal/tui"
 )
 
 const help = "/home  /access  /log [debug|info|warn|error]  /tasks  /open  /server on|off  /mcp on|off  /reset_pwd  /quit"
@@ -15,18 +18,25 @@ const help = "/home  /access  /log [debug|info|warn|error]  /tasks  /open  /serv
 // It must keep serving until a signal or an explicit quit.
 func (a *App) readCommands(ctx context.Context, in io.Reader, out io.Writer) {
 	scanner := bufio.NewScanner(in)
-	confirm := false
+	confirm := ""
 	for scanner.Scan() && ctx.Err() == nil {
 		line := strings.ToLower(strings.TrimSpace(scanner.Text()))
-		if confirm {
-			confirm = false
+		if confirm != "" {
+			command := confirm
+			confirm = ""
 			if line == "" || line == "yes" || line == "y" {
-				if err := a.ResetPassword(); err == nil {
+				if command == "quit" {
+					a.Quit()
+				} else if err := a.ResetPassword(); err == nil {
 					fmt.Fprintln(out, "Password disabled. All sessions ended.")
 				}
 				continue
 			}
-			fmt.Fprintln(out, "Reset canceled.")
+			if command == "quit" {
+				fmt.Fprintln(out, "Quit canceled.")
+			} else {
+				fmt.Fprintln(out, "Reset canceled.")
+			}
 			if !strings.HasPrefix(line, "/") {
 				continue
 			}
@@ -89,7 +99,7 @@ func (a *App) readCommands(ctx context.Context, in io.Reader, out io.Writer) {
 				}
 			}
 		case "tasks":
-			fmt.Fprintln(out, "No tasks")
+			printTasks(out, a.api.Tasks.List())
 		case "open":
 			a.OpenBrowser()
 		case "reset_pwd":
@@ -98,8 +108,14 @@ func (a *App) readCommands(ctx context.Context, in io.Reader, out io.Writer) {
 				continue
 			}
 			fmt.Fprintln(out, "Disable the password and end all sessions? Press Enter or type yes to confirm.")
-			confirm = true
+			confirm = name
 		case "quit":
+			s := a.Snapshot()
+			if s.Service.Phase != tui.Stopping && len(s.Tasks) != 0 && s.Tasks[0].State <= tui.Active {
+				fmt.Fprintln(out, "Tasks are still pending. Quit? Press Enter or type yes to confirm.")
+				confirm = name
+				continue
+			}
 			a.Quit()
 		default:
 			fmt.Fprintln(out, help)
@@ -107,5 +123,34 @@ func (a *App) readCommands(ctx context.Context, in io.Reader, out io.Writer) {
 	}
 	if err := scanner.Err(); err != nil && ctx.Err() == nil {
 		a.log.Logger().Warn("Cannot read commands", "error", err)
+	}
+}
+
+func printTasks(out io.Writer, list []tasks.View) {
+	if len(list) == 0 {
+		fmt.Fprintln(out, "No tasks")
+		return
+	}
+	for _, t := range list {
+		fmt.Fprintf(out, "%s  %s  %s", t.ID, t.Type, t.State)
+		if t.Author != "" {
+			fmt.Fprintf(out, "  author=%q", t.Author)
+		}
+		if t.Subject != "" {
+			fmt.Fprintf(out, "  subject=%q", t.Subject)
+		}
+		switch t.State {
+		case tasks.Queued:
+			fmt.Fprintf(out, "  queue=%d", t.Queue)
+		case tasks.Active:
+			fmt.Fprintf(out, "  %s  %d/%d %s", t.Stage, t.Done, t.Total, t.Unit)
+		case tasks.Done:
+			for _, n := range taskCounts(t.Result) {
+				fmt.Fprintf(out, "  %s=%d", n.Key, n.N)
+			}
+		case tasks.Failed:
+			fmt.Fprintf(out, "  error=%s", t.Error)
+		}
+		fmt.Fprintln(out)
 	}
 }

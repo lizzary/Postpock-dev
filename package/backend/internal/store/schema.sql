@@ -1,7 +1,6 @@
 -- PostPock files have their own application id ("PPOK"). The whole script
 -- runs in one transaction, and only for a newly created file.
 PRAGMA application_id = 0x50504F4B;
-PRAGMA user_version = 1;
 
 -- The defaults stay separate from the user's display overrides.
 CREATE VIEW builtin_platforms(id, name, color, icon, url, author_url, position) AS VALUES
@@ -89,6 +88,8 @@ CREATE TABLE files (
     author_id INTEGER NOT NULL REFERENCES authors(pk) ON DELETE CASCADE,
     post_id INTEGER REFERENCES posts(pk) ON DELETE CASCADE,
     role TEXT NOT NULL DEFAULT 'attachment',
+    kind TEXT NOT NULL DEFAULT 'attachment',
+    mime TEXT NOT NULL DEFAULT 'application/octet-stream',
     name TEXT NOT NULL DEFAULT '',
     extension TEXT NOT NULL DEFAULT '',
     size INTEGER NOT NULL,
@@ -104,6 +105,7 @@ CREATE TABLE files (
 );
 CREATE INDEX files_author ON files(author_id, role, size);
 CREATE INDEX files_post ON files(post_id, position);
+CREATE INDEX files_sample ON files(sample_hash, size);
 
 CREATE TABLE deleted_posts (
     token TEXT NOT NULL,

@@ -11,8 +11,11 @@ import (
 	"unicode/utf8"
 
 	"postpock/internal/access"
+	"postpock/internal/host"
+	"postpock/internal/ingest"
 	"postpock/internal/library"
 	"postpock/internal/settings"
+	"postpock/internal/store"
 	"postpock/internal/workspace"
 )
 
@@ -57,6 +60,8 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = invalid(string(setting))
 	case errors.Is(err, library.ErrNotFound):
 		p = notFound
+	case host.DiskFull(err), store.DiskFull(err):
+		p = &problem{status: 507, Code: "diskFull", Message: "Not enough free disk space."}
 	case errors.Is(err, library.ErrTooLarge):
 		p = &problem{status: 413, Code: "tooLarge", Message: "Post body exceeds 2 MiB.", Fields: []string{"body"}}
 	case errors.Is(err, workspace.ErrSwitching):
@@ -84,7 +89,11 @@ func (a *API) endpoint(f endpoint) http.HandlerFunc {
 			writeProblem(w, r, err)
 			return
 		}
-		writeJSON(w, r, 200, result)
+		status := http.StatusOK
+		if _, ok := result.(ingest.Accepted); ok {
+			status = http.StatusAccepted
+		}
+		writeJSON(w, r, status, result)
 	}
 }
 

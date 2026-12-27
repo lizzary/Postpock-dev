@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"postpock/internal/host"
+	"postpock/internal/ingest"
 	"postpock/internal/library"
 	"postpock/internal/settings"
 	"postpock/internal/store"
@@ -17,7 +18,7 @@ import (
 )
 
 type Databases interface {
-	Acquire(context.Context) (*library.Service, *settings.Service, func(), error)
+	Acquire(context.Context) (*library.Service, *settings.Service, *ingest.Service, func(), error)
 	Switch(context.Context, string) error
 	Status() (path string, generation uint64, problem error)
 }
@@ -37,8 +38,8 @@ func databaseReason(err error) any {
 		return "network"
 	case errors.Is(err, host.ErrPath):
 		return "invalidPath"
-	case errors.Is(err, store.ErrVersion):
-		return "version"
+	case errors.Is(err, store.ErrInvalidDatabase):
+		return "invalidDatabase"
 	case errors.Is(err, os.ErrPermission):
 		return "access"
 	default:
@@ -66,7 +67,7 @@ func (a *API) changeDatabase(w http.ResponseWriter, r *http.Request) (any, error
 		reason := databaseReason(err)
 		p := &problem{status: 400, Code: "invalid", Message: "Cannot use this database directory.", Fields: []string{"path"}, Data: map[string]any{"reason": reason}}
 		switch reason {
-		case "locked", "version", "occupied":
+		case "locked", "invalidDatabase", "occupied":
 			p.status, p.Code = 409, "conflict"
 		case "access", "unavailable":
 			w.(*response).cause = err

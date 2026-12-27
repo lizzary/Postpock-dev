@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"postpock"
 	"postpock/internal/tui"
 )
 
@@ -31,7 +32,7 @@ func newApp(scene, lang string, stop context.CancelFunc) *app {
 	a.snap = tui.Snapshot{
 		Language: lang,
 		Service: tui.Service{
-			Version: "0.1.0", Phase: tui.Running, Started: now.Add(-2*time.Hour - 14*time.Minute),
+			Version: postpock.Version(), Phase: tui.Running, Started: now.Add(-2*time.Hour - 14*time.Minute),
 			URL: "http://127.0.0.1:6180", Port: 6180,
 		},
 		Access: tui.Access{

@@ -15,13 +15,22 @@ import (
 
 	"postpock/internal/access"
 	"postpock/internal/config"
+	"postpock/internal/doctext"
 	"postpock/internal/events"
 	"postpock/internal/httpapi"
 	"postpock/internal/store"
+	"postpock/internal/tasks"
 	"postpock/internal/workspace"
 )
 
 const testOrigin = "http://127.0.0.1:6180"
+
+func TestMain(m *testing.M) {
+	if doctext.IsWorker() {
+		os.Exit(doctext.RunWorker())
+	}
+	os.Exit(m.Run())
+}
 
 type libraryClient struct {
 	*httpapi.API
@@ -41,7 +50,7 @@ func openClient(t *testing.T, base, path string) *libraryClient {
 	}
 	t.Cleanup(s.Close)
 	logger := slog.New(slog.DiscardHandler)
-	m := &databases{gate: workspace.NewGate(), config: cfg, bus: &bus, log: logger}
+	m := &databases{gate: workspace.NewGate(), config: cfg, bus: &bus, log: logger, tasks: tasks.New(cfg.Snapshot().Parallelism(), &bus, logger), programDir: base}
 	// A failed initial open still serves recovery endpoints.
 	if err := m.start(t.Context(), path); err != nil {
 		t.Logf("initial database unavailable: %v", err)
@@ -54,7 +63,7 @@ func openClient(t *testing.T, base, path string) *libraryClient {
 	if err := m.listen(6180); err != nil {
 		t.Fatal(err)
 	}
-	api := httpapi.New(httpapi.Options{ProgramDir: base, Port: 6180, Access: s, Events: &bus, Logger: logger, Databases: m})
+	api := httpapi.New(httpapi.Options{ProgramDir: base, Port: 6180, Access: s, Events: &bus, Logger: logger, Databases: m, Tasks: m.tasks})
 	return &libraryClient{api, m}
 }
 
@@ -99,6 +108,13 @@ func field(t *testing.T, s, key string) string {
 	return result
 }
 
+func (c *libraryClient) saved(t *testing.T, route, body string, fragments ...string) string {
+	t.Helper()
+	job := c.call(t, route, body, 202)
+	waitTask(t, c, field(t, job, "taskId"), tasks.Done)
+	return c.call(t, "GET posts/"+field(t, job, "postId"), "", 200, fragments...)
+}
+
 func TestLibraryAPI(t *testing.T) {
 	c := client(t)
 	c.call(t, "GET home", "", 200, `"authors":[]`, `"lastPost":null`, `"postCount":0`)
@@ -115,8 +131,8 @@ func TestLibraryAPI(t *testing.T) {
 	c.call(t, "GET views/author:"+author, "", 200, `"columns":2`)
 	c.call(t, "PUT views/home", `{"authorOrder":["`+author+`"]}`, 200)
 	path := "authors/" + author + "/posts"
-	first := field(t, c.call(t, "POST "+path, `{"title":"第 10 话","body":[{"type":"paragraph","runs":[{"text":"Hello","italic":true}]}]}`, 200, `"revision":1`), "id")
-	second := field(t, c.call(t, "POST "+path, `{"title":"第 2 话","body":[{"type":"linkCard","link":{"postId":"`+first+`"}}]}`, 200, `"kind":"internal"`), "id")
+	first := field(t, c.saved(t, "POST "+path, `{"title":"第 10 话","body":[{"type":"paragraph","runs":[{"text":"Hello","italic":true}]}]}`, `"revision":1`), "id")
+	second := field(t, c.saved(t, "POST "+path, `{"title":"第 2 话","body":[{"type":"linkCard","link":{"postId":"`+first+`"}}]}`, `"kind":"internal"`), "id")
 	c.call(t, "GET "+path+"?sort=title&order=asc&idsOnly=true", "", 200, `"ids":["`+second+`","`+first+`"]`)
 	c.call(t, "GET "+path+"?pageSize=1&page=2", "", 200, `"total":2`, first)
 	c.call(t, "GET posts/"+first, "", 200, second, "Hello")
@@ -217,17 +233,17 @@ func TestFoldersAndSwitch(t *testing.T) {
 	}
 	change(next, 503, "databaseUnavailable")
 	c.call(t, "GET home", "", 200, "Keep")
-	other, err := store.Open(t.Context(), filepath.Join(next, "postpock.db"))
+	other, err := store.Open(t.Context(), filepath.Join(next, "postpock.db"), 4)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := other.Write(t.Context(), func(tx *sql.Tx) error { _, e := tx.Exec("PRAGMA user_version=999"); return e }); err != nil {
+	if err := other.Write(t.Context(), func(tx *sql.Tx) error { _, e := tx.Exec("PRAGMA application_id=0"); return e }); err != nil {
 		t.Fatal(err)
 	}
 	if err := other.Close(); err != nil {
 		t.Fatal(err)
 	}
-	change(next, 409, "version")
+	change(next, 409, "invalidDatabase")
 	c.call(t, "GET home", "", 200, "Keep")
 	c.call(t, "GET info", "", 200, `"databaseGeneration":2`, `"databaseProblem":null`)
 	if got := c.dbs.config.Snapshot().Database.Path; !strings.EqualFold(got, orig) {
