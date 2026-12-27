@@ -21,7 +21,7 @@ type App interface {
 
 	OpenBrowser() error          // open PostPock in the default browser of this computer (/open)
 	SetServerMode(on bool) error // save server mode; it takes effect on the next start (/server)
-	SetMCP(on bool) error        // turn the MCP service on or off at once (/mcp)
+	SetMCP(on bool) error        // save the MCP preference (/mcp)
 	ResetPassword() error        // turn password login off and end every web session (/reset_pwd)
 	Quit()                       // start a graceful shutdown; a second call stops at once (/quit)
 }
@@ -81,8 +81,8 @@ type Access struct {
 	ServerOn    bool      // listening on every network interface right now
 	Addresses   []Address // where other devices on the local network reach the server while ServerOn
 	Password    bool      // opening PostPock needs the password
-	MCP         bool      // the MCP service is on
-	MCPURL      string    // its endpoint
+	MCP         bool      // saved preference
+	MCPURL      string    // empty when no MCP service is running
 }
 
 // Address is one network interface the server can be reached on.

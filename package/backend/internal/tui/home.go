@@ -97,7 +97,7 @@ func (m *model) summary(platforms bool) []column {
 	var cols []column
 
 	lib := m.snap.Library
-	if lib.Problem == nil {
+	if lib.Problem == nil && lib.Path != "" {
 		size := t.counting
 		if lib.Size >= 0 {
 			size = sizeText(lib.Size)
