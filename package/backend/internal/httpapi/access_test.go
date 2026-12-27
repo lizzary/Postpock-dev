@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -12,7 +13,20 @@ import (
 	"postpock/internal/access"
 	"postpock/internal/config"
 	"postpock/internal/events"
+	"postpock/internal/library"
+	"postpock/internal/settings"
+	"postpock/internal/workspace"
 )
+
+// Access and recovery must remain available when the configured directory
+// could not be opened. The full library routes run against SQLite in app.
+type unavailable struct{}
+
+func (unavailable) Status() (string, uint64, error) { return "", 0, workspace.ErrUnavailable }
+func (unavailable) Acquire(context.Context) (*library.Service, *settings.Service, func(), error) {
+	return nil, nil, nil, workspace.ErrUnavailable
+}
+func (unavailable) Switch(context.Context, string) error { return workspace.ErrUnavailable }
 
 func accessAPI(t *testing.T, dir string) *API {
 	t.Helper()
@@ -26,7 +40,7 @@ func accessAPI(t *testing.T, dir string) *API {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	return New(Options{Port: 6180, ProgramDir: dir, Access: s, Events: &bus, Logger: slog.New(slog.DiscardHandler)})
+	return New(Options{Port: 6180, ProgramDir: dir, Access: s, Events: &bus, Databases: unavailable{}, Logger: slog.New(slog.DiscardHandler)})
 }
 
 type accessClient struct {

@@ -76,6 +76,13 @@ func (a *App) readCommands(ctx context.Context, in io.Reader, out io.Writer) {
 		case "home", "access":
 			s := a.Snapshot()
 			fmt.Fprintf(out, "PostPock %s %s  Web: %t  LAN: %t (saved: %t)  Password: %t  MCP preference: %t\n", s.Service.Version, s.Service.URL, s.Web.Served, s.Access.ServerOn, s.Access.ServerSaved, s.Access.Password, s.Access.MCP)
+			if name == "home" {
+				if p := s.Library.Problem; p != nil {
+					fmt.Fprintln(out, "Library unavailable:", p.Detail)
+				} else {
+					fmt.Fprintf(out, "Library %s  Authors: %d  Posts: %d  Files: %d  Bytes: %d\n", s.Library.Path, s.Library.Authors, s.Library.Posts, s.Library.Files, s.Library.Size)
+				}
+			}
 			if s.Access.ServerOn {
 				for _, addr := range s.Access.Addresses {
 					fmt.Fprintln(out, addr.Name, addr.URL)

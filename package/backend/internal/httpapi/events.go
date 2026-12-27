@@ -55,6 +55,31 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 	if !push() {
 		return
 	}
+	emit := func(topic string, value any) bool {
+		select {
+		case <-expired:
+			push()
+			return false
+		default:
+		}
+		data, err := json.Marshal(value)
+		if err != nil {
+			panic(err)
+		}
+		return send("event: " + topic + "\ndata: " + string(data) + "\n\n")
+	}
+	pushSettings := func() bool {
+		_, prefs, release, err := a.Databases.Acquire(r.Context())
+		if err != nil {
+			return true
+		}
+		value := prefs.Snapshot()
+		release()
+		return emit(events.Settings, value)
+	}
+	if !pushSettings() {
+		return
+	}
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()
 	for {
@@ -72,8 +97,26 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 			}
 		case <-sub.Ready():
 			for _, c := range sub.Drain() {
-				if c.Topic == events.Access && !push() {
-					return
+				switch c.Topic {
+				case events.Access:
+					if !push() {
+						return
+					}
+				case events.Settings:
+					if !pushSettings() {
+						return
+					}
+				case events.Library:
+					if !emit(c.Topic, struct {
+						AuthorIDs []string `json:"authorIds,omitempty"`
+						PostIDs   []string `json:"postIds,omitempty"`
+					}{c.AuthorIDs, c.PostIDs}) {
+						return
+					}
+				case events.Reset:
+					if !emit(c.Topic, struct{}{}) || !pushSettings() {
+						return
+					}
 				}
 			}
 		}

@@ -1,0 +1,234 @@
+package library
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+type Author struct {
+	ID         string  `json:"id"`
+	PlatformID string  `json:"platformId"`
+	Handle     *string `json:"handle"`
+	Name       string  `json:"name"`
+	Bio        *string `json:"bio"`
+	URL        *string `json:"url"`
+	Avatar     *string `json:"avatar"`
+	Header     *string `json:"header"`
+	Cover      *string `json:"cover"`
+	Crop       float64 `json:"crop"`
+	PostCount  int     `json:"postCount"`
+	FileCount  int     `json:"fileCount"`
+	Bytes      int64   `json:"bytes"`
+}
+
+type AuthorInput struct {
+	PlatformID *string  `json:"platformId"`
+	Handle     *string  `json:"handle"`
+	Name       *string  `json:"name"`
+	Bio        *string  `json:"bio"`
+	URL        *string  `json:"url"`
+	Avatar     *string  `json:"avatar"`
+	Header     *string  `json:"header"`
+	Cover      *string  `json:"cover"`
+	Crop       *float64 `json:"crop"`
+}
+
+// Profile pictures and link previews occupy space, but aren't exported or
+// counted as article files.
+const articleFile = `role IN ('cover','image','video','audio','attachment')`
+
+func authors(ctx context.Context, tx *sql.Tx, id string) ([]Author, error) {
+	q := `SELECT a.id,p.id,NULLIF(a.handle,''),a.name,NULLIF(a.bio,''),NULLIF(a.url,''),p.author_url,
+        NULLIF(a.avatar,''),NULLIF(a.header,''),NULLIF(a.cover,''),a.crop,
+        (SELECT count(*) FROM posts WHERE author_id=a.pk),
+        (SELECT count(*) FROM files WHERE author_id=a.pk AND ` + articleFile + `),
+        (SELECT coalesce(sum(size),0) FROM files WHERE author_id=a.pk AND ` + articleFile + `)
+        FROM authors a JOIN platforms p ON a.platform_id=p.pk`
+	var args []any
+	if id != "" {
+		q += " WHERE a.id=?"
+		args = append(args, id)
+	}
+	rows, err := tx.QueryContext(ctx, q+" ORDER BY p.position,a.pk", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []Author{}
+	for rows.Next() {
+		var a Author
+		var format string
+		if err := rows.Scan(&a.ID, &a.PlatformID, &a.Handle, &a.Name, &a.Bio, &a.URL, &format, &a.Avatar, &a.Header, &a.Cover, &a.Crop, &a.PostCount, &a.FileCount, &a.Bytes); err != nil {
+			return nil, err
+		}
+		if a.URL == nil && a.Handle != nil && format != "" {
+			link := strings.Replace(format, "{id}", url.PathEscape(*a.Handle), 1)
+			if website(link) {
+				a.URL = &link
+			}
+		}
+		result = append(result, a)
+	}
+	return result, rows.Err()
+}
+
+func (s *Service) Authors(ctx context.Context) (list []Author, err error) {
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
+		var e error
+		list, e = authors(ctx, tx, "")
+		return e
+	})
+	return list, err
+}
+
+func author(ctx context.Context, tx *sql.Tx, id string) (Author, error) {
+	if id == "" {
+		return Author{}, ErrNotFound
+	}
+	list, err := authors(ctx, tx, id)
+	if err != nil {
+		return Author{}, err
+	}
+	if len(list) == 0 {
+		return Author{}, ErrNotFound
+	}
+	return list[0], nil
+}
+
+func (s *Service) Author(ctx context.Context, id string) (a Author, err error) {
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
+		var e error
+		a, e = author(ctx, tx, id)
+		return e
+	})
+	return a, err
+}
+
+func (s *Service) CreateAuthor(ctx context.Context, in AuthorInput) (Author, error) {
+	if in.PlatformID == nil {
+		return Author{}, invalid("platformId")
+	}
+	if in.Name == nil {
+		return Author{}, invalid("name")
+	}
+	return s.saveAuthor(ctx, "", in)
+}
+
+func (s *Service) UpdateAuthor(ctx context.Context, id string, in AuthorInput) (Author, error) {
+	if id == "" {
+		return Author{}, ErrNotFound
+	}
+	return s.saveAuthor(ctx, id, in)
+}
+
+func (in AuthorInput) validate() error {
+	if in == (AuthorInput{}) {
+		return invalid("body")
+	}
+	if in.Name != nil && strings.TrimSpace(*in.Name) == "" {
+		return invalid("name")
+	}
+	if in.PlatformID != nil && *in.PlatformID == "" {
+		return invalid("platformId")
+	}
+	if in.URL != nil && !website(*in.URL) {
+		return invalid("url")
+	}
+	if in.Crop != nil && (*in.Crop < 0 || *in.Crop > 1) {
+		return invalid("crop")
+	}
+	for field, pattern := range map[string]*string{"header": in.Header, "avatar": in.Avatar, "cover": in.Cover} {
+		if pattern != nil && *pattern != "" && !patternName.MatchString(*pattern) {
+			return invalid(field)
+		}
+	}
+	return nil
+}
+
+func (in AuthorInput) edited(previous string) (string, error) {
+	fields := []string{}
+	if err := json.Unmarshal([]byte(previous), &fields); err != nil {
+		return "", err
+	}
+	for name, value := range map[string]*string{"name": in.Name, "handle": in.Handle, "url": in.URL, "bio": in.Bio, "avatar": in.Avatar, "header": in.Header, "cover": in.Cover} {
+		if value != nil {
+			fields = append(fields, name)
+		}
+	}
+	if in.Crop != nil {
+		fields = append(fields, "crop")
+	}
+	slices.Sort(fields)
+	data, err := json.Marshal(slices.Compact(fields))
+	return string(data), err
+}
+
+func (s *Service) saveAuthor(ctx context.Context, id string, in AuthorInput) (Author, error) {
+	if err := in.validate(); err != nil {
+		return Author{}, err
+	}
+	var result Author
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		var oldPlatform, platform, pk int64
+		var name string
+		edited := "[]"
+		if id != "" {
+			err := tx.QueryRowContext(ctx, "SELECT pk,platform_id,name,edited FROM authors WHERE id=?", id).Scan(&pk, &oldPlatform, &name, &edited)
+			if err == sql.ErrNoRows {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+		}
+		platform = oldPlatform
+		if in.PlatformID != nil {
+			err := tx.QueryRowContext(ctx, "SELECT pk FROM platforms WHERE id=?", *in.PlatformID).Scan(&platform)
+			if err == sql.ErrNoRows {
+				return invalid("platformId")
+			}
+			if err != nil {
+				return err
+			}
+		}
+		edited, err := in.edited(edited)
+		if err != nil {
+			return err
+		}
+		updatedName := changeText(name, in.Name)
+		if id == "" {
+			id = newID("author")
+			_, err = tx.ExecContext(ctx, `INSERT INTO authors(id,platform_id,name,handle,bio,url,avatar,header,cover,crop,edited)
+                VALUES(?,?,?,trim(coalesce(?,'')),coalesce(?,''),coalesce(?,''),coalesce(?,''),coalesce(?,''),coalesce(?,''),coalesce(?,0.5),?)`,
+				id, platform, updatedName, in.Handle, in.Bio, in.URL, in.Avatar, in.Header, in.Cover, in.Crop, edited)
+		} else {
+			if name != updatedName {
+				if _, err := tx.ExecContext(ctx, "UPDATE posts SET text_revision=text_revision+1 WHERE author_id=?", pk); err != nil {
+					return err
+				}
+			}
+			if oldPlatform != platform {
+				if _, err := tx.ExecContext(ctx, "DELETE FROM checklists WHERE author_id=?", pk); err != nil {
+					return err
+				}
+			}
+			_, err = tx.ExecContext(ctx, `UPDATE authors SET platform_id=?,name=?,handle=coalesce(trim(?),handle),bio=coalesce(?,bio),
+                url=coalesce(?,url),avatar=coalesce(?,avatar),header=coalesce(?,header),cover=coalesce(?,cover),crop=coalesce(?,crop),edited=?,
+                remote_id=CASE WHEN platform_id=? THEN remote_id END,revision=revision+1 WHERE pk=?`,
+				platform, updatedName, in.Handle, in.Bio, in.URL, in.Avatar, in.Header, in.Cover, in.Crop, edited, platform, pk)
+		}
+		if err != nil {
+			return err
+		}
+		result, err = author(ctx, tx, id)
+		return err
+	})
+	if err == nil {
+		s.changed([]string{id}, nil)
+	}
+	return result, err
+}

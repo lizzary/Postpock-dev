@@ -1,0 +1,76 @@
+// Package workspace protects the active library and owns its directory lock.
+package workspace
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/sync/semaphore"
+)
+
+var (
+	ErrBusy        = errors.New("library is busy")
+	ErrSwitching   = errors.New("switching database directories")
+	ErrUnavailable = errors.New("database is unavailable")
+)
+
+const permits = 1 << 30
+
+type Gate struct {
+	sem        *semaphore.Weighted
+	switching  atomic.Bool
+	generation atomic.Uint64
+}
+
+func NewGate() *Gate { return &Gate{sem: semaphore.NewWeighted(permits)} }
+
+func (g *Gate) Generation() uint64 { return g.generation.Load() }
+
+// Enter guards a single unit of work. A queued edit must not land in a
+// different library, even if the whole switch finished while it waited.
+func (g *Gate) Enter(ctx context.Context) (func(), error) {
+	version := g.Generation()
+	if g.switching.Load() {
+		return nil, ErrSwitching
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := g.sem.Acquire(ctx, 1); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, ErrBusy
+		}
+		return nil, err
+	}
+	if g.switching.Load() || version != g.Generation() {
+		g.sem.Release(1)
+		return nil, ErrSwitching
+	}
+	return func() { g.sem.Release(1) }, nil
+}
+
+func (g *Gate) Switch(ctx context.Context, fn func() error) error {
+	if !g.switching.CompareAndSwap(false, true) {
+		return ErrSwitching
+	}
+	defer g.switching.Store(false)
+	if err := g.sem.Acquire(ctx, permits); err != nil {
+		return err
+	}
+	defer g.sem.Release(permits)
+	if err := fn(); err != nil {
+		return err
+	}
+	g.generation.Add(1)
+	return nil
+}
+
+func (g *Gate) Close(fn func() error) error {
+	// Shutdown also waits for an in-flight switch, including its rollback.
+	if err := g.sem.Acquire(context.Background(), permits); err != nil {
+		return err
+	}
+	defer g.sem.Release(permits)
+	return fn()
+}

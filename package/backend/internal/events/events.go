@@ -3,11 +3,17 @@
 package events
 
 import (
+	"slices"
 	"sync"
 	"time"
 )
 
-const Access = "access"
+const (
+	Access   = "access"
+	Library  = "library"
+	Settings = "settings"
+	Reset    = "reset"
+)
 
 // Change is immutable once published. Empty ID lists together mean that
 // everything in the topic changed. Value topics are read afresh on delivery.
@@ -89,6 +95,17 @@ func (s *Subscription) signal() {
 }
 
 func (s *Subscription) enqueue(c Change) {
+	if c.Topic == Reset {
+		// IDs from the old library must never be delivered after the reset.
+		s.pending = slices.DeleteFunc(s.pending, func(p *batch) bool {
+			if p.Topic == Library || p.Topic == Settings {
+				p.cancelDelay()
+				return true
+			}
+			return false
+		})
+		delete(s.last, Library)
+	}
 	for _, p := range s.pending {
 		if p.Topic == c.Topic {
 			p.merge(c)
@@ -134,7 +151,7 @@ func (s *Subscription) Drain() []Change {
 
 func (c Change) interval() time.Duration {
 	switch c.Topic {
-	case "library":
+	case Library:
 		return 300 * time.Millisecond
 	case "stats":
 		return 5 * time.Second

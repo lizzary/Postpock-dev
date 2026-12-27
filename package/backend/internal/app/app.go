@@ -21,7 +21,9 @@ import (
 	"postpock/internal/host"
 	"postpock/internal/httpapi"
 	"postpock/internal/logging"
+	"postpock/internal/store"
 	"postpock/internal/tui"
+	"postpock/internal/workspace"
 )
 
 type App struct {
@@ -31,23 +33,26 @@ type App struct {
 	changed chan struct{}
 	quit    chan struct{}
 
-	mu      sync.RWMutex
-	service tui.Service
-	api     *httpapi.API
-	web     httpapi.Web
+	mu        sync.RWMutex
+	service   tui.Service
+	api       *httpapi.API
+	web       httpapi.Web
+	library   tui.Library
+	language  string
+	platforms []tui.Platform
 }
 
 var _ tui.App = (*App)(nil)
 
 func Run(dir, version string, noTUI bool) (err error) {
-	store, err := config.Open(dir)
+	configStore, err := config.Open(dir)
 	if err != nil {
 		return err
 	}
-	cfg := store.Snapshot()
+	cfg := configStore.Snapshot()
 	a := &App{
 		changed: make(chan struct{}, 1), quit: make(chan struct{}, 2),
-		service: tui.Service{Version: version, Started: time.Now(), Phase: tui.Starting, Step: tui.StepModules},
+		service: tui.Service{Version: version, Started: time.Now(), Phase: tui.Starting, Step: tui.StepLibrary},
 	}
 	var console io.Writer
 	if noTUI || !host.IsTerminal(os.Stdin) || !host.IsTerminal(os.Stdout) {
@@ -64,8 +69,19 @@ func Run(dir, version string, noTUI bool) (err error) {
 		err = errors.Join(err, a.log.Close())
 	}()
 	a.log.Logger().Info("Starting PostPock", "version", version, "no_tui", noTUI, "logMode", console != nil)
-	a.bus.OnChange(func(events.Change) { a.notify() })
-	a.access, err = access.New(store, func() { a.bus.Publish(events.Change{Topic: events.Access}) })
+	refreshLibrary := make(chan struct{}, 1)
+	a.bus.OnChange(func(c events.Change) {
+		switch c.Topic {
+		case events.Library, events.Settings, events.Reset:
+			select {
+			case refreshLibrary <- struct{}{}:
+			default:
+			}
+		default:
+			a.notify()
+		}
+	})
+	a.access, err = access.New(configStore, func() { a.bus.Publish(events.Change{Topic: events.Access}) })
 	if err != nil {
 		return err
 	}
@@ -89,18 +105,44 @@ func Run(dir, version string, noTUI bool) (err error) {
 		}()
 	}
 
-	a.mu.Lock()
-	a.service.Step = tui.StepListen
-	a.mu.Unlock()
-	a.notify()
+	if err = store.CheckExtensions(); err != nil {
+		return err
+	}
+	dbs := &databases{gate: workspace.NewGate(), config: configStore, bus: &a.bus, log: a.log.Logger().With("module", "workspace")}
+	defer func() {
+		a.step(tui.StepClose)
+		err = errors.Join(err, dbs.close())
+	}()
+	path, err := filepath.Abs(resolve(dir, cfg.Database.Path))
+	if err != nil {
+		return err
+	}
+	if openErr := dbs.start(ctx, path); openErr != nil {
+		var owner *workspace.Owner
+		if errors.As(openErr, &owner) {
+			a.log.Logger().Warn("PostPock is already running", "pid", owner.PID, "url", owner.Address)
+			if owner.Address != "" && cfg.Server.OpenBrowser {
+				return host.OpenBrowser(owner.Address)
+			}
+			return nil
+		}
+		a.log.Logger().Error("Cannot open library, select another directory", "error", openErr)
+	}
+	a.step(tui.StepModules)
+	a.refreshLibrary(ctx, dbs)
+	a.step(tui.StepListen)
 	ln, err := httpapi.Listen(cfg.Server.Port, cfg.Server.LAN)
 	if err != nil {
 		return err
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
+	if err = dbs.listen(port); err != nil {
+		ln.Close()
+		return fmt.Errorf("publish local address: %w", err)
+	}
 	api := httpapi.New(httpapi.Options{
 		Version: version, ProgramDir: dir, Port: port, Access: a.access, Events: &a.bus,
-		DatabaseDir: resolve(dir, cfg.Database.Path), ModelDir: resolve(dir, cfg.Models.Directory),
+		Databases: dbs, ModelDir: resolve(dir, cfg.Models.Directory),
 		Logger: a.log.Logger().With("module", "httpapi"),
 	})
 	srv := api.Server()
@@ -116,8 +158,16 @@ func Run(dir, version string, noTUI bool) (err error) {
 
 	refresh := time.NewTicker(30 * time.Second)
 	defer refresh.Stop()
+	purge := time.NewTicker(5 * time.Second)
+	defer purge.Stop()
 	for {
 		select {
+		case <-purge.C:
+			dbs.maintain(ctx)
+			continue
+		case <-refreshLibrary:
+			a.refreshLibrary(ctx, dbs)
+			continue
 		case <-refresh.C:
 			api.RefreshNetwork()
 			a.refreshWeb()

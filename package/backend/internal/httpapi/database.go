@@ -1,0 +1,157 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+
+	"postpock/internal/host"
+	"postpock/internal/library"
+	"postpock/internal/settings"
+	"postpock/internal/store"
+	"postpock/internal/workspace"
+)
+
+type Databases interface {
+	Acquire(context.Context) (*library.Service, *settings.Service, func(), error)
+	Switch(context.Context, string) error
+	Status() (path string, generation uint64, problem error)
+}
+
+func databaseReason(err error) any {
+	var owner *workspace.Owner
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &owner):
+		return "locked"
+	case errors.Is(err, workspace.ErrNested):
+		return "nested"
+	case errors.Is(err, workspace.ErrOccupied):
+		return "occupied"
+	case errors.Is(err, host.ErrNetwork):
+		return "network"
+	case errors.Is(err, host.ErrPath):
+		return "invalidPath"
+	case errors.Is(err, store.ErrVersion):
+		return "version"
+	case errors.Is(err, os.ErrPermission):
+		return "access"
+	default:
+		return "unavailable"
+	}
+}
+
+func (a *API) changeDatabase(w http.ResponseWriter, r *http.Request) (any, error) {
+	if _, err := query(r); err != nil {
+		return nil, err
+	}
+	var in struct {
+		Path string `json:"path"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		return nil, err
+	}
+	if in.Path == "" {
+		return nil, invalid("path")
+	}
+	if err := a.Databases.Switch(r.Context(), in.Path); err != nil {
+		if errors.Is(err, workspace.ErrSwitching) || errors.Is(err, workspace.ErrBusy) {
+			return nil, err
+		}
+		reason := databaseReason(err)
+		p := &problem{status: 400, Code: "invalid", Message: "Cannot use this database directory.", Fields: []string{"path"}, Data: map[string]any{"reason": reason}}
+		switch reason {
+		case "locked", "version", "occupied":
+			p.status, p.Code = 409, "conflict"
+		case "access", "unavailable":
+			w.(*response).cause = err
+			p.status, p.Code = 503, "databaseUnavailable"
+		}
+		return nil, p
+	}
+	return a.info(w, r)
+}
+
+func query(r *http.Request, allowed ...string) (url.Values, error) {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, invalid("query")
+	}
+	for k, v := range values {
+		if !slices.Contains(allowed, k) {
+			return nil, invalid("query")
+		}
+		if len(v) != 1 && k != "ext" || v[0] == "" {
+			return nil, invalid(k)
+		}
+	}
+	return values, nil
+}
+
+func number(q url.Values, key string) (int, error) {
+	if !q.Has(key) {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(q.Get(key))
+	if err != nil || n < 1 {
+		return 0, invalid(key)
+	}
+	return n, nil
+}
+
+func places(_ http.ResponseWriter, r *http.Request) (any, error) {
+	if _, err := query(r); err != nil {
+		return nil, err
+	}
+	return host.ListPlaces()
+}
+
+func folders(_ http.ResponseWriter, r *http.Request) (any, error) {
+	q, err := query(r, "path", "ext")
+	if err != nil {
+		return nil, err
+	}
+	list, err := host.ListFolders(q.Get("path"), q["ext"])
+	return list, folderError(err)
+}
+
+func createFolder(w http.ResponseWriter, r *http.Request) (any, error) {
+	if _, err := query(r); err != nil {
+		return nil, err
+	}
+	var in struct {
+		Parent string `json:"parent"`
+		Name   string `json:"name"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		return nil, err
+	}
+	if in.Parent == "" {
+		return nil, invalid("parent")
+	}
+	if in.Name == "" {
+		return nil, invalid("name")
+	}
+	entry, err := host.CreateFolder(in.Parent, in.Name)
+	return entry, folderError(err)
+}
+
+func folderError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, os.ErrNotExist):
+		return notFound
+	case errors.Is(err, os.ErrExist):
+		return &problem{status: 409, Code: "conflict", Message: "Folder already exists."}
+	case errors.Is(err, os.ErrPermission):
+		return &problem{status: 403, Code: "forbidden", Message: "Folder access denied."}
+	default:
+		return &problem{status: 400, Code: "invalid", Message: "Invalid local folder or file extension.", Fields: []string{"path"}, Data: map[string]any{"reason": databaseReason(err)}}
+	}
+}

@@ -39,11 +39,12 @@ func Listen(port int, lan bool) (net.Listener, error) {
 }
 
 type Options struct {
-	Version, ProgramDir, DatabaseDir, ModelDir string
-	Port                                       int
-	Access                                     *access.Service
-	Events                                     *events.Bus
-	Logger                                     *slog.Logger
+	Version, ProgramDir, ModelDir string
+	Databases                     Databases
+	Port                          int
+	Access                        *access.Service
+	Events                        *events.Bus
+	Logger                        *slog.Logger
 }
 
 type API struct {
@@ -66,6 +67,10 @@ func New(opts Options) *API {
 	a.mux.HandleFunc("POST /api/setup", a.endpoint(a.setup))
 	a.mux.HandleFunc("GET /api/info", a.endpoint(a.info))
 	a.mux.HandleFunc("GET /api/events", a.stream)
+	a.mux.HandleFunc("GET /api/host/places", a.endpoint(places))
+	a.mux.HandleFunc("GET /api/host/folders", a.endpoint(folders))
+	a.mux.HandleFunc("POST /api/host/folders", a.endpoint(createFolder))
+	a.databaseRoutes()
 	a.mux.HandleFunc("/", a.static)
 	return a
 }
@@ -145,9 +150,11 @@ func (a *API) info(w http.ResponseWriter, r *http.Request) (any, error) {
 		info, err := os.Stat(filepath.Join(deps, name))
 		return err == nil && info.Mode().IsRegular()
 	}
+	path, generation, problem := a.Databases.Status()
 	return map[string]any{
 		"version": a.Version, "port": a.Port,
-		"programDir": a.ProgramDir, "databaseDir": a.DatabaseDir, "modelDir": a.ModelDir,
+		"programDir": a.ProgramDir, "databaseDir": path, "modelDir": a.ModelDir,
+		"databaseGeneration": generation, "databaseProblem": databaseReason(problem),
 		"freeBytes": free, "web": a.Web(),
 		"dependencies": map[string]bool{
 			"onnxRuntime": exists("onnxruntime.dll"),

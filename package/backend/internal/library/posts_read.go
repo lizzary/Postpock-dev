@@ -1,0 +1,240 @@
+package library
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"postpock/internal/content"
+)
+
+type PostSummary struct {
+	ID            string     `json:"id"`
+	AuthorID      string     `json:"authorId"`
+	Title         string     `json:"title"`
+	Subtitle      string     `json:"subtitle"`
+	PublishedAt   time.Time  `json:"publishedAt"`
+	ArchivedAt    time.Time  `json:"archivedAt"`
+	CoverID       *string    `json:"coverId"`
+	Language      string     `json:"language"`
+	Revision      int64      `json:"revision"`
+	TextRevision  int64      `json:"textRevision"`
+	LocalModified bool       `json:"localModified"`
+	EditedAt      *time.Time `json:"editedAt"`
+}
+
+type Post struct {
+	PostSummary
+	RemoteID   *string        `json:"remoteId"`
+	SourceURL  *string        `json:"sourceUrl"`
+	Body       content.Body   `json:"body"`
+	Links      []ResolvedLink `json:"links"`
+	PreviousID *string        `json:"previousId"`
+	NextID     *string        `json:"nextId"`
+}
+
+type PostQuery struct {
+	Page     int
+	PageSize int
+	Sort     string
+	Order    string
+	IDsOnly  bool
+}
+
+type PostPage struct {
+	Total int           `json:"total"`
+	Posts []PostSummary `json:"posts,omitzero"`
+	IDs   []string      `json:"ids,omitzero"`
+}
+
+const postCover = `COALESCE(p.cover_id, (SELECT f.id FROM files f WHERE f.post_id=p.pk AND f.role='image' ORDER BY f.position LIMIT 1))`
+
+const summaryColumns = `p.id,a.id,p.title,p.subtitle,p.published_at,p.archived_at,` + postCover + `,
+        p.language,p.revision,p.text_revision,p.local_modified,p.edited_at`
+
+const postFrom = ` FROM posts p JOIN authors a ON a.pk=p.author_id `
+
+func (p *PostSummary) scan(row interface{ Scan(...any) error }, extra ...any) error {
+	var published, archived int64
+	var edited sql.NullInt64
+	fields := []any{&p.ID, &p.AuthorID, &p.Title, &p.Subtitle, &published, &archived,
+		&p.CoverID, &p.Language, &p.Revision, &p.TextRevision, &p.LocalModified, &edited}
+	if err := row.Scan(append(fields, extra...)...); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	p.PublishedAt = time.UnixMilli(published)
+	p.ArchivedAt = time.UnixMilli(archived)
+	if edited.Valid {
+		t := time.UnixMilli(edited.Int64)
+		p.EditedAt = &t
+	}
+	return nil
+}
+
+type postRow struct {
+	Post
+	pk            int64
+	bodyJSON      string
+	explicitCover string
+	fingerprint   *string
+}
+
+func readPost(ctx context.Context, tx *sql.Tx, id string) (postRow, error) {
+	var p postRow
+	row := tx.QueryRowContext(ctx, `SELECT `+summaryColumns+`,p.pk,p.remote_id,p.source_url,p.body,COALESCE(p.cover_id,''),p.fingerprint`+postFrom+`WHERE p.id=?`, id)
+	err := p.scan(row, &p.pk, &p.RemoteID, &p.SourceURL, &p.bodyJSON, &p.explicitCover, &p.fingerprint)
+	if err != nil {
+		return postRow{}, err
+	}
+	if err := json.Unmarshal([]byte(p.bodyJSON), &p.Body); err != nil {
+		return postRow{}, fmt.Errorf("decode post %s: %w", id, err)
+	}
+	return p, nil
+}
+
+func (p *postRow) neighbors(ctx context.Context, tx *sql.Tx) error {
+	// 同一天甚至同一毫秒入库的文章，也要有确定的前后顺序。
+	return tx.QueryRowContext(ctx, `SELECT
+        (SELECT id FROM posts WHERE author_id=p.author_id AND (published_at,id)>(p.published_at,p.id)
+          ORDER BY published_at,id LIMIT 1),
+        (SELECT id FROM posts WHERE author_id=p.author_id AND (published_at,id)<(p.published_at,p.id)
+          ORDER BY published_at DESC,id DESC LIMIT 1)
+        FROM posts p WHERE p.pk=?`, p.pk).Scan(&p.PreviousID, &p.NextID)
+}
+
+func (s *Service) Post(ctx context.Context, id string) (Post, error) {
+	var p postRow
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		p, err = readPost(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := p.neighbors(ctx, tx); err != nil {
+			return err
+		}
+		p.Links, err = p.resolveLinks(ctx, tx, p.Body.Links())
+		return err
+	})
+	return p.Post, err
+}
+
+func (q PostQuery) orderBy() (string, error) {
+	column := map[string]string{"": "p.published_at", "publishedAt": "p.published_at", "archivedAt": "p.archived_at", "title": "p.title_key"}[q.Sort]
+	if column == "" {
+		return "", invalid("sort")
+	}
+	direction := " DESC"
+	switch q.Order {
+	case "", "desc":
+	case "asc":
+		direction = " ASC"
+	default:
+		return "", invalid("order")
+	}
+	return " ORDER BY " + column + direction + ",p.id" + direction, nil
+}
+
+func (s *Service) Posts(ctx context.Context, authorID string, q PostQuery) (PostPage, error) {
+	if q.Page == 0 {
+		q.Page = 1
+	}
+	if q.PageSize == 0 {
+		q.PageSize = 50
+	}
+	if q.Page < 1 {
+		return PostPage{}, invalid("page")
+	}
+	if q.PageSize < 1 || q.PageSize > 200 {
+		return PostPage{}, invalid("pageSize")
+	}
+	order, err := q.orderBy()
+	if err != nil {
+		return PostPage{}, err
+	}
+	var result PostPage
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
+		var pk int64
+		err := tx.QueryRowContext(ctx, `SELECT a.pk,(SELECT count(*) FROM posts WHERE author_id=a.pk)
+            FROM authors a WHERE a.id=?`, authorID).Scan(&pk, &result.Total)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if q.IDsOnly {
+			result.IDs = make([]string, 0, result.Total)
+			rows, err := tx.QueryContext(ctx, `SELECT p.id FROM posts p WHERE p.author_id=?`+order, pk)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					return err
+				}
+				result.IDs = append(result.IDs, id)
+			}
+			return rows.Err()
+		}
+		result.Posts = []PostSummary{}
+		if q.Page-1 > result.Total/q.PageSize {
+			return nil
+		}
+		result.Posts, err = postSummaries(ctx, tx, "WHERE p.author_id=?"+order+" LIMIT ? OFFSET ?", pk, q.PageSize, (q.Page-1)*q.PageSize)
+		return err
+	})
+	return result, err
+}
+
+func postSummaries(ctx context.Context, tx *sql.Tx, clause string, args ...any) ([]PostSummary, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT "+summaryColumns+postFrom+clause, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []PostSummary{}
+	for rows.Next() {
+		var summary PostSummary
+		if err := summary.scan(rows); err != nil {
+			return nil, err
+		}
+		result = append(result, summary)
+	}
+	return result, rows.Err()
+}
+
+func (s *Service) RandomPost(ctx context.Context, authorID string) (PostSummary, error) {
+	var p PostSummary
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		row := tx.QueryRowContext(ctx, "SELECT "+summaryColumns+postFrom+`
+            WHERE p.pk=(SELECT pk FROM posts WHERE ?='' OR author_id=(SELECT pk FROM authors WHERE id=?)
+            ORDER BY random() LIMIT 1)`, authorID, authorID)
+		return p.scan(row)
+	})
+	return p, err
+}
+
+func (s *Service) Covers(ctx context.Context, authorID string, limit int) ([]PostSummary, error) {
+	if limit == 0 {
+		limit = 6
+	}
+	if limit < 1 || limit > 200 {
+		return nil, invalid("limit")
+	}
+	var result []PostSummary
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		result, err = postSummaries(ctx, tx, "WHERE (?='' OR a.id=?) AND "+postCover+" IS NOT NULL ORDER BY random() LIMIT ?", authorID, authorID, limit)
+		return err
+	})
+	return result, err
+}

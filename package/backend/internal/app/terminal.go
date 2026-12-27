@@ -1,12 +1,68 @@
 package app
 
 import (
+	"context"
 	"errors"
+	"os"
 
 	"postpock/internal/host"
 	"postpock/internal/httpapi"
+	"postpock/internal/store"
 	"postpock/internal/tui"
+	"postpock/internal/workspace"
 )
+
+func (a *App) step(step tui.Step) {
+	a.mu.Lock()
+	a.service.Step = step
+	a.mu.Unlock()
+	a.notify()
+}
+
+// The terminal's rendering loop never touches SQLite. Refresh its snapshot
+// once for a burst of changes, outside the terminal lock.
+func (a *App) refreshLibrary(ctx context.Context, m *databases) {
+	var state tui.Library
+	var language string
+	var platforms []tui.Platform
+	lib, prefs, release, err := m.Acquire(ctx)
+	if errors.Is(err, workspace.ErrSwitching) {
+		return
+	}
+	path, _, problem := m.Status()
+	state.Path = path
+	if err == nil {
+		defer release()
+		language = prefs.Snapshot().Language
+		home, readErr := lib.Home(ctx)
+		problem = readErr
+		state.Authors = home.Overview.AuthorCount
+		state.Posts = home.Overview.PostCount
+		state.Files = home.Overview.FileCount
+		state.Size = home.Overview.Bytes + m.size()
+		for _, p := range home.Platforms {
+			if p.ID == "fanbox" || p.ID == "x" {
+				platforms = append(platforms, tui.Platform{Name: p.Name})
+			}
+		}
+	}
+	if problem != nil {
+		kind := tui.ProblemOther
+		switch {
+		case errors.Is(problem, store.ErrVersion):
+			kind = tui.ProblemVersion
+		case errors.Is(problem, host.ErrNetwork):
+			kind = tui.ProblemNetwork
+		case errors.Is(problem, os.ErrPermission):
+			kind = tui.ProblemAccess
+		}
+		state.Problem = &tui.Problem{Kind: kind, Detail: problem.Error()}
+	}
+	a.mu.Lock()
+	a.library, a.language, a.platforms = state, language, platforms
+	a.mu.Unlock()
+	a.notify()
+}
 
 func (a *App) notify() {
 	select {
@@ -20,12 +76,14 @@ func (a *App) Changed() <-chan struct{} { return a.changed }
 func (a *App) Snapshot() tui.Snapshot {
 	a.mu.RLock()
 	service, api, web := a.service, a.api, a.web
+	lib, language, platforms := a.library, a.language, a.platforms
 	a.mu.RUnlock()
 	state := a.access.State("")
 	snap := tui.Snapshot{
 		Service: service,
-		Access:  tui.Access{ServerSaved: state.ServerEnabled, ServerOn: state.ServerActive, Password: state.PasswordEnabled, MCP: state.MCPEnabled},
-		Web:     tui.Web{Served: web.Served, Detail: web.Detail},
+		Library: lib, Language: language, Platforms: platforms,
+		Access: tui.Access{ServerSaved: state.ServerEnabled, ServerOn: state.ServerActive, Password: state.PasswordEnabled, MCP: state.MCPEnabled},
+		Web:    tui.Web{Served: web.Served, Detail: web.Detail},
 	}
 	switch web.Reason {
 	case httpapi.NoIndex:

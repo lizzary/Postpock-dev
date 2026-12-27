@@ -108,6 +108,27 @@ func TestRateLimitsAreIndependent(t *testing.T) {
 	})
 }
 
+func TestResetDropsOldLibraryChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var b Bus
+		sub := b.Subscribe()
+		defer sub.Close()
+		old := Change{Topic: Library, PostIDs: []string{"old"}}
+		b.Publish(old)
+		take(t, sub, old)
+		b.Publish(old)
+		b.Publish(Change{Topic: Settings})
+		b.Publish(Change{Topic: Access})
+		b.Publish(Change{Topic: Reset})
+		fresh := Change{Topic: Library, PostIDs: []string{"new"}}
+		b.Publish(fresh)
+		take(t, sub, Change{Topic: Access}, Change{Topic: Reset}, fresh)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		quiet(t, sub)
+	})
+}
+
 func TestConcurrentPublishAndClose(t *testing.T) {
 	var b Bus
 	var calls atomic.Int32

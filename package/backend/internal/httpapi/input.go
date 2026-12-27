@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +11,9 @@ import (
 	"unicode/utf8"
 
 	"postpock/internal/access"
+	"postpock/internal/library"
+	"postpock/internal/settings"
+	"postpock/internal/workspace"
 )
 
 const maxBody = 8 << 20
@@ -29,13 +33,15 @@ var (
 	notFound = &problem{status: 404, Code: "notFound", Message: "Resource not found."}
 )
 
-func invalid(field string) error {
+func invalid(field string) *problem {
 	return &problem{status: 400, Code: "invalid", Message: "Invalid request field.", Fields: []string{field}}
 }
 
 func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 	var p *problem
 	var limit *access.RateLimitError
+	var field library.InvalidField
+	var setting settings.InvalidField
 	switch {
 	case errors.As(err, &p):
 	case errors.As(err, &limit):
@@ -45,7 +51,21 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 401, Code: "unauthorized", Message: "A valid session or password is required."}
 	case errors.Is(err, access.ErrPasswordLength):
 		p = &problem{status: 400, Code: "invalid", Message: "Password must contain 4 to 128 characters.", Fields: []string{"password"}}
-	case errors.Is(err, access.ErrConflict):
+	case errors.As(err, &field):
+		p = invalid(string(field))
+	case errors.As(err, &setting):
+		p = invalid(string(setting))
+	case errors.Is(err, library.ErrNotFound):
+		p = notFound
+	case errors.Is(err, library.ErrTooLarge):
+		p = &problem{status: 413, Code: "tooLarge", Message: "Post body exceeds 2 MiB.", Fields: []string{"body"}}
+	case errors.Is(err, workspace.ErrSwitching):
+		p = &problem{status: 503, Code: "switching", Message: "Switching database directories."}
+	case errors.Is(err, workspace.ErrUnavailable):
+		p = &problem{status: 503, Code: "databaseUnavailable", Message: "Select a usable database directory."}
+	case errors.Is(err, workspace.ErrBusy):
+		p = &problem{status: 503, Code: "busy", Message: "Library is busy."}
+	case errors.Is(err, access.ErrConflict), errors.Is(err, library.ErrConflict):
 		p = &problem{status: 409, Code: "conflict", Message: "Operation is not available in the current state."}
 	default:
 		w.(*response).cause = err
@@ -68,19 +88,40 @@ func (a *API) endpoint(f endpoint) http.HandlerFunc {
 	}
 }
 
-// The access endpoints accept flat JSON objects. Match the exact field names
-// and reject duplicate or null values, especially for password removal.
-func object(w http.ResponseWriter, r *http.Request, fields map[string]any) error {
+func input(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil {
 		var size *http.MaxBytesError
 		if errors.As(err, &size) {
-			return tooLarge
+			return nil, tooLarge
 		}
+		return nil, invalid("body")
+	}
+	if !utf8.Valid(data) || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+		return nil, invalid("body")
+	}
+	return data, nil
+}
+
+// json/v2 matches exact names, checks duplicate keys and validates nested
+// blocks using the same rules as the top-level request.
+func decode(w http.ResponseWriter, r *http.Request, value any) error {
+	data, err := input(w, r)
+	if err != nil {
+		return err
+	}
+	if err = jsonv2.Unmarshal(data, value, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return invalid("body")
 	}
-	if !utf8.Valid(data) {
-		return invalid("body")
+	return nil
+}
+
+// The access endpoints accept flat JSON objects. Match the exact field names
+// and reject duplicate or null values, especially for password removal.
+func object(w http.ResponseWriter, r *http.Request, fields map[string]any) error {
+	data, err := input(w, r)
+	if err != nil {
+		return err
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	if open, err := d.Token(); err != nil || open != json.Delim('{') {
