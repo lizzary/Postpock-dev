@@ -5,7 +5,10 @@ import { Link, cameBack, leave, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { useGlide } from '../../lib/useGlide.js';
+import { scrollsUnlessHeld } from '../../lib/hold.js';
+import { stickTop } from '../../lib/stick.js';
 import { useKept } from '../../lib/useKept.js';
+import { isTouch, useNarrow } from '../../lib/useNarrow.js';
 import { useRowPicking } from '../../lib/useRowPicking.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton, Segmented, Select, Tick } from '../../components/controls.jsx';
@@ -20,6 +23,7 @@ import { useTaskText } from '../../features/tasks/TasksPanel.jsx';
 import s from './AuthorPage.module.css';
 
 const NONE = new Set();
+const HEADINGS = 52;             // px of the posts' toolbar that are scrolled away on a phone: only its second row stays
 
 /** The page of posts each author was left on; back / forward reopens it (a fresh visit starts at page 1). */
 const lastPage = new Map();
@@ -65,7 +69,7 @@ function Profile({ author, onDeleting }) {
   const p = author.platform;
   return (
     <section className={s.profile}>
-      <Avatar src={author.avatar} name={author.name} size={124} ring className={s.avatar} />
+      <Avatar src={author.avatar} name={author.name} size={useNarrow() ? 92 : 124} ring className={s.avatar} />
       <div className={s.identity}>
         <div className={s.nameRow}>
           <h1 className={s.name}>{author.name}</h1>
@@ -143,6 +147,7 @@ function Posts({ author, deleting }) {
   const t = useT();
   const fmt = useFormat();
   const { open } = useOverlays();
+  const narrow = useNarrow();
   const [view, setView] = useAuthorView(author.id);
   const [page, setPageState] = useState(() => {
     if (!cameBack()) lastPage.delete(author.id);      // a fresh visit starts over
@@ -152,14 +157,13 @@ function Posts({ author, deleting }) {
   const [pending, startTransition] = useTransition();
   // back from a post the cards are simply there, so its cover can settle into its card; a new page still deals them in
   const [quiet, setQuiet] = useState(cameBack);
-  const head = useRef(null);
   const sentinel = useRef(null);
   const [stuck, setStuck] = useState(false);
   useLayoutEffect(() => {
-    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting), { rootMargin: '-65px 0px 0px 0px' });
+    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting), { rootMargin: `${(narrow ? HEADINGS : 0) - stickTop() - 1}px 0px 0px 0px` });
     io.observe(sentinel.current);
     return () => io.disconnect();
-  }, []);
+  }, [narrow]);
   const sort = view?.sort ?? POSTS_QUERY.sort;
   const columns = view?.columns ?? 2;
   const data = useKept(usePosts(author.id, { ...POSTS_QUERY, page, sort }), deleting);
@@ -188,25 +192,25 @@ function Posts({ author, deleting }) {
 
   const go = (p) => {
     startTransition(() => { setPage(p); setQuiet(false); });
-    const top = head.current.getBoundingClientRect().top + window.scrollY - 90;
+    const top = sentinel.current.getBoundingClientRect().top + window.scrollY - stickTop() - 26;
     if (window.scrollY > top) window.scrollTo({ top, behavior: 'smooth' });
   };
   const sortOptions = ['published-desc', 'published-asc', 'archived-desc', 'title'].map((v) => ({ value: v, label: t(`author.sort.${v}`) }));
 
   return (
-    <section className={s.posts}>
+    <section ref={scrollsUnlessHeld} className={s.posts}>
       <div ref={sentinel} aria-hidden="true" />
-      <header ref={head} className={`${s.toolbar} ${stuck ? s.stuck : ''}`}>
+      <header className={`${s.toolbar} ${stuck ? s.stuck : ''}`}>
         <div className={s.views}>
           <h2 className={s.postsTitle}>{t('author.posts')}<span className={`${s.count} num`}>{data.total}</span></h2>
           {author.stats.media > 0 && <Link to={paths.multimedia({ authorId: author.id })} className={s.toMultimedia}><Icon name="multimedia" size={20} />{t('multimedia.title')}<span className={`${s.count} num`}>{author.stats.media}</span></Link>}
         </div>
         <div className={s.tools}>
-          <Select size="sm" icon="sort" value={sort} options={sortOptions} label={t('author.sort.label')} onChange={(v) => { setView({ sort: v }); startTransition(() => { setPage(1); setQuiet(false); }); }} />
-          <Segmented size="sm" iconOnly className={s.layout} label={t('author.layout.label')} value={columns} onChange={(v) => setView({ columns: v })}
+          <Select size="sm" icon="sort" className={s.sort} value={sort} options={sortOptions} label={t('author.sort.label')} onChange={(v) => { setView({ sort: v }); startTransition(() => { setPage(1); setQuiet(false); }); }} />
+          <Segmented size="sm" iconOnly label={t('author.layout.label')} value={columns} onChange={(v) => setView({ columns: v })}
             options={[{ value: 1, label: t('author.layout.single'), icon: 'cols-1' }, { value: 2, label: t('author.layout.double'), icon: 'cols-2' }]} />
           {data.total > 0 && <IconButton icon="select" size="sm" label={t('author.select')} active={selecting} onClick={() => (selecting ? stopSelecting() : setChoosing(true))} />}
-          <Button variant="primary" size="sm" icon="plus" onClick={() => open('addPost', { authorId: author.id })}>{t('author.addPost')}</Button>
+          <Button variant="primary" size="sm" icon="plus" aria-label={t('author.addPost')} onClick={() => open('addPost', { authorId: author.id })}>{narrow ? null : t('author.addPost')}</Button>
         </div>
       </header>
 
@@ -232,15 +236,18 @@ function Posts({ author, deleting }) {
   );
 }
 
-/** pick: the handlers that choose it (see useRowPicking). While posts are chosen the whole card does that, instead of opening the post */
+/**
+ * pick: the handlers that choose it (see useRowPicking). While posts are chosen the whole card does that, instead of opening
+ * the post. With a finger it begins by resting on a card.
+ */
 function PostCard({ post, index, single, picked, going, selecting, pick }) {
   const t = useT();
   const fmt = useFormat();
   const c = post.counts, { onPointerDown, onPointerEnter, onClick, onKeyDown } = pick;
-  const choose = selecting && { onPointerDown, onPointerEnter, onKeyDown, onClick: (e) => { e.preventDefault(); onClick(e); }, role: 'checkbox', 'aria-checked': picked, 'aria-label': post.title };
+  const choose = !selecting ? { onPointerDown: (e) => { if (e.pointerType === 'touch') onPointerDown(e); } } : { onPointerDown, onPointerEnter, onKeyDown, onClick: (e) => { e.preventDefault(); onClick(e); }, role: 'checkbox', 'aria-checked': picked, 'aria-label': post.title };
   return (
-    <div className={s.item} data-post={post.id} data-picked={picked} data-going={going} style={{ '--i': index }} inert={going}>
-      <Link to={paths.post(post.id)} className={s.card} draggable={!selecting} {...choose}>
+    <div className={s.item} data-post={post.id} data-pick={post.id} data-picked={picked} data-going={going} style={{ '--i': index }} inert={going}>
+      <Link to={paths.post(post.id)} className={s.card} draggable={!selecting && !isTouch()} {...choose}>
         <div className={s.coverWrap}>
           <ViewTransition name={`post-art-${post.id}`} share="morph">
             <Picture src={post.cover?.url} className={s.cover} />

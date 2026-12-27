@@ -5,6 +5,7 @@ import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
+import { IconButton } from '../../components/controls.jsx';
 import { Popover } from '../../components/overlay.jsx';
 import { Picture } from '../../components/media.jsx';
 import { useAmount } from './amounts.js';
@@ -15,9 +16,10 @@ const COVERS = 8;
 
 /**
  * What happened on a day: how much of everything, the snapshots that were made and the posts that were saved.
- * facts: the day in api.stats.overview, or null before the first one there
+ * facts: the day in api.stats.overview, or null before the first one there · onStep(-1 | 1): on a phone, to the day before or
+ * after: next to each other the stars are too small for a finger; { before, after }: is there one?
  */
-export function DayCard({ open, anchor, day, facts, snapshots, onClose }) {
+export function DayCard({ open, anchor, day, facts, snapshots, onClose, onStep, before, after }) {
   const { open: openOverlay } = useOverlays();
   const t = useT();
   const fmt = useFormat();
@@ -28,9 +30,12 @@ export function DayCard({ open, anchor, day, facts, snapshots, onClose }) {
   const { data: posts } = useSavedOn(shown.facts?.posts ? shown.day : null);
   const more = (shown.facts?.posts ?? 0) - COVERS, made = snapshots.filter((x) => x.createdAt.startsWith(shown.day));
   return (
-    <Popover open={open} onClose={onClose} anchor={anchor} placement="bottom-center" offset={24} label={fmt.dayName(shown.day)} keepAnchorClicks={false}>
+    <Popover open={open} onClose={onClose} anchor={anchor} placement="bottom-center" offset={24} label={fmt.dayName(shown.day)} keepAnchorClicks={false} headed>
       <div className={s.card}>
-        <h2 className={s.day}>{fmt.dayName(shown.day)}</h2>
+        <div className={s.head}>
+          <h2 className={s.day}>{fmt.dayName(shown.day)}</h2>
+          {onStep && <span className={s.steps}><IconButton icon="chevron-left" label={t('stats.dayBefore')} disabled={!before} onClick={() => onStep(-1)} /><IconButton icon="chevron-right" label={t('stats.dayAfter')} disabled={!after} onClick={() => onStep(1)} /></span>}
+        </div>
         {counted.length ? (
           <dl className={s.facts}>
             {counted.map((m) => <div key={m}><dt>{t(`stats.dayFacts.${m}`)}</dt><dd className="num">{amount(m, shown.facts[m])}</dd></div>)}

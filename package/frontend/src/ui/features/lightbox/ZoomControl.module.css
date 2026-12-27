@@ -12,4 +12,5 @@
 .zoom input::-webkit-slider-thumb { appearance: none; width: 11px; height: 11px; margin-top: -4.5px; border-radius: 3px; background: currentColor; }
 .zoom input::-moz-range-thumb { width: 11px; height: 11px; border: 0; border-radius: 3px; background: currentColor; }
 .zoom input:focus-visible { box-shadow: 0 0 0 2px rgba(246, 241, 228, 0.6); border-radius: var(--r-1); }
-@media (max-width: 700px) { .zoom { display: none; } }
+/* on a phone two fingers do that */
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) { .zoom { display: none; } }

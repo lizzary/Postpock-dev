@@ -90,3 +90,4 @@
   .band { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 20px; }
   .art { order: -1; max-width: 280px; margin: 0 auto; }
 }
+@media (pointer: coarse) { .get { height: 40px; padding: 0 15px; font-size: 14px; } .stepHead h4 { font-size: 15.5px; } .desc, .result { font-size: 13.5px; } .loading { flex-wrap: wrap; } .loading > :first-child { flex: 1 0 100%; } }

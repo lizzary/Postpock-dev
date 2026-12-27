@@ -2,6 +2,7 @@ import { useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { useT } from '../../../i18n/index.jsx';
 import { FILE_ICON } from '../../lib/files.js';
 import { useFormat } from '../../lib/format.js';
+import { isField } from '../../lib/keyboard.js';
 import { calm } from '../../lib/motion.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Skeleton } from '../../components/feedback.jsx';
@@ -86,8 +87,10 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
   );
   const more = similar.length > 0 || pictures.scenes.length > 0 || coming('meaning') || coming('scenes');
   const wordless = !!words && !coming('words') && !authors.length && !exact.length && more;
+  // a finger on the results: the keyboard makes room for them
+  const putAwayKeyboard = () => { if (isField(document.activeElement)) document.activeElement.blur(); };
   return (
-    <div ref={box} className={s.results} aria-busy={!done}>
+    <div ref={box} className={s.results} aria-busy={!done} onTouchMove={putAwayKeyboard}>
       {gallery('picture', t('search.resultsImages'), found.images, 8)}
       {question && gallery('scenes', t('search.resultsScenes'), found.scenes, 4)}
       {authors.length > 0 && (

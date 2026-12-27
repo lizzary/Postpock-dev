@@ -37,7 +37,7 @@ export function InsertMenu({ session, menu, onChoose }) {
     };
   });
   return (
-    <Popover open={open} onClose={() => session.closeMenu()} anchor={anchor} placement="bottom-start" offset={8} trapFocus={false} label={t('editor.insert')}>
+    <Popover open={open} onClose={() => session.closeMenu()} anchor={anchor} placement="bottom-start" offset={8} trapFocus={false} label={t('editor.insert')} floats>
       <ul ref={list} className={s.menu} role="listbox" aria-label={t('editor.insert')} onMouseDown={(e) => e.preventDefault()}>
         {items.map((x, i) => (
           <li key={x.id} role="option" aria-selected={i === at} data-on={i === at} className={s.menuItem} onPointerEnter={() => setAt(i)} onClick={() => onChoose(x)}>

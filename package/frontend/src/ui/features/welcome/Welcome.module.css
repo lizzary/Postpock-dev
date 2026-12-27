@@ -138,3 +138,42 @@
   .progress { display: flex; }
   .foot > :last-child { margin-left: 0; }
 }
+
+/* ------------------------------------------------------------------ on a phone: the whole window, with the night over the words */
+@media (pointer: coarse) {
+  .toggle { min-height: 64px; }
+  .notice button { min-height: 40px; margin-block: -9px; }
+  .sumRow { min-height: 62px; }
+  .sumEdit { min-height: 44px; padding: 0 12px; font-size: 14px; }
+  .inlineLink { min-height: 40px; }
+}
+@media (max-width: 700px) {
+  .dialog { height: calc(100dvh - var(--keyboard)); max-height: none; border-radius: 0; }
+  .layout { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .art { display: block; height: calc(clamp(116px, 23svh, 196px) + var(--safe-t)); }
+  .sky { inset: 0 0 auto; height: auto; aspect-ratio: 340 / 600; }
+  .scene { inset: var(--safe-t) auto 0 6px; align-items: center; }
+  .drawing { width: clamp(124px, 24svh, 206px); height: auto; }
+  .constellation { left: auto; right: 26px; bottom: 20px; width: 158px; height: 48px; margin: 0; }
+  .topRow { position: absolute; top: calc(var(--safe-t) + 12px); right: 12px; padding: 0; }
+  .step { padding: 24px 20px 20px; overscroll-behavior: contain; }
+  .hello { font-size: 31px; }
+  .heading { font-size: 24px; }
+  .lead, .lead2 { font-size: 15px; line-height: 1.7; }
+  .points { gap: 16px; }
+  .points b { font-size: 15.5px; }
+  .points li > span:last-child { font-size: 14px; }
+  .hint { font-size: 13.5px; }
+  .toggleLabel { font-size: 15.5px; }
+  .notice { flex-wrap: wrap; font-size: 13.5px; }
+  .notice > span { flex: 1; }
+  .notice button { flex: 1 0 100%; margin: 0; padding-left: 24px; text-align: left; }
+  .keyName { max-width: none; }
+  .keyActions > button { flex: 1; height: 44px; }
+  .sumLabel { font-size: 15.5px; }
+  .progress { display: none; }
+  .foot { gap: 10px; padding: 10px 16px calc(10px + var(--safe-b)); }
+  .foot > button { flex: 1; height: 48px; }
+  /* while something is written the words need the room */
+  :global(:root[data-typing]) :is(.art, .topRow) { display: none; }
+}

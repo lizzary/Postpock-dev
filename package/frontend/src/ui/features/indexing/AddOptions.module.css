@@ -12,3 +12,10 @@
 .says { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pop { display: flex; flex-direction: column; gap: 12px; max-width: min(400px, calc(100vw - 40px)); padding: 14px 16px 16px; }
 .popHead { display: flex; align-items: center; justify-content: space-between; gap: 24px; font-size: 14px; font-weight: 560; }
+.button[data-short='true'] { justify-content: center; width: 48px; padding: 0; box-shadow: 0 0 0 1px var(--line-2) inset; }
+@media (pointer: coarse) { .button { height: 44px; font-size: 14px; } .missing button { min-height: 40px; } }
+@media (max-width: 700px) {
+  .pop { gap: 16px; max-width: none; padding: 8px 20px 22px; }
+  .popHead { min-height: 40px; font-size: 17px; font-weight: 600; }
+  .options { gap: 8px; }
+}

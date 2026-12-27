@@ -68,18 +68,35 @@
 .drop[data-refused='true'] svg { color: var(--warn); }
 @keyframes dropIn { from { opacity: 0; transform: scale(0.985); } }
 
-@media (max-width: 700px) {
-  .layer { padding: 12px 12px 12px; }
-  .palette { max-height: calc(100dvh - 24px); }
-  .inputRow { padding: 12px 12px 10px 16px; }
-  .input { font-size: 17px; }
-  .way { width: 36px; justify-content: center; padding: 0; }
-  .way > span, .esc { display: none; }
-  .domains { padding: 0 12px 8px; }
-  .lanes { margin: 0 14px; }
-  .domainRow { flex-wrap: wrap; }
-  .fields { flex: 1 0 100%; }
-  .field { flex: 1; justify-content: center; white-space: nowrap; }
-  .sep { display: none; }
-  .refused { margin: 0 12px 10px; }
+@media (pointer: coarse) {
+  .way { height: 42px; }
+  .wayIcon { width: 44px; }
+  .field { height: 36px; font-size: 13.5px; }
+  .scopeBtn { height: 42px; padding: 0 11px 0 13px; font-size: 14px; }
+  .reset { height: 42px; font-size: 14px; }
+  .pickedAuthor { height: 34px; }
+  .hint button, .left button { min-height: 40px; }
 }
+/* the whole screen; with the keyboard up there is not much of it */
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
+  .layer { padding: 0; }
+  .scrim { backdrop-filter: none; }
+  .palette { width: 100%; height: calc(100dvh - var(--keyboard)); max-height: none; padding-top: var(--safe-t); border-radius: 0; box-shadow: none; }
+  .inputRow { gap: 2px; padding: 8px 6px 6px 18px; }
+  .input { height: 44px; font-size: 17px; }
+  .picture { margin: 0 12px 0 2px; }
+  .domains { gap: 8px; padding: 0 var(--gutter) 10px; }
+  .lanes { margin: 0 var(--gutter); }
+  .domainRow { flex-wrap: wrap; gap: 8px 5px; }
+  .fields { flex: 1 0 100%; }
+  .field { flex: 1 1 auto; justify-content: center; gap: 0; padding: 0 4px; white-space: nowrap; }
+  .field svg, .sep { display: none; }
+  .scopeBtn { flex: 1; max-width: none; min-width: 0; }
+  .scopeBtn > span { flex: 1; text-align: left; }
+  .scopeBtn > svg:first-child { display: none; }
+  .way { width: 42px; justify-content: center; padding: 0; box-shadow: 0 0 0 1px var(--line-2) inset; }
+  .way > span { display: none; }
+  .refused { margin: 0 var(--gutter) 10px; }
+  .hint { padding: 40px 20px; font-size: 15px; text-align: center; }
+}
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) { .palette { padding-inline: var(--safe-l) var(--safe-r); } .inputRow { padding-block: 2px; } .domainRow { flex-wrap: nowrap; } .fields { flex: 0 1 auto; } .field { padding: 0 11px; } .scopeBtn { flex: 0 1 auto; } }

@@ -3,7 +3,7 @@
 import { setBlockType, toggleMark } from 'prosemirror-commands';
 import { redoDepth, undoDepth } from 'prosemirror-history';
 import { NodeRange } from 'prosemirror-model';
-import { liftListItem, wrapRangeInList } from 'prosemirror-schema-list';
+import { liftListItem, sinkListItem, wrapRangeInList } from 'prosemirror-schema-list';
 import { NodeSelection, Selection, TextSelection } from 'prosemirror-state';
 import { findWrapping, liftTarget } from 'prosemirror-transform';
 import { schema } from './schema.js';
@@ -90,6 +90,8 @@ const toggleList = (type) => (state, dispatch) => {
 };
 export const toggleBulletList = toggleList(nodes.bullet_list);
 export const toggleOrderedList = toggleList(nodes.ordered_list);
+/** An item goes one level deeper, or one up and at last out of the list. */
+export const indent = sinkListItem(nodes.list_item), outdent = liftListItem(nodes.list_item);
 
 export const toggleQuote = (state, dispatch) => {
   const { $from, $to } = state.selection;
@@ -213,7 +215,7 @@ export function describe(state) {
     },
     can: {
       format: canFormat(state), link: canLink(state), bulletList: toggleBulletList(state), orderedList: toggleOrderedList(state),
-      quote: toggleQuote(state), codeBlock: toggleCodeBlock(state), undo: undoDepth(state) > 0, redo: redoDepth(state) > 0,
+      indent: indent(state), quote: toggleQuote(state), codeBlock: toggleCodeBlock(state), undo: undoDepth(state) > 0, redo: redoDepth(state) > 0,
     },
     /** where the caret waits on an empty line of the body, if it does */
     emptyLine: empty && $from.depth === 1 && isBlank(block) ? $from.before(1) : null,

@@ -11,3 +11,16 @@
 .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--bg-raised); }
 
 @media (max-width: 760px) { .paper { padding: 20px 16px 0; } }
+@media (max-width: 700px) {
+  .frame { width: 100%; height: calc(100dvh - var(--keyboard)); }
+  .head { padding: 6px 6px 6px var(--gutter); }
+  .paper { padding: 16px var(--gutter) 0; overscroll-behavior: contain; }
+  .fields { margin: 8px 0 20px; }
+  .foot { gap: 10px; padding: 10px var(--gutter) calc(10px + var(--safe-b)); }
+  .foot > button { flex: 1; height: 48px; }
+  .index { flex: none; }
+  .index > button { height: 48px; }
+  /* the tools of the text stand on the keyboard */
+  :global(:root[data-typing]:has(.ProseMirror-focused)) .foot { display: none; }
+}
+@media (max-height: 500px) and (min-width: 701px) { .frame { width: 100%; height: calc(100dvh - var(--keyboard)); } :global(:root[data-typing]) .foot { display: none; } }

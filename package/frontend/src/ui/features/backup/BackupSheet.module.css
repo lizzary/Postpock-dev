@@ -150,16 +150,59 @@ a.post:hover .cover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--l
 @media (max-width: 1100px) {
   .detail { grid-template-columns: 270px minmax(0, 1fr); }
 }
+@media (pointer: coarse) {
+  .file { height: 40px; font-size: 13.5px; }
+  .miniActions { margin: -10px -10px -10px 0; }
+  .miniActions button { min-height: 40px; padding: 0 12px; font-size: 13.5px; }
+  .pickRow { min-height: 54px; }
+  .pickTitle { font-size: 14.5px; }
+  .importList li { height: 46px; font-size: 14px; }
+  .person { height: 40px; padding-right: 13px; font-size: 14px; }
+  .people .more { height: 40px; }
+}
 /* the snapshot and what changed in it follow each other, and scroll as one */
 @media (max-width: 760px) {
-  .head { padding: 10px 8px 10px 16px; }
-  .head > button { padding-inline: 8px; }
+  .head { gap: 2px; padding: 6px 6px 6px var(--gutter); }
+  .head > button { height: 44px; padding-inline: 13px; }
   .head > button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .detail { display: block; overflow: auto; }
-  .about { overflow: visible; padding: 18px 20px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .changesHead { flex-wrap: wrap; }
-  .groups, .files { overflow: visible; }
-  .foot { flex-wrap: wrap; gap: 8px 16px; padding: 10px 16px; }
+  .headSep { margin: 0 4px; }
+  .wall { min-height: 226px; }
+  .firstTime { position: static; max-width: none; margin-top: -10px; padding: 0 var(--gutter) 20px; }
+  .detail { display: block; overflow: auto; overscroll-behavior: contain; }
+  .about { overflow: visible; padding: 18px var(--gutter); border-right: 0; border-bottom: 1px solid var(--line); }
+  .aboutMeta { font-size: 14px; }
+  .aboutActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .aboutActions > :first-child { grid-column: 1 / -1; }
+  .aboutActions > :not(:first-child) { box-shadow: 0 0 0 1px var(--line-2) inset; }
+  .changesHead { flex-wrap: wrap; gap: 10px 14px; padding: 14px var(--gutter) 10px; }
+  .tally { margin-left: 0; font-size: 13.5px; }
+  .groups, .files { overflow: visible; padding-inline: var(--gutter); }
+  .covers { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+  .coverTitle { font-size: 14px; }
+  .coverAuthor { font-size: 12.5px; }
+  .foot { flex-wrap: wrap; gap: 8px 16px; padding: 10px var(--gutter) calc(10px + var(--safe-b)); }
+  .storage { flex: 1 0 100%; }
+  .count { margin-left: auto; padding: 0; border: 0; }
   .dbPath { display: none; }
-  .foot > button { flex: 1 0 auto; }
+  .foot > button { flex: 1 0 100%; height: 48px; }
+
+  /* the dialogs */
+  .willSave { flex: 1 0 100%; font-size: 14px; }
+  .authorPicker { height: min(420px, 54dvh); }
+  .authorPicker > :first-child { padding-top: 12px; }
+  .snapCard { gap: 14px; }
+  .warnBody { font-size: 13.5px; }
+  .pickList { max-height: 40dvh; overscroll-behavior: contain; }
+  .dirRow { flex-direction: column; }
+  .dirInput { flex: none; }
+  .archive { flex-wrap: wrap; }
+  .archive > button { flex: 1 0 100%; }
+}
+/* on its side everything scrolls as one, between the bars */
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) {
+  .sheet { display: block; overflow: auto; overscroll-behavior: contain; }
+  .head, .foot { position: sticky; z-index: 6; background: var(--bg-raised); }
+  .head { top: 0; padding-block: 4px; }
+  .foot { bottom: 0; padding-block: 6px; }
+  .about, .groups, .files { overflow: visible; }
 }

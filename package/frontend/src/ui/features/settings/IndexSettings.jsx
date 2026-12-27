@@ -77,7 +77,7 @@ function GpuSetting() {
   const next = gpu.steps.find((x) => x.state !== 'ok');
   return (
     <section className={frame.block}>
-      <div className={frame.blockHead}>
+      <div className={`${frame.blockHead} ${s.gpuHead}`}>
         <span className={frame.blockIcon}><Icon name="gpu" size={18} /></span>
         <div className={frame.blockText}>
           <h4 className={frame.blockTitle}>{t('indexing.parts.gpu')}</h4>

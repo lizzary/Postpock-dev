@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useSpace } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { isTouch } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
@@ -32,7 +33,7 @@ export function ScopePicker({ current, onPick }) {
     <div className={s.picker}>
       <label className={s.search}>
         <Icon name="search" size={15} />
-        <input autoFocus value={query} onChange={(e) => { setQuery(e.target.value); setAt(0); }} placeholder={t('stats.findScope')} spellCheck={false}
+        <input autoFocus={!isTouch()} enterKeyHint="search" value={query} onChange={(e) => { setQuery(e.target.value); setAt(0); }} placeholder={t('stats.findScope')} spellCheck={false}
           onKeyDown={(e) => { if (keys[e.key] && !e.nativeEvent.isComposing) { e.preventDefault(); keys[e.key](); } }} />
       </label>
       <ul ref={list} className={s.list} role="listbox" aria-label={t('stats.scope')}>

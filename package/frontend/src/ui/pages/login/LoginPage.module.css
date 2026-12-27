@@ -192,3 +192,12 @@
 .help p + p { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(246, 240, 222, 0.12); }
 .code { padding: 1px 6px; margin: 0 2px; border-radius: 4px; background: rgba(246, 240, 222, 0.14); color: #fff6dc; font: 600 12.5px/1.6 var(--font-sans); letter-spacing: 0.02em; white-space: nowrap; }
 .prompts:lang(en) { letter-spacing: 0.005em; }
+
+@media (pointer: coarse) { .eye { width: 44px; height: 44px; } .forgot { min-height: 40px; font-size: 14.5px; } .help { font-size: 14px; } }
+@media (max-width: 700px) {
+  .page[data-stage='settle'] .hero { height: clamp(540px, 84svh, 720px); }
+  .field { height: 62px; }
+  .input { padding-right: 118px; }
+}
+/* on its side with the keyboard up there is only room for the field */
+@media (max-height: 500px) { .form { margin-top: 14px; } :global(:root[data-typing]) .prompts { display: none; } }

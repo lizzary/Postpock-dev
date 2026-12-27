@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { scrollsUnlessHeld } from '../../lib/hold.js';
+import { useSmall } from '../../lib/useNarrow.js';
 import { useRowPicking } from '../../lib/useRowPicking.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Chip, Tick } from '../../components/controls.jsx';
@@ -25,6 +27,7 @@ const tickState = (n, total) => (n === 0 ? 'off' : n === total ? 'on' : 'mixed')
 export function Checklist({ lists, platforms }) {
   const t = useT();
   const fmt = useFormat();
+  const narrow = useSmall();
   const submit = useSyncSubmit();
   const counts = useStatusCounts(lists);
   const statusName = useStatusName(), changed = useChanged();
@@ -123,7 +126,7 @@ export function Checklist({ lists, platforms }) {
         <AuthorSelector authors={listAuthors} platforms={platforms} value={focus} onChange={setFocus} autoFocus />
       </Popover>
 
-      <div className={s.listBody}>
+      <div ref={scrollsUnlessHeld} className={s.listBody}>
         {!groups.length && <div className={s.noneHere}>{t('sync.noneInFilter')}</div>}
         {groups.map((g) => {
           const keys = g.shown.map((i) => i.key);
@@ -185,9 +188,9 @@ export function Checklist({ lists, platforms }) {
           {chosen.length > 0 && <Button variant="quiet" size="sm" onClick={() => setSelected(new Set())}>{t('common.clear')}</Button>}
         </div>
         <div className={s.go}>
-          <AddOptionsButton where="onSync" />
-          <Button icon="layers" disabled={!forUpdate.length} onClick={() => run('update-check', forUpdate)}>{t('sync.updateN', { n: forUpdate.length })}</Button>
-          <Button variant="primary" icon="sync" disabled={!forSync.length} onClick={() => (modified.length ? setAsking(true) : run('sync', forSync))}>{t('sync.syncN', { n: forSync.length })}</Button>
+          <AddOptionsButton where="onSync" short={narrow} />
+          <Button icon={narrow ? undefined : 'layers'} disabled={!forUpdate.length} onClick={() => run('update-check', forUpdate)}>{t('sync.updateN', { n: forUpdate.length })}</Button>
+          <Button variant="primary" icon={narrow ? undefined : 'sync'} disabled={!forSync.length} onClick={() => (modified.length ? setAsking(true) : run('sync', forSync))}>{t('sync.syncN', { n: forSync.length })}</Button>
         </div>
       </footer>
       <OverwriteDialog open={asking} items={modified} rest={forSync.length - modified.length} authorOf={(i) => lists.find((l) => l.author.id === i.authorId).author} onClose={() => setAsking(false)} onConfirm={syncOver} />

@@ -1,6 +1,11 @@
 import { createPortal } from 'react-dom';
 import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useT } from '../../i18n/index.jsx';
 import { Icon } from '../icons/Icon.jsx';
+import { closeOnBack } from '../lib/back.js';
+import { isField, keyboardHeight } from '../lib/keyboard.js';
+import { isTouch, useNarrow } from '../lib/useNarrow.js';
+import { usePull } from '../lib/usePull.js';
 import s from './overlay.module.css';
 
 /** Everything that floats over the page lives in #layers, which page transitions keep in front (see base.css). */
@@ -55,13 +60,16 @@ export function useWholeWindow(active) {
 }
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
-/** `active` only once the element is mounted, which is one render after it was told to open. */
+/**
+ * `active` only once the element is mounted, which is one render after it was told to open. With a finger no field is chosen
+ * by itself, unless somebody is writing already: the keyboard would come up and hide half of what has just been opened.
+ */
 export function useFocusTrap(ref, active, initial) {
   useEffect(() => {
     if (!active) return undefined;
     const prev = document.activeElement;
     const el = ref.current;
-    const first = () => (initial?.current ?? el?.querySelector('[data-autofocus]') ?? el);
+    const first = () => { const to = initial?.current ?? el?.querySelector('[data-autofocus]'); return to && !(isTouch() && isField(to) && !isField(prev)) ? to : el; };
     const id = requestAnimationFrame(() => first()?.focus({ preventScroll: true }));
     const onKey = (e) => {
       if (e.key !== 'Tab' || !el) return;
@@ -77,7 +85,7 @@ export function useFocusTrap(ref, active, initial) {
 }
 
 const stack = [];
-/** Escape closes the topmost layer only: the one that became active last. */
+/** Escape closes the topmost layer only: the one that became active last. On a phone the back button does. */
 export function useEscape(active, onClose) {
   const ref = useRef(onClose);
   ref.current = onClose;
@@ -87,7 +95,8 @@ export function useEscape(active, onClose) {
     stack.push(token);
     const onKey = (e) => { if (e.key === 'Escape' && !e.isComposing && stack[stack.length - 1] === token) { e.stopPropagation(); ref.current?.(); } };
     window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); stack.splice(stack.indexOf(token), 1); };
+    const closed = isTouch() ? closeOnBack(() => ref.current?.()) : null;
+    return () => { window.removeEventListener('keydown', onKey); stack.splice(stack.indexOf(token), 1); closed?.(); };
   }, [active]);
 }
 
@@ -97,7 +106,7 @@ export function useAnchored(anchor, floating, { placement = 'bottom-start', offs
   const place = useCallback(() => {
     const a = anchor?.current ?? anchor, f = floating.current;
     if (!a || !f || !a.getBoundingClientRect) return;
-    const r = a.getBoundingClientRect(), vw = innerWidth, vh = innerHeight, pad = 10;
+    const r = a.getBoundingClientRect(), vw = innerWidth, vh = innerHeight - keyboardHeight(), pad = 10;
     if (matchWidth) f.style.minWidth = `${r.width}px`;
     const fw = f.offsetWidth, fh = f.offsetHeight;
     const [side, align = 'center'] = placement.split('-');
@@ -132,10 +141,17 @@ export function useAnchored(anchor, floating, { placement = 'bottom-start', offs
 }
 
 /**
- * A floating panel anchored to an element. Closes on outside press and Escape.
- * anchor: a ref (or element) the panel attaches to.
+ * What belongs to an element and is only there when it is asked for: a floating panel attached to it, or on a phone a drawer
+ * at the lower edge. Closes on outside press and Escape.
+ * anchor: a ref (or element) the panel attaches to · label: what it is; the drawer has it for a heading, unless the content
+ * is `headed` itself · floats: it stays at its anchor on a phone too
  */
-export function Popover({ open, onClose, anchor, placement = 'bottom-end', offset = 10, className, children, matchWidth, label, trapFocus = true, keepAnchorClicks = true }) {
+export function Popover({ floats, ...props }) {
+  const narrow = useNarrow();
+  return narrow && !floats ? <Drawer {...props} /> : <Floating {...props} />;
+}
+
+function Floating({ open, onClose, anchor, placement = 'bottom-end', offset = 10, className, children, matchWidth, label, trapFocus = true, keepAnchorClicks = true }) {
   const ref = useRef(null);
   const { mounted, state } = usePresence(open, 200);
   useAnchored(anchor, ref, { placement, offset, active: mounted, matchWidth });
@@ -163,17 +179,56 @@ export function Popover({ open, onClose, anchor, placement = 'bottom-end', offse
   );
 }
 
+/** On a phone a press beside a drawer, or on its head, must not take the focus from a text that is written in. */
+const keepFocus = (e) => { if (!isField(e.target)) e.preventDefault(); };
+
+/** The head of a drawer, to pull it down by. */
+function Pull({ box, onClose, children }) {
+  const t = useT();
+  const bind = usePull(box, onClose);
+  return (
+    <header className={s.pull} {...bind} onMouseDown={keepFocus}>
+      <i aria-hidden="true" />
+      {children}
+      <button type="button" className="sr-only" onClick={onClose}>{t('common.close')}</button>
+    </header>
+  );
+}
+
+/** Slides up from the lower edge of a phone, as high as what is in it. trapFocus: false when the focus has to stay where it is */
+export function Drawer({ open, onClose, label, headed, children, trapFocus = true }) {
+  const box = useRef(null);
+  const { mounted, state } = usePresence(open, 300);
+  useScrollLock(mounted);
+  useEscape(open, onClose);
+  useFocusTrap(box, open && mounted && trapFocus);
+  if (!mounted) return null;
+  return (
+    <Portal>
+      <div className={`${s.layer} ${s.drawerLayer}`} data-state={state} data-layer-keep="">
+        <div className={s.scrim} onPointerDown={onClose} onMouseDown={keepFocus} />
+        <div ref={box} className={s.drawer} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
+          <Pull box={box} onClose={onClose}>{!headed && <h2 className={s.drawerTitle}>{label}</h2>}</Pull>
+          <div className={s.drawerBody}>{children}</div>
+        </div>
+      </div>
+    </Portal>
+  );
+}
+
 /**
- * A centred dialog over a soft scrim. `bare` hands the whole surface to the children (for dialogs with their own
- * layout); give those a `label`.
+ * A centred dialog over a soft scrim; on a phone it stands on the lower edge. `bare` hands the whole surface to the children
+ * (for dialogs with their own layout); give those a `label`.
  */
 export function Dialog({ open, onClose, title, label, children, footer, size = 'md', className, scrimClassName, initialFocus, dismissible = true, bare }) {
+  const t = useT();
   const ref = useRef(null);
   const titleId = useId();
   const { mounted, state } = usePresence(open, 260);
   useScrollLock(mounted);
   useEscape(open && dismissible, onClose);
   useFocusTrap(ref, open && mounted, initialFocus);
+  const narrow = useNarrow(), pull = usePull(ref, onClose, narrow && dismissible);
   if (!mounted) return null;
   return (
     <Portal>
@@ -181,12 +236,12 @@ export function Dialog({ open, onClose, title, label, children, footer, size = '
         <div className={`${s.scrim} ${scrimClassName ?? ''}`} onPointerDown={dismissible ? onClose : undefined} />
         <div ref={ref} className={`${s.dialog} ${s[`size_${size}`]} ${className ?? ''}`} role="dialog" aria-modal="true"
           aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : label} tabIndex={-1}>
-          {bare ? children : (
+          {bare ? <>{narrow && dismissible && <Pull box={ref} onClose={onClose} />}{children}</> : (
             <>
               {title != null && (
-                <header className={s.dialogHead}>
+                <header className={s.dialogHead} {...pull}>
                   <h2 id={titleId} className={s.dialogTitle}>{title}</h2>
-                  <button type="button" className={s.close} onClick={onClose} aria-label="close"><Icon name="close" size={18} /></button>
+                  <button type="button" className={s.close} onClick={onClose} aria-label={t('common.close')}><Icon name="close" size={18} /></button>
                 </header>
               )}
               <div className={s.dialogBody}>{children}</div>
@@ -199,7 +254,7 @@ export function Dialog({ open, onClose, title, label, children, footer, size = '
   );
 }
 
-/** A full-height working surface that rises over the page (export, sync). */
+/** A full-height working surface that rises over the page (export, sync); on a phone it is the whole window. */
 export function Sheet({ open, onClose, children, label, className }) {
   const ref = useRef(null);
   const { mounted, state } = usePresence(open, 420);

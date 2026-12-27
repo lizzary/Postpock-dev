@@ -4,14 +4,16 @@ import { navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { habit } from '../../lib/habit.js';
+import { bringKeyboard } from '../../lib/keyboard.js';
 import { useDownload } from '../../lib/useDownload.js';
+import { isNarrow, isTouch, useNarrow, useSmall } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { IconButton } from '../../components/controls.jsx';
 import { Spinner, toast } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { Portal, useEscape, useFocusTrap, usePresence, useScrollLock, useWholeWindow } from '../../components/overlay.jsx';
 import { Details } from './Details.jsx';
-import { RETURN, flyIn, flyOut, placeOnPage } from './flight.js';
+import { RETURN, flyIn, flyOut, placeOnPage, raise } from './flight.js';
 import { Glow } from './Glow.jsx';
 import { MoreMenu } from './MoreMenu.jsx';
 import { Countdown, SlideshowButton, useSlideshow } from './Slideshow.jsx';
@@ -43,11 +45,13 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   const fmt = useFormat();
   const download = useDownload();
   const root = useRef(null), frame = useRef(null), player = useRef(null);
-  const [{ i, way }, setAt] = useState({ i: at, way: 0 });       // the file, and the direction it was reached in
+  const [{ i, way, slid }, setAt] = useState({ i: at, way: 0 }); // the file, the direction it was reached in, and whether a finger brought it
   const id = ids[i];
   const near = useMemo(() => ids.slice(Math.max(0, i - AROUND), i + AROUND + 1), [ids, i]);
   const get = useMediaItems(near), item = get(id);
-  const [details, setDetails] = useState(detailsHabit.get), [strip, setStrip] = useState(stripHabit.get);
+  const narrow = useNarrow(), small = useSmall(), [touch] = useState(isTouch);
+  // on a phone the details take half of the screen: there they are only open when they are asked for
+  const [details, setDetails] = useState(() => !isNarrow() && detailsHabit.get()), [strip, setStrip] = useState(stripHabit.get);
   const [noting, setNoting] = useState(false);
   const [hot, setHot] = useState(null);                          // the note that is pointed at in the details
   const zoom = useRef(null);
@@ -64,9 +68,9 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   }, [open]);
 
   // ---------------------------------------------------------------- turning over
-  const go = useCallback((to, wrap) => setAt((cur) => {
+  const go = useCallback((to, wrap, slid) => setAt((cur) => {
     const next = wrap && to >= ids.length ? 0 : Math.min(ids.length - 1, Math.max(0, to));
-    return next === cur.i ? cur : { i: next, way: Math.sign(next - cur.i) };
+    return next === cur.i ? cur : { i: next, way: Math.sign(next - cur.i), slid };
   }), [ids.length]);
   const slides = useSlideshow({ start: play, id, onNext: () => go(i + 1, true) });
   useEffect(() => { if (item === null) slides.shown(id); }, [item, id, slides.shown]);      // a slideshow does not wait for what is gone
@@ -88,20 +92,27 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     onClose();
   }, [onClose]);
-  useLayoutEffect(() => { if (state === 'exit') { if (way) tell.current?.(id); flyOut(frame.current, id, pressed); } }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drop = useRef(null);
+  const onPull = (on) => { drop.current?.(); drop.current = on ? raise(id, pressed) : null; };
+  useLayoutEffect(() => { if (state === 'exit') { if (way) tell.current?.(id); onPull(false); flyOut(frame.current, id, pressed); } }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   useEscape(open, close);
+  const toPost = () => { const to = paths.post(item.post.id); if (location.hash.slice(1) === to) close(); else navigate(to); };
   // the page behind goes elsewhere (back, or a link in here): there is nothing to come back to
   useEffect(() => { window.addEventListener('hashchange', onClose); return () => window.removeEventListener('hashchange', onClose); }, [onClose]);
 
   // ---------------------------------------------------------------- what is around the picture withdraws
+  // For a finger it goes and comes back with a tap, and goes by itself only while something is running
   const [idle, setIdle] = useState(false);
   const busy = noting || details || !open;                       // something else than the picture is being looked at
-  const timer = useRef(0);
+  const timer = useRef(0), runs = useRef(false);
+  runs.current = slides.playing;
   const wake = useCallback(() => {
-    setIdle(false);
+    if (!touch) setIdle(false);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setIdle(true), REST);
-  }, []);
+    timer.current = setTimeout(() => { if (!touch || runs.current || player.current?.playing()) setIdle(true); }, REST);
+  }, [touch]);
+  const onTap = () => { if (details) toggleDetails(); else setIdle((away) => !away); };
+  const comeBack = () => { if (touch) setIdle(false); };
   useEffect(() => { wake(); return () => clearTimeout(timer.current); }, [wake, id]);
   const [full, setFull] = useState(false);
   useEffect(() => { const on = () => setFull(!!document.fullscreenElement); document.addEventListener('fullscreenchange', on); return () => document.removeEventListener('fullscreenchange', on); }, []);
@@ -109,8 +120,8 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
 
   // ---------------------------------------------------------------- notes
   const timed = item && item.kind !== 'image';
-  const startNoting = () => { slides.stop(); if (timed) player.current?.pause(); setNoting(true); };
-  const toggleDetails = () => { detailsHabit.set(!details); setDetails(!details); };
+  const startNoting = () => { slides.stop(); if (timed) { player.current?.pause(); bringKeyboard(); } setNoting(true); };
+  const toggleDetails = () => { if (!narrow) detailsHabit.set(!details); setDetails(!details); };
   const several = ids.length > 1;
   const toggleStrip = () => { if (!several) return; stripHabit.set(!strip); setStrip(!strip); };
   const save = async (notes, { quiet } = {}) => {
@@ -151,47 +162,57 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   const keepKeys = (e) => { if (e.target.closest('button, [role="slider"]') && !e.target.closest('[data-own-focus]')) e.preventDefault(); };
 
   const title = item ? `${item.post.title} · ${item.name}.${item.ext}` : t('common.loading');
+  const drawing = noting && !timed;
+  const counter = <span className={`${s.counter} num`} aria-live="polite">{fmt.number(i + 1)}<span> / {fmt.number(ids.length)}</span></span>;
+  const from = item && (
+    <button type="button" className={s.from} onClick={toPost} title={t('lightbox.toPost')}>
+      <Avatar src={item.author.avatar} name={item.author.name} size={narrow ? 34 : 24} />
+      <span className={s.names}><b>{item.post.title}</b><span>{item.author.name}</span></span>
+      <Icon name="arrow-up-right" size={15} />
+    </button>
+  );
+  const tools = (
+    <>
+      <SlideshowButton slides={slides} disabled={!several} />
+      <IconButton icon="note" tone="art" label={`${t('notes.add')} (N)`} badge={item?.notes.length} active={noting || undefined} disabled={!item} onClick={() => (noting ? setNoting(false) : startNoting())} />
+      <IconButton icon="download" tone="art" className={slides.on ? s.wide : undefined} label={t('common.download')} disabled={!item} onClick={() => download(id)} />
+      {several && !small && <IconButton icon={strip ? 'strip' : 'strip-off'} tone="art" label={`${t(strip ? 'lightbox.hideStrip' : 'lightbox.showStrip')} (T)`} onClick={toggleStrip} />}
+      <IconButton icon="info" tone="art" label={`${t('lightbox.details')} (I)`} active={details || undefined} disabled={!item} onClick={toggleDetails} />
+      {item && <MoreMenu item={item} strip={several ? { on: strip, toggle: toggleStrip } : null} full={{ on: full, toggle: toggleFull }} onPost={toPost} onAlike={onAlike} onClose={close} />}
+      <IconButton icon={full ? 'shrink' : 'expand'} tone="art" className={s.wide} label={`${t(full ? 'lightbox.leaveFullscreen' : 'lightbox.fullscreen')} (F)`} onClick={toggleFull} />
+    </>
+  );
+  const leave = <IconButton icon="close" tone="art" label={`${t('lightbox.close')} (Esc)`} onClick={close} />;
+  const others = several && <Strip ids={ids} starts={starts} i={i} hidden={!strip} onPick={go} />;
   return (
     <Portal>
-      <div ref={root} className={s.lightbox} data-state={state} data-idle={idle && !busy && !slides.asking} data-details={details && !noting} data-strip={several && strip} data-slides={slides.on} data-noting={noting && !timed} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
+      <div ref={root} className={s.lightbox} data-state={state} data-idle={idle && !busy && !slides.asking} data-details={details && !noting} data-strip={several && strip} data-slides={slides.on} data-noting={drawing} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         onPointerMove={wake} onPointerDown={wake} onMouseDown={keepKeys}>
         <Glow src={item?.preview} />
         {/* what was pressed to get here begins by itself; what is only passed by waits */}
-        <Stage id={id} way={way} get={get} frame={frame} zoomRef={zoom} player={player} time={way ? 0 : time} begin={!way || slides.playing}
-          noting={noting} hot={hot} marks={details} slides={slides} onShown={arrived} onClose={close} onTurn={(d) => go(i + d)} onNoting={setNoting} onSave={save} />
+        <Stage id={id} beside={[ids[i - 1], ids[i + 1]]} way={way} slid={slid} get={get} frame={frame} zoomRef={zoom} player={player} time={way ? 0 : time} begin={!way || slides.playing}
+          noting={noting} hot={hot} marks={details} slides={slides} onShown={arrived} onClose={close} onTurn={(d, slid) => go(i + d, false, slid)} onTap={onTap} onUp={() => { if (item && !details) toggleDetails(); }} onDown={narrow && details ? toggleDetails : undefined} onPull={onPull} onPaused={comeBack} onNoting={setNoting} onSave={save} />
 
-        <header className={s.top}>
-          <div className={s.caption}>
-            <span className={`${s.counter} num`} aria-live="polite">{fmt.number(i + 1)}<span> / {fmt.number(ids.length)}</span></span>
-            {item && (
-              <button type="button" className={s.from} onClick={() => navigate(paths.post(item.post.id))} title={t('lightbox.toPost')}>
-                <Avatar src={item.author.avatar} name={item.author.name} size={24} />
-                <span className={s.names}><b>{item.post.title}</b><span>{item.author.name}</span></span>
-                <Icon name="arrow-up-right" size={15} />
-              </button>
-            )}
-          </div>
-          <div className={s.tools}>
-            <SlideshowButton slides={slides} disabled={!several} />
-            <IconButton icon="note" tone="art" label={`${t('notes.add')} (N)`} badge={item?.notes.length} active={noting || undefined} disabled={!item} onClick={() => (noting ? setNoting(false) : startNoting())} />
-            <IconButton icon="download" tone="art" className={slides.on ? s.wide : undefined} label={t('common.download')} disabled={!item} onClick={() => download(id)} />
-            {several && <IconButton icon={strip ? 'strip' : 'strip-off'} tone="art" className={s.wide} label={`${t(strip ? 'lightbox.hideStrip' : 'lightbox.showStrip')} (T)`} onClick={toggleStrip} />}
-            <IconButton icon="info" tone="art" label={`${t('lightbox.details')} (I)`} active={details || undefined} disabled={!item} onClick={toggleDetails} />
-            {item && <MoreMenu item={item} strip={several ? { on: strip, toggle: toggleStrip } : null} onAlike={onAlike} onClose={close} />}
-            <IconButton icon={full ? 'shrink' : 'expand'} tone="art" className={s.wide} label={`${t(full ? 'lightbox.leaveFullscreen' : 'lightbox.fullscreen')} (F)`} onClick={toggleFull} />
-            <IconButton icon="close" tone="art" label={`${t('lightbox.close')} (Esc)`} onClick={close} />
-          </div>
-        </header>
-
-        {several && !(noting && !timed) && (
+        {/* on a phone what can be done is at the lower edge, in reach of the thumb */}
+        {narrow ? !drawing && (
           <>
-            <button type="button" className={`${s.arrow} ${s.prev}`} disabled={i === 0} onClick={() => go(i - 1)} aria-label={t('lightbox.prev')}><Icon name="chevron-left" size={28} /></button>
-            <button type="button" className={`${s.arrow} ${s.next}`} disabled={i === ids.length - 1} onClick={() => go(i + 1)} aria-label={t('lightbox.next')}><Icon name="chevron-right" size={28} /></button>
-            <Strip ids={ids} starts={starts} i={i} hidden={!strip} onPick={go} />
+            <header className={s.top}>{from || <span className={s.from} />}{counter}{leave}</header>
+            <footer className={s.deck}>{others}<div className={s.tools}>{tools}</div></footer>
+          </>
+        ) : (
+          <>
+            <header className={s.top}><div className={s.caption}>{counter}{from}</div><div className={s.tools}>{tools}{leave}</div></header>
+            {several && !drawing && (
+              <>
+                <button type="button" className={`${s.arrow} ${s.prev}`} disabled={i === 0} onClick={() => go(i - 1)} aria-label={t('lightbox.prev')}><Icon name="chevron-left" size={28} /></button>
+                <button type="button" className={`${s.arrow} ${s.next}`} disabled={i === ids.length - 1} onClick={() => go(i + 1)} aria-label={t('lightbox.next')}><Icon name="chevron-right" size={28} /></button>
+                {others}
+              </>
+            )}
           </>
         )}
-        <Details open={details && !(noting && !timed)} item={item} onHot={setHot} onClose={toggleDetails} onLeave={close}
-          onNote={(note) => (timed ? player.current?.seek(note.at) : startNoting())} onEdit={(note) => player.current?.edit(note)} onRemove={(note) => save(item.notes.filter((n) => n.id !== note.id), { quiet: true })} />
+        <Details open={details && !drawing} item={item} onHot={setHot} onClose={toggleDetails} onLeave={close}
+          onNote={(note) => (timed ? player.current?.seek(note.at) : startNoting())} onEdit={(note) => { bringKeyboard(); player.current?.edit(note); }} onRemove={(note) => save(item.notes.filter((n) => n.id !== note.id), { quiet: true })} />
         {slides.on && <Countdown slides={slides} id={id} still={item?.kind === 'image'} player={player} />}
         {item === undefined && <div className={s.wait}><Spinner size={24} /></div>}
         {item === null && <p className={s.gone}><Icon name="alert" size={18} />{t('lightbox.gone')}</p>}

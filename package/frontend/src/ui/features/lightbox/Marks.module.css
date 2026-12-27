@@ -3,4 +3,5 @@
 .marks > g { transition: opacity var(--dur-2); }
 .marks[data-hot='true'] > g[data-on='false'] { opacity: 0.16; }
 .number circle { fill: #fffaf0; stroke: rgba(12, 18, 38, 0.35); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.number[data-active] circle { fill: var(--star); stroke: #fffaf0; stroke-width: 2; }
 .number text { fill: #1c2340; font-family: var(--font-sans); font-weight: 700; text-anchor: middle; }

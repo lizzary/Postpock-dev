@@ -126,8 +126,31 @@
 .disabledNote { display: inline-flex; align-items: flex-start; gap: 6px; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
 .disabledNote svg { flex-shrink: 0; margin-top: 2px; }
 
-/* the name of a group over its keys: beside it there is no room for them */
+@media (pointer: coarse) {
+  .line { row-gap: 6px; line-height: 36px; }
+  .chip { height: 34px; padding: 0 11px; font-size: 14px; }
+  .key { height: 38px; padding: 0 12px; font-size: 14px; }
+  .format { height: 38px; padding: 0 12px; font-size: 14px; }
+  /* a key that is pressed is chosen: then it can be taken away */
+  .chipX { width: 24px; height: 24px; top: -11px; right: -11px; }
+  .chipX::after { content: ''; position: absolute; inset: -9px; }
+  .chipOn .chipX { opacity: 1; transform: none; }
+}
 @media (max-width: 700px) {
-  .group { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .kind { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; border-radius: var(--r-2); box-shadow: 0 0 0 1px var(--line-2) inset; font-size: 14px; font-weight: 540; }
+  .kind > span { flex: 1; text-align: left; }
+  .kind > svg:first-child { color: var(--accent); }
+  .kind[data-kind='agg'] > svg:first-child { color: var(--star); }
+  .kind > svg:last-child { color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
+  .kind[aria-expanded='true'] { background: var(--field); }
+  .kind[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }
+
+  .picker { grid-template-columns: minmax(0, 1fr); max-height: none; margin-top: 8px; border-radius: var(--r-3); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line); animation: fadeIn 260ms var(--ease-out); }
+  .col { padding: 6px 13px 14px; }
+  /* the name of a group over its keys: beside it there is no room for them */
+  .group { grid-template-columns: minmax(0, 1fr); gap: 5px; margin-top: 10px; }
+  .groupName { padding-top: 0; font-size: 12.5px; }
+  .keys { gap: 7px; }
   .formats { grid-column: auto; }
 }

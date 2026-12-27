@@ -12,10 +12,12 @@
 /* another post begins */
 .one[data-new='true']::before { content: ''; position: absolute; left: 14px; right: 14px; top: -0.5px; height: 1px; background: rgba(246, 241, 228, 0.34); }
 
-.strip[data-flat='true'] { inset: auto 0 var(--foot, 0px); width: auto; height: 66px; }
-.strip[data-flat='true'][data-hidden='true'] { transform: translateY(100%); }
+.strip[data-flat='true'] { position: static; width: auto; height: var(--film); }
+.strip[data-flat='true'][data-hidden='true'] { transform: none; }
 .strip[data-flat='true'] .run { align-content: stretch; justify-content: safe center; padding: 0 var(--ends); overflow: auto hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
 .strip[data-flat='true'] .track { height: 100%; }
 .strip[data-flat='true'] .one { left: auto; top: 6px; width: 52px; height: 52px; padding: 4px; }
 .strip[data-flat='true'] .one > span { width: 44px; height: 44px; }
 .strip[data-flat='true'] .one[data-new='true']::before { left: -0.5px; right: auto; top: 12px; bottom: 12px; width: 1px; height: auto; }
+/* a phone on its side has no room for it */
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) { .strip { display: none; } }

@@ -38,7 +38,15 @@
   .arrive { grid-template-columns: minmax(0, 1fr) auto; }
   .arrive > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; padding-left: 28px; }
 }
+@media (pointer: coarse) { .when p { line-height: 46px; } .when > label { margin-top: 13px; } .muted button { min-height: 40px; } }
 @media (max-width: 700px) {
   .then, .hint, .arrive > :nth-child(2) { padding-left: 0; }
   .now { margin-left: 0; }
+  .heading { font-size: 16px; }
+  .arrive { padding: 12px 14px 14px; }
+  .arriveName { font-size: 15px; }
+  .rule { padding: 12px 14px 16px; }
+  .when p { font-size: 15px; }
+  .fact dd { line-height: 1.5; }
+  .fact b { font-size: 34px; }
 }

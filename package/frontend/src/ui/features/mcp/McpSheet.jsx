@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { accessActions, mcpActions, useAccess, useAuthorDirectory, useMcpKeys } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { isTouch, useNarrow } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton, Switch } from '../../components/controls.jsx';
-import { Dialog, Sheet } from '../../components/overlay.jsx';
+import { Dialog, Sheet, useEscape } from '../../components/overlay.jsx';
 import { Empty, toast } from '../../components/feedback.jsx';
 import { CopyButton } from '../../components/share.jsx';
 import { PermissionMatrix, permissionLabel } from './PermissionMatrix.jsx';
@@ -32,13 +33,16 @@ export default function McpSheet({ open, onClose, nonce }) {
   const [query, setQuery] = useState('');
   const [reveal, setReveal] = useState(null);              // { id, secret, regenerated }
   const [confirm, setConfirm] = useState(null);            // { kind: 'delete' | 'regenerate', key }
+  const narrow = useNarrow();
+  const [inside, setInside] = useState(false);             // on a phone a key is opened from the list, and takes its place
   const inited = useRef(null);
 
   useEffect(() => {
     if (!open || !keys || inited.current === nonce) return;
     inited.current = nonce;
-    setSelected(keys[0]?.id ?? null); setDrafts(new Map()); setQuery(''); setReveal(null);
+    setSelected(keys[0]?.id ?? null); setDrafts(new Map()); setQuery(''); setReveal(null); setInside(false);
   }, [open, keys, nonce]);
+  useEscape(open && narrow && inside, () => setInside(false));
 
   const total = directory?.authors.length ?? 0;
   const nameOf = useMemo(() => new Map((directory?.authors ?? []).map((a) => [a.id, a.name])), [directory]);
@@ -50,13 +54,14 @@ export default function McpSheet({ open, onClose, nonce }) {
   const draft = drafts.get(selected) ?? base;
   const setDraft = (next) => setDrafts((m) => new Map(m).set(selected, next));
   const dropDraft = (id) => setDrafts((m) => { const n = new Map(m); n.delete(id); return n; });
-  const startNew = () => { setSelected(NEW); setReveal(null); };
+  const startNew = () => { setSelected(NEW); setReveal(null); setInside(true); };
 
   const removeKey = async (k) => {
     await mcpActions.remove(k.id);
     dropDraft(k.id);
     const rest = (keys ?? []).filter((x) => x.id !== k.id);
     setSelected(rest[0]?.id ?? null);
+    setInside(false);
     toast(t('mcp.deleted'), { tone: 'ok', icon: 'trash' });
   };
   const regenerate = async (k) => {
@@ -68,10 +73,10 @@ export default function McpSheet({ open, onClose, nonce }) {
     <Sheet open={open} onClose={onClose} label={t('mcp.sheet')} className={s.sheetFrame}>
       <div className={s.sheet}>
         <header className={s.head}>
-          <span className={s.mark}><Icon name="mcp" size={19} /></span>
+          {narrow && inside ? <IconButton icon="arrow-left" label={t('mcp.sheet')} className={s.toList} onClick={() => setInside(false)} /> : <span className={s.mark}><Icon name="mcp" size={19} /></span>}
           <h2 className={s.title}>{t('mcp.sheet')}</h2>
           <label className={s.service}>
-            <span>{t('mcp.service')}</span>
+            <span>{t(narrow ? 'mcp.title' : 'mcp.service')}</span>
             <Switch checked={serviceOn} label={t('mcp.service')} onChange={setServiceOn} />
           </label>
           <IconButton icon="close" label={t('common.close')} onClick={onClose} />
@@ -83,7 +88,7 @@ export default function McpSheet({ open, onClose, nonce }) {
             <button type="button" onClick={() => setServiceOn(true)}>{t('mcp.turnOn')}</button>
           </div>
         )}
-        <div className={s.main}>
+        <div className={s.main} data-inside={inside}>
           <aside className={s.list}>
             <div className={s.listTop}>
               <label className={s.find}>
@@ -103,7 +108,7 @@ export default function McpSheet({ open, onClose, nonce }) {
               {shown.map((k, i) => (
                 <li key={k.id} style={{ '--i': i }}>
                   <KeyItem k={k} on={selected === k.id} unsaved={drafts.has(k.id) && !sameDraft(drafts.get(k.id), draftOf(k))} total={total}
-                    onClick={() => { setSelected(k.id); setReveal(null); }} />
+                    onClick={() => { setSelected(k.id); setReveal(null); setInside(true); }} />
                 </li>
               ))}
               {keys && !shown.length && q && <li className={s.noMatch}>{t('mcp.noMatch')}</li>}
@@ -115,7 +120,7 @@ export default function McpSheet({ open, onClose, nonce }) {
             </div>
           </aside>
 
-          <section className={s.detail}>
+          <section className={s.detail} data-empty={keys && !keys.length && selected !== NEW}>
             {keys && !keys.length && selected !== NEW ? (
               <div className={s.emptyWrap}>
                 <Empty title={t('mcp.noKeys')} action={<Button variant="primary" icon="plus" onClick={startNew}>{t('mcp.newKey')}</Button>}>{t('mcp.noKeysBody')}</Empty>
@@ -128,7 +133,7 @@ export default function McpSheet({ open, onClose, nonce }) {
                   dropDraft(selected);
                   if (secret) { dropDraft(NEW); setSelected(saved.id); setReveal({ id: saved.id, secret }); }
                 }}
-                onCancelNew={() => { dropDraft(NEW); setSelected(keys?.[0]?.id ?? null); }}
+                onCancelNew={() => { dropDraft(NEW); setSelected(keys?.[0]?.id ?? null); setInside(false); }}
                 onDelete={() => setConfirm({ kind: 'delete', key })} onRegenerate={() => setConfirm({ kind: 'regenerate', key })} />
             )}
           </section>
@@ -175,7 +180,7 @@ function KeyEditor({ isNew, k, draft, base, directory, total, endpoint, reveal, 
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const nameRef = useRef(null);
-  useEffect(() => { if (isNew) nameRef.current?.focus(); }, [isNew]);
+  useEffect(() => { if (isNew && !isTouch()) nameRef.current?.focus(); }, [isNew]);
   const dirty = isNew || !sameDraft(draft, base);
   const problems = [
     !draft.name.trim() && t('mcp.nameRequired'),

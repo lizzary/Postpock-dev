@@ -3,6 +3,9 @@ import { preloadPage, useAccess, useSettings, useUseClock } from '../bridge/inde
 import { I18nProvider } from '../i18n/index.jsx';
 import { OverlayProvider, PageMetaProvider, useOverlays } from './shell.jsx';
 import { currentRoute, useRoute } from './router.jsx';
+import { stickTop } from '../ui/lib/stick.js';
+import { useNarrow } from '../ui/lib/useNarrow.js';
+import { BottomBar } from '../ui/layout/BottomBar.jsx';
 import { TopBar } from '../ui/layout/TopBar.jsx';
 import { PageErrorBoundary, PageFallback } from '../ui/layout/PageStates.jsx';
 import { Toaster } from '../ui/components/feedback.jsx';
@@ -56,6 +59,7 @@ function Gate() {
 function Library({ fadeIn }) {
   // one route for the bar and the page: they change in the same commit, so the page transition sees both new
   const route = useRoute();
+  const narrow = useNarrow();
   useUseClock();
   return (
     <OverlayProvider>
@@ -64,6 +68,7 @@ function Library({ fadeIn }) {
         <div className={fadeIn ? 'fade-in' : undefined}>
           <TopBar route={route} />
           <Pages route={route} />
+          {narrow && <BottomBar route={route} />}
         </div>
         <Overlays />
       </PageMetaProvider>
@@ -75,7 +80,7 @@ function Pages({ route }) {
   useLayoutEffect(() => {
     if (route.scroll == null) return;
     const place = route.to && document.querySelector(route.to);
-    window.scrollTo(0, place ? place.getBoundingClientRect().top + window.scrollY - 64 : route.scroll);       // 64: --bar-h
+    window.scrollTo(0, place ? place.getBoundingClientRect().top + window.scrollY - stickTop() : route.scroll);
   }, [route]);
   return (
     <PageErrorBoundary resetKey={route.key}>

@@ -6,6 +6,7 @@ import { libraryActions } from '../../../../bridge/index.js';
 import { useT } from '../../../../i18n/index.jsx';
 import { addressOf } from '../../../lib/address.js';
 import { bringIn, chooseFiles } from '../../../lib/files.js';
+import { useNarrow } from '../../../lib/useNarrow.js';
 import { Button, IconButton } from '../../../components/controls.jsx';
 import { Popover } from '../../../components/overlay.jsx';
 import { toDoc } from './blocks.js';
@@ -14,7 +15,7 @@ import { InsertMenu } from './InsertMenu.jsx';
 import { LinkPicker } from './LinkPicker.jsx';
 import { schema } from './schema.js';
 import { Session } from './session.js';
-import { Toolbar } from './Toolbar.jsx';
+import { PhoneTools, Toolbar } from './Toolbar.jsx';
 import { Unit } from './units.jsx';
 import s from './RichEditor.module.css';
 
@@ -29,6 +30,7 @@ export function RichEditor({ ref, saved, body, onChange, label, lang }) {
   const [start] = useState(() => toDoc(saved));
   const [session] = useState(() => new Session(body === saved ? start : body, {}));
   const status = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const narrow = useNarrow();
   const place = useRef(null);
   const [linking, setLinking] = useState(null);        // the link window: { target } (null for a new link)
 
@@ -84,11 +86,12 @@ export function RichEditor({ ref, saved, body, onChange, label, lang }) {
   if (linking) shown.current = linking;                // the window keeps its content while it closes
   return (
     <div className={s.editor} style={{ '--hint-empty': JSON.stringify(t('editor.hintEmpty')), '--hint-line': JSON.stringify(t('editor.hintLine')) }}>
-      <Toolbar session={session} status={status} onItem={put} onLink={openLink} />
+      {!narrow && <Toolbar session={session} status={status} onItem={put} onLink={openLink} />}
       <div className={s.page}>
         <div ref={place} />
         <AddButton session={session} status={status} />
       </div>
+      {narrow && <PhoneTools session={session} status={status} onItem={put} onLink={openLink} />}
       {status.units.map((u) => createPortal(<Unit unit={u} node={u.node} />, u.dom, u.key))}
       <InsertMenu session={session} menu={status.menu} onChoose={put} />
       <Popover open={!!linking} onClose={() => setLinking(null)} anchor={atSelection} placement="bottom-start" label={t('editor.link')}>

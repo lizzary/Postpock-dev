@@ -1,0 +1,56 @@
+.bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 45;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  height: var(--nav-h);
+  padding-bottom: var(--safe-b);
+  background: color-mix(in srgb, var(--bg-raised) 91%, transparent);
+  backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: 0 -1px 0 var(--line), 0 -14px 34px -22px rgba(16, 20, 38, 0.5);
+  transition: transform 440ms var(--ease-out);
+}
+/* on the way down a page, and while something else stands at the lower edge */
+:global(:root:is([data-down], [data-choosing], [data-editing])) .bar:not(:has(:focus-visible)) { transform: translateY(calc(100% + 16px)); }
+
+.item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; padding-top: 5px; color: var(--ink-3); font-size: 11px; font-weight: 540; letter-spacing: 0; line-height: 1.3; transition: color var(--dur-2); }
+.item > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item > svg { transition: transform var(--dur-2) var(--ease-back); }
+.item:active { color: var(--ink); }
+.item:active > svg { transform: scale(0.86); }
+.item[aria-current] { color: var(--ink); }
+.item:focus-visible { border-radius: var(--r-2); box-shadow: 0 0 0 2px var(--accent) inset; }
+
+/* a star on the upper edge, over the place this is; it glides along when another one is gone to */
+.star { position: absolute; top: -7px; left: calc((var(--at, 0) + 0.5) * 20% - 7px); width: 14px; height: 14px; background: var(--star); clip-path: path('M7 0C7.7 4.3 9.7 6.3 14 7C9.7 7.7 7.7 9.7 7 14C6.3 9.7 4.3 7.7 0 7C4.3 6.3 6.3 4.3 7 0Z'); transition: left 620ms var(--ease-spring); }
+
+/* the pocket stands out over the bar */
+.search { justify-content: flex-end; padding: 0 0 7px; color: var(--ink-2); overflow: visible; }
+.search .pocket { position: absolute; left: 50%; top: -17px; width: 52px; height: 54px; margin-left: -26px; overflow: visible; filter: drop-shadow(0 5px 9px rgba(16, 20, 38, 0.28)); }
+.search:active .pocket { transform: none; }
+.cloth { fill: var(--primary); }
+.stitch { fill: none; stroke: var(--on-primary); stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 2.4 3.6; opacity: 0.5; }
+.glass { fill: none; stroke: var(--on-primary); stroke-width: 2.4; stroke-linecap: round; transition: transform var(--dur-2) var(--ease-back); transform-box: fill-box; transform-origin: center; }
+.search:active .glass { transform: scale(0.88); }
+.moon { fill: #e9c460; transform: translate(-2px, 12px) rotate(14deg); transform-origin: 40px 12px; transition: transform 420ms var(--ease-back); }
+:global(:root[data-theme='dark']) .moon { fill: #f6f0de; }
+.search:active .moon { transform: none; }
+
+.count { position: absolute; top: 4px; left: calc(50% + 7px); min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: var(--star); color: #1b1f2c; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; box-shadow: 0 0 0 2px var(--bg-raised); }
+
+/* ------------------------------------------------------------------ what is behind "More" */
+.more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 4px 16px 18px; }
+.more > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.tile { display: flex; align-items: center; gap: 13px; width: 100%; height: 66px; padding: 0 14px 0 16px; border-radius: var(--r-3); background: var(--field); text-align: left; transition: background-color var(--dur-1), transform var(--dur-2) var(--ease-out); }
+.tile:active { background: var(--field-hover); transform: scale(0.98); }
+.tile > svg { flex-shrink: 0; color: var(--ink-2); }
+.tile > span { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.tile b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 560; }
+.tile small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--ink-3); }
+.tile [data-tone='star'] { color: var(--star-ink); }
+.tile [data-tone='warn'] { color: var(--warn); }
+.tile [data-tone='ok'] { color: var(--ok); }
+.tile[aria-current] { box-shadow: 0 0 0 1.5px var(--star) inset; }

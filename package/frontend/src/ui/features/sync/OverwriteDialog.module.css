@@ -20,7 +20,9 @@
 .status i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
 .status[data-status='updated'] i { background: var(--accent); }
 
-@media (max-width: 560px) {
+@media (pointer: coarse) { .all { height: 48px; font-size: 14.5px; } }
+@media (max-width: 700px) {
+  .list ul { max-height: none; }
   .cover { width: 56px; }
   .row { gap: 10px; }
   .status { display: none; }

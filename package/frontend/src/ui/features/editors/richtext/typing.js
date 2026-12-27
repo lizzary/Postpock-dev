@@ -3,9 +3,9 @@ import { baseKeymap, chainCommands, newlineInCode, toggleMark } from 'prosemirro
 import { redo, undo } from 'prosemirror-history';
 import { InputRule, inputRules, textblockTypeInputRule, undoInputRule, wrappingInputRule } from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
-import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
+import { splitListItem } from 'prosemirror-schema-list';
 import { linkTarget } from '../../../lib/address.js';
-import { goOnAt, moveBlock, setHeading, setText, toggleBulletList, toggleOrderedList, toggleQuote } from './commands.js';
+import { goOnAt, indent, moveBlock, outdent, setHeading, setText, toggleBulletList, toggleOrderedList, toggleQuote } from './commands.js';
 import { schema } from './schema.js';
 
 const { nodes, marks } = schema;
@@ -130,8 +130,8 @@ export const shortcuts = ({ openLink }) => [
       return enter(view.state, view.dispatch, view);
     },
     'Shift-Enter': lineBreak,
-    Tab: chainCommands(sinkListItem(nodes.list_item), indentCode, stayInList),
-    'Shift-Tab': chainCommands(liftListItem(nodes.list_item), outdentCode),
+    Tab: chainCommands(indent, indentCode, stayInList),
+    'Shift-Tab': chainCommands(outdent, outdentCode),
     Backspace: chainCommands(undoInputRule, resetBlock, baseKeymap.Backspace),
   }),
   keymap(baseKeymap),

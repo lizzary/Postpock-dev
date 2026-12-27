@@ -3,6 +3,7 @@ import { libraryActions, usePlatforms } from '../../../bridge/index.js';
 import { navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { DEFAULT_BANNERS, bannerUri, randomBanner, resolveArt } from '../../art/banners/banners.js';
+import { useNarrow } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Field, Segmented, Select, TextArea, TextInput } from '../../components/controls.jsx';
 import { Dialog, Popover } from '../../components/overlay.jsx';
@@ -25,6 +26,7 @@ export default function AuthorDialog({ open, onClose, author, platformId, nonce 
   const avatarFile = useRef(null);
   const coverFile = useRef(null);
   const editing = !!author;
+  const narrow = useNarrow();
 
   useEffect(() => {
     if (!open) return;
@@ -115,7 +117,7 @@ export default function AuthorDialog({ open, onClose, author, platformId, nonce 
         <Field label={t('fields.cover')} className={s.wide}
           aside={<Segmented size="sm" value={form.cover ? 'custom' : 'auto'} label={t('fields.cover')}
             onChange={(v) => (v === 'auto' ? set({ cover: null }) : coverFile.current.click())}
-            options={[{ value: 'auto', label: t('fields.coverAuto') }, { value: 'custom', label: t('common.upload') }]} />}>
+            options={[{ value: 'auto', label: t(narrow ? 'fields.coverAutoShort' : 'fields.coverAuto') }, { value: 'custom', label: t('common.upload') }]} />}>
           <CoverPicker form={form} set={set} />
         </Field>
       </div>

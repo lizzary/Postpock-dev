@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3efe7">
 <title>PostPock</title>
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <link rel="preload" href="./fonts/PlusJakartaSans-Variable.ttf" as="font" type="font/ttf" crossorigin>
@@ -11,6 +12,8 @@
 <script>
   // paint the last theme before anything loads, so a dark library never flashes light
   try { var t = localStorage.getItem('postpock.ui.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  // iOS enlarges the page around a field with small type and leaves it like that. Told this it does not; two fingers can still enlarge it
+  if (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1)) document.querySelector('meta[name=viewport]').content += ', maximum-scale=1';
 </script>
 </head>
 <body>

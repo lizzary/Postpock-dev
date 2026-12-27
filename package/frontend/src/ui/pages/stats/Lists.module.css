@@ -89,3 +89,16 @@ tr[data-inner='true'] .bar { height: 5px; }
   .sizes button { grid-template-columns: 96px minmax(0, 1fr) 58px 66px; gap: 10px; }
 }
 @media (hover: none) { .page { opacity: 1; } }
+@media (pointer: coarse) {
+  .outline thead button { height: 42px; font-size: 13.5px; }
+  .outline tbody th, .outline tbody td { height: 52px; }
+  .outline tr[data-type='file'] > * { height: 42px; }
+  .fold { width: 40px; height: 48px; margin: 0 -12px 0 -8px; }
+  .part > .name { padding: 12px 0; font-size: 14.5px; }
+  .part > a.name { min-width: 40px; }
+  .page { width: 40px; height: 40px; }
+  .moreRow button { min-height: 40px; font-size: 14px; }
+  .sizes button { height: 44px; }
+  .fileLink { min-height: 54px; }
+  .more { margin-left: -12px; }
+}

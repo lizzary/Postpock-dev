@@ -5,7 +5,9 @@ import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { fuzzyHabit } from '../../lib/habit.js';
+import { useSmall } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
+import { IconButton } from '../../components/controls.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { PlatformPicker } from '../../components/PlatformPicker.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
@@ -30,6 +32,7 @@ const initialDomains = (authorId) => (authorId
 export default function SearchPalette({ open, onClose, authorId, nonce }) {
   const t = useT();
   const fmt = useFormat();
+  const narrow = useSmall();
   const { mounted, state } = usePresence(open, 220);
   const [text, setText] = useState('');
   const [domains, setDomains] = useState(() => initialDomains(authorId));
@@ -107,6 +110,17 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
       .map((a) => ({ key: `a:${a.id}`, name: a.name, mark: <Avatar src={a.avatar} name={a.name} size={18} />, remove: () => toggleAuthor(a.id) })),
   ];
   const goIndex = (props) => { onClose(); openOverlay('index', props); };
+  // the ways to search other than by the letters
+  const others = (
+    <>
+      <Tooltip label={t(ready.text ? 'search.fuzzyTip' : 'search.fuzzyNeeds')}>
+        <button type="button" className={s.way} aria-label={t('search.fuzzy')} aria-pressed={fuzzy} aria-disabled={!ready.text} onClick={toggleFuzzy}><Icon name="fuzzy" size={17} /><span>{t('search.fuzzy')}</span></button>
+      </Tooltip>
+      <Tooltip label={t(ready.image ? 'search.byImage' : 'search.imageNeeds')}>
+        <button type="button" className={`${s.way} ${s.wayIcon}`} aria-label={t('search.byImage')} aria-disabled={!ready.image} onClick={bring.choose}><Icon name="image-search" size={19} /></button>
+      </Tooltip>
+    </>
+  );
   const nothing = question && found.done && !items.length, failed = found.ways.some((w) => w.state === 'failed');
 
   return (
@@ -122,14 +136,9 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
                 <button type="button" onClick={() => { bring.clear(); input.current?.focus(); }} aria-label={t('search.removeImage')}><Icon name="close" size={11} stroke={2.4} /></button>
               </span>
             )}
-            <input ref={input} className={s.input} value={text} onChange={(e) => setText(e.target.value)} onPaste={bring.paste} placeholder={t(url ? 'search.withImage' : 'search.placeholder')} spellCheck={false} />
-            <Tooltip label={t(ready.text ? 'search.fuzzyTip' : 'search.fuzzyNeeds')}>
-              <button type="button" className={s.way} aria-pressed={fuzzy} aria-disabled={!ready.text} onClick={toggleFuzzy}><Icon name="fuzzy" size={17} /><span>{t('search.fuzzy')}</span></button>
-            </Tooltip>
-            <Tooltip label={t(ready.image ? 'search.byImage' : 'search.imageNeeds')}>
-              <button type="button" className={`${s.way} ${s.wayIcon}`} aria-label={t('search.byImage')} aria-disabled={!ready.image} onClick={bring.choose}><Icon name="image-search" size={19} /></button>
-            </Tooltip>
-            <kbd className={s.esc} onClick={onClose}>Esc</kbd>
+            <input ref={input} className={s.input} value={text} onChange={(e) => setText(e.target.value)} onPaste={bring.paste} placeholder={t(url ? 'search.withImage' : 'search.placeholder')} spellCheck={false} enterKeyHint="go" />
+            {!narrow && others}
+            {narrow ? <IconButton icon="close" label={t('common.close')} onClick={onClose} /> : <kbd className={s.esc} onClick={onClose}>Esc</kbd>}
           </div>
           {refused && <MissingModel what={refused} className={s.refused} onArrived={allowed} onClose={() => { setRefused(null); input.current?.focus(); }} onLeave={onClose} />}
 
@@ -153,7 +162,8 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
                 <span>{domains.authors.length ? t('picker.authorsCount', { n: domains.authors.length }) : t('picker.allAuthors')}</span>
                 <Icon name="chevron-down" size={13} />
               </button>
-              {(domains.platforms.length > 0 || domains.authors.length > 0) && (
+              {narrow && others}
+              {!narrow && (domains.platforms.length > 0 || domains.authors.length > 0) && (
                 <button type="button" className={s.reset} onClick={() => setDomains((d) => ({ ...d, platforms: [], authors: [] }))}>{t('common.clear')}</button>
               )}
             </div>

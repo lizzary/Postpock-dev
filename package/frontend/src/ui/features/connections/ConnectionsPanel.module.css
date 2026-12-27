@@ -27,3 +27,14 @@
 .fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 340ms var(--ease-out), opacity 260ms; }
 .fold > div { min-height: 0; margin: 0 -10px -6px; padding: 0 10px 6px; overflow: hidden; }
 .fold:is([data-state='enter'], [data-state='exit']) { grid-template-rows: 0fr; opacity: 0; }
+
+@media (max-width: 700px) {
+  .panel { max-height: none; }
+  .head { padding: 6px 20px 6px; }
+  .title { font-size: 17px; }
+  .list { overflow: visible; padding: 2px 10px 16px; }
+  .item { padding: 14px 10px; }
+  .name { font-size: 15.5px; }
+  .status { font-size: 13.5px; }
+  .note { font-size: 13.5px; }
+}

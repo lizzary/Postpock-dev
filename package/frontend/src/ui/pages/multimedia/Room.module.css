@@ -29,8 +29,8 @@
 .picture:focus-visible { box-shadow: 0 0 0 calc(var(--b) + 3px) rgba(255, 250, 238, 0.9); }
 
 @media (max-width: 760px) {
-  .room { height: 440px; }
-  .text { width: 100%; padding-top: calc(var(--bar-h) + 14px); }
+  .room { height: calc(404px + var(--safe-t)); }
+  .text { width: 100%; padding-top: calc(var(--bar-h) + 6px); }
   .title { font-size: 38px; }
   .whose { margin-top: 4px; font-size: 15.5px; }
   .says { margin-top: 3px; font-size: 13.5px; }

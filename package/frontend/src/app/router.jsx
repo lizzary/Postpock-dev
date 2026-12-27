@@ -1,6 +1,7 @@
 // Hash routing: #/ · #/author/:id · #/post/:id · #/stats and #/multimedia, each also for a part: …/platform/:id, …/author/:id
 // Works from any folder the Go service serves the build from, and keeps back/forward native.
 import { startTransition, useEffect, useState } from 'react';
+import { atPage, back, isHeld } from '../ui/lib/back.js';
 
 function parse(hash) {
   const [a, b, c] = hash.replace(/^#\/?/, '').split('/');
@@ -39,19 +40,22 @@ export function navigate(path, { to = null } = {}) {
   scrolls.set(current, window.scrollY);
   pushing = true;
   target = to;
-  location.hash = path;
+  // on a phone something is still open: its entry in the history (see lib/back.js) becomes that of the new page
+  if (isHeld()) location.replace(next); else location.hash = path;
 }
 
 /**
- * Leave a page whose subject is gone. Back to where it was opened from, which is found as it was left, if that `fits`;
- * otherwise to `path`, in place of this page, so that no way leads back to it.
+ * Leave a page, because its subject is gone or with the arrow at its top. Back to where it was opened from, which is found as
+ * it was left, if that `fits`; otherwise to `path`, in place of this page, so that no way leads back to it.
  */
 export function leave(path, fits = (from) => from === path) {
   const from = history.state?.from;
-  if (from && fits(from)) { history.back(); return; }
-  pushing = true;
-  target = null;
-  location.replace(`#${path}`);
+  if (from && fits(from)) { back(); return; }
+  atPage(() => {
+    pushing = true;
+    target = null;
+    location.replace(`#${path}`);
+  });
 }
 
 export function useRoute() {

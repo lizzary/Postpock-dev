@@ -1,10 +1,11 @@
 // Picking authors out of dozens of platforms with dozens of authors each.
 //   layout 'split'   — platform column + author column + tray of the chosen ones (popovers, dialogs)
-//   layout 'stacked' — collapsible platform sections in one column (narrow side panes)
+//   layout 'stacked' — collapsible platform sections in one column (narrow side panes, and everywhere on a phone)
 // Search matches author names, IDs and platform names. Shift-click picks a range.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../../i18n/index.jsx';
 import { Icon } from '../icons/Icon.jsx';
+import { isTouch, useNarrow } from '../lib/useNarrow.js';
 import { Tick } from './controls.jsx';
 import { Avatar } from './media.jsx';
 import { PlatformMark } from './platform.jsx';
@@ -27,6 +28,7 @@ function useGroups(authors, platforms, query, isDisabled) {
 
 export function AuthorSelector({ authors, platforms, value, onChange, layout = 'split', isDisabled, platformAside, authorMeta, autoFocus, className }) {
   const t = useT();
+  const narrow = useNarrow();
   const [query, setQuery] = useState('');
   const groups = useGroups(authors, platforms, query, isDisabled);
   const chosen = useMemo(() => new Set(value), [value]);
@@ -55,7 +57,7 @@ export function AuthorSelector({ authors, platforms, value, onChange, layout = '
   const search = (
     <label className={s.search}>
       <Icon name="search" size={15} />
-      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('picker.search')} autoFocus={autoFocus} spellCheck={false} />
+      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('picker.search')} autoFocus={autoFocus && !isTouch()} spellCheck={false} enterKeyHint="search" />
       {query && <button type="button" onClick={() => setQuery('')} aria-label={t('common.clear')}><Icon name="close" size={13} /></button>}
     </label>
   );
@@ -84,7 +86,7 @@ export function AuthorSelector({ authors, platforms, value, onChange, layout = '
     );
   };
 
-  if (layout === 'stacked') return <Stacked {...{ t, groups, chosen, query, search, row, groupTick, platformAside, className, onClear: () => onChange([]) }} />;
+  if (layout === 'stacked' || narrow) return <Stacked {...{ t, groups, chosen, query, search, row, groupTick, platformAside, className, alone: layout !== 'stacked', onClear: () => onChange([]) }} />;
   return <Split {...{ t, groups, chosen, query, search, row, groupTick, platformAside, className, authors, onChange, setMany, isDisabled }} />;
 }
 
@@ -167,7 +169,8 @@ function Split({ t, groups, chosen, query, search, row, groupTick, platformAside
   );
 }
 
-function Stacked({ t, groups, chosen, query, search, row, groupTick, platformAside, className, onClear }) {
+/** alone: it is not in a pane that gives it its height */
+function Stacked({ t, groups, chosen, query, search, row, groupTick, platformAside, className, alone, onClear }) {
   // sections open where something is chosen; searching opens every match
   const [open, setOpen] = useState(() => new Set(groups.filter((g) => g.all.some((a) => chosen.has(a.id))).map((g) => g.p.id)));
   // the first time something is chosen from outside (e.g. preselected by the page), reveal it
@@ -180,7 +183,7 @@ function Stacked({ t, groups, chosen, query, search, row, groupTick, platformAsi
   const toggle = (id) => setOpen((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const order = groups.flatMap((g) => g.shown.map((a) => a.id));
   return (
-    <div className={`${s.stacked} ${className ?? ''}`}>
+    <div className={`${s.stacked} ${className ?? ''}`} data-alone={alone}>
       <div className={s.top}>{search}</div>
       <div className={s.sections}>
         {groups.map((g) => {

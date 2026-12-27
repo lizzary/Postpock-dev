@@ -1,15 +1,10 @@
-import { useRef, useState } from 'react';
 import { useIndexing } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
-import { navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useNarrow } from '../../lib/useNarrow.js';
-import { Icon } from '../../icons/Icon.jsx';
-import { IconButton } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
-import { Popover } from '../../components/overlay.jsx';
+import { Menu } from '../../components/Menu.jsx';
 import { showAlike, showInMultimedia } from '../../pages/multimedia/ways.js';
-import s from './MoreMenu.module.css';
 
 /** The picture as a PNG, which is what other programs take from the clipboard. */
 async function copyPicture(url) {
@@ -21,41 +16,29 @@ async function copyPicture(url) {
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Promise((done) => { canvas.toBlob(done, 'image/png'); }) })]);
 }
 
-/** What is needed now and then. strip: { on, toggle }, the other files, which have a button of their own where there is room · onAlike: given on the multimedia page, which searches on the spot */
-export function MoreMenu({ item, strip, onAlike, onClose }) {
+/**
+ * What is needed now and then. strip: { on, toggle }, the other files, and full: { on, toggle }, the whole screen, have buttons
+ * of their own where there is room · onPost: to the post it is from · onAlike: given on the multimedia page, which searches on the spot
+ */
+export function MoreMenu({ item, strip, full, onPost, onAlike, onClose }) {
   const t = useT();
   const { ready } = useIndexing();
   const { open: openOverlay } = useOverlays();
-  const [open, setOpen] = useState(false);
-  const anchor = useRef(null);
   const picture = item.kind === 'image', narrow = useNarrow();
   const alike = () => {
     if (!ready.image) { toast(t('search.imageNeeds'), { tone: 'warn', action: { label: t('indexing.chooseModel'), onClick: () => { onClose(); openOverlay('index', { part: 'models' }); } }, duration: 6000 }); return; }
     onClose();
     if (onAlike) onAlike(item); else showAlike(item);
   };
-  const items = [
-    narrow && strip && [strip.on ? 'strip' : 'strip-off', strip.on ? 'hideStrip' : 'showStrip', strip.toggle],
-    ['arrow-up-right', 'toPost', () => navigate(paths.post(item.post.id))],
-    !onAlike && ['multimedia', 'inMultimedia', () => showInMultimedia(item)],
-    picture && ['image-search', 'alike', alike],
-    picture && navigator.clipboard?.write && ['copy', 'copy', () => copyPicture(item.url).then(() => toast(t('lightbox.copied'), { tone: 'ok', icon: 'copy' }), () => toast(t('lightbox.copyFailed'), { tone: 'warn' }))],
-  ].filter(Boolean);
-  const onKey = (e) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (!step) return;
-    e.preventDefault();
-    const all = [...e.currentTarget.querySelectorAll('button')];
-    all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
-  };
+  const copy = () => copyPicture(item.url).then(() => toast(t('lightbox.copied'), { tone: 'ok', icon: 'copy' }), () => toast(t('lightbox.copyFailed'), { tone: 'warn' }));
   return (
-    <>
-      <IconButton ref={anchor} icon="more" tone="art" label={t('lightbox.more')} active={open || undefined} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)} />
-      <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} placement="bottom-end" label={t('lightbox.more')}>
-        <ul className={s.menu} role="menu" onKeyDown={onKey}>
-          {items.map(([icon, key, act], i) => <li key={key} role="none"><button type="button" role="menuitem" data-autofocus={i ? undefined : ''} onClick={() => { setOpen(false); act(); }}><Icon name={icon} size={17} />{t(`lightbox.${key}`)}</button></li>)}
-        </ul>
-      </Popover>
-    </>
+    <Menu tone="art" label={t('lightbox.more')} headed items={[
+      narrow && strip && { icon: strip.on ? 'strip' : 'strip-off', label: t(strip.on ? 'lightbox.hideStrip' : 'lightbox.showStrip'), onClick: strip.toggle },
+      narrow && document.fullscreenEnabled && { icon: full.on ? 'shrink' : 'expand', label: t(full.on ? 'lightbox.leaveFullscreen' : 'lightbox.fullscreen'), onClick: full.toggle },
+      { icon: 'arrow-up-right', label: t('lightbox.toPost'), onClick: onPost },
+      !onAlike && { icon: 'multimedia', label: t('lightbox.inMultimedia'), onClick: () => showInMultimedia(item) },
+      picture && { icon: 'image-search', label: t('lightbox.alike'), onClick: alike },
+      picture && navigator.clipboard?.write && { icon: 'copy', label: t('lightbox.copy'), onClick: copy },
+    ]} />
   );
 }

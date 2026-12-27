@@ -117,10 +117,23 @@
 .stacked .author[data-on='true'] { background: none; }
 .stacked .author[data-on='true']:hover { background: var(--hover); }
 
-/* a phone: one author to a row, so that there is room for the names */
+@media (pointer: coarse) {
+  .search { height: 44px; padding: 0 4px 0 13px; }
+  .search input { font-size: 16px; }
+  .search button { width: 40px; height: 40px; }
+  .author, .stacked .author { height: 52px; gap: 12px; -webkit-touch-callout: none; user-select: none; }
+  .authorName { font-size: 15px; }
+  .authorMeta { font-size: 12.5px; }
+  .platform { height: 44px; font-size: 14.5px; }
+  .groupTick { width: 40px; height: 40px; margin: -4px -5px -4px -12px; }
+  .listActions button, .clear { min-height: 36px; padding: 0 12px; font-size: 14px; }
+  .subhead { top: 56px; }
+  .chip { height: 34px; }
+  .sectionHead { height: 52px; gap: 10px; padding-left: 14px; font-size: 15px; }
+  .stackFoot { padding-block: 6px; font-size: 14px; }
+}
 @media (max-width: 700px) {
-  .cols { grid-template-columns: 132px minmax(0, 1fr); }
-  .grid { grid-template-columns: minmax(0, 1fr); }
-  .platform .count, .listTitle { display: none; }
-  .listActions button { white-space: nowrap; }
+  .stacked .top { padding: 0 16px 10px; }
+  .stacked .sectionBody { padding-left: 8px; }
+  .stacked[data-alone='true'] { height: min(76dvh, 100dvh - var(--keyboard) - 110px); }
 }

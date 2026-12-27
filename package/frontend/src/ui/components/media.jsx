@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { resolveArt } from '../art/banners/banners.js';
 import { Icon } from '../icons/Icon.jsx';
+import { useNarrow } from '../lib/useNarrow.js';
 import s from './media.module.css';
 
 const cx = (...a) => a.filter(Boolean).join(' ');
@@ -57,11 +58,11 @@ export function Avatar({ src, name, size = 40, className, ring }) {
   );
 }
 
-/** Page numbers with gaps: 1 … 4 5 [6] 7 8 … 20 */
-function pages(cur, n) {
-  if (n <= 7) return Array.from({ length: n }, (_, i) => i + 1);
-  const out = [1];
-  const a = Math.max(2, cur - 1), b = Math.min(n - 1, cur + 1);
+/** Page numbers with gaps: 1 … 5 [6] 7 … 20; few: only as many as fit beside each other on a phone, 1 … [6] … 20 */
+function pages(cur, n, few) {
+  if (n <= (few ? 5 : 7)) return Array.from({ length: n }, (_, i) => i + 1);
+  const out = [1], beside = few && cur > 2 && cur < n - 1 ? 0 : 1;
+  const a = Math.max(2, cur - beside), b = Math.min(n - 1, cur + beside);
   if (a > 2) out.push('…a');
   for (let i = a; i <= b; i++) out.push(i);
   if (b < n - 1) out.push('…b');
@@ -70,13 +71,14 @@ function pages(cur, n) {
 }
 
 export function Pagination({ page, pageCount, onChange, labels }) {
+  const narrow = useNarrow();
   if (pageCount <= 1) return null;
   return (
     <nav className={s.pager} aria-label={labels.nav}>
       <button type="button" className={s.pageArrow} disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label={labels.prev}>
         <Icon name="chevron-left" size={17} />
       </button>
-      {pages(page, pageCount).map((p) => (typeof p === 'string'
+      {pages(page, pageCount, narrow).map((p) => (typeof p === 'string'
         ? <span key={p} className={s.pageGap}>…</span>
         : <button key={p} type="button" className={cx(s.page, 'num', p === page && s.pageOn)} aria-current={p === page ? 'page' : undefined} onClick={() => onChange(p)}>{p}</button>))}
       <button type="button" className={s.pageArrow} disabled={page >= pageCount} onClick={() => onChange(page + 1)} aria-label={labels.next}>

@@ -60,3 +60,11 @@
 .wall[data-pointed] .tile:not([data-mine]) { opacity: 0.42; }
 
 @media (hover: none) { .tick { display: none; } .wall[data-selecting='true'] .tick { display: grid; } .go { display: none; } .wall[data-selecting='true'] .go { display: inline-flex; opacity: 1; } }
+@media (pointer: coarse) {
+  .face { -webkit-touch-callout: none; user-select: none; }
+  .tick { width: 44px; height: 44px; }
+  .go { width: 38px; height: 38px; }
+  .titleLink { position: relative; font-size: 13px; }
+  .titleLink::after { content: ''; position: absolute; inset: -9px 0 -4px; }
+  .titleTick { width: 32px; height: 32px; margin: 0 -6px 0 -8px; }
+}

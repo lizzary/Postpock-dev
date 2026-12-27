@@ -11,10 +11,11 @@ import { toast } from '../../components/feedback.jsx';
 import s from './IndexReminder.module.css';
 
 /**
- * What the automatic rules have to say: a card hanging from the index button (anchor), which is also where it leads. It
- * takes no focus and stays until it is answered; while a window is open it waits behind the scenes.
+ * What the automatic rules have to say: a card hanging from the index button (anchor), which is also where it leads. On a
+ * phone it is `docked`: it stands on the bottom bar, over "More", where indexing is found. It takes no focus and stays until
+ * it is answered; while a window is open it waits behind the scenes.
  */
-export function IndexReminder({ anchor }) {
+export function IndexReminder({ anchor, docked }) {
   const t = useT();
   const fmt = useFormat();
   const { reminder, unindexed, lastIndexedAt } = useIndexing();
@@ -24,7 +25,7 @@ export function IndexReminder({ anchor }) {
   useEffect(() => { if (reminder) setShown(reminder); }, [reminder]);
   const card = useRef(null);
   const { mounted, state } = usePresence(!!reminder && !Object.values(stack).some((x) => x.open), 260);
-  useAnchored(anchor, card, { placement: 'bottom-end', offset: 12, active: mounted });
+  useAnchored(anchor, card, { placement: 'bottom-end', offset: 12, active: mounted && !docked });
   if (!mounted || !shown) return null;
 
   const byCount = shown.rules.includes('count') && unindexed > 0;
@@ -39,7 +40,7 @@ export function IndexReminder({ anchor }) {
   };
   return (
     <Portal>
-      <aside ref={card} className={s.card} data-state={state} role="dialog" aria-label={t('indexing.title')}>
+      <aside ref={card} className={s.card} data-state={state} data-docked={docked} role="dialog" aria-label={t('indexing.title')}>
         <button type="button" className={s.close} onClick={indexActions.dismissReminder} aria-label={t('common.close')}><Icon name="close" size={15} /></button>
         <div className={s.main} role="status">
           {shown.covers.length > 0 && <span className={s.covers} aria-hidden="true">{shown.covers.map((url, i) => <span key={url} style={{ '--k': i }}><img src={url} alt="" draggable={false} /></span>)}</span>}

@@ -39,3 +39,12 @@
 
 /* it scrolls with the page there (see ExportSheet) */
 @media (max-width: 1100px) { .body { overflow: visible; } }
+@media (pointer: coarse) { .row, .file { height: 42px; font-size: 14px; } .title { font-size: 14.5px; } }
+@media (max-width: 700px) {
+  .head { padding: 4px 4px 4px 14px; }
+  .row, .file { gap: 8px; padding-right: 6px; }
+  .row { padding-left: calc(4px + var(--d) * 13px); }
+  .file { padding-left: calc(27px + var(--d) * 13px); }
+  .children::before { left: calc(11px + var(--d, 0) * 13px); }
+}
+@media (max-width: 359px) { .per { font-size: 0; } }

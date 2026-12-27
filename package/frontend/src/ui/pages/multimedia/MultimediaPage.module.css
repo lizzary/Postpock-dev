@@ -7,6 +7,7 @@
 @media (prefers-reduced-motion: reduce) { .sum i { animation: none; } }
 .sum button { display: inline-flex; align-items: center; gap: 5px; height: 30px; margin-right: -8px; padding: 0 8px; border-radius: var(--r-2); font-size: 13px; transition: background-color var(--dur-1), color var(--dur-1); }
 .sum button:hover { background: var(--hover); color: var(--ink); }
+.hung { touch-action: pan-y; }              /* two fingers are for how many files there are to a row (see usePinch) */
 .walls { min-height: 40vh; transition: opacity 260ms var(--ease-out); }
 .walls:empty { min-height: 0; }
 .walls[data-pending='true'] { opacity: 0.55; }
@@ -20,3 +21,9 @@
 .drop svg { color: var(--star-ink); }
 .drop[data-refused='true'] { border-color: var(--warn); color: color-mix(in srgb, var(--warn) 80%, var(--ink)); }
 .drop[data-refused='true'] svg { color: var(--warn); }
+@media (pointer: coarse) { .sum button { height: 40px; font-size: 14px; } }
+@media (max-width: 700px) {
+  .page { padding-bottom: calc(var(--nav-h) + 48px); }
+  .sum { min-height: 40px; margin: 6px 0 0; }
+  .pager { margin-top: 40px; }
+}

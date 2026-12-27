@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { syncActions, useChecklists, useSyncScope, useTasks } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { useSmall } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
 import { Popover, Sheet } from '../../components/overlay.jsx';
@@ -16,8 +17,11 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
   const { data: scopeData } = useSyncScope();
   const [chosen, setChosen] = useState(new Set());
   const [checkId, setCheckId] = useState(null);
+  const narrow = useSmall();
+  const [step, setStep] = useState('scope');           // on a phone the two parts are not beside each other: 'scope' | 'list'
   const inited = useRef(null);
 
+  useEffect(() => { if (open) setStep('scope'); }, [open, nonce]);
   // each opening starts from its page: the author's own list, or everything that was checked before
   useEffect(() => {
     if (!open || !scopeData || inited.current === nonce) return;
@@ -25,6 +29,8 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
     const usable = (a) => scopeData.platforms.find((p) => p.id === a.platformId)?.syncable;
     setChosen(new Set(scope === 'author' && authorId ? [authorId] : scopeData.authors.filter((a) => usable(a) && a.checkedAt).map((a) => a.id)));
     setCheckId(null);
+    // from an author's page to the list of their posts, if there is one
+    if (scope === 'author' && scopeData.authors.find((a) => a.id === authorId)?.checkedAt) setStep('list');
   }, [open, scopeData, scope, authorId, nonce]);
 
   const platforms = scopeData?.platforms ?? [];
@@ -46,8 +52,15 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
           <h2 className={s.title}>{t('sync.title')}</h2>
           <IconButton icon="close" label={t('common.close')} onClick={onClose} className={s.close} />
         </header>
-        <div className={s.main}>
-          <ScopePane data={scopeData} chosen={chosen} setChosen={setChosen} onCheck={runCheck} checkable={checkable.length} checkId={checkId} />
+        {narrow && (
+          <nav className={s.steps}>
+            {[['scope', 'sync.scope'], ['list', 'sync.list']].map(([id, name], i) => (
+              <button key={id} type="button" data-on={step === id} aria-current={step === id ? 'step' : undefined} onClick={() => setStep(id)}><span className={s.step}>{i + 1}</span>{t(name)}</button>
+            ))}
+          </nav>
+        )}
+        <div className={s.main} data-step={step}>
+          <ScopePane data={scopeData} chosen={chosen} setChosen={setChosen} onCheck={runCheck} checkable={checkable.length} checkId={checkId} onChecked={() => setStep('list')} />
           <ChecklistPane authorIds={chosenList} onCheck={runCheck} checkable={checkable.length} platforms={platforms}
             blocked={[...new Set((scopeData?.authors ?? []).filter((a) => chosen.has(a.id) && !connected(a.platformId)).map((a) => a.platformId))]
               .map((pid) => platforms.find((p) => p.id === pid)).filter((p) => p?.syncable)} />
@@ -57,7 +70,8 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
   );
 }
 
-function ScopePane({ data, chosen, setChosen, onCheck, checkable, checkId }) {
+/** onChecked(): the check that was asked for is done, and what it found is in the list */
+function ScopePane({ data, chosen, setChosen, onCheck, checkable, checkId, onChecked }) {
   const t = useT();
   const fmt = useFormat();
   const tasks = useTasks();
@@ -65,6 +79,7 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checkId }) {
   const running = task && (task.state === 'running' || task.state === 'queued');
   const [connectFor, setConnectFor] = useState(null);
   const connectAnchor = useRef(null);
+  useEffect(() => { if (task?.state === 'done') onChecked(); }, [task?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!data) return <aside className={s.scope} />;
 
   const syncable = data.platforms.filter((p) => p.syncable);
@@ -104,7 +119,7 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checkId }) {
           {t('sync.check')}{checkable > 0 && <span className={s.btnCount}>{checkable}</span>}
         </Button>
       </div>
-      <Popover open={!!connectFor} onClose={() => setConnectFor(null)} anchor={connectAnchor} placement="right-start" label={t('connections.title')} className={s.connPop}>
+      <Popover open={!!connectFor} onClose={() => setConnectFor(null)} anchor={connectAnchor} placement="right-start" label={t('connections.title')} className={s.connPop} headed>
         <ConnectionsPanel focus={connectFor} />
       </Popover>
     </aside>
@@ -134,7 +149,7 @@ function ChecklistPane({ authorIds, onCheck, checkable, blocked, platforms }) {
             <Empty title={t('sync.emptyList')} action={<Button variant="primary" icon="refresh" disabled={!checkable} onClick={onCheck}>{t('sync.check')}</Button>} />
           )}
         </div>
-        <Popover open={!!connect} onClose={() => setConnect(null)} anchor={anchor} placement="bottom-center" label={t('connections.title')} className={s.connPop}>
+        <Popover open={!!connect} onClose={() => setConnect(null)} anchor={anchor} placement="bottom-center" label={t('connections.title')} className={s.connPop} headed>
           <ConnectionsPanel focus={connect} />
         </Popover>
       </section>

@@ -43,14 +43,37 @@
 
 .wait, .gone { position: absolute; left: 50%; top: 50%; display: flex; align-items: center; gap: 10px; font-size: 14.5px; color: rgba(246, 241, 228, 0.8); transform: translate(-50%, -50%); }
 
+/* ------------------------------------------------------------------ for a finger, and on a phone
+   What is hidden cannot be pressed by accident: a tap there brings it back. */
+@media (pointer: coarse) {
+  .lightbox[data-idle='true'] :is(.top, .deck, .arrow, nav, [data-own]) { opacity: 0; pointer-events: none; }
+}
+/* the picture has the whole screen; over it who it is from, and at the lower edge the other files and what can be done
+   (--deck, of which --film are the files). --away: how far the picture has been pulled down to leave */
 @media (max-width: 700px) {
-  .lightbox { --panel: min(336px, 100vw); }
+  .lightbox { --film: 0px; --deck: calc(54px + var(--film) + var(--safe-b)); --head: calc(56px + var(--safe-t)); --lift: -88px; }
+  .lightbox[data-strip='true'] { --strip: 0px; --film: 60px; }
+  .lightbox[data-slides='true'] { --foot: calc(18px + var(--safe-b)); }
+  .lightbox[data-details='true'] { --beside: 0px; --over: var(--head); --foot: calc(58svh + 22px); --deck: 0px; --lift: -34px; --wave: 32px; }
+  .lightbox[data-noting='true'] { --over: var(--safe-t); --foot: calc(var(--dock, 108px) + var(--keyboard)); }
+
+  .top { right: 0; gap: 2px; height: var(--head); padding: var(--safe-t) 6px 0 8px; background: rgba(14, 18, 31, 0.58); backdrop-filter: blur(16px) saturate(1.15); pointer-events: auto; opacity: calc(1 - 4 * var(--away, 0)); transition: opacity 260ms var(--ease-out), transform 380ms var(--ease-out); }
+  .from { flex: 1; max-width: none; gap: 11px; height: 48px; padding: 0 8px; }
+  .from > svg { display: none; }
+  .names b { font-size: 15px; }
+  .names span { font-size: 12.5px; }
+  .counter { padding: 0 6px; font-size: 14px; }
+  .deck { position: absolute; inset: auto 0 0; z-index: 6; padding-bottom: var(--safe-b); background: rgba(14, 18, 31, 0.66); backdrop-filter: blur(16px) saturate(1.15); opacity: calc(1 - 4 * var(--away, 0)); transition: opacity 260ms var(--ease-out), transform 380ms var(--ease-out); }
+  .tools { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); justify-items: center; gap: 0; height: 54px; padding: 0 4px; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; }
+  .wide { display: none; }
+  .lightbox[data-idle='true'] .top { transform: translateY(-60%); }
+  .lightbox[data-idle='true'] .deck { transform: translateY(60%); }
+}
+/* on its side: nothing beside the picture */
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) {
   .lightbox[data-strip='true'] { --strip: 0px; }
-  .lightbox[data-details='true'] { --beside: 0px; }
-  .top { padding: 8px 6px; gap: 6px; }
-  .caption { gap: 6px; padding: 0 2px 0 10px; }
-  .tools { gap: 0; padding: 0 2px; }
-  .from { padding: 4px; }
-  .names, .from > svg, .wide { display: none; }
+  .lightbox[data-noting='true'] { --foot: calc(var(--dock, 60px) + var(--keyboard)); }
+  .lightbox[data-noting='true'] .top { display: none; }
+  .top { padding: calc(8px + var(--safe-t)) calc(10px + var(--safe-r)) 8px calc(10px + var(--safe-l)); }
   .arrow { display: none; }
 }

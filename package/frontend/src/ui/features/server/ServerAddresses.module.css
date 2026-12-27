@@ -52,3 +52,13 @@
 
 .compact { gap: 14px; padding: 12px; }
 .compact .url { font-size: 14px; }
+
+/* on a phone the addresses first: whoever holds it needs them for another device, and the code is held up to that one */
+@media (max-width: 700px) {
+  .card, .compact { flex-direction: column-reverse; align-items: stretch; gap: 14px; padding: 14px 14px 18px; }
+  .code { gap: 10px; }
+  .code figcaption { font-size: 12.5px; }
+  .head { font-size: 13px; }
+  .pick { min-height: 50px; justify-content: center; }
+  .url, .compact .url { font-size: 16px; }
+}

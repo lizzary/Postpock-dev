@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { indexActions, useIndexing, useIndexMap, useIsIndexing, usePlatforms } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { scrollsUnlessHeld } from '../../lib/hold.js';
 import { useRowPicking } from '../../lib/useRowPicking.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Chip } from '../../components/controls.jsx';
@@ -143,9 +144,9 @@ export function PostsPane({ hidden, start, onModels }) {
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('sync.filter')} spellCheck={false} />
             {query && <button type="button" onClick={() => setQuery('')} aria-label={t('common.clear')}><Icon name="close" size={12} /></button>}
           </label>
-          <button type="button" className={s.textBtn} disabled={!groups.length}
+          <button type="button" className={`${s.textBtn} ${s.unfold}`} disabled={!groups.length} aria-label={t(allOpen ? 'sync.collapseAll' : 'sync.expandAll')}
             onClick={() => flip.current(new Set(allOpen === short ? groups.map((g) => g.author.id) : []))}>
-            <Icon name={allOpen ? 'chevron-up' : 'chevron-down'} size={13} />{allOpen ? t('sync.collapseAll') : t('sync.expandAll')}
+            <Icon name={allOpen ? 'chevron-up' : 'chevron-down'} size={13} /><span>{allOpen ? t('sync.collapseAll') : t('sync.expandAll')}</span>
           </button>
         </div>
       </div>
@@ -153,7 +154,7 @@ export function PostsPane({ hidden, start, onModels }) {
         <AuthorSelector authors={map.map((a) => ({ ...a, postCount: a.posts.length }))} platforms={platforms ?? []} value={focus} onChange={setFocus} autoFocus />
       </Popover>
 
-      <div ref={list} className={s.list}>
+      <div ref={(el) => { list.current = el; return scrollsUnlessHeld(el); }} className={s.list}>
         {!groups.length && <div className={s.none}><Icon name={filter === 'none' ? 'check-circle' : 'search'} size={20} />{t(filter === 'none' && !q ? 'indexing.rail.allIndexed' : 'sync.noneInFilter')}</div>}
         {groups.map((g) => (
           <AuthorGroup key={g.author.id} author={g.author} shown={g.shown} picked={picked.get(g.author.id) ?? NOTHING} open={isOpen(g.author.id)}

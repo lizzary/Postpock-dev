@@ -55,3 +55,21 @@
   .running { margin-top: 8px; }
   .page { padding: 18px 16px 28px; }
 }
+/* on a phone the four parts share the width of the screen, like the tabs they are there */
+@media (max-width: 700px) {
+  .head { padding: 6px 6px 6px var(--gutter); }
+  .title { font-size: 23px; }
+  .rail { padding: 6px 8px 7px; }
+  .rail ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; overflow: visible; }
+  .item { flex-direction: column; justify-content: flex-start; gap: 5px; height: 100%; padding: 6px 2px 7px; text-align: center; }
+  .item[data-on='true'] { background: none; box-shadow: none; }
+  .itemIcon { width: 38px; height: 38px; }
+  .itemName { display: -webkit-box; overflow: hidden; font-size: 12px; line-height: 1.3; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--ink-3); }
+  .item[data-on='true'] .itemName { color: var(--ink); }
+  .itemState { display: none; }
+  .item:has([data-tone='todo'], [data-tone='warn']) .itemIcon::after { content: ''; position: absolute; width: 8px; height: 8px; margin: -26px 0 0 28px; border-radius: 50%; background: var(--star); box-shadow: 0 0 0 2px #1a2a5a; }
+  .item:has([data-tone='warn']) .itemIcon::after { background: var(--warn); }
+  .running { margin: 7px 4px 2px; }
+  .page { padding: 18px var(--gutter) calc(28px + var(--safe-b)); overscroll-behavior: contain; }
+}
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) { .head { padding-block: 2px; } }

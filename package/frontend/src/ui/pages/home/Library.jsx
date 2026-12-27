@@ -6,21 +6,25 @@ import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton, Select } from '../../components/controls.jsx';
+import { Menu } from '../../components/Menu.jsx';
 import { Popover, Portal } from '../../components/overlay.jsx';
 import { Empty, StatusDot, toast } from '../../components/feedback.jsx';
+import { stickTop } from '../../lib/stick.js';
+import { isTouch, useNarrow } from '../../lib/useNarrow.js';
 import { moveTo, useReorder } from '../../lib/useReorder.js';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import s from './Library.module.css';
 
 const CARD_MIN = 190, GAP = 20; // compact overview cards
+const SWIPED = 8;               // authors of a platform in the overview on a phone, where its row is swiped along
 const norm = (x) => (x || '').normalize('NFKC').toLowerCase();
 // the open tab survives a trip to an author page and back
 const remembered = { get: () => { try { return sessionStorage.getItem('postpock.ui.homeTab') || 'all'; } catch { return 'all'; } },
   set: (v) => { try { sessionStorage.setItem('postpock.ui.homeTab', v); } catch { /* per-visit only */ } } };
 /** Go to the home page with one platform open, its authors in view. */
 export function showPlatform(id) { remembered.set(id); navigate(paths.home(), { to: '[data-library]' }); }
-const NAV_H = 64 + 54;   // the top bar and the sticky platform bar cover this much of the page
+const TABS = 54, FIND = 54;     // px: the platform bar while the page is scrolled, and the row over it that goes with the page on a phone
 
 /** The insertion line shown while dragging (in a portal: the sticky bars' backdrop filters would trap it). */
 function DropMarker({ marker }) {
@@ -56,6 +60,8 @@ export function Library({ home, onPlatform }) {
     const at = new Map(orderLocal.map((id, i) => [id, i]));
     return home.platforms.map((p, i) => [p, at.get(p.id) ?? orderLocal.length + i]).sort((a, b) => a[1] - b[1]).map(([p]) => p);
   }, [home.platforms, orderLocal]);
+  const narrow = useNarrow();
+  const covered = () => stickTop() + TABS;          // at the top of the window, by the bars
   const top = useRef(null);
   const body = useRef(null);
   const cols = useColumns(body, home.authors.length > 0 || home.platforms.some((p) => p.kind === 'custom'));
@@ -93,7 +99,7 @@ export function Library({ home, onPlatform }) {
   const [quiet, setQuiet] = useState(cameBack);
   const setTab = (id) => {
     if (id === tab) return;
-    if (id === 'all') returnTo.current = { id: tab, offset: returnTo.current?.id === tab ? returnTo.current.offset : NAV_H + 8 };
+    if (id === 'all') returnTo.current = { id: tab, offset: returnTo.current?.id === tab ? returnTo.current.offset : covered() + 8 };
     else if (tab === 'all') returnTo.current = null;
     setTabState(id); remembered.set(id);
     setQuiet(id === 'all');
@@ -101,7 +107,7 @@ export function Library({ home, onPlatform }) {
   };
   /** "See all" from the overview: remember where that platform sat on screen, so coming back puts it there again. */
   const seeAll = (id, el) => {
-    const offset = Math.max(NAV_H + 8, el.getBoundingClientRect().top);
+    const offset = Math.max(covered() + 8, el.getBoundingClientRect().top);
     setTab(id);
     returnTo.current = { id, offset };
   };
@@ -111,7 +117,7 @@ export function Library({ home, onPlatform }) {
     const back = returnTo.current;
     if (tab !== 'all' || !back) {
       // another view of the library: start it right under the bars, if the page was further down
-      const y = top.current.getBoundingClientRect().top + window.scrollY - 64;
+      const y = top.current.getBoundingClientRect().top + window.scrollY - stickTop() + (narrow ? FIND : 0);
       if (window.scrollY > y) window.scrollTo({ top: y });
       return undefined;
     }
@@ -122,7 +128,7 @@ export function Library({ home, onPlatform }) {
     setFlash(back.id);
     const id = setTimeout(() => setFlash(null), 1400);
     return () => clearTimeout(id);
-  }, [tab]);
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!home.authors.length && !groups.length) {
     return (
@@ -146,7 +152,7 @@ export function Library({ home, onPlatform }) {
       <div ref={body} className={s.wings} data-quiet={quiet}>
         {current
           ? <Wing group={current} full onReorder={reorderAuthors} onBack={() => setTab('all')} />
-          : visible.map((g, gi) => <Wing key={g.platform.id} group={g} index={gi} limit={searching ? null : cols} flash={flash === g.platform.id}
+          : visible.map((g, gi) => <Wing key={g.platform.id} group={g} index={gi} limit={searching ? null : narrow ? SWIPED : cols} flash={flash === g.platform.id}
               onMore={(el) => seeAll(g.platform.id, el)} onReorder={reorderAuthors} />)}
         {!visible.length && <Empty compact title={t('picker.none')} />}
       </div>
@@ -200,7 +206,7 @@ function Navigator({ groups, tab, setTab, total, matched, query, setQuery, sort,
         </div>
         {edges.right && <button type="button" className={`${s.edge} ${s.edgeR}`} onClick={() => nudge(1)} aria-label={t('common.next')}><Icon name="chevron-right" size={16} /></button>}
       </div>
-      <IconButton ref={indexBtn} icon="layers" label={t('home.platformIndex')} active={index} onClick={() => setIndex((v) => !v)} />
+      <IconButton ref={indexBtn} icon="layers" label={t('home.platformIndex')} className={s.indexBtn} active={index} onClick={() => setIndex((v) => !v)} />
       <Popover open={index} onClose={() => setIndex(false)} anchor={indexBtn} placement="bottom-end" label={t('home.platformIndex')} trapFocus={false}>
         <PlatformIndex groups={groups} tab={tab} onPick={(id) => { setTab(id); setIndex(false); }} onReorder={onReorder} />
       </Popover>
@@ -211,9 +217,9 @@ function Navigator({ groups, tab, setTab, total, matched, query, setQuery, sort,
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('home.findAuthor')} spellCheck={false} />
         {query && <button type="button" onClick={() => setQuery('')} aria-label={t('common.clear')}><Icon name="close" size={12} /></button>}
       </label>
-      <Select size="sm" icon="sort" value={sort} onChange={setSort} label={t('author.sort.label')}
+      <Select size="sm" icon="sort" className={s.sort} value={sort} onChange={setSort} label={t('author.sort.label')}
         options={['recent', 'name', 'posts', 'custom'].map((v) => ({ value: v, label: t(`home.sort.${v}`) }))} />
-      <IconButton icon="plus" label={t('home.addPlatform')} onClick={() => open('newPlatform')} />
+      <IconButton icon="plus" label={t('home.addPlatform')} className={s.addPlatform} onClick={() => open('newPlatform')} />
     </div>
   );
 }
@@ -230,7 +236,7 @@ function PlatformIndex({ groups, tab, onPick, onReorder }) {
     <div className={s.index}>
       <label className={s.indexSearch}>
         <Icon name="search" size={14} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('home.findPlatform')} autoFocus />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('home.findPlatform')} autoFocus={!isTouch()} />
       </label>
       <div ref={grid} className={s.indexGrid}>
         {shown.map((g) => (
@@ -252,17 +258,21 @@ function PlatformIndex({ groups, tab, onPick, onReorder }) {
   );
 }
 
-/** One platform: a header, then its authors (one row in the overview, all of them on its own tab). */
+/** One platform: a header, then its authors (one row in the overview, which is swiped along on a phone; all of them on its own tab). */
 function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 }) {
   const t = useT();
   const { open } = useOverlays();
+  const narrow = useNarrow(), swiped = narrow && !full;
   const gridRef = useRef(null);
   const { platform: p, shown, all } = group;
   const cards = limit ? shown.slice(0, limit) : shown;
   const hidden = shown.length - cards.length;
+  const files = all.some((a) => a.postCount);
+  const toStats = () => navigate(paths.stats({ platformId: p.id })), toMultimedia = paths.multimedia({ platformId: p.id });
+  const edit = () => open('editPlatform', { platform: p }), remove = () => open('delete', { platform: p }), addAuthor = () => open('newAuthor', { platformId: p.id });
   // a drop among the visible cards places the author next to the same neighbour in the full list
   const drag = useReorder({
-    listRef: gridRef, mode: 'grid', axis: 'y', inset: { top: NAV_H },
+    listRef: gridRef, scrollRef: swiped ? gridRef : undefined, mode: swiped ? 'row' : 'grid', axis: swiped ? 'x' : 'y', inset: { top: () => stickTop() + TABS },
     onDrop: (id, at) => {
       const others = cards.map((a) => a.id).filter((x) => x !== id);
       const next = all.map((a) => a.id).filter((x) => x !== id);
@@ -278,24 +288,35 @@ function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 
       )}
       <div className={s.wingHead}>
         <PlatformMark platform={p} size={full ? 30 : 24} />
-        <h2 className={s.wingName}>{p.name}</h2>
+        <h2 className={s.wingName}>{swiped && onMore && shown.length > 0 ? <button type="button" onClick={(e) => onMore(e.currentTarget.closest('[data-wing]'))}>{p.name}<Icon name="chevron-right" size={16} /></button> : p.name}</h2>
         <span className={`${s.wingMeta} num`}>{t('home.authors', { n: all.length })}</span>
         {p.kind === 'builtin'
-          ? <span className={s.conn} data-status={p.connection}><StatusDot status={p.connection} />{t(`status.${p.connection}`)}</span>
-          : <span className={s.wingMeta}>{t('status.custom')}</span>}
-        <span className={s.wingActions}>
-          {all.length > 0 && <IconButton icon="stats" size="sm" label={t('stats.open')} className={s.editPlatform} onClick={() => navigate(paths.stats({ platformId: p.id }))} />}
-          <IconButton icon="edit" size="sm" label={t('editor.editPlatform')} className={s.editPlatform} onClick={() => open('editPlatform', { platform: p })} />
-          <IconButton icon="trash" size="sm" label={t('deletion.platform')} className={`${s.editPlatform} ${s.deletePlatform}`} onClick={() => open('delete', { platform: p })} />
-          {all.some((a) => a.postCount) && <Link to={paths.multimedia({ platformId: p.id })} className={full ? s.toMultimedia : s.textBtn}><Icon name="multimedia" size={full ? 17 : 15} /><span>{t('multimedia.title')}</span></Link>}
-          <button type="button" className={s.textBtn} onClick={() => open('newAuthor', { platformId: p.id })}><Icon name="plus" size={14} /><span>{t('home.addAuthor')}</span></button>
-          {hidden > 0 && <button type="button" className={s.more} onClick={(e) => onMore(e.currentTarget.closest('[data-wing]'))}>{t('home.seeAll', { n: shown.length })}<Icon name="arrow-right" size={14} /></button>}
-        </span>
+          ? <span className={s.conn} data-status={p.connection}><StatusDot status={p.connection} /><span>{t(`status.${p.connection}`)}</span></span>
+          : <span className={`${s.wingMeta} ${s.custom}`}>{t('status.custom')}</span>}
+        {narrow ? (
+          <Menu label={p.name} className={s.wingMenu} items={[
+            { icon: 'user-plus', label: t('home.addAuthor'), onClick: addAuthor },
+            files && { icon: 'multimedia', label: t('multimedia.title'), onClick: () => navigate(toMultimedia) },
+            all.length > 0 && { icon: 'stats', label: t('stats.open'), onClick: toStats },
+            { icon: 'edit', label: t('editor.editPlatform'), onClick: edit },
+            { icon: 'trash', label: t('deletion.platform'), danger: true, onClick: remove },
+          ]} />
+        ) : (
+          <span className={s.wingActions}>
+            {all.length > 0 && <IconButton icon="stats" size="sm" label={t('stats.open')} className={s.editPlatform} onClick={toStats} />}
+            <IconButton icon="edit" size="sm" label={t('editor.editPlatform')} className={s.editPlatform} onClick={edit} />
+            <IconButton icon="trash" size="sm" label={t('deletion.platform')} className={`${s.editPlatform} ${s.deletePlatform}`} onClick={remove} />
+            {files && <Link to={toMultimedia} className={full ? s.toMultimedia : s.textBtn}><Icon name="multimedia" size={full ? 17 : 15} /><span>{t('multimedia.title')}</span></Link>}
+            <button type="button" className={s.textBtn} onClick={addAuthor}><Icon name="plus" size={14} /><span>{t('home.addAuthor')}</span></button>
+            {hidden > 0 && <button type="button" className={s.more} onClick={(e) => onMore(e.currentTarget.closest('[data-wing]'))}>{t('home.seeAll', { n: shown.length })}<Icon name="arrow-right" size={14} /></button>}
+          </span>
+        )}
       </div>
-      <div ref={gridRef} className={s.grid}>
-        {cards.map((a, i) => <AuthorCard key={a.id} author={a} index={i} compact={!full} drag={drag.handle(a.id)} />)}
+      <div ref={gridRef} className={s.grid} data-swiped={swiped}>
+        {cards.map((a, i) => <AuthorCard key={a.id} author={a} index={i} compact={!full || narrow} drag={drag.handle(a.id)} />)}
+        {swiped && hidden > 0 && <button type="button" className={s.allTile} onClick={(e) => onMore(e.currentTarget.closest('[data-wing]'))}><Icon name="arrow-right" size={20} /><span>{t('home.seeAll', { n: shown.length })}</span></button>}
         {(full || !shown.length) && (
-          <button type="button" className={s.addTile} onClick={() => open('newAuthor', { platformId: p.id })}>
+          <button type="button" className={s.addTile} onClick={addAuthor}>
             <span className={s.addPlus}><Icon name="plus" size={22} /></span>
             <span>{t('home.addAuthor')}</span>
           </button>
@@ -309,6 +330,7 @@ function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 
 function AuthorCard({ author, index, compact, drag }) {
   const t = useT();
   const fmt = useFormat();
+  const narrow = useNarrow();
   return (
     <Link to={paths.author(author.id)} className={`${s.card} ${compact ? s.compact : ''}`} style={{ '--i': Math.min(index, 12) }} draggable={false} {...drag}>
       <div className={s.coverWrap}>
@@ -321,7 +343,7 @@ function AuthorCard({ author, index, compact, drag }) {
         <h3 className={s.name}>{author.name}</h3>
         <div className={s.foot}>
           <span className="num">{t('home.posts', { n: author.postCount })}</span>
-          {author.lastPostAt && <span>{t('home.updated', { date: fmt.relative(author.lastPostAt) })}</span>}
+          {author.lastPostAt && <span>{narrow ? fmt.relative(author.lastPostAt) : t('home.updated', { date: fmt.relative(author.lastPostAt) })}</span>}
         </div>
         {!compact && <p className={`${s.bio} clamp-2`}>{author.bio}</p>}
       </div>

@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { useAccess, useConnections, useTasks } from '../../bridge/index.js';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useAccess, useConnections, useSettings, useTasks } from '../../bridge/index.js';
 import { useOverlays, usePageMetaValue } from '../../app/shell.jsx';
-import { Link, navigate, paths } from '../../app/router.jsx';
+import { Link, leave, paths } from '../../app/router.jsx';
 import { useT } from '../../i18n/index.jsx';
 import { shortcut } from '../lib/keys.js';
+import { useNarrow } from '../lib/useNarrow.js';
 import { Icon } from '../icons/Icon.jsx';
 import { LogoMark } from '../icons/Logo.jsx';
 import { IconButton } from '../components/controls.jsx';
@@ -14,11 +15,17 @@ import { ConnectionsPanel } from '../features/connections/ConnectionsPanel.jsx';
 import { useConnectionNews } from '../features/connections/useConnectionNews.js';
 import { ServerPanel } from '../features/server/ServerPanel.jsx';
 import { IndexReminder } from '../features/indexing/IndexReminder.jsx';
+import { useEntries } from './entries.js';
 import s from './TopBar.module.css';
 
-/** Pages that open under artwork (the bar sits on it until scrolled past). */
+/** Pages that open under artwork (the bar sits on it until scrolled past). On a phone all of them do. */
 const OVER_ART = { home: true, author: true, post: false, stats: true, multimedia: true };
 const metaKey = (m) => m.page ?? (m.scope === 'home' ? 'home' : m.postId ? `post:${m.postId}` : `author:${m.authorId}`);
+/** What a page is a part of, or null for the places the bottom bar of a phone leads to. */
+const above = (route, meta) => ({
+  author: paths.home(), post: meta.authorId ? paths.author(meta.authorId) : paths.home(),
+  stats: route.platformId || route.authorId ? paths.stats() : null, multimedia: route.platformId || route.authorId ? paths.multimedia() : null,
+})[route.name] ?? null;
 
 export function TopBar({ route }) {
   const t = useT();
@@ -26,11 +33,12 @@ export function TopBar({ route }) {
   // The page reports itself (art height…) only after it has rendered. In the render that switches pages the bar
   // goes by the route instead — kind of page, and the scroll it will land on — plus what the page said last time.
   const seen = useRef(new Map());
+  const narrow = useNarrow();
   if (metaKey(live) === route.key) seen.current.set(route.key, live);
   const meta = metaKey(live) === route.key ? live
-    : seen.current.get(route.key) ?? { scope: route.name === 'author' || route.name === 'post' ? 'author' : 'home', overArt: OVER_ART[route.name], artHeight: 600 };
+    : seen.current.get(route.key) ?? { scope: route.name === 'author' || route.name === 'post' ? 'author' : 'home', overArt: OVER_ART[route.name] || narrow, artHeight: 600 };
   const predicted = metaKey(live) !== route.key;
-  const { open } = useOverlays();
+  const entries = useEntries(meta, route);
   const solidAt = (y) => !meta.overArt || y > Math.max(40, meta.artHeight - 120);
   const [solidLive, setSolid] = useState(false);
   const solid = predicted ? !!route.to || solidAt(route.scroll ?? 0) : solidLive;
@@ -51,11 +59,10 @@ export function TopBar({ route }) {
     return () => { window.removeEventListener('scroll', on); cancelAnimationFrame(r1); cancelAnimationFrame(r2); };
   }, [meta.overArt, meta.artHeight, route.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const art = !solid;
-  // the multimedia page opens with what this page is about
-  const toMultimedia = () => navigate(paths.multimedia(route.name === 'multimedia' ? {} : meta.scope === 'home' ? { platformId: meta.platformId } : { authorId: meta.authorId }), { to: 'top' });
-  const scope = meta.scope === 'home' ? { scope: 'home' } : { scope: 'author', authorId: meta.authorId, postId: meta.postId, postDay: meta.postDay };
+  useBrowserColour(!solid);
+  if (narrow) return <PhoneBar route={route} meta={meta} />;
 
+  const art = !solid;
   return (
     <header className={`${s.bar} ${solid ? s.solid : s.onArt}`} style={{ viewTransitionName: 'topbar' }} data-vt-name="" data-instant={instant || predicted || undefined}>
       <div className={s.inner}>
@@ -76,41 +83,71 @@ export function TopBar({ route }) {
           )}
         </div>
 
-        <button type="button" className={s.search} onClick={() => open('search', { authorId: meta.scope === 'home' ? null : meta.authorId })}>
+        <button type="button" className={s.search} aria-label={t('bar.search')} onClick={entries.search}>
           <Icon name="search" size={17} />
           <span className={s.searchText}>{t('bar.searchHint')}</span>
           <kbd className={s.kbd}>{shortcut('K')}</kbd>
         </button>
 
         <div className={s.right}>
-          <button type="button" className={s.action} onClick={() => open('sync', scope)}>
+          <button type="button" className={s.action} aria-label={t('bar.sync')} onClick={entries.sync}>
             <Icon name="sync" size={18} /><span>{t('bar.sync')}</span>
           </button>
-          <button type="button" className={s.action} onClick={() => open('export', scope)}>
+          <button type="button" className={s.action} aria-label={t('bar.export')} onClick={entries.export}>
             <Icon name="export" size={18} /><span>{t('bar.export')}</span>
           </button>
           <span className={s.divider} />
-          <IconButton icon="multimedia" label={t('multimedia.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'multimedia' ? 'page' : undefined} onClick={toMultimedia} />
-          <IndexButton art={art} />
-          <IconButton icon="stats" label={t('stats.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'stats' ? 'page' : undefined} onClick={() => navigate(paths.stats(), { to: 'top' })} />
+          <IconButton icon="multimedia" label={t('multimedia.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'multimedia' ? 'page' : undefined} onClick={entries.multimedia} />
+          <IndexButton art={art} onClick={entries.index} />
+          <IconButton icon="stats" label={t('stats.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'stats' ? 'page' : undefined} onClick={entries.stats} />
           <ServerButton art={art} />
           <TasksButton art={art} />
           <ConnectionButton art={art} platformId={meta.scope === 'home' ? null : meta.platformId} />
-          <IconButton icon="settings" label={t('bar.settings')} tone={art ? 'art' : undefined} onClick={() => open('settings')} />
+          <IconButton icon="settings" label={t('bar.settings')} tone={art ? 'art' : undefined} onClick={entries.settings} />
         </div>
       </div>
     </header>
   );
 }
 
-/** The way to the index page. Reminders about posts that are not indexed hang from it. */
-function IndexButton({ art }) {
+/**
+ * On a phone the way around is in the bottom bar. At the top there is only where this is a part of, and what is going on; it
+ * belongs to the page and is scrolled away with it.
+ */
+function PhoneBar({ route, meta }) {
   const t = useT();
-  const { open } = useOverlays();
+  const up = above(route, meta), art = meta.overArt;
+  return (
+    <header className={`${s.bar} ${s.phone} ${art ? s.onArt : s.solid}`} style={{ viewTransitionName: 'topbar' }} data-vt-name="">
+      <div className={s.inner}>
+        {up ? <IconButton icon="arrow-left" label={t('common.back')} tone={art ? 'art' : undefined} className={s.back} onClick={() => leave(up, () => true)} />
+          : <Link to={paths.home()} className={s.brand} aria-label="PostPock"><LogoMark size={28} className={s.mark} /><span className={s.word}>PostPock</span></Link>}
+        <div className={s.right}>
+          <TasksButton art={art} onlyActive />
+          <ConnectionButton art={art} platformId={meta.scope === 'home' ? null : meta.platformId} />
+        </div>
+      </div>
+    </header>
+  );
+}
+
+const NIGHT = '#0f1733', ROOM = '#0b0f1a';
+/** The bars of a phone's browser take the colour of what is at the top of the window: the painting, the page, or the dark room of the lightbox. */
+function useBrowserColour(art) {
+  const { theme } = useSettings();
+  const dark = !!useOverlays().stack.lightbox?.open;
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]').content = dark ? ROOM : art ? NIGHT : getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  }, [dark, art, theme]);
+}
+
+/** The way to the index page. Reminders about posts that are not indexed hang from it. */
+function IndexButton({ art, onClick }) {
+  const t = useT();
   const ref = useRef(null);
   return (
     <>
-      <IconButton ref={ref} icon="index" label={t('indexing.title')} tone={art ? 'art' : undefined} onClick={() => open('index')} />
+      <IconButton ref={ref} icon="index" label={t('indexing.title')} tone={art ? 'art' : undefined} onClick={onClick} />
       <IndexReminder anchor={ref} />
     </>
   );
@@ -135,14 +172,15 @@ function ServerButton({ art }) {
           <span className={s.serverDot} data-state={state} />
         </button>
       </Tooltip>
-      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} placement="bottom-end" label={t('server.title')}>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} placement="bottom-end" label={t('server.title')} headed>
         <ServerPanel onSettings={() => { setOpen(false); openOverlay('settings', { section: 'access' }); }} />
       </Popover>
     </>
   );
 }
 
-function TasksButton({ art }) {
+/** onlyActive: nothing is shown while there is nothing to do */
+function TasksButton({ art, onlyActive }) {
   const t = useT();
   const tasks = useTasks();
   const [open, setOpen] = useState(false);
@@ -152,6 +190,7 @@ function TasksButton({ art }) {
   const cur = running[0];
   const p = cur ? (cur.total ? cur.processed / cur.total : 0) : 0;
   const figure = !cur ? '' : cur.unit === 'bytes' ? `${Math.floor(p * 100)}%` : `${cur.processed}/${cur.total}`;
+  if (onlyActive && !active && !open) return null;
   return (
     <>
       <Tooltip label={active ? t('bar.running', { n: active }) : t('bar.tasks')}>
@@ -171,7 +210,7 @@ function TasksButton({ art }) {
           </button>
         )}
       </Tooltip>
-      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} placement="bottom-end" label={t('tasks.title')} className={s.panel}>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} placement="bottom-end" label={t('tasks.title')} className={s.panel} headed>
         <TasksPanel />
       </Popover>
     </>
@@ -198,7 +237,7 @@ function ConnectionButton({ art, platformId }) {
             : <span className={s.dots}>{list.map((c) => <StatusDot key={c.platformId} status={c.status} />)}</span>}
         </button>
       </Tooltip>
-      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} placement="bottom-end" label={t('connections.title')} className={s.panel}>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} placement="bottom-end" label={t('connections.title')} className={s.panel} headed>
         <ConnectionsPanel focus={shown ?? platformId} />
       </Popover>
     </>

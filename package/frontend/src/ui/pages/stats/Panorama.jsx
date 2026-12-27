@@ -173,7 +173,8 @@ function Scene({ night, stats: { days, snapshots } }) {
         )}
       </div>
       {card && <span ref={anchor} className={s.anchor} style={{ left: card.x, top: card.y }} />}
-      <DayCard open={!!card} anchor={anchor} day={card?.day} facts={card && night.day(picked)} snapshots={snapshots} onClose={() => setPicked(null)} />
+      <DayCard open={!!card} anchor={anchor} day={card?.day} facts={card && night.day(picked)} snapshots={snapshots} onClose={() => setPicked(null)}
+        onStep={narrow ? (d) => setPicked(picked + d) : undefined} before={picked > 0} after={picked < end} />
     </>
   );
 }

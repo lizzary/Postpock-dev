@@ -279,3 +279,41 @@
 .chipOn:hover:not(:disabled) { box-shadow: 0 0 0 1px var(--star) inset; }
 .chipDot { width: 7px; height: 7px; border-radius: 50%; background: var(--chip-dot); }
 .chipCount { color: var(--ink-3); font-size: 12px; font-weight: 500; }
+
+/* ------------------------------------------------------------------ for a finger
+   Everything is large enough to be hit without aiming. Where it would look clumsy that way, only the place around it
+   that can be pressed grows. */
+@media (pointer: coarse) {
+  .sm { height: 38px; padding: 0 14px; font-size: 14px; }
+  .md { height: 44px; padding: 0 18px; font-size: 15px; }
+  .lg { height: 50px; }
+  .quiet { padding-inline: 10px; }
+  .btn:active:not(:disabled) { transform: scale(0.975); }
+  .ib_sm { width: 40px; height: 40px; }
+  .ib_md, .ib_lg { width: 44px; height: 44px; }
+
+  .check > .box { min-width: 20px; min-height: 20px; }
+  .check:has(> input):not(:has(> .checkLabel)) { position: relative; }
+  .check:has(> input):not(:has(> .checkLabel))::after, .switch::after { content: ''; position: absolute; inset: -11px -9px; }
+  .switch { --sw-w: 46px; --sw-h: 27px; --sw-k: 20px; }
+  .sw_sm { --sw-w: 40px; --sw-h: 24px; --sw-k: 17px; }
+
+  .stepper { height: 42px; }
+  .stepper button { width: 40px; height: 38px; }
+  .stepper input { min-width: 3ch; font-size: 16px; }
+
+  .seg_md .segOpt { height: 38px; font-size: 14.5px; }
+  .seg_sm .segOpt { height: 36px; padding: 0 12px; font-size: 14px; }
+  .seg_sm .segOpt:has(svg:only-child) { width: 40px; }
+
+  .input { height: 46px; font-size: 16px; }
+  .textarea { height: auto; padding-block: 12px; }
+  .sel_md { height: 46px; font-size: 15px; }
+  .sel_sm { height: 40px; padding: 0 10px 0 12px; font-size: 14px; }
+  .listbox { max-height: none; padding: 4px 8px 10px; }
+  .option { gap: 13px; min-height: 48px; padding: 6px 14px; font-size: 15.5px; }
+
+  .chip { height: 38px; padding: 0 13px; font-size: 14px; }
+  .chip:active:not(:disabled) { transform: scale(0.95); }
+}
+@media (max-width: 700px) { .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; } .segOpt { flex-shrink: 0; white-space: nowrap; } }

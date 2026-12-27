@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { exportActions } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { isTouch, useNarrow } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Popover } from '../../components/overlay.jsx';
 import s from './TemplateInput.module.css';
@@ -34,6 +35,7 @@ export function keyLabel(catalog, tk) {
 
 export function TemplateInput({ value, onChange, catalog, suffix, invalid }) {
   const t = useT();
+  const narrow = useNarrow();
   const atoms = useMemo(() => toAtoms(value), [value]);
   const [sel, setSel] = useState({ a: atoms.length, f: atoms.length });
   const [focused, setFocused] = useState(false);
@@ -68,7 +70,8 @@ export function TemplateInput({ value, onChange, catalog, suffix, invalid }) {
     if (removed) { setShake((x) => x + 1); setRefused(true); }
     if (text) insert([...text].map((c) => ({ t: 'c', c })), true);
   };
-  const insertKey = (tk) => { insert([{ t: 'k', key: tk }]); ta.current?.focus(); };
+  // with a finger the keyboard is only there for somebody who writes
+  const insertKey = (tk) => { insert([{ t: 'k', key: tk }]); if (!isTouch()) ta.current?.focus(); };
   const removeRange = (a, b) => commit([...atoms.slice(0, a), ...atoms.slice(b)], a);
   const undo = () => {
     const h = history.current;
@@ -224,15 +227,34 @@ export function TemplateInput({ value, onChange, catalog, suffix, invalid }) {
         {suffix && <span className={s.suffix}>{suffix}</span>}
       </div>
       {refused && <div className={s.refused} role="status"><Icon name="alert" size={14} />{t('export.illegal')}</div>}
-      <Popover open={open} onClose={() => setOpen(false)} anchor={field} placement="bottom-start" offset={8} trapFocus={false} label={t('export.fileName')} className={s.pop}>
-        <KeyPicker catalog={catalog} onPick={insertKey} />
-      </Popover>
+      {/* on a phone the keys unfold under the field: a drawer would cover what they are put into */}
+      {narrow ? <FoldedKeys catalog={catalog} onPick={insertKey} /> : (
+        <Popover open={open} onClose={() => setOpen(false)} anchor={field} placement="bottom-start" offset={8} trapFocus={false} label={t('export.fileName')} className={s.pop}>
+          <KeyPicker catalog={catalog} onPick={insertKey} />
+        </Popover>
+      )}
     </div>
   );
 }
 
-/** Two columns: grouping keys on the left, data keys on the right. Clicking never takes focus from the editor. */
-function KeyPicker({ catalog, onPick }) {
+/** The two kinds of keys behind a button each, of which one is unfolded at a time. */
+function FoldedKeys({ catalog, onPick }) {
+  const t = useT();
+  const [kind, setKind] = useState(null);
+  return (
+    <>
+      <div className={s.kinds} onPointerDown={(e) => e.preventDefault()}>
+        {[['agg', 'layers', 'aggKeys'], ['data', 'hash', 'dataKeys']].map(([id, icon, name]) => (
+          <button key={id} type="button" className={s.kind} data-kind={id} aria-expanded={kind === id} onClick={() => setKind(kind === id ? null : id)}><Icon name={icon} size={16} /><span>{t(`export.${name}`)}</span><Icon name="chevron-down" size={15} /></button>
+        ))}
+      </div>
+      {kind && <KeyPicker key={kind} catalog={catalog} only={kind} onPick={onPick} />}
+    </>
+  );
+}
+
+/** Two columns: grouping keys on the left, data keys on the right; or `only` one of them. Clicking never takes focus from the editor. */
+function KeyPicker({ catalog, only, onPick }) {
   const t = useT();
   const [dateKey, setDateKey] = useState(null);
   if (!catalog) return <div className={s.picker} />;
@@ -260,9 +282,9 @@ function KeyPicker({ catalog, onPick }) {
     );
   };
   return (
-    <div className={s.picker} onPointerDown={keep}>
-      <div className={s.col}>
-        <div className={s.colHead}><Icon name="layers" size={15} />{t('export.aggKeys')}</div>
+    <div className={s.picker} data-only={only} onPointerDown={keep}>
+      {only !== 'data' && <div className={s.col}>
+        {!only && <div className={s.colHead}><Icon name="layers" size={15} />{t('export.aggKeys')}</div>}
         {catalog.agg.map((g) => (
           <div key={g.id} className={s.group}>
             <div className={s.groupName}>{g.label}</div>
@@ -277,9 +299,9 @@ function KeyPicker({ catalog, onPick }) {
           </div>
         ))}
         {customGroup('agg')}
-      </div>
-      <div className={s.col}>
-        <div className={s.colHead}><Icon name="hash" size={15} />{t('export.dataKeys')}</div>
+      </div>}
+      {only !== 'agg' && <div className={s.col}>
+        {!only && <div className={s.colHead}><Icon name="hash" size={15} />{t('export.dataKeys')}</div>}
         {catalog.data.map((g) => (
           <div key={g.id} className={s.group}>
             <div className={s.groupName}>{g.label}</div>
@@ -287,7 +309,7 @@ function KeyPicker({ catalog, onPick }) {
           </div>
         ))}
         {customGroup('data')}
-      </div>
+      </div>}
     </div>
   );
 }

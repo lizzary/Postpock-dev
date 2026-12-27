@@ -1,4 +1,5 @@
-.glow { position: absolute; inset: 0; overflow: hidden; background: #0b0f1a; transition: opacity 300ms var(--ease-out); }
+/* --away: how far the picture has been pulled down to leave (see Stage) */
+.glow { position: absolute; inset: 0; overflow: hidden; background: #0b0f1a; opacity: calc(1 - var(--away, 0)); transition: opacity 300ms var(--ease-out); }
 .glow canvas { position: absolute; inset: -8%; width: 116%; height: 116%; opacity: 0; filter: saturate(1.7); transition: opacity 700ms var(--ease-out); }
 .glow canvas[data-on='true'] { opacity: 1; }
 /* a dark room, whatever the picture: the light is strongest around it */

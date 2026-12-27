@@ -12,7 +12,7 @@ export default {
   },
   bar: {
     search: 'Search', searchHint: 'Search authors, titles or text', sync: 'Sync', export: 'Export', tasks: 'Tasks', connections: 'Connections',
-    settings: 'Settings', home: 'Home', connectionStatus: 'Connection status', running: { one: '{n} task running', other: '{n} tasks running' },
+    settings: 'Settings', home: 'Home', main: 'Main', connectionStatus: 'Connection status', running: { one: '{n} task running', other: '{n} tasks running' },
   },
   home: {
     greeting: { morning: 'Good morning', noon: 'Good afternoon', afternoon: 'Good afternoon', evening: 'Good evening', night: 'Up late' },
@@ -41,7 +41,7 @@ export default {
     play: 'Play', pause: 'Pause', mute: 'Mute', unmute: 'Unmute', fullscreen: 'Full screen',
   },
   fields: {
-    banner: 'Banner', avatar: 'Avatar', cover: 'Cover', coverAuto: 'Cropped from the banner', coverHint: 'Drag the frame to choose the crop', name: 'Name', platform: 'Platform', handle: 'Platform ID',
+    banner: 'Banner', avatar: 'Avatar', cover: 'Cover', coverAuto: 'Cropped from the banner', coverAutoShort: 'From the banner', coverHint: 'Drag the frame to choose the crop', name: 'Name', platform: 'Platform', handle: 'Platform ID',
     url: 'Profile link', bio: 'Bio', builtIn: 'Built-in banners', title: 'Title', subtitle: 'Subtitle / summary', published: 'Published', archived: 'Saved',
     platformName: 'Platform name', color: 'Colour', icon: 'Icon', iconLetters: 'Letters', iconSymbols: 'Symbols', iconInitial: 'Use the name’s first letter', site: 'Website', authorUrl: 'Author page pattern',
   },
@@ -56,7 +56,7 @@ export default {
     newPlatform: 'New custom platform', createPlatform: 'Create platform', platformCreated: 'Added “{name}”', editPlatform: 'Edit platform', platformSaved: 'Platform saved',
     addPost: 'Add post', createPost: 'Add', postCreated: 'Post added', addCover: 'Add a cover', removeCover: 'Remove cover', required: '{field} is required',
     content: 'Content', hintEmpty: 'Write something, or type / to insert', hintLine: 'Type / to insert',
-    format: 'Formatting', style: 'Text style', size: 'Font size', sizeDefault: 'Default', clearFormat: 'Clear formatting', redo: 'Redo', outline: 'Outline', insert: 'Insert',
+    format: 'Formatting', style: 'Text style', size: 'Font size', sizeDefault: 'Default', clearFormat: 'Clear formatting', redo: 'Redo', indent: 'Indent', outdent: 'Outdent', hideKeyboard: 'Hide keyboard', outline: 'Outline', insert: 'Insert',
     marks: { bold: 'Bold', italic: 'Italic', underline: 'Underline', strike: 'Strikethrough', code: 'Inline code' },
     items: {
       text: 'Text', heading1: 'Heading 1', heading2: 'Heading 2', heading3: 'Heading 3', bulletList: 'Bulleted list', orderedList: 'Numbered list', quote: 'Quote', codeBlock: 'Code block', divider: 'Divider',
@@ -130,7 +130,7 @@ export default {
   },
   notes: {
     title: 'Notes', inText: 'Notes are part of this post’s text index', add: 'Add notes', none: 'No notes yet', done: 'Done', saved: 'Notes saved', count: '{n} of {most}', write: 'Write a note', box: 'Add a text box', full: 'An image can have up to {n} notes', onlyMarks: 'Marked without words',
-    remove: 'Delete note', move: 'Move note', pen: 'Pen colour', pens: { yellow: 'Yellow', red: 'Red', blue: 'Blue', white: 'White' }, how: { draw: 'Draw', zoom: 'Zoom', pan: 'Move' },
+    remove: 'Delete note', move: 'Move note', pen: 'Pen colour', pens: { yellow: 'Yellow', red: 'Red', blue: 'Blue', white: 'White' }, how: { touch: 'Draw with one finger, zoom and move with two', draw: 'Draw', zoom: 'Zoom', pan: 'Move' },
     addAt: 'Note at {time}', edit: 'Edit note', heading: 'Title', text: 'Text', goTo: 'Go to {time}',
   },
   indexing: {
@@ -191,7 +191,7 @@ export default {
     },
     nDays: { one: '{n} day', other: '{n} days' }, amount: { posts: { one: '{n} post', other: '{n} posts' }, files: { one: '{n} file', other: '{n} files' }, views: { one: '{n} post', other: '{n} posts' } }, count: { authors: { one: '{n} author', other: '{n} authors' }, posts: { one: '{n} post', other: '{n} posts' }, files: { one: '{n} file', other: '{n} files' } },
     zones: { day: 'that day', week: 'in the 7 days up to it', total: 'in total by then' }, now: { day: 'today', week: 'last 7 days', total: 'in total' },
-    dayFacts: { posts: 'Posts saved', files: 'Files saved', bytes: 'Space', seconds: 'Time in use', views: 'Posts opened' }, nothingThatDay: 'Nothing was recorded that day.', snapshots: { one: 'Snapshot', other: '{n} snapshots' }, made: 'Snapshot created', madeNamed: 'Snapshot “{name}” created', morePosts: '{n} more', date: 'Date', allPosts: 'All posts',
+    dayFacts: { posts: 'Posts saved', files: 'Files saved', bytes: 'Space', seconds: 'Time in use', views: 'Posts opened' }, nothingThatDay: 'Nothing was recorded that day.', dayBefore: 'The day before', dayAfter: 'The day after', snapshots: { one: 'Snapshot', other: '{n} snapshots' }, made: 'Snapshot created', madeNamed: 'Snapshot “{name}” created', morePosts: '{n} more', date: 'Date', allPosts: 'All posts',
     storage: {
       title: 'Space', total: 'The database takes up {size}.', free: 'There is {size} free on {disk}.', lasts: 'There is {size} free on {disk}, enough for about {time} at the pace of the last three months.',
       weeks: { one: '{n} week', other: '{n} weeks' }, months: { one: '{n} month', other: '{n} months' }, years: { one: '{n} year', other: '{n} years' }, files: 'Files', snapshots: 'Snapshots', index: 'Index', posts: 'Posts',

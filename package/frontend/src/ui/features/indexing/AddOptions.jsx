@@ -40,8 +40,8 @@ export function MissingModels({ kinds, onModels }) {
   ));
 }
 
-/** The same choice in the place where posts are synced or written: one quiet button that says what will happen. */
-export function AddOptionsButton({ where, placement = 'top-end' }) {
+/** The same choice in the place where posts are synced or written: one quiet button that says what will happen. short: there is no room to say it */
+export function AddOptionsButton({ where, placement = 'top-end', short }) {
   const t = useT();
   const { open: openOverlay } = useOverlays();
   const want = useIndexing().settings[where];
@@ -49,14 +49,14 @@ export function AddOptionsButton({ where, placement = 'top-end' }) {
   const [open, setOpen] = useState(false);
   const btn = useRef(null);
   const chosen = WHAT.filter(([k]) => want[k]).map(([k]) => t(`indexing.add.short.${k}`));
+  const says = want.enabled && chosen.length ? t('indexing.add.does', { what: chosen.join(t('common.and')) }) : t('indexing.add.doesNot');
   return (
     <>
-      <button ref={btn} type="button" className={s.button} data-on={want.enabled && chosen.length > 0} aria-expanded={open} aria-label={t(`indexing.add.${where}`)} onClick={() => setOpen((v) => !v)}>
-        <Icon name="index" size={16} />
-        <span className={s.says}>{want.enabled && chosen.length ? t('indexing.add.does', { what: chosen.join(t('common.and')) }) : t('indexing.add.doesNot')}</span>
-        <Icon name="chevron-down" size={13} />
+      <button ref={btn} type="button" className={s.button} data-on={want.enabled && chosen.length > 0} data-short={short} aria-expanded={open} aria-label={`${t(`indexing.add.${where}`)}: ${says}`} onClick={() => setOpen((v) => !v)}>
+        <Icon name="index" size={short ? 21 : 16} />
+        {!short && <><span className={s.says}>{says}</span><Icon name="chevron-down" size={13} /></>}
       </button>
-      <Popover open={open} onClose={() => setOpen(false)} anchor={btn} placement={placement} label={t(`indexing.add.${where}`)}>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={btn} placement={placement} label={t(`indexing.add.${where}`)} headed>
         <div className={s.pop}>
           <div className={s.popHead}><span>{t(`indexing.add.${where}`)}</span><AddSwitch where={where} /></div>
           <AddOptions where={where} />

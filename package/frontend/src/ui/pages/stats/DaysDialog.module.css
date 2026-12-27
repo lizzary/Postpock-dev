@@ -11,9 +11,9 @@
 
 @media (max-width: 700px) {
   .table [data-col='files'], .table [data-col='views'], .table [data-col='total'] { display: none; }
-  /* closer to the edges of the screen than other dialogs: it needs the room */
-  .dialog { width: calc(100% + 24px); }
-  .dialog > :last-child { padding-inline: 16px; }
+  .dialog { height: calc(100dvh - var(--safe-t) - 40px); }
+  .dialog > :last-child { padding: 12px 16px calc(16px + var(--safe-b)); }
+  .table thead th { top: -12px; }
   .table { font-size: 12.5px; }
   .table th, .table td { padding-left: 8px; }
 }

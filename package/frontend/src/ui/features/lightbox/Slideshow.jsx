@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../../../i18n/index.jsx';
 import { habit } from '../../lib/habit.js';
+import { isTouch } from '../../lib/useNarrow.js';
 import { Button, Chip, IconButton, Stepper } from '../../components/controls.jsx';
 import { Popover } from '../../components/overlay.jsx';
 import s from './Slideshow.module.css';
@@ -31,6 +32,12 @@ export function useSlideshow({ start, id, onNext }) {
     // paused half-way it goes on from there
     return () => { clearTimeout(timer); run.current = null; rest.current = Math.max(300, ms - (performance.now() - since)); };
   }, [playing, seen, id, seconds]);
+  // the screen of a phone stays on meanwhile, where the browser can see to that
+  useEffect(() => {
+    if (!playing || !isTouch() || !navigator.wakeLock) return undefined;
+    const lock = navigator.wakeLock.request('screen').catch(() => null);
+    return () => { lock.then((held) => held?.release()); };
+  }, [playing]);
   const now = useRef(null);
   now.current = { playing, seconds };
   const ways = useMemo(() => ({

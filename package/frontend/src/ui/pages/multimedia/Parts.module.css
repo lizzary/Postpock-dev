@@ -20,3 +20,9 @@
 .edge:hover { color: var(--ink); }
 .left { left: 4px; }
 .right { right: 4px; }
+@media (pointer: coarse) { .edge { display: none; } }
+@media (max-width: 700px) {
+  .parts { margin: 10px calc(var(--gutter) * -1) 0; }
+  .strip { padding: 0 6px; overscroll-behavior-x: contain; }
+  .part { gap: 12px; padding: 8px 14px 8px 10px; }
+}

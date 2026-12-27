@@ -124,3 +124,6 @@
 .now[data-pending='true'] .node::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid var(--star); animation: ping 1.8s var(--ease-out) infinite; }
 .now[data-developing='true'] .node { background: var(--star); }
 @keyframes ping { from { opacity: 0.7; transform: scale(0.5); } to { opacity: 0; transform: scale(1.4); } }
+
+@media (pointer: coarse) { .edge { display: none; } .scroll { scroll-snap-type: x proximity; } .entry { scroll-snap-align: center; } }
+@media (max-width: 760px) { .track { --pad: 10px; --top: 14px; } .when { font-size: 13.5px; } }
