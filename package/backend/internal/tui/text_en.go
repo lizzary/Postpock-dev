@@ -115,9 +115,23 @@ var en = text{
 	waiting: func(platform, clock string) string { return "Waiting for " + platform + " until " + clock },
 	left:    func(d time.Duration) string { return spanEN(d) + " left" },
 	startedAt: func(clock string, ago time.Duration) string {
-		return "started " + clock + " · " + spanEN(ago) + " so far"
+		if ago < time.Minute {
+			return "started " + clock
+		}
+		return "started " + clock + " · running for " + spanEN(ago)
 	},
-	ranFrom:     func(clock string, took time.Duration) string { return "started " + clock + " · took " + spanEN(took) },
+	ranFrom: func(clock string, took time.Duration) string { return "started " + clock + " · took " + spanEN(took) },
+	ago: func(at, now time.Time) string {
+		switch d := now.Sub(at); {
+		case d < 45*time.Second:
+			return "just now"
+		case d < time.Hour:
+			return fmt.Sprintf("%d min ago", int(d.Minutes()+0.5))
+		case sameDay(at, now):
+			return at.Format("15:04")
+		}
+		return at.Format("Jan 2 15:04")
+	},
 	thePlatform: "The platform",
 
 	levels:     [4]string{"debug", "info", "warn", "error"},

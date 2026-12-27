@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // number writes n with thousands separated by commas.
@@ -41,6 +42,13 @@ func sizeText(n int64) string {
 	default:
 		return fmt.Sprintf("%.1f %s", v, units[i])
 	}
+}
+
+// sameDay reports whether a and b fall on the same day of the calendar.
+func sameDay(a, b time.Time) bool {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.Date()
+	return ay == by && am == bm && ad == bd
 }
 
 // ordinal is the English ordinal of n: 1st, 2nd, 3rd, 4th, 11th, 21st.

@@ -47,16 +47,18 @@ func (m *model) taskColumns() taskCols {
 // drawTaskRow draws one task on row y.
 func (m *model) drawTaskRow(c *canvas, y int, t Task, cols taskCols) {
 	th := m.th
-	glyph, gc, nc := "·", th.ink3, th.ink2
+	// as in Prism: the spinner while it runs, an open circle while it waits, and once it has finished a green dot,
+	// a cross or a quiet point
+	glyph, gc, nc := "○", th.ink4, th.ink2
 	switch t.State {
 	case Active:
-		glyph, gc, nc = m.phase(), th.gold, th.ink
+		glyph, gc, nc = m.spinner(), th.gold, th.ink
 	case Done:
-		glyph, gc = m.g.done, th.ok
+		glyph, gc = "●", th.ok
 	case Failed:
 		glyph, gc = "×", th.danger
 	case Canceled:
-		glyph, gc, nc = "–", th.ink4, th.ink3
+		glyph, gc, nc = "·", th.ink3, th.ink3
 	}
 	c.text(cols.glyph, y, glyph, ink(gc))
 	limit := cols.thread - 2
@@ -97,13 +99,13 @@ func (m *model) drawTaskRow(c *canvas, y int, t Task, cols taskCols) {
 	}
 }
 
+// finishedAt says at the row's end how long ago the task finished: "just now", then the minutes, then the time.
 func (m *model) finishedAt(c *canvas, x, y int, cols taskCols, t Task) {
-	if t.Finished.IsZero() || !cols.stage {
+	if t.Finished.IsZero() {
 		return
 	}
-	at := t.Finished.Format("15:04")
-	if x+2+len(at) <= cols.end {
-		c.right(cols.end, y, at, ink(m.th.ink3))
+	if ago := m.t.ago(t.Finished, m.now); x+2+width(ago) <= cols.end {
+		c.right(cols.end, y, ago, ink(m.th.ink4))
 	}
 }
 
@@ -117,7 +119,7 @@ func (m *model) drawThread(c *canvas, x, y, w int, t Task) {
 	if t.Total <= 0 {
 		// not known yet: a short length of thread travels along
 		n := min(4, w)
-		at := int(m.now.Sub(m.opened)/(110*time.Millisecond)) % (w + n)
+		at := int(max(0, m.now.Sub(m.opened))/(110*time.Millisecond)) % (w + n)
 		for i := 0; i < n; i++ {
 			if p := at - n + i; p >= 0 && p < w {
 				c.set(x+p, y, 1, m.g.sewn, done)

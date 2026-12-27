@@ -12,22 +12,23 @@ import (
 type glyphs struct {
 	quadrants  bool     // the sky may use quadrants; otherwise it is painted with upper half blocks only
 	rays       bool     // stars may have rays
-	phases     []string // the sign that something is under way, one after another
+	spinner    []string // the frames of the sign that something is under way
 	stitch     string   // the stitched rules and hem
 	sewn, half string   // the done part of a task's thread, and half a cell of it
 	unsewn     string   // the part still to do
 	bar        string   // the bar at the left of a notice
-	done       string   // a task that finished
 }
 
 var (
 	richGlyphs = glyphs{
-		quadrants: true, rays: true, phases: []string{"◐", "◓", "◑", "◒"},
-		stitch: "┄", sewn: "━", half: "╸", unsewn: "┄", bar: "▍", done: "✓",
+		quadrants: true, rays: true,
+		// Prism's spinner: the dots of a six-dot braille cell going round
+		spinner: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
+		stitch:  "┄", sewn: "━", half: "╸", unsewn: "┄", bar: "▍",
 	}
 	plainGlyphs = glyphs{
-		phases: []string{"●", "○"},
-		stitch: "─", sewn: "─", unsewn: "·", bar: "▌", done: "√",
+		spinner: []string{"·", "•", "●", "•"}, // braille is not in WGL4: a dot that swells and shrinks instead
+		stitch:  "─", sewn: "─", unsewn: "·", bar: "▌",
 	}
 )
 

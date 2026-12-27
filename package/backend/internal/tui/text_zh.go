@@ -121,7 +121,18 @@ var zh = text{
 		}
 		return clock + " 开始 · 已进行 " + spanZH(ago)
 	},
-	ranFrom:     func(clock string, took time.Duration) string { return clock + " 开始 · 用时 " + spanZH(took) },
+	ranFrom: func(clock string, took time.Duration) string { return clock + " 开始 · 用时 " + spanZH(took) },
+	ago: func(at, now time.Time) string {
+		switch d := now.Sub(at); {
+		case d < 45*time.Second:
+			return "刚刚"
+		case d < time.Hour:
+			return fmt.Sprintf("%d 分钟前", int(d.Minutes()+0.5))
+		case sameDay(at, now):
+			return at.Format("15:04")
+		}
+		return at.Format("1月2日 15:04")
+	},
 	thePlatform: "平台",
 
 	levels:     [4]string{"调试", "信息", "警告", "错误"},

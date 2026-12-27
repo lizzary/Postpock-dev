@@ -50,7 +50,8 @@ type text struct {
 	left                            func(time.Duration) string
 	startedAt                       func(clock string, ago time.Duration) string
 	ranFrom                         func(clock string, took time.Duration) string
-	thePlatform                     string // stands in for a platform's name when a task has none
+	ago                             func(at, now time.Time) string // when a task finished, said as Prism says it
+	thePlatform                     string                         // stands in for a platform's name when a task has none
 
 	levels     [4]string // debug, info, warn, error
 	levelWidth int

@@ -75,14 +75,25 @@ func tick() tea.Cmd {
 	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
-// frame asks for the next frame of the sky while the window has the focus: the stars twinkle, the moon moves and
-// running tasks show the moon's phases. Without the focus the picture holds still and only the second's tick updates it.
+// frame asks for the next frame while the window has the focus: the stars twinkle, the moon moves, and spinners turn,
+// which takes frames at their own pace. Without the focus the picture holds still and only the second's tick updates
+// it.
 func (m *model) frame() tea.Cmd {
 	if m.frameDue || !m.focused {
 		return nil
 	}
 	m.frameDue = true
-	return tea.Tick(time.Second/8, func(t time.Time) tea.Msg { return frameMsg(t) })
+	every := time.Second / 8
+	if m.spinning() {
+		every = spinnerFrame
+	}
+	return tea.Tick(every, func(t time.Time) tea.Msg { return frameMsg(t) })
+}
+
+// spinning reports whether a spinner is on screen: while PostPock starts or stops, or while a task runs.
+func (m *model) spinning() bool {
+	running, _ := m.counts()
+	return m.snap.Service.Phase != Running || running > 0
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

@@ -305,17 +305,82 @@ func BenchmarkHomeFrame(b *testing.B) {
 
 // TestPlainGlyphs checks that the old Windows console host only gets characters its fonts have.
 func TestPlainGlyphs(t *testing.T) {
-	missing := "▖▗▘▙▚▛▜▝▞▟◐◓◑◒┄━╸▍✓╶╴"
+	missing := func(r rune) bool {
+		return r >= 0x2800 && r <= 0x28ff || strings.ContainsRune("▖▗▘▙▚▛▜▝▞▟┄━╸▍╶╴", r) // braille, quadrants, stitches
+	}
 	for name, a := range scenes() {
 		for p := pageHome; p <= pageHelp; p++ {
 			m := newTestModel(a, 120, 30)
 			m.g, m.page = plainGlyphs, p
 			press(m, "/")
-			content := ansi.Strip(m.View().Content)
-			if i := strings.IndexAny(content, missing); i >= 0 {
-				r := []rune(content[i:])[0]
-				t.Errorf("%s page %d draws %q, which the console's fonts lack", name, p, r)
+			for _, r := range ansi.Strip(m.View().Content) {
+				if missing(r) {
+					t.Errorf("%s page %d draws %q, which the console's fonts lack", name, p, r)
+					break
+				}
 			}
+		}
+	}
+}
+
+// TestTaskMarks checks the marks of Prism: six dots going round while a task runs, a green dot once it is done.
+func TestTaskMarks(t *testing.T) {
+	now := time.Now()
+	a := &fakeApp{snap: Snapshot{Service: Service{Phase: Running}, Tasks: []Task{
+		{ID: "1", Type: "sync", State: Active, Done: 3, Total: 9, Unit: Posts},
+		{ID: "2", Type: "index", State: Done, Finished: now.Add(-10 * time.Second)},
+		{ID: "3", Type: "export", State: Queued, Queue: 1},
+	}}}
+	m := newTestModel(a, 120, 30)
+	m.opened = now
+	m.now = now
+	rows := strings.Split(ansi.Strip(m.View().Content), "\n")
+	find := func(word string) string {
+		for _, r := range rows {
+			if strings.Contains(r, word) {
+				return r
+			}
+		}
+		t.Fatalf("no row with %q", word)
+		return ""
+	}
+	if r := []rune(strings.TrimSpace(find("Sync")))[0]; r < 0x2800 || r > 0x28ff {
+		t.Errorf("a running task should spin six dots, got %q", r)
+	}
+	if r := find("Index"); !strings.HasPrefix(strings.TrimSpace(r), "●") || !strings.HasSuffix(strings.TrimSpace(r), "just now") {
+		t.Errorf("a finished task should show a dot and when it ended: %q", r)
+	}
+	if r := find("Export"); !strings.HasPrefix(strings.TrimSpace(r), "○") {
+		t.Errorf("a queued task should show an open circle: %q", r)
+	}
+	// the spinner moves on every 80 ms, and frames come at that pace while it turns
+	first := m.spinner()
+	m.now = m.now.Add(spinnerFrame)
+	if m.spinner() == first {
+		t.Error("the spinner did not move on")
+	}
+	if !m.spinning() {
+		t.Error("a running task should keep frames coming at the spinner's pace")
+	}
+}
+
+func TestAgo(t *testing.T) {
+	now := time.Date(2026, 12, 26, 15, 30, 0, 0, time.Local)
+	cases := []struct {
+		at     time.Time
+		en, zh string
+	}{
+		{now.Add(-20 * time.Second), "just now", "刚刚"},
+		{now.Add(-3 * time.Minute), "3 min ago", "3 分钟前"},
+		{now.Add(-2 * time.Hour), "13:30", "13:30"},
+		{now.Add(-24 * time.Hour), "Dec 25 15:30", "12月25日 15:30"},
+	}
+	for _, c := range cases {
+		if got := en.ago(c.at, now); got != c.en {
+			t.Errorf("en.ago(%v) = %q, want %q", now.Sub(c.at), got, c.en)
+		}
+		if got := zh.ago(c.at, now); got != c.zh {
+			t.Errorf("zh.ago(%v) = %q, want %q", now.Sub(c.at), got, c.zh)
 		}
 	}
 }

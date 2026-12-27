@@ -175,9 +175,9 @@ func (m *model) stateLine(c *canvas, x, y, right int) {
 	dot, tone := "●", nightOK
 	switch {
 	case s.Phase == Starting:
-		dot, tone = m.phase(), nightGold
+		dot, tone = m.spinner(), nightGold
 	case s.Phase == Stopping:
-		dot, tone = m.phase(), nightWarn
+		dot, tone = m.spinner(), nightWarn
 	case m.snap.Library.Problem != nil || !m.snap.Web.Served:
 		tone = nightWarn
 	}
@@ -207,10 +207,12 @@ func (m *model) stepLine() (string, bool) {
 	return m.t.since(s.Started.Format("15:04"), m.now.Sub(s.Started)), false
 }
 
-// phase is the sign that something is under way: a moon going through its phases, one every quarter of a second.
-func (m *model) phase() string {
-	return m.g.phases[int(m.now.Sub(m.opened)/(250*time.Millisecond))%len(m.g.phases)]
+// spinner is the sign that something is under way, as in Prism: a frame every 80 ms.
+func (m *model) spinner() string {
+	return m.g.spinner[int(max(0, m.now.Sub(m.opened))/spinnerFrame)%len(m.g.spinner)]
 }
+
+const spinnerFrame = 80 * time.Millisecond
 
 // label is a platform's name and connection beside its star.
 type label struct {

@@ -289,7 +289,7 @@ func (m *model) drawCommandLine(c *canvas) {
 	}
 	c.repeat(0, hem, m.w, m.g.stitch, ink(rule))
 	if n := m.note; n.text != "" && m.now.Before(n.until) {
-		glyph, co := m.g.done, th.ok
+		glyph, co := "●", th.ok
 		switch n.kind {
 		case noteInfo:
 			glyph, co = "·", th.ink2
