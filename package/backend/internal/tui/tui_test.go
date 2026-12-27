@@ -303,23 +303,13 @@ func BenchmarkHomeFrame(b *testing.B) {
 	}
 }
 
-// TestPlainGlyphs checks that the old Windows console host only gets characters its fonts have.
-func TestPlainGlyphs(t *testing.T) {
-	missing := func(r rune) bool {
-		return r >= 0x2800 && r <= 0x28ff || strings.ContainsRune("▖▗▘▙▚▛▜▝▞▟┄━╸▍╶╴", r) // braille, quadrants, stitches
-	}
-	for name, a := range scenes() {
-		for p := pageHome; p <= pageHelp; p++ {
-			m := newTestModel(a, 120, 30)
-			m.g, m.page = plainGlyphs, p
-			press(m, "/")
-			for _, r := range ansi.Strip(m.View().Content) {
-				if missing(r) {
-					t.Errorf("%s page %d draws %q, which the console's fonts lack", name, p, r)
-					break
-				}
-			}
-		}
+// TestKeepsMoving checks that the sky and the spinners keep moving while the window is in the background: PostPock
+// opens the browser when it starts, so the terminal is mostly watched without the focus.
+func TestKeepsMoving(t *testing.T) {
+	m := newTestModel(running("en"), 100, 30)
+	m.Update(tea.BlurMsg{})
+	if _, cmd := m.Update(frameMsg(time.Now())); cmd == nil {
+		t.Fatal("no next frame after the window lost the focus")
 	}
 }
 

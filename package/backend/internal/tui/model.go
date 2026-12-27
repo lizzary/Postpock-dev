@@ -24,7 +24,6 @@ type model struct {
 	snap Snapshot
 	t    *text
 	th   theme
-	g    glyphs
 	w, h int
 
 	opened time.Time // when the terminal opened: the sky's clock starts here
@@ -47,7 +46,6 @@ type model struct {
 	moon     moon
 	skies    map[[3]int]*sky // painted skies by width, height and the column where their strokes may brighten
 	screen   *canvas
-	focused  bool
 	frameDue bool
 }
 
@@ -60,7 +58,7 @@ type (
 
 func newModel(app App) *model {
 	now := time.Now()
-	m := &model{app: app, opened: now, now: now, w: 100, h: 30, th: newTheme(nil), g: glyphsHere(), focused: true, skies: map[[3]int]*sky{}}
+	m := &model{app: app, opened: now, now: now, w: 100, h: 30, th: newTheme(nil), skies: map[[3]int]*sky{}}
 	m.logv.level = levelInfo
 	m.moon = newMoon(app.Snapshot().Service, now) // where it already is: it only moves for changes seen later
 	m.refresh()
@@ -75,11 +73,11 @@ func tick() tea.Cmd {
 	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
-// frame asks for the next frame while the window has the focus: the stars twinkle, the moon moves, and spinners turn,
-// which takes frames at their own pace. Without the focus the picture holds still and only the second's tick updates
-// it.
+// frame asks for the next frame: the stars twinkle, the moon moves, and spinners turn, which takes frames at their
+// own pace. It does so whether the window has the focus or not: the terminal is mostly watched from the corner of an
+// eye while the browser has the focus, PostPock having just opened it.
 func (m *model) frame() tea.Cmd {
-	if m.frameDue || !m.focused {
+	if m.frameDue {
 		return nil
 	}
 	m.frameDue = true
@@ -104,12 +102,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.BackgroundColorMsg:
 		m.th = newTheme(msg.Color)
-		return m, nil
-	case tea.FocusMsg:
-		m.focused = true
-		return m, m.frame()
-	case tea.BlurMsg:
-		m.focused = false
 		return m, nil
 	case changedMsg:
 		m.now = time.Now()
@@ -185,7 +177,6 @@ func (m *model) View() tea.View {
 
 	v := tea.NewView(c.render())
 	v.AltScreen = true
-	v.ReportFocus = true
 	v.WindowTitle = m.title()
 	v.ProgressBar = m.progress()
 	if x, y, ok := m.cursor(); ok {

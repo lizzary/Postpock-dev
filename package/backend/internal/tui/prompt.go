@@ -287,7 +287,7 @@ func (m *model) drawCommandLine(c *canvas) {
 	if m.ask != nil {
 		rule = th.warn
 	}
-	c.repeat(0, hem, m.w, m.g.stitch, ink(rule))
+	c.repeat(0, hem, m.w, "┄", ink(rule))
 	if n := m.note; n.text != "" && m.now.Before(n.until) {
 		glyph, co := "●", th.ok
 		switch n.kind {

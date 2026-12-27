@@ -99,12 +99,6 @@ func toQuad(px [4]rgb) quad {
 	return q
 }
 
-// toHalves draws four sub-pixels with an upper half block: the top two make its colour, the bottom two the colour
-// behind it. It is the painting for consoles whose font has no quadrants.
-func toHalves(px [4]rgb) quad {
-	return quad{glyph: "▀", fg: px[0].add(px[1]).scale(0.5), bg: px[2].add(px[3]).scale(0.5)}
-}
-
 // hash is a fixed pseudo-random number in [0, 1) for a pair of integers and a stream.
 func hash(i, j int64, stream uint64) float64 {
 	x := uint64(i)*0x9E3779B97F4A7C15 ^ uint64(j)*0xC2B2AE3D27D4EB4F ^ stream*0x165667B19E3779F9

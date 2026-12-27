@@ -115,23 +115,23 @@ func (m *model) drawThread(c *canvas, x, y, w int, t Task) {
 	if t.Stage == "waiting" {
 		done = ink(m.th.ink3) // paused until the platform takes requests again
 	}
-	c.repeat(x, y, w, m.g.unsewn, left)
+	c.repeat(x, y, w, "┄", left)
 	if t.Total <= 0 {
 		// not known yet: a short length of thread travels along
 		n := min(4, w)
 		at := int(max(0, m.now.Sub(m.opened))/(110*time.Millisecond)) % (w + n)
 		for i := 0; i < n; i++ {
 			if p := at - n + i; p >= 0 && p < w {
-				c.set(x+p, y, 1, m.g.sewn, done)
+				c.set(x+p, y, 1, "━", done)
 			}
 		}
 		return
 	}
 	f := float64(min(t.Done, t.Total)) / float64(t.Total)
 	half := int(f*float64(w)*2 + 0.5)
-	c.repeat(x, y, half/2, m.g.sewn, done)
-	if half%2 == 1 && m.g.half != "" {
-		c.set(x+half/2, y, 1, m.g.half, done)
+	c.repeat(x, y, half/2, "━", done)
+	if half%2 == 1 {
+		c.set(x+half/2, y, 1, "╸", done)
 	}
 }
 

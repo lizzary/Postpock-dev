@@ -53,7 +53,7 @@ func (m *model) drawNotices(c *canvas, y, bottom int) int {
 		}
 		w := m.right() - margin - 2
 		x := margin + 2
-		c.text(margin, y, m.g.bar, ink(m.th.warn))
+		c.text(margin, y, "▍", ink(m.th.warn))
 		hx := c.text(x, y, n.head, ink(m.th.warn).bold())
 		body := wrap(n.body, w-(hx-x)-2)
 		if len(body) == 1 && m.right()-hx-2 >= width(body[0]) {
@@ -63,7 +63,7 @@ func (m *model) drawNotices(c *canvas, y, bottom int) int {
 		}
 		for _, l := range wrap(n.body, w) {
 			y++
-			c.text(margin, y, m.g.bar, ink(m.th.warn))
+			c.text(margin, y, "▍", ink(m.th.warn))
 			c.text(x, y, l, ink(m.th.ink2))
 		}
 		y += 2
@@ -215,7 +215,7 @@ func (m *model) drawColumn(c *canvas, x, y, w, h int, col column) {
 
 // stitch draws a stitched rule n columns long.
 func (m *model) stitch(c *canvas, x, y, n int) {
-	c.repeat(x, y, n, m.g.stitch, ink(m.th.rule))
+	c.repeat(x, y, n, "┄", ink(m.th.rule))
 }
 
 // drawHomeTasks draws the tasks from row y: the running ones, then those waiting, then the latest finished.

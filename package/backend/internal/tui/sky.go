@@ -45,7 +45,6 @@ type skyLook struct {
 	fade   rgb     // the terminal's background, which the last row fades into
 	calm   []rect  // where text sits: the sky darkens under it
 	named  []star  // the platforms' stars
-	g      glyphs
 }
 
 var (
@@ -195,11 +194,7 @@ func (s *sky) draw(c *canvas, x0, y0 int, l skyLook) {
 				i, j := cx*2+k&1, cy*2+k>>1
 				px[k] = s.subpixel(i, j, stars, l)
 			}
-			if l.g.quadrants {
-				c.quad(x0+cx, y0+cy, toQuad(px))
-			} else {
-				c.quad(x0+cx, y0+cy, toHalves(px))
-			}
+			c.quad(x0+cx, y0+cy, toQuad(px))
 		}
 	}
 	s.drawStars(c, x0, y0, l)
@@ -290,7 +285,7 @@ func (s *sky) drawStars(c *canvas, x0, y0 int, l skyLook) {
 			continue
 		}
 		c.set(x, y, 1, "•", ink(core.rgba()))
-		if l.g.rays && tw > 0.55 && i < len(s.stars) && !covered(l.calm, x-x0+1, y-y0) {
+		if tw > 0.55 && i < len(s.stars) && !covered(l.calm, x-x0+1, y-y0) {
 			ray := ink(st.tint.mix(skyMid, 1.25-tw).rgba())
 			c.set(x-1, y, 1, "╶", ray)
 			c.set(x+1, y, 1, "╴", ray)

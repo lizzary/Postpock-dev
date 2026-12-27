@@ -144,7 +144,7 @@ func (m *model) drawPageBand(c *canvas, title, note string) int {
 
 // look is what the sky shows in this frame.
 func (m *model) look(k *mark, mx, my int, calm []rect, named []star) skyLook {
-	l := skyLook{t: m.now.Sub(m.opened).Seconds(), fade: m.th.bg, calm: calm, named: named, g: m.g}
+	l := skyLook{t: m.now.Sub(m.opened).Seconds(), fade: m.th.bg, calm: calm, named: named}
 	if k != nil {
 		d := m.moon.at(m.now)
 		l.mark, l.mx, l.my = k, mx, my
@@ -207,10 +207,13 @@ func (m *model) stepLine() (string, bool) {
 	return m.t.since(s.Started.Format("15:04"), m.now.Sub(s.Started)), false
 }
 
-// spinner is the sign that something is under way, as in Prism: a frame every 80 ms.
+// spinner is the sign that something is under way, as in Prism: the dots of a six-dot braille cell going round, a
+// frame every 80 ms.
 func (m *model) spinner() string {
-	return m.g.spinner[int(max(0, m.now.Sub(m.opened))/spinnerFrame)%len(m.g.spinner)]
+	return spinnerFrames[int(max(0, m.now.Sub(m.opened))/spinnerFrame)%len(spinnerFrames)]
 }
+
+var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 const spinnerFrame = 80 * time.Millisecond
 
