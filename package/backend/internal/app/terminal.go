@@ -28,7 +28,7 @@ func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 	var state tui.Library
 	var language string
 	var platforms []tui.Platform
-	lib, prefs, _, release, err := m.Acquire(ctx)
+	services, release, err := m.Acquire(ctx)
 	if errors.Is(err, workspace.ErrSwitching) {
 		return
 	}
@@ -36,8 +36,8 @@ func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 	state.Path = path
 	if err == nil {
 		defer release()
-		language = prefs.Snapshot().Language
-		home, readErr := lib.Home(ctx)
+		language = services.Prefs.Snapshot().Language
+		home, readErr := services.Library.Home(ctx)
 		problem = readErr
 		state.Authors = home.Overview.AuthorCount
 		state.Posts = home.Overview.PostCount
@@ -122,6 +122,11 @@ func terminalTask(v tasks.View) tui.Task {
 	}
 	if v.Author != "" {
 		t.Authors, t.AuthorN = []string{v.Author}, 1
+	} else if len(v.Authors) > 0 {
+		t.AuthorN = len(v.Authors)
+		for _, author := range v.Authors {
+			t.Authors = append(t.Authors, author.Name)
+		}
 	}
 	if v.Started != nil {
 		t.Started = *v.Started

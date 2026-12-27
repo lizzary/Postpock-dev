@@ -12,6 +12,8 @@ import (
 
 	"postpock/internal/config"
 	"postpock/internal/events"
+	"postpock/internal/exporting"
+	"postpock/internal/httpapi"
 	"postpock/internal/ingest"
 	"postpock/internal/library"
 	"postpock/internal/media"
@@ -45,6 +47,7 @@ type database struct {
 	library  *library.Service
 	settings *settings.Service
 	ingest   *ingest.Service
+	exports  *exporting.Service
 }
 
 func (m *databases) Status() (string, uint64, error) {
@@ -59,16 +62,17 @@ func (m *databases) status(path string, err error) {
 	m.path, m.problem = path, err
 }
 
-func (m *databases) Acquire(ctx context.Context) (*library.Service, *settings.Service, *ingest.Service, func(), error) {
+func (m *databases) Acquire(ctx context.Context) (httpapi.Services, func(), error) {
 	release, err := m.gate.Enter(ctx)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return httpapi.Services{}, nil, err
 	}
 	if m.active == nil {
 		release()
-		return nil, nil, nil, nil, workspace.ErrUnavailable
+		return httpapi.Services{}, nil, workspace.ErrUnavailable
 	}
-	return m.active.library, m.active.settings, m.active.ingest, release, nil
+	d := m.active
+	return httpapi.Services{Library: d.library, Prefs: d.settings, Files: d.ingest, Exports: d.exports}, release, nil
 }
 
 func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit *settings.Values) (*database, error) {
@@ -82,7 +86,7 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 	}
 	lib := library.New(db, dir.Root, m.bus, m.log)
 	files := ingest.New(dir.Root, lib, media.New(m.programDir), m.tasks, m.gate, m.log)
-	return &database{dir, db, lib, s, files}, nil
+	return &database{dir, db, lib, s, files, exporting.New(lib, m.tasks, m.gate)}, nil
 }
 
 func (d *database) prepare(ctx context.Context) error {
@@ -240,13 +244,13 @@ func (m *databases) close() error {
 }
 
 func (m *databases) maintain(ctx context.Context) {
-	lib, _, files, release, err := m.Acquire(ctx)
+	services, release, err := m.Acquire(ctx)
 	if err != nil {
 		return
 	}
 	defer release()
-	files.Expire(time.Now())
-	if err := lib.PurgeExpired(ctx); err != nil {
+	services.Files.Expire(time.Now())
+	if err := services.Library.PurgeExpired(ctx); err != nil {
 		m.log.Error("Purge expired posts", "error", err)
 	}
 }

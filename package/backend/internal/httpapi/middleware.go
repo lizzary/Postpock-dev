@@ -52,7 +52,8 @@ func (a *API) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cache-Control", "no-store")
 	defer func() {
-		if recover() != nil {
+		failure := recover()
+		if failure != nil && failure != http.ErrAbortHandler {
 			// Panic values can contain request data. Keep just the stack.
 			w.cause = fmt.Errorf("panic handling request: %s", debug.Stack())
 			if w.status == 0 {
@@ -75,6 +76,9 @@ func (a *API) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 			attrs = append(attrs, "error", w.cause)
 		}
 		a.Logger.Log(r.Context(), level, "HTTP request", attrs...)
+		if failure == http.ErrAbortHandler {
+			panic(http.ErrAbortHandler)
+		}
 	}()
 	if !a.network.Load().allowed[strings.ToLower(r.Host)] || !validOrigin(r) {
 		writeProblem(w, r, &problem{status: 403, Code: "forbidden", Message: "Host or origin is not allowed."})

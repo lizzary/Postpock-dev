@@ -2,6 +2,8 @@
 package library
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"os"
@@ -26,6 +28,12 @@ type Service struct {
 
 func New(db *store.DB, root *os.Root, bus *events.Bus, logger *slog.Logger) *Service {
 	return &Service{db: db, root: root, bus: bus, now: time.Now, logger: logger}
+}
+
+// Read gives cross-table queries one consistent snapshot, without exposing
+// the writer or the lifetime of the database to search and export callers.
+func (s *Service) Read(ctx context.Context, fn func(*sql.Tx) error) error {
+	return s.db.Read(ctx, fn)
 }
 
 var (

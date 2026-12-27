@@ -1,0 +1,371 @@
+package search
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"time"
+
+	"postpock/internal/content"
+	"postpock/internal/library"
+)
+
+type MediaQuery struct {
+	PlatformIDs []string `json:"platformIds"`
+	AuthorIDs   []string `json:"authorIds"`
+	PostID      string   `json:"postId"`
+	Kind        string   `json:"kind"`
+	Noted       bool     `json:"noted"`
+	Unindexed   bool     `json:"unindexed"`
+	Text        string   `json:"text"`
+	Fields      []string `json:"fields"`
+	Sort        string   `json:"sort"`
+	Order       string   `json:"order"`
+	Seed        int64    `json:"seed"`
+}
+
+type MediaGroup struct {
+	AuthorID string `json:"authorId,omitempty"`
+	Month    string `json:"month,omitempty"`
+	Start    int    `json:"start"`
+	Count    int    `json:"count"`
+}
+
+type MediaAuthor struct {
+	library.MediaOwner
+	PlatformID string `json:"platformId"`
+}
+
+type MediaResult struct {
+	IDs        []string             `json:"ids"`
+	PostStarts map[string]int       `json:"postStarts"`
+	Groups     []MediaGroup         `json:"groups"`
+	Counts     map[string]int       `json:"counts"`
+	Platforms  []library.MediaOwner `json:"platforms"`
+	Authors    []MediaAuthor        `json:"authors"`
+}
+
+func (q MediaQuery) validate() error {
+	switch q.Sort {
+	case "", "library", "random", "publishedAt", "archivedAt", "size":
+	default:
+		return library.InvalidField("sort")
+	}
+	if q.Order != "" && q.Order != "asc" && q.Order != "desc" {
+		return library.InvalidField("order")
+	}
+	switch q.Kind {
+	case "", "image", "video", "audio":
+	default:
+		return library.InvalidField("kind")
+	}
+	for _, field := range q.Fields {
+		switch field {
+		case "title", "author", "name", "notes":
+		default:
+			return library.InvalidField("fields")
+		}
+	}
+	for _, id := range q.PlatformIDs {
+		if strings.TrimSpace(id) == "" {
+			return library.InvalidField("platformIds")
+		}
+	}
+	for _, id := range q.AuthorIDs {
+		if strings.TrimSpace(id) == "" {
+			return library.InvalidField("authorIds")
+		}
+	}
+	if strings.ContainsRune(q.Text, 0) {
+		return library.InvalidField("text")
+	}
+	return nil
+}
+
+type mediaOrder struct {
+	author   MediaAuthor
+	platform library.MediaOwner
+	rank     int
+	sort     string
+	asc      bool
+}
+
+// Read page preferences once per author. A missing or unrecognized preference
+// falls back to the article list's default, newest publication first.
+func mediaOrderByAuthor(ctx context.Context, tx *sql.Tx) (map[int64]*mediaOrder, error) {
+	rows, err := tx.QueryContext(ctx, `WITH ordering AS MATERIALIZED (
+          SELECT value,key FROM json_each((SELECT value FROM view_prefs WHERE scope='home'),'$.authorOrder')
+        )
+        SELECT a.pk,a.id,a.name,l.id,l.name,coalesce(json_extract(v.value,'$.sort'),''),
+            coalesce(json_extract(v.value,'$.order')='asc',0)
+        FROM authors a JOIN platforms l ON l.pk=a.platform_id
+        LEFT JOIN ordering o ON o.value=a.id
+        LEFT JOIN view_prefs v ON v.scope='author:'||a.id
+        ORDER BY l.position,o.key NULLS LAST,a.pk`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	orders := map[int64]*mediaOrder{}
+	for rows.Next() {
+		var pk int64
+		m := &mediaOrder{rank: len(orders)}
+		if err := rows.Scan(&pk, &m.author.ID, &m.author.Name, &m.platform.ID, &m.platform.Name, &m.sort, &m.asc); err != nil {
+			return nil, err
+		}
+		m.author.PlatformID = m.platform.ID
+		orders[pk] = m
+	}
+	return orders, rows.Err()
+}
+
+type mediaRow struct {
+	id, post, titleKey        string
+	position                  int
+	size, published, archived int64
+	owner                     *mediaOrder
+}
+
+func (q MediaQuery) compare(a, b mediaRow) int {
+	asc := q.Order == "asc"
+	var c int
+	switch q.Sort {
+	case "size":
+		c = cmp.Compare(a.size, b.size)
+	case "publishedAt":
+		c = cmp.Compare(a.published, b.published)
+	case "archivedAt":
+		c = cmp.Compare(a.archived, b.archived)
+	default:
+		if a.owner != b.owner {
+			return cmp.Compare(a.owner.rank, b.owner.rank)
+		}
+		asc = a.owner.asc
+		switch a.owner.sort {
+		case "title":
+			c = cmp.Compare(a.titleKey, b.titleKey)
+		case "archivedAt":
+			c = cmp.Compare(a.archived, b.archived)
+		default:
+			c = cmp.Compare(a.published, b.published)
+		}
+	}
+	if c == 0 {
+		c = cmp.Compare(a.post, b.post)
+	}
+	if c == 0 {
+		return cmp.Or(cmp.Compare(a.position, b.position), cmp.Compare(a.id, b.id))
+	}
+	if asc {
+		return c
+	}
+	return -c
+}
+
+func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult, error) {
+	if err := q.validate(); err != nil {
+		return MediaResult{}, err
+	}
+	var files []mediaRow
+	result := MediaResult{Counts: map[string]int{"image": 0, "video": 0, "audio": 0}}
+	terms := splitTerms(q.Text)
+	err := lib.Read(ctx, func(tx *sql.Tx) error {
+		owners, err := mediaOrderByAuthor(ctx, tx)
+		if err != nil {
+			return err
+		}
+		rows, err := q.rows(ctx, tx, len(terms) > 0)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var row mediaRow
+		var author int64
+		var kind, title, name, notes string
+		fields := []any{&row.id, &kind, &row.size, &row.position, &row.post, &row.published, &row.archived, &author, &row.titleKey}
+		if len(terms) > 0 {
+			fields = append(fields, &title, &name, &notes)
+		}
+		for rows.Next() {
+			if err := rows.Scan(fields...); err != nil {
+				return err
+			}
+			row.owner = owners[author]
+			if len(terms) > 0 && !q.matches(terms, title, row.owner.author.Name, name, notes) {
+				continue
+			}
+			result.Counts[kind]++
+			if q.Kind == "" || q.Kind == kind {
+				files = append(files, row)
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return MediaResult{}, err
+	}
+	if q.Sort == "random" {
+		rand.New(rand.NewPCG(uint64(q.Seed), 0)).Shuffle(len(files), func(i, j int) { files[i], files[j] = files[j], files[i] })
+	} else {
+		slices.SortFunc(files, q.compare)
+	}
+	if err := ctx.Err(); err != nil {
+		return MediaResult{}, err
+	}
+	result.collect(files, q.Sort)
+	return result, nil
+}
+
+func (q MediaQuery) rows(ctx context.Context, tx *sql.Tx, text bool) (*sql.Rows, error) {
+	query := `SELECT f.id,f.kind,f.size,coalesce(f.position,0),p.id,p.published_at,p.archived_at,p.author_id,p.title_key`
+	if text {
+		query += `,p.title||' '||p.subtitle,f.name||CASE WHEN f.extension='' THEN '' ELSE '.'||f.extension END`
+		if len(q.Fields) == 0 || slices.Contains(q.Fields, "notes") {
+			query += `,(SELECT coalesce(group_concat(coalesce(json_extract(n.data,'$.title'),'') || ' ' ||
+                 json_extract(n.data,'$.text'),' ' ORDER BY n.position),'') FROM notes n WHERE n.file_id=f.pk)`
+		} else {
+			query += ",''"
+		}
+	}
+	query += " FROM files f JOIN posts p ON p.pk=f.post_id WHERE " + library.MediaFileSQL
+	var args []any
+	if len(q.AuthorIDs)+len(q.PlatformIDs) > 0 {
+		authors, err := json.Marshal(q.AuthorIDs)
+		if err != nil {
+			return nil, err
+		}
+		platforms, err := json.Marshal(q.PlatformIDs)
+		if err != nil {
+			return nil, err
+		}
+		query += ` AND p.author_id IN (SELECT a.pk FROM authors a JOIN platforms l ON l.pk=a.platform_id
+             WHERE a.id IN (SELECT value FROM json_each(?)) OR l.id IN (SELECT value FROM json_each(?)))`
+		args = append(args, string(authors), string(platforms))
+	}
+	if q.PostID != "" {
+		query += " AND p.id=?"
+		args = append(args, q.PostID)
+	}
+	if q.Noted {
+		query += " AND EXISTS (SELECT 1 FROM notes WHERE file_id=f.pk)"
+	}
+	if q.Unindexed {
+		query += " AND NOT EXISTS (SELECT 1 FROM index_entries WHERE file_id=f.pk AND status<>'none')"
+	}
+	if q.Sort == "random" {
+		query += " ORDER BY f.pk"
+	}
+	return tx.QueryContext(ctx, query, args...)
+}
+
+func (q MediaQuery) matches(terms []string, title, author, name, notes string) bool {
+	values := [...]string{title, author, name, notes}
+	for i, key := range [...]string{"title", "author", "name", "notes"} {
+		if len(q.Fields) == 0 || slices.Contains(q.Fields, key) {
+			values[i] = content.Normalize(values[i])
+		} else {
+			values[i] = ""
+		}
+	}
+	for _, term := range terms {
+		if !slices.ContainsFunc(values[:], func(value string) bool { return strings.Contains(value, term) }) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *MediaResult) collect(files []mediaRow, order string) {
+	r.IDs = make([]string, len(files))
+	r.PostStarts = map[string]int{}
+	r.Groups = []MediaGroup{}
+	r.Authors = []MediaAuthor{}
+	r.Platforms = []library.MediaOwner{}
+	authors, platforms := map[string]bool{}, map[string]bool{}
+	for i, f := range files {
+		r.IDs[i] = f.id
+		if _, ok := r.PostStarts[f.post]; !ok {
+			r.PostStarts[f.post] = i
+		}
+		a, p := f.owner.author, f.owner.platform
+		if !authors[a.ID] {
+			r.Authors = append(r.Authors, a)
+			authors[a.ID] = true
+		}
+		if !platforms[p.ID] {
+			r.Platforms = append(r.Platforms, p)
+			platforms[p.ID] = true
+		}
+		group := MediaGroup{Start: i}
+		switch order {
+		case "", "library":
+			group.AuthorID = a.ID
+		case "publishedAt":
+			group.Month = time.UnixMilli(f.published).Format("2006-01")
+		case "archivedAt":
+			group.Month = time.UnixMilli(f.archived).Format("2006-01")
+		default:
+			continue
+		}
+		n := len(r.Groups)
+		if n == 0 || r.Groups[n-1].AuthorID != group.AuthorID || r.Groups[n-1].Month != group.Month {
+			r.Groups = append(r.Groups, group)
+		}
+		r.Groups[len(r.Groups)-1].Count++
+	}
+}
+
+type MediaPick struct {
+	ID       string `json:"id"`
+	PostID   string `json:"postId"`
+	AuthorID string `json:"authorId"`
+}
+
+// Select one image uniformly within each post before sampling the posts.
+// An illustration set therefore has the same chance as a single picture.
+func MediaPicks(ctx context.Context, lib *library.Service, seed int64, limit int) ([]MediaPick, error) {
+	if limit == 0 {
+		limit = 6
+	}
+	if limit < 1 || limit > 200 {
+		return nil, library.InvalidField("limit")
+	}
+	random := rand.New(rand.NewPCG(uint64(seed), 0))
+	picks := []MediaPick{}
+	err := lib.Read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT f.id,p.id,a.id FROM files f
+            JOIN posts p ON p.pk=f.post_id JOIN authors a ON a.pk=p.author_id
+            WHERE f.kind='image' AND `+library.MediaFileSQL+" ORDER BY f.post_id,f.pk")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var pick MediaPick
+		count := 0
+		for rows.Next() {
+			if err := rows.Scan(&pick.ID, &pick.PostID, &pick.AuthorID); err != nil {
+				return err
+			}
+			last := len(picks) - 1
+			if last < 0 || picks[last].PostID != pick.PostID {
+				picks = append(picks, pick)
+				count = 1
+			} else {
+				count++
+				if random.IntN(count) == 0 {
+					picks[last] = pick
+				}
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	random.Shuffle(len(picks), func(i, j int) { picks[i], picks[j] = picks[j], picks[i] })
+	return picks[:min(limit, len(picks))], nil
+}

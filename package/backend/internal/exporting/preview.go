@@ -1,0 +1,73 @@
+package exporting
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"postpock/internal/library"
+)
+
+type Tree struct {
+	Time        time.Time `json:"time"`
+	Files       int       `json:"files"`
+	Bytes       int64     `json:"bytes"`
+	Directories int       `json:"directories"`
+	Root        *Folder   `json:"root"`
+}
+
+type Folder struct {
+	Name        string        `json:"name"`
+	Directories []*Folder     `json:"directories"`
+	Files       []PreviewFile `json:"files"`
+	Remaining   int           `json:"remaining"`
+	children    map[string]*Folder
+}
+
+type PreviewFile struct {
+	FileID string `json:"fileId"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+}
+
+func folder(name string) *Folder {
+	return &Folder{Name: name, Directories: []*Folder{}, Files: []PreviewFile{}, children: make(map[string]*Folder)}
+}
+
+func Preview(ctx context.Context, lib *library.Service, req Request, lang string, now time.Time) (Tree, error) {
+	entries, err := Plan(ctx, lib, req, lang, now)
+	if err != nil {
+		return Tree{}, err
+	}
+	tree := Tree{Time: req.timestamp(now), Files: len(entries), Root: folder("")}
+	if req.Limit == 0 {
+		req.Limit = 5
+	}
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return Tree{}, err
+		}
+		tree.Bytes += e.Size
+		d := tree.Root
+		path := e.Name
+		for {
+			name, rest, dir := strings.Cut(path, "/")
+			if !dir {
+				break
+			}
+			if d.children[name] == nil {
+				tree.Directories++
+				child := folder(name)
+				d.children[name] = child
+				d.Directories = append(d.Directories, child)
+			}
+			d, path = d.children[name], rest
+		}
+		if len(d.Files) < req.Limit {
+			d.Files = append(d.Files, PreviewFile{e.FileID, path, e.Size})
+		} else {
+			d.Remaining++
+		}
+	}
+	return tree, nil
+}

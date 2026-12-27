@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strings"
 
-	"postpock/internal/ingest"
 	"postpock/internal/library"
 	"postpock/internal/settings"
 	"postpock/internal/workspace"
@@ -17,11 +16,9 @@ import (
 // case a slow client was still sending an edit during a switch.
 type operation struct {
 	context.Context
-	id    string
-	q     url.Values
-	lib   *library.Service
-	prefs *settings.Service
-	files *ingest.Service
+	id string
+	q  url.Values
+	Services
 }
 
 func route[T any](a *API, pattern string, run func(operation, T) (any, error), keys ...string) {
@@ -49,7 +46,7 @@ func route[T any](a *API, pattern string, run func(operation, T) (any, error), k
 				}
 			}
 		}
-		lib, prefs, files, release, err := a.Databases.Acquire(r.Context())
+		services, release, err := a.Databases.Acquire(r.Context())
 		if err != nil {
 			return nil, err
 		}
@@ -57,7 +54,7 @@ func route[T any](a *API, pattern string, run func(operation, T) (any, error), k
 		if _, current, _ := a.Databases.Status(); current != generation {
 			return nil, workspace.ErrSwitching
 		}
-		return run(operation{r.Context(), r.PathValue("id"), q, lib, prefs, files}, in)
+		return run(operation{r.Context(), r.PathValue("id"), q, services}, in)
 	}))
 }
 
@@ -74,47 +71,47 @@ type undoRequest struct {
 
 func (a *API) databaseRoutes() {
 	a.mux.HandleFunc("PUT /api/database", a.endpoint(a.changeDatabase))
-	noBody(a, "GET /api/settings", func(o operation) (any, error) { return o.prefs.Snapshot(), nil })
-	route(a, "PATCH /api/settings", func(o operation, in settings.Patch) (any, error) { return o.prefs.Update(o, in) })
-	noBody(a, "GET /api/home", func(o operation) (any, error) { return o.lib.Home(o) })
-	noBody(a, "GET /api/platforms", func(o operation) (any, error) { return o.lib.Platforms(o) })
-	route(a, "POST /api/platforms", func(o operation, in library.PlatformInput) (any, error) { return o.lib.CreatePlatform(o, in) })
-	route(a, "PATCH /api/platforms/{id}", func(o operation, in library.PlatformInput) (any, error) { return o.lib.UpdatePlatform(o, o.id, in) })
-	route(a, "PUT /api/platforms/order", func(o operation, in idList) (any, error) { return o.lib.OrderPlatforms(o, in.IDs) })
+	noBody(a, "GET /api/settings", func(o operation) (any, error) { return o.Prefs.Snapshot(), nil })
+	route(a, "PATCH /api/settings", func(o operation, in settings.Patch) (any, error) { return o.Prefs.Update(o, in) })
+	noBody(a, "GET /api/home", func(o operation) (any, error) { return o.Library.Home(o) })
+	noBody(a, "GET /api/platforms", func(o operation) (any, error) { return o.Library.Platforms(o) })
+	route(a, "POST /api/platforms", func(o operation, in library.PlatformInput) (any, error) { return o.Library.CreatePlatform(o, in) })
+	route(a, "PATCH /api/platforms/{id}", func(o operation, in library.PlatformInput) (any, error) { return o.Library.UpdatePlatform(o, o.id, in) })
+	route(a, "PUT /api/platforms/order", func(o operation, in idList) (any, error) { return o.Library.OrderPlatforms(o, in.IDs) })
 
-	noBody(a, "GET /api/authors", func(o operation) (any, error) { return o.lib.Authors(o) })
-	route(a, "POST /api/authors", func(o operation, in library.AuthorInput) (any, error) { return o.files.Author(o, "", in) })
-	noBody(a, "GET /api/authors/{id}", func(o operation) (any, error) { return o.lib.Author(o, o.id) })
-	route(a, "PATCH /api/authors/{id}", func(o operation, in library.AuthorInput) (any, error) { return o.files.Author(o, o.id, in) })
+	noBody(a, "GET /api/authors", func(o operation) (any, error) { return o.Library.Authors(o) })
+	route(a, "POST /api/authors", func(o operation, in library.AuthorInput) (any, error) { return o.Files.Author(o, "", in) })
+	noBody(a, "GET /api/authors/{id}", func(o operation) (any, error) { return o.Library.Author(o, o.id) })
+	route(a, "PATCH /api/authors/{id}", func(o operation, in library.AuthorInput) (any, error) { return o.Files.Author(o, o.id, in) })
 	for _, kind := range []string{"author", "platform"} {
 		path := "/api/" + kind + "s/{id}"
-		noBody(a, "GET "+path+"/deletion", func(o operation) (any, error) { return o.lib.Deletion(o, kind, o.id) })
-		noBody(a, "DELETE "+path, func(o operation) (any, error) { return nil, o.lib.Delete(o, kind, o.id) })
+		noBody(a, "GET "+path+"/deletion", func(o operation) (any, error) { return o.Library.Deletion(o, kind, o.id) })
+		noBody(a, "DELETE "+path, func(o operation) (any, error) { return nil, o.Library.Delete(o, kind, o.id) })
 	}
 
 	noBody(a, "GET /api/authors/{id}/posts", postList, "page", "pageSize", "sort", "order", "idsOnly")
-	route(a, "POST /api/authors/{id}/posts", func(o operation, in library.NewPost) (any, error) { return o.files.Create(o, o.id, in) })
-	noBody(a, "GET /api/posts/{id}", func(o operation) (any, error) { return o.lib.Post(o, o.id) })
+	route(a, "POST /api/authors/{id}/posts", func(o operation, in library.NewPost) (any, error) { return o.Files.Create(o, o.id, in) })
+	noBody(a, "GET /api/posts/{id}", func(o operation) (any, error) { return o.Library.Post(o, o.id) })
 	route(a, "PATCH /api/posts/{id}", func(o operation, in library.PostPatch) (any, error) {
-		p, accepted, err := o.files.Update(o, o.id, in)
+		p, accepted, err := o.Files.Update(o, o.id, in)
 		if accepted.TaskID != "" {
 			return accepted, err
 		}
 		return p, err
 	})
-	route(a, "POST /api/posts/delete", func(o operation, in idList) (any, error) { return o.lib.DeletePosts(o, in.IDs) })
-	route(a, "POST /api/posts/restore", func(o operation, in undoRequest) (any, error) { return o.lib.RestorePosts(o, in.Token) })
-	noBody(a, "POST /api/posts/{id}/views", func(o operation) (any, error) { return nil, o.lib.RecordView(o, o.id) })
-	noBody(a, "GET /api/posts/random", func(o operation) (any, error) { return o.lib.RandomPost(o, o.q.Get("authorId")) }, "authorId")
+	route(a, "POST /api/posts/delete", func(o operation, in idList) (any, error) { return o.Library.DeletePosts(o, in.IDs) })
+	route(a, "POST /api/posts/restore", func(o operation, in undoRequest) (any, error) { return o.Library.RestorePosts(o, in.Token) })
+	noBody(a, "POST /api/posts/{id}/views", func(o operation) (any, error) { return nil, o.Library.RecordView(o, o.id) })
+	noBody(a, "GET /api/posts/random", func(o operation) (any, error) { return o.Library.RandomPost(o, o.q.Get("authorId")) }, "authorId")
 	noBody(a, "GET /api/posts/covers", func(o operation) (any, error) {
 		limit, err := number(o.q, "limit")
 		if err != nil {
 			return nil, err
 		}
-		return o.lib.Covers(o, o.q.Get("authorId"), limit)
+		return o.Library.Covers(o, o.q.Get("authorId"), limit)
 	}, "authorId", "limit")
-	noBody(a, "GET /api/views/{id}", func(o operation) (any, error) { return o.lib.View(o, o.id) })
-	route(a, "PUT /api/views/{id}", func(o operation, in json.RawMessage) (any, error) { return nil, o.lib.SaveView(o, o.id, in) })
+	noBody(a, "GET /api/views/{id}", func(o operation) (any, error) { return o.Library.View(o, o.id) })
+	route(a, "PUT /api/views/{id}", func(o operation, in json.RawMessage) (any, error) { return nil, o.Library.SaveView(o, o.id, in) })
 }
 
 func postList(o operation) (any, error) {
@@ -134,5 +131,5 @@ func postList(o operation) (any, error) {
 	default:
 		return nil, invalid("idsOnly")
 	}
-	return o.lib.Posts(o, o.id, q)
+	return o.Library.Posts(o, o.id, q)
 }

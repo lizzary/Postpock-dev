@@ -13,9 +13,6 @@ import (
 	"postpock/internal/access"
 	"postpock/internal/config"
 	"postpock/internal/events"
-	"postpock/internal/ingest"
-	"postpock/internal/library"
-	"postpock/internal/settings"
 	"postpock/internal/tasks"
 	"postpock/internal/workspace"
 )
@@ -25,8 +22,8 @@ import (
 type unavailable struct{}
 
 func (unavailable) Status() (string, uint64, error) { return "", 0, workspace.ErrUnavailable }
-func (unavailable) Acquire(context.Context) (*library.Service, *settings.Service, *ingest.Service, func(), error) {
-	return nil, nil, nil, nil, workspace.ErrUnavailable
+func (unavailable) Acquire(context.Context) (Services, func(), error) {
+	return Services{}, nil, workspace.ErrUnavailable
 }
 func (unavailable) Switch(context.Context, string) error { return workspace.ErrUnavailable }
 

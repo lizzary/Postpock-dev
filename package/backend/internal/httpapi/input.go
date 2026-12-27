@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"postpock/internal/access"
+	"postpock/internal/exporting"
 	"postpock/internal/host"
 	"postpock/internal/ingest"
 	"postpock/internal/library"
@@ -45,6 +46,7 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 	var limit *access.RateLimitError
 	var field library.InvalidField
 	var setting settings.InvalidField
+	var issues exporting.Problems
 	switch {
 	case errors.As(err, &p):
 	case errors.As(err, &limit):
@@ -58,6 +60,9 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = invalid(string(field))
 	case errors.As(err, &setting):
 		p = invalid(string(setting))
+	case errors.As(err, &issues):
+		p = invalid("template")
+		p.Data = map[string]any{"problems": issues}
 	case errors.Is(err, library.ErrNotFound):
 		p = notFound
 	case host.DiskFull(err), store.DiskFull(err):
@@ -90,7 +95,8 @@ func (a *API) endpoint(f endpoint) http.HandlerFunc {
 			return
 		}
 		status := http.StatusOK
-		if _, ok := result.(ingest.Accepted); ok {
+		switch result.(type) {
+		case ingest.Accepted, exporting.Accepted:
 			status = http.StatusAccepted
 		}
 		writeJSON(w, r, status, result)

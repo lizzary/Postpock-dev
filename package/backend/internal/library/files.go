@@ -201,6 +201,7 @@ func (e *Edit) arrange(added []filestore.File) error {
 
 func (e *Edit) writeFiles(ctx context.Context, tx *sql.Tx) error {
 	p := &e.post
+	refreshNotes := len(e.removed) > 0
 	for _, f := range e.removed {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM files WHERE post_id=? AND id=?", p.pk, f.ID); err != nil {
 			return err
@@ -217,6 +218,7 @@ func (e *Edit) writeFiles(ctx context.Context, tx *sql.Tx) error {
 		if old.Role == f.Role && old.Alt == f.Alt && old.Position == f.Position && value(old.ImagePosition) == value(f.ImagePosition) {
 			continue
 		}
+		refreshNotes = refreshNotes || old.Position != f.Position
 		if _, err := tx.ExecContext(ctx, "UPDATE files SET role=?,position=?,image_position=?,alt=? WHERE id=?", f.Role, f.Position, f.ImagePosition, f.Alt, f.ID); err != nil {
 			return err
 		}
@@ -224,6 +226,16 @@ func (e *Edit) writeFiles(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, "UPDATE fts_files SET name=? WHERE rowid=(SELECT pk FROM files WHERE id=?)", f.indexName(), f.ID); err != nil {
 				return err
 			}
+		}
+	}
+	if refreshNotes {
+		changed, err := refreshNoteText(ctx, tx, p.pk)
+		if err != nil {
+			return err
+		}
+		// A cover-only edit can remove a former body file without changing the body.
+		if changed && !e.textChanged {
+			return tx.QueryRowContext(ctx, "UPDATE posts SET text_revision=text_revision+1 WHERE pk=? RETURNING text_revision", p.pk).Scan(&p.TextRevision)
 		}
 	}
 	return nil

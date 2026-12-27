@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 
+	"postpock/internal/exporting"
 	"postpock/internal/host"
 	"postpock/internal/ingest"
 	"postpock/internal/library"
@@ -17,8 +18,16 @@ import (
 	"postpock/internal/workspace"
 )
 
+// Services belong to one library generation and share a single gate lease.
+type Services struct {
+	Library *library.Service
+	Prefs   *settings.Service
+	Files   *ingest.Service
+	Exports *exporting.Service
+}
+
 type Databases interface {
-	Acquire(context.Context) (*library.Service, *settings.Service, *ingest.Service, func(), error)
+	Acquire(context.Context) (Services, func(), error)
 	Switch(context.Context, string) error
 	Status() (path string, generation uint64, problem error)
 }

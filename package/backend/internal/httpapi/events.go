@@ -69,11 +69,11 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 		return send("event: " + topic + "\ndata: " + string(data) + "\n\n")
 	}
 	pushSettings := func() bool {
-		_, prefs, _, release, err := a.Databases.Acquire(r.Context())
+		services, release, err := a.Databases.Acquire(r.Context())
 		if err != nil {
 			return true
 		}
-		value := prefs.Snapshot()
+		value := services.Prefs.Snapshot()
 		release()
 		return emit(events.Settings, value)
 	}

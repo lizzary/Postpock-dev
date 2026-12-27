@@ -36,6 +36,11 @@ var ImageVectorTables = [...]string{"vec_siglip2_224", "vec_siglip2_base", "vec_
 
 func init() {
 	sql.Register(driverName, &sqlite3.SQLiteDriver{ConnectHook: func(c *sqlite3.SQLiteConn) error {
+		// Avoid a Windows file read for every page during short-word scans.
+		// This is a mapping ceiling, not a per-connection cache allocation.
+		if _, err := c.Exec("PRAGMA mmap_size=1073741824", nil); err != nil {
+			return fmt.Errorf("configure SQLite memory mapping: %w", err)
+		}
 		return c.RegisterFunc("local_date", func(ms int64) string {
 			return time.UnixMilli(ms).In(time.Local).Format(time.DateOnly)
 		}, false)

@@ -26,11 +26,13 @@ func (s *Scheduler) List() []View {
 			out = append(out, v)
 		}
 	}
-	for _, v := range slices.Backward(s.history) {
+	for _, c := range slices.Backward(s.history) {
+		v := c.View
 		v.Result = maps.Clone(v.Result)
 		out = append(out, v)
 	}
 	for i := range out {
+		out[i].Authors = slices.Clone(out[i].Authors)
 		out[i].Started = copyTime(out[i].Started)
 		out[i].Finished = copyTime(out[i].Finished)
 	}
@@ -92,7 +94,7 @@ func (s *Scheduler) CancelLibrary(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	before := len(s.history)
-	s.history = slices.DeleteFunc(s.history, func(v View) bool { return v.Type != "model-download" })
+	s.history = slices.DeleteFunc(s.history, func(v completion) bool { return v.Type != "model-download" })
 	changed := len(s.history) != before
 	s.mu.Unlock()
 	if changed {

@@ -136,6 +136,9 @@ func printTasks(out io.Writer, list []tasks.View) {
 		if t.Author != "" {
 			fmt.Fprintf(out, "  author=%q", t.Author)
 		}
+		for _, author := range t.Authors {
+			fmt.Fprintf(out, "  author=%q", author.Name)
+		}
 		if t.Subject != "" {
 			fmt.Fprintf(out, "  subject=%q", t.Subject)
 		}

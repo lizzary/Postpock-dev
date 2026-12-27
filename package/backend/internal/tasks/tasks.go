@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"runtime/debug"
@@ -44,11 +45,17 @@ func Fail(code string, err error) error { return &failure{code, err} }
 
 type Result map[string]int64
 
+type Author struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // Run takes ownership of the work when a lane opens. If canceled while
 // queued, OnCancel runs instead. ErrStopped distinguishes an interrupted
 // operation from a user cancellation, which may require different cleanup.
 type Job struct {
 	Type, Platform, AuthorID, Author, Subject, PostID string
+	Authors                                           []Author
 	Unit                                              string
 	Total                                             int64
 	Run                                               func(context.Context, *Task) (Result, error)
@@ -63,6 +70,7 @@ type View struct {
 	Platform   string     `json:"platform,omitempty"`
 	AuthorID   string     `json:"authorId,omitempty"`
 	Author     string     `json:"author,omitempty"`
+	Authors    []Author   `json:"authors,omitempty"`
 	PostID     string     `json:"postId,omitempty"`
 	Subject    string     `json:"subject,omitempty"`
 	Done       int64      `json:"done"`
@@ -84,8 +92,15 @@ type Scheduler struct {
 	mu      sync.Mutex
 	closed  bool
 	running map[string]int
-	live    []*Task // submission order, including queued work
-	history []View  // completion order, without any worker or payload
+	live    []*Task      // submission order, including queued work
+	history []completion // completion order, without workers or open files
+}
+
+// A completed export retains a factory for independent, resumable readers.
+// Dropping the history entry releases the plan without affecting open readers.
+type completion struct {
+	View
+	download func(context.Context) io.ReadSeekCloser
 }
 
 type Task struct {
@@ -96,6 +111,7 @@ type Task struct {
 	ctx      context.Context
 	cancel   context.CancelCauseFunc
 	finished chan struct{}
+	download func(context.Context) io.ReadSeekCloser
 }
 
 func New(parallelism int, bus *events.Bus, log *slog.Logger) *Scheduler {
@@ -162,7 +178,7 @@ func (s *Scheduler) Submit(j Job) (string, error) {
 		s: s, job: j, lane: key, ctx: ctx, cancel: cancel, finished: make(chan struct{}),
 		view: View{ID: id, Type: j.Type, State: Queued, Cancelable: true,
 			Platform: j.Platform, AuthorID: j.AuthorID, Author: j.Author, Subject: j.Subject, PostID: j.PostID,
-			Unit: j.Unit, Total: j.Total},
+			Authors: slices.Clone(j.Authors), Unit: j.Unit, Total: j.Total},
 	}
 	s.live = append(s.live, t)
 	if s.running[key] < limit {
@@ -237,6 +253,28 @@ func (t *Task) Commit() error {
 	return nil
 }
 
+// SetDownload is called by the worker before returning a successful result.
+func (t *Task) SetDownload(open func(context.Context) io.ReadSeekCloser) {
+	t.download = open
+}
+
+func (s *Scheduler) Download(ctx context.Context, id string) (io.ReadSeekCloser, error) {
+	s.mu.Lock()
+	for _, c := range s.history {
+		if c.ID == id && c.download != nil {
+			s.mu.Unlock()
+			return c.download(ctx), nil
+		}
+	}
+	defer s.mu.Unlock()
+	for _, t := range s.live {
+		if t.view.ID == id && t.view.Type == "export" {
+			return nil, ErrConflict
+		}
+	}
+	return nil, ErrNotFound
+}
+
 func (t *Task) finish(result Result, err error) {
 	s := t.s
 	s.mu.Lock()
@@ -270,7 +308,11 @@ func (t *Task) finish(result Result, err error) {
 	if len(s.history) == historyLimit {
 		s.history = slices.Delete(s.history, 0, 1)
 	}
-	s.history = append(s.history, *v)
+	c := completion{View: *v}
+	if v.State == Done {
+		c.download = t.download
+	}
+	s.history = append(s.history, c)
 	s.mu.Unlock()
 
 	if v.State == Failed {
