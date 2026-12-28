@@ -21,7 +21,7 @@
 .thread {
   position: absolute;
   left: 50%;
-  top: 62%;
+  top: var(--thread, 62%);
   width: 168px;
   height: 2px;
   margin-left: -84px;

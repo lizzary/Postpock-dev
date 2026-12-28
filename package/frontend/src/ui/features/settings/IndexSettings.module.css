@@ -13,6 +13,11 @@
 .check { flex-shrink: 0; margin-top: 4px; }
 .gpuBody { margin-top: 16px; }
 .again { margin: 8px 0 0 -8px; }
+.components { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.components p { display: flex; flex-direction: column; line-height: 1.45; }
+.components b { font-size: 13.5px; font-weight: 560; }
+.components p > span { font-size: 12.5px; color: var(--ink-3); }
+.components > div { margin: 0; }
 .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .step { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-right: 10px; line-height: 1.4; }
 .step:not(:last-child)::before { content: ''; position: absolute; top: 13px; left: 34px; right: 6px; height: 2px; border-radius: 1px; background: var(--line-2); transition: background-color var(--dur-3); }

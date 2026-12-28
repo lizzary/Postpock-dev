@@ -3,7 +3,7 @@
 
 const CONFIG_KEY = 'postpock.mock.config';
 const SESSION_KEY = 'postpock.mock.session';
-const dbKey = (path) => `postpock.mock.db:${path}`;
+const dbKey = (path) => `postpock.mock.db:${path}${asked('empty') ? '?empty' : ''}`;
 
 function read(key, fallback) {
   try { const raw = localStorage.getItem(key); return raw ? { ...fallback, ...JSON.parse(raw) } : fallback; } catch { return fallback; }
@@ -16,7 +16,8 @@ export const DEFAULT_DB_PATH = 'D:\\PostPock\\data';
 
 /**
  * config.toml. The mock keeps the password itself so it can check it; the Go service stores only a hash.
- * `?first-run` in the address shows the first-launch setup again; `?no-models` starts without any index model.
+ * `?first-run` in the address shows the first-launch setup again; `?no-models` starts without any index model, and `?empty` with an
+ * empty database (see openLibrary in mock/backend.js).
  */
 export function loadConfig() {
   const sysDark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
@@ -43,9 +44,9 @@ export function loadConfig() {
 export const asked = (word) => typeof location !== 'undefined' && new URLSearchParams(location.search).has(word);
 export const saveConfig = (cfg) => write(CONFIG_KEY, cfg);
 
-/** Page settings, favorites (null until there were any, see mock/favorites.js), last export configurations, the last viewed post and the days of use (see mock/stats.js) of one database. */
+/** Page settings, favorites (null until there were any, see mock/favorites.js), posts that are ignored, last export configurations, the last viewed post and the days of use (see mock/stats.js) of one database. */
 export function loadDbPrefs(path) {
-  return read(dbKey(path), { views: {}, multimedia: {}, favorites: null, exports: {}, lastViewed: null, use: {} });
+  return read(dbKey(path), { views: {}, multimedia: {}, favorites: null, ignored: {}, exports: {}, lastViewed: null, use: {} });
 }
 export const saveDbPrefs = (path, prefs) => write(dbKey(path), prefs);
 

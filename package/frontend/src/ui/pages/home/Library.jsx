@@ -6,7 +6,7 @@ import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { Button, IconButton, Select } from '../../components/controls.jsx';
+import { IconButton, Select } from '../../components/controls.jsx';
 import { Menu } from '../../components/Menu.jsx';
 import { Popover, Portal } from '../../components/overlay.jsx';
 import { Empty, StatusDot, toast } from '../../components/feedback.jsx';
@@ -15,6 +15,7 @@ import { isTouch, useNarrow } from '../../lib/useNarrow.js';
 import { moveAmong, moveTo, useReorder } from '../../lib/useReorder.js';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
+import { FirstSteps } from './FirstSteps.jsx';
 import s from './Library.module.css';
 
 const CARD_MIN = 190, GAP = 20; // compact overview cards
@@ -133,16 +134,7 @@ export function Library({ home, onPlatform }) {
     return () => clearTimeout(id);
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!home.authors.length && !groups.length) {
-    return (
-      <section className={s.library}>
-        <Empty title={t('home.emptyTitle')} action={<>
-          <Button variant="primary" icon="user-plus" onClick={() => open('newAuthor')}>{t('home.addAuthor')}</Button>
-          <Button icon="sync" onClick={() => open('sync', { scope: 'home' })}>{t('bar.sync')}</Button>
-        </>}>{t('home.emptyBody')}</Empty>
-      </section>
-    );
-  }
+  if (!home.authors.length && !groups.length) return <section className={s.library}><FirstSteps home={home} /></section>;
 
   const searching = !!query.trim();
   const visible = (current ? [current] : groups).filter((g) => g.shown.length || (!searching && (current || g.platform.kind === 'custom')));
@@ -341,7 +333,8 @@ function AuthorCard({ author, platform, index, compact, drag }) {
         <h3 className={s.name}>{author.name}</h3>
         <div className={s.foot}>
           <span className="num">{t('home.posts', { n: author.postCount })}</span>
-          {author.lastPostAt && <span>{narrow ? fmt.relative(author.lastPostAt) : t('home.updated', { date: fmt.relative(author.lastPostAt) })}</span>}
+          {/* nothing new comes from somebody who is not followed any more: that is what there is to know then */}
+          {author.unfollowedAt ? <span className={s.unfollowed} title={t('author.unfollowedOn', { platform: platform.name, date: fmt.relative(author.unfollowedAt) })}><Icon name="user-minus" size={14} />{t('author.unfollowed')}</span> : author.lastPostAt && <span>{narrow ? fmt.relative(author.lastPostAt) : t('home.updated', { date: fmt.relative(author.lastPostAt) })}</span>}
         </div>
         {!compact && <p className={`${s.bio} clamp-2`}>{author.bio}</p>}
       </div>

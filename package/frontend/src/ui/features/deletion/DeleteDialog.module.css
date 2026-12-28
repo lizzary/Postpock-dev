@@ -26,6 +26,8 @@
 .back { position: relative; padding-left: 25px; color: color-mix(in srgb, var(--warn) 78%, var(--ink)); }
 .back svg { position: absolute; top: 3px; left: 0; color: var(--warn); }
 .back[data-safe='true'] { color: var(--ink-2); }
+.only { position: relative; padding-left: 25px; }
+.only svg { position: absolute; top: 3px; left: 0; color: var(--only); }
 .back[data-safe='true'] svg { color: var(--ok); }
 .first { align-self: flex-start; font-size: 14px; }
 .refused { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--danger); }

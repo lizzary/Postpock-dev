@@ -4,8 +4,10 @@
 //   file      { file: { id, kind (null: not to be seen or heard), name, ext, url, preview }, post, author, view (show it large), at (where it is, if
 //             that leads somewhere itself: 'post' | 'multimedia') }
 //   several   { ids, files (are they files, or posts), looks: [address] }; with take(ids), as in a post and a file, whoever lists the favorites takes them out
-//   author    { author: { id, name, avatar, … }, platform }, or behind a link { author: { id }, name }
+//   author    { author: { id, name, avatar, … }, platform, at (where it is, if that leads somewhere itself: 'sync') }, or behind a link { author: { id }, name }
 //   platform  { platform, files (has it any), open (show only it, where that is not a page of its own) }
+//   listed    { title, sub, platform, look (in place of the mark of the platform) }: a post or an author on a platform that are not in the library, or several things in
+//             a list; without a title the list itself. All there is to do with it is in `also`
 //   text      { text } · link { href } · place { to, name } · page
 //
 // here: this is what the page, or the lightbox, is about; it need not be opened then, nor marked · also: [[item]], what else there is to do where it was
@@ -111,7 +113,7 @@ export function useContents(subject) {
           opens(paths.author(id)),
           [{ icon: 'multimedia', label: t('multimedia.title'), onClick: go(paths.multimedia({ authorId: id })) }, { icon: 'stats', label: t('stats.title'), onClick: go(paths.stats({ authorId: id })) }],
           [
-            platform?.kind !== 'custom' && { icon: 'sync', label: t('bar.sync'), onClick: inWindow('sync', { scope: 'author', authorId: id }) },
+            platform?.kind !== 'custom' && at !== 'sync' && { icon: 'sync', label: t('bar.sync'), onClick: inWindow('sync', { scope: 'author', authorId: id }) },
             { icon: 'export', label: t('bar.export'), onClick: inWindow('export', { scope: 'author', authorId: id }) },
             { icon: 'edit', label: t('author.editProfile'), onClick: () => whole((all) => inWindow('newAuthor', { author: all })()) },
             url && { icon: 'arrow-up-right', label: t('author.openOn', { platform: platform?.name ?? hostOf(url) }), onClick: () => window.open(url, '_blank', 'noreferrer') },
@@ -125,13 +127,14 @@ export function useContents(subject) {
       return {
         head: { look: <PlatformMark platform={p} size={36} />, title: p.name, sub: t(p.kind === 'custom' ? 'status.custom' : `status.${p.connection}`) },
         groups: [
-          [!here && { icon: 'arrow-right', label: t('menu.onlyPlatform'), onClick: subject.open ?? (() => showPlatform(p.id)) }],
+          [!here && { icon: 'arrow-right', label: t('menu.onlyPlatform'), onClick: subject.open ?? (() => { leave?.(); showPlatform(p.id); }) }],
           [{ icon: 'user-plus', label: t('home.addAuthor'), onClick: inWindow('newAuthor', { platformId: p.id }) }, files && { icon: 'multimedia', label: t('multimedia.title'), onClick: go(paths.multimedia({ platformId: p.id })) }, files && { icon: 'stats', label: t('stats.title'), onClick: go(paths.stats({ platformId: p.id })) }],
           [{ icon: 'edit', label: t('editor.editPlatform'), onClick: inWindow('editPlatform', { platform: p }) }, p.site && { icon: 'arrow-up-right', label: t('menu.website'), onClick: () => window.open(p.site, '_blank', 'noreferrer') }],
           [{ icon: 'trash', label: t('deletion.platform'), danger: true, onClick: inWindow('delete', { platform: p }) }],
         ],
       };
     },
+    listed: () => ({ head: subject.title ? { look: subject.look ?? <PlatformMark platform={subject.platform} size={36} />, title: subject.title, sub: subject.sub } : null, groups: [] }),
     text: () => {
       const { text } = subject, words = text.replace(/\s+/g, ' ');
       return { head: null, groups: [[
@@ -159,6 +162,6 @@ export function useContents(subject) {
   };
   const { head, groups } = CONTENTS[subject.type]();
   // what only this place offers comes after what it is: for a page that is all there is about it, so there it comes first
-  const all = subject.type === 'page' ? [...also, ...groups] : groups.at(-1).some((x) => x?.danger) ? [...groups.slice(0, -1), ...also, groups.at(-1)] : [...groups, ...also];
+  const all = subject.type === 'page' ? [...also, ...groups] : groups.at(-1)?.some((x) => x?.danger) ? [...groups.slice(0, -1), ...also, groups.at(-1)] : [...groups, ...also];
   return { head, groups: all.map((g) => g.filter(Boolean)).filter((g) => g.length) };
 }

@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { indexActions, useIndexing } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { useOptimisticToggle } from '../../lib/useOptimisticToggle.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Checkbox, Switch } from '../../components/controls.jsx';
+import { Dialog } from '../../components/overlay.jsx';
 import { ProgressBar, Spinner, toast } from '../../components/feedback.jsx';
 import { GpuArt } from './GpuArt.jsx';
 import frame from './IndexSheet.module.css';
@@ -17,9 +19,9 @@ export const shortName = (card) => card?.name.replace(/^NVIDIA (GeForce )?/, '')
 /** Whether this computer has been looked at, or is being looked at now. */
 export const wasChecked = (gpu) => gpu.steps.some((x) => x.state !== 'todo' && x.state !== 'waiting');
 /** What came of a step, in a word or two. */
-export function stepResult(t, gpu, { id, state }) {
+export function stepResult(t, fmt, gpu, { id, state, size, installed }) {
   if (state === 'checking') return t('indexing.gpu.checking');
-  if (id === 'components') return state === 'ok' ? t('indexing.gpu.components.found') : '';
+  if (id === 'components') return installed ? t(`indexing.gpu.components.${state === 'ok' ? 'found' : 'idle'}`, { size: fmt.bytes(size) }) : '';
   if (state === 'failed') return t(`indexing.gpu.${id}.missing`);
   if (state !== 'ok') return '';
   return id === 'card' ? t('indexing.gpu.card.found', { n: gpu.cards.length }) : gpu.cards.find((c) => c[id])?.[id];
@@ -28,11 +30,13 @@ export function stepResult(t, gpu, { id, state }) {
 /**
  * Running the models on an NVIDIA card. A checklist leads there: a card, CUDA and cuDNN (looked for by the backend),
  * then the components PostPock needs (downloaded here). A step that is not met says what to do. Only when all of them
- * are, the card can be switched on.
+ * are, the card can be switched on. What was downloaded can be downloaded anew, or deleted.
  */
 export function GpuPane() {
   const t = useT();
+  const fmt = useFormat();
   const { gpu } = useIndexing();
+  const { ask, dialog } = useComponentActions();
   const [on, setOn] = useOptimisticToggle(gpu.enabled, (enabled) => indexActions.setGpu({ enabled }));
   const met = Object.fromEntries(gpu.steps.map((x) => [x.id, x.state === 'ok']));
   return (
@@ -54,12 +58,13 @@ export function GpuPane() {
 
       <ol className={s.steps}>
         {gpu.steps.map((step, i) => (
-          <Step key={step.id} n={i + 1} step={step} result={stepResult(t, gpu, step)}>
-            {step.id === 'components' ? <ComponentsWork step={step} /> : step.state === 'failed' ? <Guide step={step} /> : step.id === 'card' && step.state === 'ok' && <Cards gpu={gpu} />}
+          <Step key={step.id} n={i + 1} step={step} result={stepResult(t, fmt, gpu, step)}>
+            {step.id === 'components' ? <ComponentsWork step={step} onAsk={ask} /> : step.state === 'failed' ? <Guide step={step} /> : step.id === 'card' && step.state === 'ok' && <Cards gpu={gpu} />}
           </Step>
         ))}
       </ol>
       {gpu.ready && !gpu.checking && <Button variant="quiet" size="sm" icon="refresh" className={s.recheck} onClick={indexActions.checkGpu}>{t('indexing.gpu.checkAgain')}</Button>}
+      {dialog}
     </section>
   );
 }
@@ -131,8 +136,38 @@ export function Cards({ gpu }) {
   );
 }
 
-/** Getting the components: the button to start with, how far it is, or trying again. */
-export function ComponentsWork({ step }) {
+/**
+ * Downloading everything for the graphics card anew, or deleting it. Both are asked about first. → { ask('again' | 'delete'), dialog }
+ * The dialog belongs where it stays: what it was asked from may be gone by the time it is answered.
+ */
+export function useComponentActions() {
+  const t = useT();
+  const fmt = useFormat();
+  const { size } = useIndexing().gpu.steps.find((x) => x.id === 'components');
+  const [asked, setAsked] = useState({ open: false, what: 'again' }), again = asked.what === 'again';
+  const close = () => setAsked((a) => ({ ...a, open: false }));
+  const run = async () => {
+    close();
+    if (again) indexActions.reinstallGpuComponents();
+    else if ((await indexActions.deleteGpuComponents()).ok) toast(t('indexing.gpu.components.deleted'), { icon: 'trash' });
+  };
+  const dialog = (
+    <Dialog open={asked.open} onClose={close} size="sm" title={t(`indexing.gpu.components.${asked.what}Title`)}
+      footer={<>
+        <Button variant="ghost" onClick={close}>{t('common.cancel')}</Button>
+        <Button variant={again ? 'primary' : 'danger'} icon={again ? 'refresh' : 'trash'} data-autofocus onClick={run}>{t(again ? 'indexing.gpu.components.againConfirm' : 'common.delete')}</Button>
+      </>}>
+      <div className={s.ask}>
+        <p>{t(`indexing.gpu.components.${asked.what}Body`, { size: fmt.bytes(size) })}</p>
+        <p>{t('indexing.gpu.components.stays')}</p>
+      </div>
+    </Dialog>
+  );
+  return { ask: (what) => setAsked({ open: true, what }), dialog };
+}
+
+/** The components: the button to get them, how far that is, trying again, and once they are here starting over or deleting them. onAsk: see useComponentActions */
+export function ComponentsWork({ step, onAsk }) {
   const t = useT();
   const fmt = useFormat();
   const p = step.progress;
@@ -144,6 +179,13 @@ export function ComponentsWork({ step }) {
     </div>
   );
   if (step.state === 'available') return <Button size="sm" icon="download" className={s.get2} onClick={indexActions.installGpuComponents}>{t('indexing.gpu.components.get', { size: fmt.bytes(step.size) })}</Button>;
+  // they can be here and of no use, when the card or what it needs has gone: then all there is to do is to clear them away
+  if (step.installed) return (
+    <div className={s.here}>
+      {step.state === 'ok' && <Button size="sm" icon="refresh" onClick={() => onAsk('again')}>{t('indexing.gpu.components.again')}</Button>}
+      <Button variant="ghost" size="sm" icon="trash" className={s.remove} onClick={() => onAsk('delete')}>{t('indexing.gpu.components.delete')}</Button>
+    </div>
+  );
   return step.state === 'failed' && (
     <div className={s.retry}><span><Icon name="alert" size={14} />{t(`tasks.errors.${step.error}`)}</span><Button size="sm" icon="refresh" onClick={indexActions.installGpuComponents}>{t('common.retry')}</Button></div>
   );

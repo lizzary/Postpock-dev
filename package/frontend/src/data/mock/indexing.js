@@ -401,7 +401,8 @@ function cardsFound() {
 }
 /**
  * steps: card, cuda, cudnn, components, in this order; each has a state: todo · waiting (for the ones before it) ·
- * checking · failed · ok, and for the components also available · downloading.
+ * checking · failed · ok, and for the components also available · downloading. `installed`: their files are on this computer, which they
+ * can be without being of any use, once the card or its driver is gone.
  */
 function gpuView() {
   const g = settings().gpu, cards = cardsFound(), at = checking ? CHECKS.indexOf(checking) : -1;
@@ -414,7 +415,7 @@ function gpuView() {
   const able = !checking && passed.cudnn;
   const task = fetching && !fetching.failed ? fetching : null;
   steps.push({
-    id: 'components', size: COMPONENTS, progress: task && progressOf(task), error: fetching?.failed ?? null,
+    id: 'components', size: COMPONENTS, installed: g.runtime, progress: task && progressOf(task), error: fetching?.failed ?? null,
     state: !able ? 'waiting' : g.runtime ? 'ok' : task ? 'downloading' : fetching?.failed ? 'failed' : 'available',
   });
   const ready = passed.cudnn && g.runtime;
@@ -437,9 +438,21 @@ export function checkGpu() {
   next(0);
   return { ok: true };
 }
-export function installGpuComponents() {
-  if (settings().gpu.runtime || (fetching && !fetching.failed)) return { ok: false };
-  fetching = newTask(currentLibrary(), { type: 'gpu-download', unit: 'bytes', total: COMPONENTS });
+/**
+ * Everything the models need to run on the card, except for what NVIDIA installs itself. `again` clears what is here first; until it is
+ * done the processor does the work, and then the card is used as it was before.
+ */
+export function installGpuComponents({ again = false } = {}) {
+  const here = settings().gpu.runtime;
+  if ((here && !again) || (fetching && !fetching.failed)) return { ok: false };
+  if (here) patchGpu({ runtime: false });
+  fetching = newTask(currentLibrary(), { type: 'gpu-download', unit: 'bytes', total: COMPONENTS, firstStage: here ? 'clearing' : undefined });
+  emit('indexing');
+  return { ok: true };
+}
+export function deleteGpuComponents() {
+  if (!settings().gpu.runtime) return { ok: false };
+  patchGpu({ runtime: false, enabled: false });
   emit('indexing');
   return { ok: true };
 }
@@ -449,9 +462,9 @@ registerTaskType('gpu-download', {
   step: download,
   ended(t) {
     fetching = t.state === 'failed' ? { failed: t.error.code } : null;
-    // the card with the most memory is a good one to begin with
-    const best = cardsFound().filter((c) => c.usable).sort((a, b) => b.memory - a.memory)[0];
-    if (t.state === 'done') patchGpu({ runtime: true, devices: best ? [best.id] : [] });
+    // the cards that were used before, or the one with the most memory, which is a good one to begin with
+    const usable = cardsFound().filter((c) => c.usable).sort((a, b) => b.memory - a.memory).map((c) => c.id), before = settings().gpu.devices.filter((id) => usable.includes(id));
+    if (t.state === 'done') patchGpu({ runtime: true, devices: before.length ? before : usable.slice(0, 1) });
     emit('indexing');
   },
 });

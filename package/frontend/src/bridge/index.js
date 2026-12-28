@@ -176,6 +176,8 @@ export const indexActions = {
   checkGpu: api.indexing.checkGpu,
   installGpuComponents: api.indexing.installGpuComponents,
   cancelGpuComponents: api.indexing.cancelGpuComponents,
+  reinstallGpuComponents: api.indexing.reinstallGpuComponents,
+  deleteGpuComponents: api.indexing.deleteGpuComponents,
   setGpu: api.indexing.setGpu,
 };
 /** At which multiples the rule about posts without an index speaks up, for its x. */
@@ -230,7 +232,7 @@ export function useChecklists(authorIds) {
   const key = authorIds.length ? `checklists:${[...authorIds].sort().join(',')}` : null;
   return useQuery(key, () => api.sync.checklists(authorIds), ['checklists', 'library']);
 }
-export const syncActions = { checkStatus: api.sync.checkStatus, submit: api.sync.submit };
+export const syncActions = { refreshAuthors: api.sync.refreshAuthors, checkStatus: api.sync.checkStatus, submit: api.sync.submit, ignore: api.sync.ignore };
 
 // ------------------------------------------------------------------ export
 export function useExportOptions(scope, authorIds) {

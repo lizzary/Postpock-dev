@@ -7,9 +7,12 @@
 .strip > [data-status='synced'], .strip > [data-status='indexed'] { --of: var(--ok); }
 .strip > [data-status='unsynced'], .strip > [data-status='none'], .strip > [data-status='queued'] { --of: var(--star); }
 .strip > [data-status='updated'], .strip > [data-status='stale'] { --of: var(--accent); }
-.strip > [data-status='expired'] { --of: var(--ink-4); }
+.strip > [data-status='expired'], .strip > [data-status='ignored'] { --of: var(--ink-4); }
+.strip > [data-status='only'] { --of: var(--only); }
 .strip > [data-status='failed'] { --of: var(--danger); }
 .strip > [data-modified='true'] { background: repeating-linear-gradient(0deg, var(--of) 0 2px, transparent 2px 3.5px); opacity: 1; }
+/* left out: only a stub of it stands in the line */
+.strip > [data-status='ignored']:not([data-on='true'], [data-range='true']) { height: 3px; }
 .strip > [data-status='partial'] { background: linear-gradient(0deg, var(--ok) 55%, var(--star) 55%); }
 .strip > [data-status='queued'] { animation: waiting 1.4s ease-in-out infinite; }
 @keyframes waiting { 50% { opacity: 0.18; } }

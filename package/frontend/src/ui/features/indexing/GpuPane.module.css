@@ -68,6 +68,9 @@
 .get { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border-radius: var(--r-2); background: var(--primary); color: var(--on-primary); font-size: 13px; font-weight: 560; transition: background-color var(--dur-1); }
 .get:hover { background: var(--primary-hover); }
 .get2 { margin-top: 12px; }
+.here { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.remove:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+.ask { display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.65; color: var(--ink-2); text-wrap: pretty; }
 .retry { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 12px; font-size: 13px; color: var(--danger); }
 .retry span { display: inline-flex; align-items: center; gap: 7px; }
 .loading { display: flex; align-items: center; gap: 14px; margin-top: 10px; font-size: 12.5px; white-space: nowrap; color: var(--ink-2); }

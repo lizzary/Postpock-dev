@@ -1,48 +1,61 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { scrollsUnlessHeld } from '../../lib/hold.js';
-import { useSmall } from '../../lib/useNarrow.js';
+import { fadeAway } from '../../lib/motion.js';
+import { useGlide } from '../../lib/useGlide.js';
+import { isTouch, useSlim, useSmall } from '../../lib/useNarrow.js';
 import { useRowPicking } from '../../lib/useRowPicking.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Chip, Tick } from '../../components/controls.jsx';
+import { useToastsAbove } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { Popover, Tooltip } from '../../components/overlay.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
 import { PostStrip } from '../../components/PostStrip.jsx';
 import { AddOptionsButton } from '../indexing/AddOptions.jsx';
+import { AuthorMark } from './AuthorList.jsx';
 import { OverwriteDialog } from './OverwriteDialog.jsx';
-import { STATUSES, belongsTo, modifiedOf, useChanged, useStatusCounts, useStatusName, useSyncSubmit } from './syncHooks.js';
+import { NOW_AND_THEN, STATUSES, belongsTo, canIgnore, canSync, canUpdate, modifiedOf, useChanged, useIgnoring, useStatusCounts, useStatusName, useSyncSubmit } from './syncHooks.js';
 import s from './SyncSheet.module.css';
 
 const tickState = (n, total) => (n === 0 ? 'off' : n === total ? 'on' : 'mixed');
+const FEW = 400;                 // rows that can still be measured one by one when the others close a gap
 
 /**
- * The checklist of a status check: pick posts to sync or to check for updates.
+ * The checklist of a status check: pick posts to sync, to check for updates, or to ignore.
  * A post that was modified here has a status like any other, and a mark of its own with it: the colour of the status, but
  * hatched. Syncing one is asked about first.
  * Built for many authors: groups fold away (their header still shows counts and the timeline), an author filter narrows
- * the list, and bulk tools work at every level — author ticks, shift-click ranges, press-and-drag, timeline drags.
+ * the list, and bulk tools work at every level — author ticks, shift-click ranges, press-and-drag, timeline drags. What can be done with
+ * a post, with all that are picked and with an author is in the menu of the right mouse button too.
+ * show: { filter, n }: what to list, whenever n is another · onCheck(author ids): check the posts of these authors again, canCheck(author)
  */
-export function Checklist({ lists, platforms }) {
+export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
   const t = useT();
   const fmt = useFormat();
-  const narrow = useSmall();
+  const narrow = useSmall(), tight = useSlim() || narrow;
   const submit = useSyncSubmit();
   const { close } = useOverlays();
+  const body = useRef(null), bar = useRef(null);
+  useToastsAbove(bar);
+  const [selected, setSelected] = useState(() => new Set());
+  const setMany = (keys, on) => setSelected((cur) => { const n = new Set(cur); for (const k of keys) (on ? n.add(k) : n.delete(k)); return n; });
+  const leaving = useRef(null);
+  const { lists, ignore } = useIgnoring(read, (items, on) => { leaving.current(items, on); setMany(items.map((i) => i.key), false); });
   const counts = useStatusCounts(lists);
   const statusName = useStatusName(), changed = useChanged();
   const [picked, setFilter] = useState(counts.unsynced ? 'unsynced' : 'all');
-  // the last modified post was synced: what is left is the status it was part of
-  const filter = picked.endsWith('+') && !counts[picked] ? picked.slice(0, -1) : picked;
+  // there is none left of what was picked: of modified posts the status they were part of remains, of the others the whole list
+  const filter = counts[picked] || !(picked.endsWith('+') || NOW_AND_THEN.has(picked)) ? picked : picked.endsWith('+') ? picked.slice(0, -1) : counts.unsynced ? 'unsynced' : 'all';
+  useEffect(() => { if (show) setFilter(show.filter); }, [show?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState('');
   const [focus, setFocus] = useState([]);
-  const [selected, setSelected] = useState(() => new Set());
   const [open, setOpen] = useState(() => new Set(lists.length <= 3 ? lists.map((l) => l.author.id) : []));
   const [picking, setPicking] = useState(false);
-  const [asking, setAsking] = useState(false);            // may modified posts be overwritten?
+  const [asking, setAsking] = useState(null);             // the posts that are to be synced, while it is asked whether the modified ones may be overwritten
   const focusBtn = useRef(null);
 
   const byKey = useMemo(() => new Map(lists.flatMap((l) => l.items.map((i) => [i.key, i]))), [lists]);
@@ -54,28 +67,111 @@ export function Checklist({ lists, platforms }) {
     .filter((g) => g.shown.length || (filter === 'all' && !q));
   const isOpen = (id) => open.has(id) || (narrowed && groups.length <= 6);
   const allOpen = groups.length > 0 && groups.every((g) => isOpen(g.author.id));
+  const unfoldAll = () => setOpen(allOpen ? new Set() : new Set(groups.map((g) => g.author.id)));
 
-  const setMany = (keys, on) => setSelected((cur) => { const n = new Set(cur); for (const k of keys) (on ? n.add(k) : n.delete(k)); return n; });
   const toggleOpen = (id) => setOpen((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const row = useRowPicking({ order: groups.filter((g) => isOpen(g.author.id)).flatMap((g) => g.shown.map((i) => i.key)), isOn: (key) => selected.has(key), set: setMany });
+  const order = groups.filter((g) => isOpen(g.author.id)).flatMap((g) => g.shown.map((i) => i.key));
+  const row = useRowPicking({ order, isOn: (key) => selected.has(key), set: setMany });
+  // what is ignored leaves this list, unless everything is listed
+  const holdPlaces = useGlide(body, '[data-pick]', order.join());
+  leaving.current = (items, on) => {
+    if (!body.current || order.length > FEW) return;      // it can be undone after the window was closed, too
+    if (filter !== 'all' && on !== (filter === 'ignored')) for (const { key } of items) fadeAway(body.current.querySelector(`[data-pick="${CSS.escape(key)}"]`), body.current.closest('[role="dialog"]'));
+    holdPlaces();
+  };
 
   const chosen = [...selected].map((k) => byKey.get(k)).filter(Boolean);
-  const forSync = chosen.filter((i) => i.status === 'unsynced' || i.status === 'updated' || i.modified);
-  const forUpdate = chosen.filter((i) => i.status === 'synced' || i.status === 'updated');
-  const modified = forSync.filter((i) => i.modified);
+  const forSync = chosen.filter(canSync), forUpdate = chosen.filter(canUpdate), forIgnoring = chosen.filter(canIgnore), ignored = chosen.filter((i) => i.ignored);
+  /** Afterwards nothing is picked any more, unless it was done with a post that was not. */
   const run = async (type, items, overwrite) => {
-    if (await submit(type, items.map((i) => ({ authorId: i.authorId, remoteId: i.remoteId, overwrite: !!overwrite?.has(i.key) })))) setSelected(new Set());
+    if (await submit(type, items.map((i) => ({ authorId: i.authorId, remoteId: i.remoteId, overwrite: !!overwrite?.has(i.key) }))) && items.some((i) => selected.has(i.key))) setSelected(new Set());
   };
+  /** What was changed in modified posts would be lost, so that is asked first. */
+  const sync = (items) => (items.some((i) => i.modified) ? setAsking(items.map((i) => i.key)) : run('sync', items));
+  const asked = (asking ?? []).map((k) => byKey.get(k)).filter((i) => i && canSync(i)), modified = asked.filter((i) => i.modified);
   const syncOver = async (keys) => {
-    await run('sync', forSync.filter((i) => !i.modified || keys.has(i.key)), keys);
-    setAsking(false);
+    await run('sync', asked.filter((i) => !i.modified || keys.has(i.key)), keys);
+    setAsking(null);
   };
+  const unsyncedIn = (some) => some.flatMap((g) => g.items.filter((i) => i.status === 'unsynced'));
   const listAuthors = lists.map((l) => ({ ...l.author, postCount: l.items.length }));
+  const authorOf = (i) => lists.find((l) => l.author.id === i.authorId).author;
+  const platformOf = (author) => platforms.find((p) => p.id === author.platformId);
   const focusLabel = !focus.length ? t('picker.allAuthors')
     : focus.length === 1 ? lists.find((l) => l.author.id === focus[0])?.author.name : t('picker.authorsCount', { n: focus.length });
 
+  // ---------------------------------------------------------------- what the menus are about
+  const leave = () => close('sync');
+  const ignoring = (items) => [
+    items.some(canIgnore) && { icon: 'eye-off', label: items.length > 1 ? t('sync.ignoreN', { n: items.filter(canIgnore).length }) : t('sync.ignoreThis'), onClick: () => ignore(items.filter(canIgnore), true) },
+    items.some((i) => i.ignored) && { icon: 'eye', label: items.length > 1 ? t('sync.heedN', { n: items.filter((i) => i.ignored).length }) : t('sync.heed'), onClick: () => ignore(items.filter((i) => i.ignored), false) },
+  ];
+  /** One post, or with several picked all of those. What is in the library has the menu of a post, and this with it. */
+  const postMenu = (i) => {
+    if (selected.size > 1 && selected.has(i.key)) {
+      const parts = STATUSES.map((st) => [st, chosen.filter((x) => x.status === st).length]).filter(([, n]) => n);
+      return {
+        type: 'listed', look: <Icon name="select" size={24} />, title: t('sync.selected', { n: chosen.length }), sub: parts.map(([st, n]) => t('sync.mixed', { n, status: t(`sync.statuses.${st}`).toLowerCase() })).join(' · '),
+        also: [
+          [forSync.length > 0 && { icon: 'sync', label: t('sync.syncN', { n: forSync.length }), onClick: () => sync(forSync) }, forUpdate.length > 0 && { icon: 'layers', label: t('sync.updateN', { n: forUpdate.length }), onClick: () => run('update-check', forUpdate) }],
+          ignoring(chosen), [{ icon: 'close', label: t('common.selectNone'), onClick: () => setSelected(new Set()) }],
+        ],
+      };
+    }
+    const author = authorOf(i), platform = platformOf(author);
+    const also = [
+      [canSync(i) && { icon: 'sync', label: t('sync.syncThis'), onClick: () => sync([i]) }, canUpdate(i) && { icon: 'layers', label: t('sync.updateThis'), onClick: () => run('update-check', [i]) }],
+      ignoring([i]),
+      [!selected.has(i.key) && { icon: 'select', label: t('multimedia.select'), onClick: () => setMany([i.key], true) }, i.url && { icon: 'arrow-up-right', label: t('author.openOn', { platform: platform.name }), onClick: () => window.open(i.url, '_blank', 'noreferrer') }],
+    ];
+    return i.postId ? { type: 'post', post: { id: i.postId, title: i.title }, leave, also } : { type: 'listed', platform, title: i.title, sub: `${author.name} · ${t(`sync.statuses.${i.status}`)}`, also };
+  };
+  const authorMenu = (g) => {
+    const { author } = g, platform = platformOf(author), open = unsyncedIn([g]), n = open.length;
+    const also = [
+      [canCheck(author) && { icon: 'refresh', label: t('sync.check'), onClick: () => onCheck([author.id]) }],
+      [
+        n > 0 && { icon: 'select', label: t('sync.selectNotSynced', { n }), onClick: () => { setMany(open.map((i) => i.key), true); setOpen((cur) => new Set([...cur, author.id])); } },
+        n > 0 && { icon: 'eye-off', label: t('sync.ignoreAll', { n }), onClick: () => ignore(open, true) },
+      ],
+    ];
+    return author.inLibrary ? { type: 'author', author, platform, at: 'sync', leave, also } : { type: 'listed', look: <Avatar src={author.avatar} name={author.name} size={40} />, title: author.name, sub: platform.name, also };
+  };
+  const listMenu = () => ({
+    type: 'listed', here: true,
+    also: [
+      [counts.unsynced > 0 && { icon: 'select', label: t('sync.selectNotSynced', { n: unsyncedIn(groups).length }), onClick: () => setMany(unsyncedIn(groups).map((i) => i.key), true) }, chosen.length > 0 && { icon: 'close', label: t('common.selectNone'), onClick: () => setSelected(new Set()) }],
+      [groups.length > 0 && { icon: allOpen ? 'chevron-up' : 'chevron-down', label: t(allOpen ? 'sync.collapseAll' : 'sync.expandAll'), onClick: unfoldAll }, lists.some((l) => canCheck(l.author)) && { icon: 'refresh', label: t('sync.check'), onClick: () => onCheck() }],
+    ],
+  });
+
+  const chip = (st) => {
+    const part = modifiedOf(st);
+    return (
+      <span key={st} className={s.chips} data-of={st}>
+        <Tooltip label={st === 'all' ? null : t(`sync.means.${st}`)}>
+          <Chip selected={filter === st} onClick={() => setFilter(st)} count={counts[st]}>
+            {st !== 'all' && <span className={s.legend} data-status={st} />}{t(`sync.statuses.${st}`)}
+          </Chip>
+        </Tooltip>
+        {counts[part] > 0 && (
+          <Tooltip label={t(`sync.substatuses.${st}`)}>
+            <Chip selected={filter === part} onClick={() => setFilter(part)} count={counts[part]}>
+              <span className={s.legend} data-status={st} data-modified="true" />{t('sync.modified')}
+            </Chip>
+          </Tooltip>
+        )}
+      </span>
+    );
+  };
+  const aside = (
+    <>
+      {forIgnoring.length > 0 && <Button variant="ghost" size={narrow ? 'sm' : 'md'} icon="eye-off" onClick={() => ignore(forIgnoring, true)}>{t('sync.ignoreN', { n: forIgnoring.length })}</Button>}
+      {ignored.length > 0 && <Button variant="ghost" size={narrow ? 'sm' : 'md'} icon="eye" onClick={() => ignore(ignored, false)}>{t('sync.heedN', { n: ignored.length })}</Button>}
+    </>
+  );
   return (
-    <section className={s.listPane}>
+    <section className={s.listPane} {...about(listMenu)}>
       <div className={s.listHead}>
         <div className={s.headRow}>
           <div className={s.paneTitle}><span className={s.step}>2</span>{t('sync.list')}</div>
@@ -89,7 +185,7 @@ export function Checklist({ lists, platforms }) {
               <Icon name="user" size={14} /><span>{focusLabel}</span><Icon name="chevron-down" size={13} />
             </button>
             {focus.length > 0 && <button type="button" className={s.textBtn} onClick={() => setFocus([])}>{t('common.clear')}</button>}
-            <button type="button" className={s.textBtn} onClick={() => setOpen(allOpen ? new Set() : new Set(groups.map((g) => g.author.id)))}>
+            <button type="button" className={s.textBtn} onClick={unfoldAll}>
               <Icon name={allOpen ? 'chevron-up' : 'chevron-down'} size={13} />{allOpen ? t('sync.collapseAll') : t('sync.expandAll')}
             </button>
           </span>
@@ -106,46 +202,34 @@ export function Checklist({ lists, platforms }) {
           })}
         </div>
         <div className={s.filters}>
-          {['all', ...STATUSES].map((st) => {
-            const part = modifiedOf(st);
-            return (
-              <span key={st} className={s.chips}>
-                <Chip selected={filter === st} onClick={() => setFilter(st)} count={counts[st]}>
-                  {st !== 'all' && <span className={s.legend} data-status={st} />}{t(`sync.statuses.${st}`)}
-                </Chip>
-                {counts[part] > 0 && (
-                  <Tooltip label={t(`sync.substatuses.${st}`)}>
-                    <Chip selected={filter === part} onClick={() => setFilter(part)} count={counts[part]}>
-                      <span className={s.legend} data-status={st} data-modified="true" />{t('sync.modified')}
-                    </Chip>
-                  </Tooltip>
-                )}
-              </span>
-            );
-          })}
+          {['all', 'unsynced', 'synced', 'updated'].map(chip)}
+          {/* what is not on both sides any more, or not wanted: where there is no room beside the others they go on a line of their own together */}
+          <span className={s.rest}>{['only', 'expired', 'ignored'].filter((st) => counts[st] > 0 || !NOW_AND_THEN.has(st)).map(chip)}</span>
         </div>
       </div>
       <Popover open={picking} onClose={() => setPicking(false)} anchor={focusBtn} placement="bottom-end" trapFocus={false} label={t('picker.authors')}>
         <AuthorSelector authors={listAuthors} platforms={platforms} value={focus} onChange={setFocus} autoFocus />
       </Popover>
 
-      <div ref={scrollsUnlessHeld} className={s.listBody}>
+      <div ref={(el) => { body.current = el; return scrollsUnlessHeld(el); }} className={s.listBody}>
+        {/* a finger can't point at a status to be told what it means */}
+        {isTouch() && filter !== 'all' && <p className={s.meaning}>{t(filter.endsWith('+') ? `sync.substatuses.${filter.slice(0, -1)}` : `sync.means.${filter}`)}</p>}
         {!groups.length && <div className={s.noneHere}>{t('sync.noneInFilter')}</div>}
         {groups.map((g) => {
           const keys = g.shown.map((i) => i.key);
           const n = keys.filter((k) => selected.has(k)).length;
           const opened = isOpen(g.author.id);
-          const un = g.items.filter((i) => i.status === 'unsynced').length;
+          const un = unsyncedIn([g]).length;
           return (
             <section key={g.author.id} className={s.group} data-open={opened}>
-              <header className={s.groupHead} onClick={() => toggleOpen(g.author.id)}>
+              <header className={s.groupHead} onClick={() => toggleOpen(g.author.id)} {...about(() => authorMenu(g))}>
                 <Icon name="chevron-right" size={14} className={s.groupChev} />
                 <button type="button" className={s.groupTick} onClick={(e) => { e.stopPropagation(); setMany(keys, n !== keys.length); }} disabled={!keys.length} aria-label={t('common.selectAll')}>
                   <Tick state={tickState(n, keys.length)} size={16} />
                 </button>
                 <Avatar src={g.author.avatar} name={g.author.name} size={24} />
                 <div className={s.groupName}>
-                  <span>{g.author.name}</span>
+                  <span className={s.groupTitle}><span>{g.author.name}</span><AuthorMark author={g.author} platform={platformOf(g.author).name} /></span>
                   <span className={s.groupMeta}>{t('sync.checkedAt', { date: fmt.relative(g.checkedAt) })}</span>
                 </div>
                 <span className={`${s.groupCounts} num`}>
@@ -156,23 +240,28 @@ export function Checklist({ lists, platforms }) {
                 <PostStrip items={g.items} isOn={(key) => selected.has(key)} onRange={setMany} label={statusName} />
               </header>
               {opened && (
-                <div role="list" className={s.rows}>
-                  {g.shown.map((i) => (
-                    <div key={i.key} role="checkbox" aria-checked={selected.has(i.key)} tabIndex={0} className={s.row} data-on={selected.has(i.key)} data-status={i.status} {...row(i.key)} {...about(i.postId && { type: 'post', post: { id: i.postId, title: i.title }, leave: () => close('sync') })}>
-                      <Tick state={selected.has(i.key) ? 'on' : 'off'} size={16} />
-                      <span className={s.status} data-status={i.status}><i />{t(`sync.statuses.${i.status}`)}</span>
-                      <span className={s.rowMain}>
-                        <span className={s.rowTitle}>{i.title}</span>
-                        {i.modified && (
-                          <Tooltip label={<>{statusName(i)}<br />{changed(i.modified)}</>} placement="top">
-                            <span className={s.modified} data-status={i.status}><Icon name="edit" size={12} />{t('sync.modifiedHere')}</span>
-                          </Tooltip>
-                        )}
-                      </span>
-                      {i.plan && <span className={s.plan}>{i.plan}</span>}
-                      <time className={`${s.rowDate} num`}>{fmt.dateNum(i.publishedAt)}</time>
-                    </div>
-                  ))}
+                <div className={s.rows}>
+                  {g.shown.map((i) => {
+                    const { onKeyDown, ...pointer } = row(i.key);
+                    return (
+                      <div key={i.key} className={s.row} data-on={selected.has(i.key)} data-status={i.status} {...pointer} {...about(() => postMenu(i))}>
+                        <button type="button" role="checkbox" aria-checked={selected.has(i.key)} aria-label={i.title} className={s.rowTick} onKeyDown={onKeyDown}><Tick state={selected.has(i.key) ? 'on' : 'off'} size={16} /></button>
+                        <span className={s.status} data-status={i.status}><i />{t(`sync.statuses.${i.status}`)}</span>
+                        <span className={s.rowMain}>
+                          <span className={s.rowTitle}>{i.title}</span>
+                          {i.modified && (
+                            <Tooltip label={<>{statusName(i)}<br />{changed(i.modified)}</>} placement="top">
+                              <span className={s.modified} data-status={i.status}><Icon name="edit" size={12} />{t('sync.modifiedHere')}</span>
+                            </Tooltip>
+                          )}
+                          {/* with a finger they are picked first, and the bar below has it */}
+                          {(canIgnore(i) || i.ignored) && <button type="button" className={s.ignore} aria-label={`${t(i.ignored ? 'sync.heed' : 'sync.ignore')}: ${i.title}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ignore([i], !i.ignored); }}>{t(i.ignored ? 'sync.heed' : 'sync.ignore')}</button>}
+                        </span>
+                        {i.plan && <span className={s.plan}>{i.plan}</span>}
+                        <time className={`${s.rowDate} num`}>{fmt.dateNum(i.publishedAt)}</time>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -180,23 +269,25 @@ export function Checklist({ lists, platforms }) {
         })}
       </div>
 
-      <footer className={s.actions} data-active={chosen.length > 0}>
+      <footer ref={bar} className={s.actions} data-active={chosen.length > 0}>
         <div className={s.selInfo}>
           <span className={`${s.selCount} num`}>{t('sync.selected', { n: chosen.length })}</span>
-          {counts.unsynced > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => setMany(groups.flatMap((g) => g.items.filter((i) => i.status === 'unsynced').map((i) => i.key)), true)}>
+          {counts.unsynced > 0 && !chosen.length && (
+            <Button variant="ghost" size="sm" onClick={() => setMany(unsyncedIn(groups).map((i) => i.key), true)}>
               {t('sync.selectStatus', { status: t('sync.statuses.unsynced') })}
             </Button>
           )}
+          {narrow && aside}
           {chosen.length > 0 && <Button variant="quiet" size="sm" onClick={() => setSelected(new Set())}>{t('common.clear')}</Button>}
         </div>
         <div className={s.go}>
-          <AddOptionsButton where="onSync" short={narrow} />
-          <Button icon={narrow ? undefined : 'layers'} disabled={!forUpdate.length} onClick={() => run('update-check', forUpdate)}>{t('sync.updateN', { n: forUpdate.length })}</Button>
-          <Button variant="primary" icon={narrow ? undefined : 'sync'} disabled={!forSync.length} onClick={() => (modified.length ? setAsking(true) : run('sync', forSync))}>{t('sync.syncN', { n: forSync.length })}</Button>
+          {!narrow && aside}
+          <AddOptionsButton where="onSync" short={tight} />
+          <Button icon={tight ? undefined : 'layers'} disabled={!forUpdate.length} onClick={() => run('update-check', forUpdate)}>{t('sync.updateN', { n: forUpdate.length })}</Button>
+          <Button variant="primary" icon={tight ? undefined : 'sync'} disabled={!forSync.length} onClick={() => sync(forSync)}>{t('sync.syncN', { n: forSync.length })}</Button>
         </div>
       </footer>
-      <OverwriteDialog open={asking} items={modified} rest={forSync.length - modified.length} authorOf={(i) => lists.find((l) => l.author.id === i.authorId).author} onClose={() => setAsking(false)} onConfirm={syncOver} />
+      <OverwriteDialog open={!!asking} items={modified} rest={asked.length - modified.length} authorOf={authorOf} onClose={() => setAsking(null)} onConfirm={syncOver} />
     </section>
   );
 }

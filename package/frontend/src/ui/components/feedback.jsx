@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { Icon } from '../icons/Icon.jsx';
 import { Portal } from './overlay.jsx';
 import s from './feedback.module.css';
@@ -107,6 +107,20 @@ function dismiss(id, acted) {
   if (acted && next) run(next.id, next.undo);
   set(toasts.map((t) => (gone.has(t.id) ? { ...t, state: 'out' } : t)));
   setTimeout(() => set(toasts.filter((t) => !gone.has(t.id))), 260);
+}
+/** For a window with a bar of buttons at its lower edge: messages stand over it, not on it, for as long as it is there. bar: a ref to it */
+export function useToastsAbove(bar) {
+  useLayoutEffect(() => {
+    const { style } = document.documentElement, el = bar.current, box = el.closest('[role="dialog"]');
+    const place = () => style.setProperty('--toasts', `${Math.round(innerHeight - el.getBoundingClientRect().top) + 12}px`);
+    // the window may still be on its way to its place
+    const settled = (e) => { if (e.target === box) place(); };
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    box?.addEventListener('transitionend', settled);
+    window.addEventListener('resize', place);
+    return () => { ro.disconnect(); box?.removeEventListener('transitionend', settled); window.removeEventListener('resize', place); style.removeProperty('--toasts'); };
+  }, [bar]);
 }
 const TONE_ICON = { info: 'info', ok: 'check-circle', warn: 'alert', error: 'x-circle' };
 

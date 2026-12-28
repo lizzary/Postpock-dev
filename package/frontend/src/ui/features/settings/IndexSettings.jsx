@@ -10,7 +10,7 @@ import { ProgressRing } from '../../components/feedback.jsx';
 import { Tooltip } from '../../components/overlay.jsx';
 import { AddSwitch, MissingModels, WHAT, useMissingModels } from '../indexing/AddOptions.jsx';
 import { ModelPicker } from '../indexing/ModelPicker.jsx';
-import { Cards, ComponentsWork, Guide, StepMark, stepResult, wasChecked } from '../indexing/GpuPane.jsx';
+import { Cards, ComponentsWork, Guide, StepMark, stepResult, useComponentActions, wasChecked } from '../indexing/GpuPane.jsx';
 import frame from './SettingsDialog.module.css';
 import s from './IndexSettings.module.css';
 
@@ -71,10 +71,13 @@ function OnArrival({ onModels }) {
 /** The graphics card: the checks in one row, and below them only what the first unmet one asks for. */
 function GpuSetting() {
   const t = useT();
+  const fmt = useFormat();
   const { gpu } = useIndexing();
+  const { ask, dialog } = useComponentActions();
   const [on, setOn] = useOptimisticToggle(gpu.enabled, (enabled) => indexActions.setGpu({ enabled }));
   const usable = gpu.ready && !gpu.checking, checked = wasChecked(gpu);
-  const next = gpu.steps.find((x) => x.state !== 'ok');
+  const next = gpu.steps.find((x) => x.state !== 'ok'), components = gpu.steps.at(-1);
+  const work = <ComponentsWork step={components} onAsk={ask} />;
   return (
     <section className={frame.block}>
       <div className={`${frame.blockHead} ${s.gpuHead}`}>
@@ -90,6 +93,10 @@ function GpuSetting() {
         <div className={s.gpuBody}>
           <Cards gpu={gpu} />
           <Button variant="quiet" size="sm" icon="refresh" className={s.again} onClick={indexActions.checkGpu}>{t('indexing.gpu.checkAgain')}</Button>
+          <div className={s.components}>
+            <p><b>{t('indexing.gpu.components.title')}</b><span className="num">{stepResult(t, fmt, gpu, components)}</span></p>
+            {work}
+          </div>
         </div>
       ) : checked && (
         <div className={s.gpuBody}>
@@ -98,13 +105,15 @@ function GpuSetting() {
               <li key={x.id} className={s.step} data-state={x.state}>
                 <StepMark n={i + 1} state={x.state} />
                 <span className={s.stepName}>{t(`indexing.gpu.${x.id}.title`)}</span>
-                <span className={`${s.stepResult} num`} role="status">{stepResult(t, gpu, x)}</span>
+                <span className={`${s.stepResult} num`} role="status">{stepResult(t, fmt, gpu, x)}</span>
               </li>
             ))}
           </ol>
-          {next.id === 'components' ? <ComponentsWork step={next} /> : next.state === 'failed' && <Guide step={next} />}
+          {next.id !== 'components' && next.state === 'failed' && <Guide step={next} />}
+          {(next.id === 'components' || components.installed) && work}
         </div>
       )}
+      {dialog}
     </section>
   );
 }

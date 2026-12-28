@@ -11,4 +11,8 @@
 /* nothing to do but wait: one line */
 .now[data-status='verifying'] { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .now[data-status='verifying'] .actions { flex-shrink: 0; }
+/* the picture beside it */
+.signIn[data-wide='true'] { display: grid; grid-template-columns: minmax(0, 350px) minmax(0, 1fr); align-items: center; gap: 0 24px; padding: 0; }
+.signIn[data-wide='true'] .text > span { padding-top: 0; }
+@media (max-width: 860px) { .signIn[data-wide='true'] { display: block; } .signIn[data-wide='true'] .text > span { padding-top: 11px; } }
 @media (max-width: 700px) { .text { font-size: 14.5px; } .actions { gap: 8px; } .actions > :first-child:not(:only-child) { flex: 1 0 100%; height: 46px; } }

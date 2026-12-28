@@ -13,8 +13,9 @@ export const isSigningIn = (status) => UNDER_WAY.has(status);
 /**
  * Signing in to a platform, from the window that opens for it to the moment it is connected: how far it is, and what there
  * is to do. connection: see api.connections. While it leaves (it was canceled, or failed) it stays as it was last.
+ * wide: the picture and what it says side by side · children: what there is to do once it is connected
  */
-export function SignIn({ connection }) {
+export function SignIn({ connection, wide, children }) {
   const t = useT();
   const { local } = useAccess();
   const last = useRef(connection);
@@ -24,7 +25,7 @@ export function SignIn({ connection }) {
   const box = useSmoothHeight(phase);
   const button = (variant, label, action, icon) => <Button variant={variant} size="sm" icon={icon} data-autofocus={variant === 'primary' || undefined} onClick={() => action(platformId)}>{t(label)}</Button>;
   return (
-    <div className={s.signIn}>
+    <div className={s.signIn} data-wide={wide}>
       <SignInArt phase={phase} color={color} found={found} opened={opened} />
       <div ref={box} className={s.now} data-status={status}>
         <p className={s.text} role="status">
@@ -34,13 +35,13 @@ export function SignIn({ connection }) {
             </span>
           )}
         </p>
-        {status !== 'connected' && (
+        {status !== 'connected' ? (
           <div key={status} className={`${s.actions} ${s.fresh}`}>
             {status === 'awaiting' && <>{button('primary', 'connections.iSignedIn', connectionActions.confirmLogin, 'check')}{button('ghost', 'connections.reopen', connectionActions.startLogin)}</>}
             {status === 'blocked' && button('primary', 'connections.iClosed', connectionActions.confirmLogin, 'check')}
             {button('quiet', 'common.cancel', connectionActions.cancelLogin)}
           </div>
-        )}
+        ) : children && <div className={s.fresh}>{children}</div>}
       </div>
     </div>
   );
