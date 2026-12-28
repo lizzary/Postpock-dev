@@ -18,6 +18,7 @@ import (
 	"postpock/internal/library"
 	"postpock/internal/settings"
 	"postpock/internal/store"
+	"postpock/internal/syncing"
 	"postpock/internal/workspace"
 )
 
@@ -103,7 +104,7 @@ func (a *API) endpoint(f endpoint) http.HandlerFunc {
 		}
 		status := http.StatusOK
 		switch result.(type) {
-		case ingest.Accepted, exporting.Accepted, connect.Accepted:
+		case ingest.Accepted, exporting.Accepted, connect.Accepted, syncing.Accepted:
 			status = http.StatusAccepted
 		}
 		writeJSON(w, r, status, result)

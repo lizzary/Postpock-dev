@@ -45,6 +45,12 @@ func Fail(code string, err error) error { return &failure{code, err} }
 
 type Result map[string]int64
 
+type Issue struct {
+	AuthorID string `json:"authorId"`
+	RemoteID string `json:"remoteId,omitempty"`
+	Reason   string `json:"reason"`
+}
+
 type Author struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -60,28 +66,34 @@ type Job struct {
 	Total                                             int64
 	Run                                               func(context.Context, *Task) (Result, error)
 	OnCancel                                          func(cause error)
+	// Remove drops deleted targets. Returning true cancels an empty job.
+	Remove func(authors, posts []string) bool
 }
 
 type View struct {
-	ID         string     `json:"id"`
-	Type       string     `json:"type"`
-	State      string     `json:"state"`
-	Stage      string     `json:"stage"`
-	Platform   string     `json:"platform,omitempty"`
-	AuthorID   string     `json:"authorId,omitempty"`
-	Author     string     `json:"author,omitempty"`
-	Authors    []Author   `json:"authors,omitempty"`
-	PostID     string     `json:"postId,omitempty"`
-	Subject    string     `json:"subject,omitempty"`
-	Done       int64      `json:"done"`
-	Total      int64      `json:"total"`
-	Unit       string     `json:"unit"`
-	Queue      int        `json:"queue"`
-	Cancelable bool       `json:"cancelable"`
-	Started    *time.Time `json:"started"`
-	Finished   *time.Time `json:"finished"`
-	Result     Result     `json:"result"`
-	Error      string     `json:"error,omitempty"`
+	ID           string     `json:"id"`
+	Type         string     `json:"type"`
+	State        string     `json:"state"`
+	Stage        string     `json:"stage"`
+	Platform     string     `json:"platform,omitempty"`
+	AuthorID     string     `json:"authorId,omitempty"`
+	Author       string     `json:"author,omitempty"`
+	Authors      []Author   `json:"authors,omitempty"`
+	PostID       string     `json:"postId,omitempty"`
+	Subject      string     `json:"subject,omitempty"`
+	Done         int64      `json:"done"`
+	Total        int64      `json:"total"`
+	Unit         string     `json:"unit"`
+	Queue        int        `json:"queue"`
+	Cancelable   bool       `json:"cancelable"`
+	Started      *time.Time `json:"started"`
+	Finished     *time.Time `json:"finished"`
+	Result       Result     `json:"result"`
+	Issues       []Issue    `json:"issues,omitempty"`
+	ResumeAt     *time.Time `json:"resumeAt,omitempty"`
+	MissingBytes int64      `json:"missingBytes,omitempty"`
+	Listed       int        `json:"listed,omitempty"`
+	Error        string     `json:"error,omitempty"`
 }
 
 type Scheduler struct {
@@ -115,10 +127,26 @@ type Task struct {
 }
 
 func New(parallelism int, bus *events.Bus, log *slog.Logger) *Scheduler {
-	return &Scheduler{
+	s := &Scheduler{
 		bus: bus, log: log, running: make(map[string]int),
 		compute:  semaphore.NewWeighted(int64(parallelism)),
 		document: semaphore.NewWeighted(1),
+	}
+	bus.OnChange(s.dropDeleted)
+	return s
+}
+
+func (s *Scheduler) dropDeleted(c events.Change) {
+	if !c.Deleted {
+		return
+	}
+	s.mu.Lock()
+	live := slices.Clone(s.live)
+	s.mu.Unlock()
+	for _, t := range live {
+		if t.job.Remove != nil && t.job.Remove(c.AuthorIDs, c.PostIDs) {
+			_ = s.Cancel(t.view.ID)
+		}
 	}
 }
 
@@ -223,6 +251,10 @@ func (t *Task) execute() {
 }
 
 func (t *Task) Progress(stage string, done, total int64) {
+	t.SyncProgress(stage, done, total, 0, nil)
+}
+
+func (t *Task) SyncProgress(stage string, done, total int64, listed int, resume *time.Time) {
 	s := t.s
 	s.mu.Lock()
 	if !t.view.Cancelable {
@@ -231,8 +263,16 @@ func (t *Task) Progress(stage string, done, total int64) {
 	}
 	progress := t.view.Stage == stage
 	t.view.Stage, t.view.Done, t.view.Total = stage, done, total
+	t.view.Listed, t.view.ResumeAt = listed, copyTime(resume)
 	s.mu.Unlock()
 	s.changed(progress)
+}
+
+// Keep per-item reasons alongside the counters, even when the whole batch fails.
+func (t *Task) Report(issues []Issue, missingBytes int64, resume *time.Time) {
+	t.s.mu.Lock()
+	defer t.s.mu.Unlock()
+	t.view.Issues, t.view.MissingBytes, t.view.ResumeAt = slices.Clone(issues), missingBytes, copyTime(resume)
 }
 
 // Commit is the point of no return. Cancellation and entry into the
@@ -279,6 +319,7 @@ func (t *Task) finish(result Result, err error) {
 	s := t.s
 	s.mu.Lock()
 	v := &t.view
+	v.Result = maps.Clone(result)
 	now := time.Now()
 	v.Finished, v.Cancelable = &now, false
 	i := slices.Index(s.live, t)
@@ -302,7 +343,7 @@ func (t *Task) finish(result Result, err error) {
 			v.Error = f.code
 		}
 	default:
-		v.State, v.Result = Done, maps.Clone(result)
+		v.State = Done
 	}
 	t.cancel(nil)
 	if len(s.history) == historyLimit {

@@ -144,7 +144,7 @@ func (a *attempt) finish(err error) {
 		a.mu.Unlock()
 		return
 	}
-	code := errorCode(err)
+	code := ErrorCode(err)
 	a.status.Progress = nil
 	a.status.Error = code
 	a.op = nil

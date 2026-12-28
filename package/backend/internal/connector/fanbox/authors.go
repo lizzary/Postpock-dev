@@ -19,7 +19,7 @@ const (
 
 func (Platform) Authors(ctx context.Context, page pw.Page, _ *site.Account, progress func(int)) ([]site.Author, error) {
 	return authors(ctx, func(target string) (json.RawMessage, error) {
-		return read(ctx, page, target)
+		return read(ctx, page, target, nil)
 	}, progress)
 }
 

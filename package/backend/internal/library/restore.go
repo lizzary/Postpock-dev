@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"postpock/internal/events"
 	"postpock/internal/store"
 )
 
@@ -146,6 +147,7 @@ func (s *Service) DeletePosts(ctx context.Context, ids []string) (Undo, error) {
 		return Undo{}, err
 	}
 	s.changed(nil, ids)
+	s.bus.Publish(events.Change{Topic: events.Checklists, PostIDs: ids, Deleted: true})
 	return undo, nil
 }
 
@@ -192,9 +194,10 @@ func (s *Service) RestorePosts(ctx context.Context, token string) ([]string, err
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE checklist_items AS c SET
-                status=coalesce(json_extract(d.data,'$.status'),'synced'),reason=json_extract(d.data,'$.reason')
+                status=CASE WHEN c.status='unavailable' THEN 'synced' ELSE coalesce(json_extract(d.data,'$.status'),'synced') END,
+                reason=coalesce(c.reason,json_extract(d.data,'$.reason'))
                 FROM deleted_posts d JOIN posts p ON p.id=d.post_id
-                WHERE d.token=? AND c.author_id=p.author_id AND c.remote_id=p.remote_id AND c.status='unsynced'
+                WHERE d.token=? AND c.author_id=p.author_id AND c.remote_id=p.remote_id AND c.status IN ('unsynced','unavailable')
                 AND d.post_id IN (SELECT value FROM json_each(?))`, token, string(ids)); err != nil {
 				return err
 			}
@@ -212,6 +215,7 @@ func (s *Service) RestorePosts(ctx context.Context, token string) ([]string, err
 		return nil, ErrConflict
 	}
 	s.changed(nil, restored)
+	s.checklistChanged(nil, restored)
 	return restored, nil
 }
 

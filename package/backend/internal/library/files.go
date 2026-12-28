@@ -23,12 +23,6 @@ type File struct {
 	TextReason    *string `json:"textReason"`
 }
 
-type Document struct {
-	Text    string
-	Reason  string
-	Indexed string
-}
-
 const fileColumns = `f.id,f.name,f.extension,f.size,f.kind,f.mime,coalesce(f.width,0),coalesce(f.height,0),
  coalesce(f.duration_ms,0),coalesce(f.sample_hash,''),coalesce(f.crc32,0),f.role,coalesce(f.position,0),f.image_position,f.alt,t.status,t.reason`
 
@@ -95,7 +89,7 @@ func (s *Service) FileExists(ctx context.Context, id string) (bool, error) {
 	return exists, err
 }
 
-func insertFile(ctx context.Context, tx *sql.Tx, author string, post int64, f File, doc *Document) error {
+func insertFile(ctx context.Context, tx *sql.Tx, author string, post int64, f File, doc *filestore.Document) error {
 	var pk int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO files (id,author_id,post_id,name,extension,size,kind,mime,width,height,duration_ms,sample_hash,crc32,role,position,image_position,alt)
  VALUES(?,(SELECT pk FROM authors WHERE id=?),nullif(?,0),?,?,?,?,?,nullif(?,0),nullif(?,0),nullif(?,0),?,?,?,nullif(?,0),?,?) RETURNING pk`,
@@ -142,7 +136,7 @@ func (e *Edit) arrange(added []filestore.File) error {
 	p.CoverID = optionalText(p.explicitCover)
 	add := func(f File, role, alt string) {
 		f.Role, f.Alt, f.Position, f.ImagePosition = role, alt, len(ordered)+1, nil
-		if f.Kind == "image" && role != "linkImage" {
+		if f.Kind == "image" && role != "linkImage" && role != "videoCover" {
 			images++
 			f.ImagePosition = new(images)
 		}
@@ -178,6 +172,13 @@ func (e *Edit) arrange(added []filestore.File) error {
 			p.CoverID = new(f.ID)
 		}
 		add(f, role, b.Description)
+		if b.PosterID != "" {
+			poster, ok := all[b.PosterID]
+			if !ok || poster.Kind != "image" {
+				return invalid("body")
+			}
+			add(poster, "videoCover", "")
+		}
 	}
 	if f, ok := all[p.explicitCover]; ok {
 		if f.Kind != "image" {

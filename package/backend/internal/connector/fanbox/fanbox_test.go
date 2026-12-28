@@ -58,6 +58,15 @@ func TestListCompletion(t *testing.T) {
 }
 
 func TestProfile(t *testing.T) {
+	for _, raw := range []string{
+		`{"creator":null,"creatorId":"a","user":{"userId":"18"}}`,
+		`{"creator":{"creatorId":"a","user":{"userId":-1}}}`,
+		`{"creatorId":"a","user":{"userId":"1e3"}}`,
+	} {
+		if _, err := parseProfile([]byte(raw), "a"); !errors.Is(err, site.ErrIncomplete) {
+			t.Fatal("invalid profile accepted")
+		}
+	}
 	data := `{"creatorId":"a","description":"bio","user":{"userId":"10","name":"Alice","iconUrl":"javascript:evil"},"coverImageUrl":"https://downloads.fanbox.cc/cover.jpg"}`
 	for _, body := range []string{data, `{"creator":` + data + `}`} {
 		p, err := parseProfile([]byte(body), "a")

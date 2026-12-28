@@ -9,7 +9,6 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
-	"postpock/internal/content"
 	"postpock/internal/doctext"
 	"postpock/internal/filestore"
 	"postpock/internal/host"
@@ -52,7 +51,7 @@ func (s *Service) submit(ctx context.Context, b *submission) (library.Post, Acce
 	refs := []*string{b.Patch.CoverID}
 	if b.Patch.Body != nil {
 		for i := range *b.Patch.Body {
-			refs = append(refs, &(*b.Patch.Body)[i].FileID)
+			refs = append(refs, &(*b.Patch.Body)[i].FileID, &(*b.Patch.Body)[i].PosterID)
 		}
 	}
 	files, restore, err := s.claim(refs)
@@ -200,18 +199,14 @@ func (s *Service) run(ctx context.Context, t *tasks.Task, b *submission, e *libr
 			return err
 		}
 		file := b.staged(f)
-		if f.Kind == "image" || f.Kind == "video" {
-			t.Progress("preparing", int64(i), total)
-			if err := s.preview(ctx, file, f); err != nil {
-				return err
-			}
-		}
 		if f.Kind == "attachment" && doctext.Supported(f.Filename()) {
 			t.Progress("extracting", int64(i), total)
-			doc, err := s.extract(ctx, file, f.Filename())
-			if err != nil {
-				return err
-			}
+		}
+		doc, err := s.processor.Prepare(ctx, file, f)
+		if err != nil {
+			return err
+		}
+		if doc != nil {
 			e.Documents[f.ID] = doc
 		}
 		t.Progress("preparing", int64(i+1), total)
@@ -225,45 +220,6 @@ func (s *Service) run(ctx context.Context, t *tasks.Task, b *submission, e *libr
 		return err
 	}
 	return s.commit(ctx, b, e)
-}
-
-func (s *Service) preview(ctx context.Context, name string, f filestore.File) error {
-	release, err := s.tasks.Compute(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
-	return s.preparePreview(ctx, name, f)
-}
-
-func (s *Service) preparePreview(ctx context.Context, name string, f filestore.File) error {
-	src, err := filestore.Open(s.root, name)
-	if err != nil {
-		return err
-	}
-	defer src.Close()
-	if err = s.media.Prepare(ctx, s.root, src, f.ID, f.Info); err != nil && !errors.Is(err, media.ErrNoPreview) && ctx.Err() == nil {
-		s.log.Warn("Prepare preview", "fileId", f.ID, "error", err)
-	}
-	return ctx.Err()
-}
-
-func (s *Service) extract(ctx context.Context, file, name string) (*library.Document, error) {
-	release, err := s.tasks.Document(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	src, err := filestore.Open(s.root, file)
-	if err != nil {
-		return nil, err
-	}
-	defer src.Close()
-	text, reason := doctext.Extract(ctx, src, name)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	return &library.Document{Text: text, Reason: reason, Indexed: content.Normalize(text)}, nil
 }
 
 // Undo only the files this submission installed. Keeping a failed edit

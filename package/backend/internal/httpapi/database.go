@@ -16,6 +16,7 @@ import (
 	"postpock/internal/library"
 	"postpock/internal/settings"
 	"postpock/internal/store"
+	"postpock/internal/syncing"
 	"postpock/internal/workspace"
 )
 
@@ -26,6 +27,7 @@ type Services struct {
 	Files       *ingest.Service
 	Exports     *exporting.Service
 	Connections *connect.Service
+	Sync        *syncing.Service
 }
 
 type Databases interface {

@@ -13,6 +13,7 @@ const (
 	Library     = "library"
 	Settings    = "settings"
 	Connections = "connections"
+	Checklists  = "checklists"
 	Tasks       = "tasks"
 	Reset       = "reset"
 )
@@ -24,6 +25,7 @@ type Change struct {
 	AuthorIDs []string
 	PostIDs   []string
 	Progress  bool // byte and item counts can wait, a stage change cannot
+	Deleted   bool // only synchronous domain listeners need this flag
 }
 
 // The zero value is ready to use.
@@ -100,13 +102,14 @@ func (s *Subscription) enqueue(c Change) {
 	if c.Topic == Reset {
 		// IDs from the old library must never be delivered after the reset.
 		s.pending = slices.DeleteFunc(s.pending, func(p *batch) bool {
-			if p.Topic == Library || p.Topic == Settings || p.Topic == Tasks || p.Topic == Connections {
+			if p.Topic == Library || p.Topic == Checklists || p.Topic == Settings || p.Topic == Tasks || p.Topic == Connections {
 				p.cancelDelay()
 				return true
 			}
 			return false
 		})
 		delete(s.last, Library)
+		delete(s.last, Checklists)
 		delete(s.last, Tasks)
 		delete(s.last, Connections)
 	}
@@ -155,7 +158,7 @@ func (s *Subscription) Drain() []Change {
 
 func (c Change) interval() time.Duration {
 	switch c.Topic {
-	case Library:
+	case Library, Checklists:
 		return 300 * time.Millisecond
 	case "stats":
 		return 5 * time.Second

@@ -15,12 +15,14 @@ import (
 	"postpock/internal/connect"
 	"postpock/internal/events"
 	"postpock/internal/exporting"
+	"postpock/internal/filestore"
 	"postpock/internal/httpapi"
 	"postpock/internal/ingest"
 	"postpock/internal/library"
 	"postpock/internal/media"
 	"postpock/internal/settings"
 	"postpock/internal/store"
+	"postpock/internal/syncing"
 	"postpock/internal/tasks"
 	"postpock/internal/workspace"
 )
@@ -51,6 +53,7 @@ type database struct {
 	ingest      *ingest.Service
 	exports     *exporting.Service
 	connections *connect.Service
+	syncer      *syncing.Service
 }
 
 func (m *databases) Status() (string, uint64, error) {
@@ -75,7 +78,7 @@ func (m *databases) Acquire(ctx context.Context) (httpapi.Services, func(), erro
 		return httpapi.Services{}, nil, workspace.ErrUnavailable
 	}
 	d := m.active
-	return httpapi.Services{Library: d.library, Prefs: d.settings, Files: d.ingest, Exports: d.exports, Connections: d.connections}, release, nil
+	return httpapi.Services{Library: d.library, Prefs: d.settings, Files: d.ingest, Exports: d.exports, Connections: d.connections, Sync: d.syncer}, release, nil
 }
 
 func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit *settings.Values) (*database, error) {
@@ -92,8 +95,10 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 		return nil, errors.Join(err, db.Close())
 	}
 	lib := library.New(db, dir.Root, m.bus, m.log)
-	files := ingest.New(dir.Root, lib, media.New(m.programDir), m.tasks, m.gate, m.log)
-	return &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, m.tasks, m.gate), connections: connections}, nil
+	processor := &filestore.Processor{Root: dir.Root, Media: media.New(m.programDir), Tasks: m.tasks, Log: m.log}
+	files := ingest.New(lib, processor, m.gate)
+	syncer := syncing.New(db, lib, processor, s, m.gate, m.bus, connections)
+	return &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, m.tasks, m.gate), connections: connections, syncer: syncer}, nil
 }
 
 func (d *database) prepare(ctx context.Context) error {

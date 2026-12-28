@@ -3,6 +3,7 @@ package connect
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -165,7 +166,7 @@ func (s *Service) Batch(ctx context.Context, id string) (*Batch, error) {
 	if err != nil {
 		return nil, errBrowserMissing
 	}
-	ctx, done := b.readerContext(ctx)
+	ctx, done := b.Context(ctx)
 	defer done()
 	if err := p.driver.Prepare(ctx, func(int64, int64) {}); err != nil {
 		if ctx.Err() != nil {
@@ -179,10 +180,32 @@ func (s *Service) Batch(ctx context.Context, id string) (*Batch, error) {
 	return b, nil
 }
 
-func (b *Batch) readerContext(parent context.Context) (context.Context, context.CancelFunc) {
+// Context also stops non-browser work such as hashing and retry delays on disconnect.
+func (b *Batch) Context(parent context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(parent)
 	stop := context.AfterFunc(b.life, func() { cancel(context.Cause(b.life)) })
 	return ctx, func() { stop(); cancel(nil) }
+}
+
+// Verify checks the identity on the platform. X sometimes exposes only the handle
+// until the following list is opened, so use it only if a stable ID is absent.
+func (b *Batch) Verify(ctx context.Context) error {
+	return b.Read(ctx, func(ctx context.Context, page pw.Page) error {
+		me, err := b.site.platform.Account(ctx, page)
+		if err != nil {
+			return err
+		}
+		b.site.mu.Lock()
+		defer b.site.mu.Unlock()
+		want := b.site.status.Account
+		if want == nil {
+			return ErrNotConnected
+		}
+		if me.ID != "" && me.ID != want.ID || me.ID == "" && (me.Handle == "" || !strings.EqualFold(me.Handle, want.Handle)) {
+			return errAccountChanged
+		}
+		return nil
+	})
 }
 
 // Read retries only the failed page operation, so callers must perform any
@@ -190,7 +213,7 @@ func (b *Batch) readerContext(parent context.Context) (context.Context, context.
 // changes this batch's mode once. Other batches always start headless.
 func (b *Batch) Read(ctx context.Context, read func(context.Context, pw.Page) error) error {
 	p := b.site
-	ctx, done := b.readerContext(ctx)
+	ctx, done := b.Context(ctx)
 	defer done()
 	for {
 		if err := context.Cause(b.life); err != nil {

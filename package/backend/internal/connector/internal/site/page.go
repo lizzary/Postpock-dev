@@ -61,11 +61,18 @@ func Status(status int) error {
 // 空白 403 可能让 Goto 在主文档收到响应后直接报错。错误只保留分类和状态码，
 // Playwright 原始错误可能包含账号、请求地址和签名参数。
 func Navigate(ctx context.Context, page pw.Page, target string, hosts ...string) error {
+	_, err := NavigateResponse(ctx, page, target, hosts...)
+	return err
+}
+
+// Some layouts embed the first page in the main response and remove its
+// script tags before the document is ready. Don't request that page twice.
+func NavigateResponse(ctx context.Context, page pw.Page, target string, hosts ...string) (pw.Response, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	if !Official(target, hosts...) {
-		return ErrChallenge
+		return nil, ErrChallenge
 	}
 	main := page.MainFrame()
 	var failure atomic.Int32
@@ -78,16 +85,16 @@ func Navigate(ctx context.Context, page pw.Page, target string, hosts ...string)
 	defer page.RemoveListener("response", observe)
 	r, err := page.Goto(target, pw.PageGotoOptions{WaitUntil: pw.WaitUntilStateDomcontentloaded, Timeout: pw.Float(35000)})
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 	if err != nil || r == nil {
 		if code := failure.Load(); code != 0 {
-			return Status(int(code))
+			return nil, Status(int(code))
 		}
-		return ErrNetwork
+		return nil, ErrNetwork
 	}
 	if !Official(r.URL(), hosts...) || !Official(page.URL(), hosts...) {
-		return ErrChallenge
+		return nil, ErrChallenge
 	}
-	return Status(r.Status())
+	return r, Status(r.Status())
 }

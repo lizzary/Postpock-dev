@@ -1,0 +1,296 @@
+package x
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	pw "github.com/mxschmitt/playwright-go"
+
+	"postpock/internal/connector/internal/site"
+)
+
+func (Platform) Posts(ctx context.Context, page pw.Page, author site.Author, limit *site.Limiter, progress func(int)) ([]site.Post, error) {
+	list := []site.Post{}
+	seen := map[string]bool{}
+	err := browse(ctx, page, author, "", limit, func(tweets []*tweet) (bool, error) {
+		for _, t := range tweets {
+			if seen[t.ID] {
+				continue
+			}
+			p, err := t.post(author)
+			if err != nil {
+				return false, err
+			}
+			seen[p.ID] = true
+			list = append(list, p)
+		}
+		if progress != nil {
+			progress(len(list))
+		}
+		return false, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// 同一作者只扫描一次时间线，只缓存选中的推文。切换浏览器或网络重试
+// 后，已经找到的仍然可用。缺失或解析失败的文章单独打开。
+type tweetBatch struct {
+	author   site.Author
+	gate     chan struct{}
+	selected map[string]*tweet
+	pending  map[string]bool
+}
+
+func (Platform) OpenBatch(author site.Author, ids []string) site.Batch {
+	selected := make(map[string]*tweet, len(ids))
+	pending := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		selected[id] = nil
+		pending[id] = true
+	}
+	return &tweetBatch{author: author, gate: make(chan struct{}, 1), selected: selected, pending: pending}
+}
+
+func (b *tweetBatch) cached(ctx context.Context, page pw.Page, id string, limit *site.Limiter) (site.Draft, bool, error) {
+	select {
+	case <-ctx.Done():
+		return site.Draft{}, false, ctx.Err()
+	case b.gate <- struct{}{}:
+	}
+	defer func() { <-b.gate }()
+	if _, ok := b.selected[id]; !ok || !number.MatchString(id) {
+		return site.Draft{}, false, site.ErrIncomplete
+	}
+	if b.pending[id] {
+		err := browse(ctx, page, b.author, "", limit, func(tweets []*tweet) (bool, error) {
+			for _, t := range tweets {
+				if b.pending[t.ID] {
+					b.selected[t.ID] = t
+					delete(b.pending, t.ID)
+				}
+			}
+			return len(b.pending) == 0, nil
+		})
+		if err != nil {
+			return site.Draft{}, false, err
+		}
+		b.pending = nil
+	}
+	t := b.selected[id]
+	if t == nil {
+		return site.Draft{}, false, nil
+	}
+	d, err := t.draft(b.author)
+	if err != nil {
+		// 仅驱逐这一条，确保会话层重试（包括切换浏览器）会真正请求详情。
+		b.selected[id] = nil
+	}
+	return d, true, err
+}
+
+func (b *tweetBatch) Read(ctx context.Context, page pw.Page, id string, limit *site.Limiter) (site.Draft, error) {
+	if err := ctx.Err(); err != nil {
+		return site.Draft{}, err
+	}
+	d, found, err := b.cached(ctx, page, id, limit)
+	if err != nil || found {
+		return d, err
+	}
+	err = browse(ctx, page, b.author, id, limit, func(tweets []*tweet) (bool, error) {
+		var parseErr error
+		d, parseErr = tweets[0].draft(b.author)
+		return true, parseErr
+	})
+	return d, err
+}
+
+// 429 后不重放 GraphQL 请求。等待窗口恢复后重新进入平台页面，让网页
+// 重新加载。最后一次成功响应耗尽额度时，仍然可以先处理它的内容。
+var reload = errors.New("等待限流窗口后重新浏览")
+
+func (e response) content(limit *site.Limiter) (*payload, error) {
+	p, err := e.read()
+	if e.res.Status() == 404 {
+		return nil, site.ErrGone
+	}
+	if p != nil && len(p.Errors) > 0 {
+		switch p.Errors[0].Code {
+		case 34, 144:
+			return nil, site.ErrGone
+		case 136, 179:
+			return nil, site.ErrNoAccess
+		}
+	}
+	headers := e.res.Headers()
+	throttled := errors.Is(err, site.ErrRateLimited)
+	if throttled || headers["x-rate-limit-remaining"] == "0" {
+		reset := site.RetryAfter(headers["retry-after"])
+		if unix, parseErr := strconv.ParseInt(headers["x-rate-limit-reset"], 10, 64); parseErr == nil {
+			if at := time.Unix(unix, 0); at.After(reset) {
+				reset = at
+			}
+		}
+		if reset.After(time.Now()) {
+			limit.Until(reset)
+			if throttled {
+				return nil, reload
+			}
+		} else if err == nil {
+			return p, site.ErrRateLimited
+		}
+	}
+	return p, err
+}
+
+type visitPage func([]*tweet) (bool, error)
+
+func browse(ctx context.Context, page pw.Page, author site.Author, detail string, limit *site.Limiter, visit visitPage) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !number.MatchString(author.ID) || !handle.MatchString(author.Handle) {
+		return site.ErrIncomplete
+	}
+	for {
+		if err := limit.Wait(ctx); err != nil {
+			return err
+		}
+		err := readPage(ctx, page, author, detail, limit, visit)
+		if !errors.Is(err, reload) {
+			return err
+		}
+	}
+}
+
+func readPage(ctx context.Context, page pw.Page, author site.Author, detail string, limit *site.Limiter, visit visitPage) error {
+	operations := []string{"UserOriginalsTimeline", "UserTweets", "userTweetsQuery", "profileTweetsQuery", "postsQuery", "profileQuery"}
+	if detail != "" {
+		operations = []string{"TweetDetail", "TweetResultByRestId", "tweetDetailQuery", "tweetResultByRestIdQuery"}
+	}
+	s := observe(page, operations...)
+	defer s.close()
+	first, err := openDocument(ctx, page, author.Handle, detail)
+	if err != nil {
+		return err
+	}
+	if state, err := page.Evaluate(navigation); err == nil {
+		switch state {
+		case "login!":
+			return site.ErrSignedOut
+		case "challenge!":
+			return site.ErrChallenge
+		}
+	}
+	return collectPosts(ctx, s, first.posts, author, detail, limit, visit, func() error {
+		if !site.Official(page.URL(), "x.com", "www.x.com") {
+			return site.ErrChallenge
+		}
+		// A media-heavy page can be dozens of viewports tall. Approach the
+		// bottom in larger steps and keep validating every pagination cursor.
+		if err := page.Mouse().Wheel(0, 12500); err != nil {
+			return site.ErrNetwork
+		}
+		return nil
+	})
+}
+
+func collectPosts(ctx context.Context, s stream, first *payload, author site.Author, detail string, limit *site.Limiter, visit visitPage, scroll func() error) error {
+	cursor := ""
+	seen := map[string]bool{}
+	wheel := time.NewTicker(850 * time.Millisecond)
+	defer wheel.Stop()
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	consume := func(p *payload, v variables) (bool, error) {
+		if detail != "" {
+			t, err := p.detail(author.ID, detail)
+			if err != nil {
+				return false, err
+			}
+			_, err = visit([]*tweet{t})
+			return true, err
+		}
+		u, _, err := p.owner(site.Account{ID: author.ID, Handle: author.Handle}, v)
+		if err != nil || v.Cursor != cursor {
+			return false, site.ErrIncomplete
+		}
+		if strings.EqualFold(u.Type, "UserUnavailable") {
+			return false, site.ErrNoAccess
+		}
+		b, err := u.postsTimeline().posts(author.ID, "")
+		if err != nil {
+			return false, err
+		}
+		seen[cursor] = true
+		if b.cursor != "" && seen[b.cursor] && !b.last {
+			return false, site.ErrIncomplete
+		}
+		done, err := visit(b.tweets)
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if err != nil || done || b.last {
+			return true, err
+		}
+		cursor = b.cursor
+		if err := limit.Wait(ctx); err != nil {
+			return false, err
+		}
+		deadline.Reset(timeout)
+		return false, nil
+	}
+	if first != nil {
+		if done, err := consume(first, variables{ScreenName: author.Handle}); err != nil || done {
+			return err
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.overflow:
+			return site.ErrIncomplete
+		case <-deadline.C:
+			return site.ErrIncomplete
+		case <-wheel.C:
+			if cursor == "" {
+				continue
+			}
+			if err := scroll(); err != nil {
+				return err
+			}
+		case e := <-s.events:
+			v, err := e.variables()
+			if err != nil {
+				return err
+			}
+			if detail != "" && cmp.Or(v.FocalTweetID, v.TweetID) != detail {
+				continue
+			}
+			p, err := e.content(limit)
+			if err != nil {
+				return err
+			}
+			if e.op == "profileQuery" {
+				u := cmp.Or(p.Data.ByName.Result, p.Data.User.Result)
+				if u != nil && u.postsTimeline() == nil {
+					continue
+				}
+			}
+			if done, err := consume(p, v); err != nil || done {
+				return err
+			}
+		}
+	}
+}
+
+func (u *user) postsTimeline() *timeline {
+	return cmp.Or(u.Originals, u.Timeline, u.TimelineV2, u.Posts, u.Tweets)
+}

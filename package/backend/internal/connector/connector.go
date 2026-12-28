@@ -12,18 +12,29 @@ import (
 )
 
 type (
-	Info    = site.Info
-	Account = site.Account
-	Author  = site.Author
-	Profile = site.Profile
+	Info           = site.Info
+	Account        = site.Account
+	Author         = site.Author
+	Profile        = site.Profile
+	Post           = site.Post
+	File           = site.File
+	Batch          = site.Batch
+	Draft          = site.Draft
+	Key            = site.Key
+	Limiter        = site.Limiter
+	RateLimitError = site.RateLimitError
 )
 
 var (
-	ErrSignedOut   = site.ErrSignedOut
-	ErrChallenge   = site.ErrChallenge
-	ErrRateLimited = site.ErrRateLimited
-	ErrIncomplete  = site.ErrIncomplete
-	ErrNetwork     = site.ErrNetwork
+	ErrSignedOut     = site.ErrSignedOut
+	ErrChallenge     = site.ErrChallenge
+	ErrRateLimited   = site.ErrRateLimited
+	ErrIncomplete    = site.ErrIncomplete
+	ErrNetwork       = site.ErrNetwork
+	ErrGone          = site.ErrGone
+	ErrNoAccess      = site.ErrNoAccess
+	RetryAfter       = site.RetryAfter
+	WithWaitReporter = site.WithWaitReporter
 )
 
 // Account 和 Authors 在同一页顺序执行。部分站点在首页只提供当前用户名，
@@ -33,6 +44,8 @@ type Platform interface {
 	Account(context.Context, pw.Page) (Account, error)
 	Authors(context.Context, pw.Page, *Account, func(int)) ([]Author, error)
 	Profile(context.Context, pw.Page, string) (Profile, error)
+	Posts(context.Context, pw.Page, Author, *Limiter, func(int)) ([]Post, error)
+	OpenBatch(Author, []string) Batch
 	PostID(rawURL string) (string, bool)
 }
 

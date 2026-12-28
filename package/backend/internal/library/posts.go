@@ -49,7 +49,8 @@ type Edit struct {
 	removed     []filestore.File
 	bodyFiles   map[string]bool
 	textChanged bool
-	Documents   map[string]*Document
+	Documents   map[string]*filestore.Document
+	source      *Source
 }
 
 func (e *Edit) AuthorID() string { return e.post.AuthorID }
@@ -57,7 +58,11 @@ func (e *Edit) AuthorID() string { return e.post.AuthorID }
 // PreparePost freezes a validated edit before a background worker starts.
 // The revision in this snapshot is checked again by the write transaction.
 func (s *Service) PreparePost(ctx context.Context, id, author string, in PostPatch, added []filestore.File) (*Edit, error) {
-	e := &Edit{previous: map[string]File{}, bodyFiles: map[string]bool{}, Documents: map[string]*Document{}}
+	return s.preparePost(ctx, id, author, in, added, nil)
+}
+
+func (s *Service) preparePost(ctx context.Context, id, author string, in PostPatch, added []filestore.File, source *Source) (*Edit, error) {
+	e := &Edit{previous: map[string]File{}, bodyFiles: map[string]bool{}, Documents: map[string]*filestore.Document{}}
 	p := &e.post
 	if author != "" {
 		p.ID, p.AuthorID = id, author
@@ -65,7 +70,7 @@ func (s *Service) PreparePost(ctx context.Context, id, author string, in PostPat
 			return nil, invalid("body")
 		}
 	} else {
-		if in.Revision < 1 {
+		if source == nil && in.Revision < 1 {
 			return nil, invalid("revision")
 		}
 		if in == (PostPatch{Revision: in.Revision}) {
@@ -79,11 +84,17 @@ func (s *Service) PreparePost(ctx context.Context, id, author string, in PostPat
 		if err != nil {
 			return nil, err
 		}
-		if p.Revision != in.Revision {
-			return nil, ErrConflict
+		if source != nil {
+			if p.LocalModified && !source.Overwrite {
+				return nil, ErrKeepLocal
+			}
+		} else {
+			if p.Revision != in.Revision {
+				return nil, ErrConflict
+			}
+			edited := time.UnixMilli(s.now().UnixMilli())
+			p.EditedAt = &edited
 		}
-		edited := time.UnixMilli(s.now().UnixMilli())
-		p.EditedAt = &edited
 	}
 	for _, f := range p.Files {
 		e.previous[f.ID] = f
@@ -165,6 +176,11 @@ func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, 
 	}
 	titleKey := content.TitleKey(p.Title)
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		if e.source != nil {
+			if err := e.checkSource(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if p.pk == 0 {
 			err := tx.QueryRowContext(ctx, `INSERT INTO posts
                 (id,author_id,title,subtitle,title_key,published_at,archived_at,body,language,cover_id)
@@ -184,7 +200,7 @@ func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, 
                 body=?,language=?,local_modified=?,edited_at=?,cover_id=?,revision=revision+1,text_revision=text_revision+?
                 WHERE pk=? AND revision=? RETURNING revision,text_revision`,
 				p.Title, p.Subtitle, titleKey, p.PublishedAt.UnixMilli(), p.ArchivedAt.UnixMilli(),
-				p.bodyJSON, p.Language, p.LocalModified, p.EditedAt.UnixMilli(), p.ExplicitCoverID, textChanged, p.pk, p.Revision).
+				p.bodyJSON, p.Language, p.LocalModified, editedMillis(p.EditedAt), p.ExplicitCoverID, textChanged, p.pk, p.Revision).
 				Scan(&p.Revision, &p.TextRevision)
 			if errors.Is(err, sql.ErrNoRows) {
 				var exists bool
@@ -202,6 +218,11 @@ func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, 
 		}
 		if err := e.writeFiles(ctx, tx); err != nil {
 			return err
+		}
+		if e.source != nil {
+			if err := e.writeSource(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if receipt != "" {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO app_state(key,value) VALUES(?,?)", "ingest:"+receipt, p.ID); err != nil {
@@ -222,6 +243,9 @@ func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, 
 		return Post{}, err
 	}
 	s.changed([]string{p.AuthorID}, []string{p.ID})
+	if p.RemoteID != nil || e.source != nil {
+		s.checklistChanged([]string{p.AuthorID}, []string{p.ID})
+	}
 	s.removeFiles(p.AuthorID, p.ID, e.removed)
 	return p.Post, nil
 }

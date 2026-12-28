@@ -207,6 +207,17 @@ func (s *Service) SaveAuthor(ctx context.Context, id string, create bool, in Aut
 				}
 			}
 			if oldPlatform != platform {
+				// Imported IDs, links and custom keys belong to the original platform.
+				var linked bool
+				err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM posts WHERE author_id=?1 AND remote_id IS NOT NULL)
+					OR EXISTS(SELECT 1 FROM deleted_posts WHERE author_id=?1 AND expires_at>?2
+					 AND json_extract(data,'$.article.posts[0].remote_id') IS NOT NULL)`, pk, s.now().UnixMilli()).Scan(&linked)
+				if err != nil {
+					return err
+				}
+				if linked {
+					return ErrConflict
+				}
 				if _, err := tx.ExecContext(ctx, "DELETE FROM checklists WHERE author_id=?", pk); err != nil {
 					return err
 				}
@@ -255,6 +266,9 @@ func (s *Service) SaveAuthor(ctx context.Context, id string, create bool, in Aut
 	if err == nil {
 		s.removeFiles(id, "", removed)
 		s.changed([]string{id}, nil)
+		if !create && (in.Handle != nil || in.PlatformID != nil) {
+			s.checklistChanged([]string{id}, nil)
+		}
 	}
 	return result, err
 }

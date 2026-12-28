@@ -1,0 +1,345 @@
+package syncing
+
+import (
+	"database/sql"
+	"errors"
+	"io/fs"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"postpock/internal/connector"
+	"postpock/internal/library"
+	"postpock/internal/search"
+	"postpock/internal/tasks"
+)
+
+func expect(t *testing.T, v tasks.View, state, key string, n int64) {
+	t.Helper()
+	if v.State != state || v.Result[key] != n {
+		t.Fatalf("want %s %s=%d, got %+v", state, key, n, v)
+	}
+}
+
+func (f *fixture) post(t *testing.T) library.Post {
+	t.Helper()
+	item := f.items(t)[0]
+	if item.PostID == nil {
+		t.Fatalf("missing post for %s", item.RemoteID)
+	}
+	p, err := f.lib.Post(t.Context(), *item.PostID)
+	must(t, err)
+	return p
+}
+
+func (f *fixture) edit(t *testing.T, p library.Post, title string) library.Post {
+	t.Helper()
+	edited, _, err := f.files.Update(t.Context(), p.ID, library.PostPatch{Revision: p.Revision, Title: &title})
+	must(t, err)
+	return edited
+}
+
+func (f *fixture) search(t *testing.T, text, field string, want int) {
+	t.Helper()
+	q, err := (search.WordQuery{Text: text, Fields: []string{field}}).Prepare()
+	must(t, err)
+	r, err := q.Run(t.Context(), f.lib)
+	must(t, err)
+	if r.Total != want || len(r.Posts) != min(60, want) {
+		t.Fatalf("search %q returned %d hits with %d previews, want %d hits", text, r.Total, len(r.Posts), want)
+	}
+}
+
+func TestCheckSyncUpdateOverwrite(t *testing.T) {
+	ctx := t.Context()
+	f := setup(t, 1)
+	s := f.remote
+	s.profile.Store(true)
+	s.pictures.Store(true)
+	s.document.Store(true)
+	expect(t, f.check(t), tasks.Done, "unsynced", 1)
+	if s.read.Load() != 0 || s.downloads.Load() != 1 {
+		t.Fatal("listing read article or files")
+	}
+	a, err := f.lib.Author(ctx, f.id)
+	must(t, err)
+	if a.Bio == nil || *a.Bio != "Remote bio" || a.Name != "My artist" || a.Avatar == nil {
+		t.Fatalf("profile = %+v", a)
+	}
+	expect(t, f.run(t, false, true), tasks.Done, "missing", 1)
+	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	p := f.post(t)
+	if len(p.Body) != 4 || p.Body[0].Type != "paragraph" || p.Body[1].Type != "image" || p.Body[2].Type != "file" || p.Body[3].Runs[0].Text != "last paragraph" ||
+		len(p.Files) != 2 || p.CoverID == nil || p.Files[0].ID != *p.CoverID || p.Files[0].Width != 3 || p.Files[1].TextStatus == nil || *p.Files[1].TextStatus != "ready" {
+		t.Fatalf("invalid post: %+v", p)
+	}
+	f.search(t, "searchable", "file", 1)
+	f.search(t, "first paragraph", "body", 1)
+	before := s.downloads.Load()
+	_, err = f.lib.SaveNotes(ctx, p.Files[0].ID, []library.Note{{Text: "persistent note"}})
+	must(t, err)
+	f.search(t, "persistent", "notes", 1)
+	p = f.edit(t, p, "Local title")
+	expect(t, f.run(t, false, true), tasks.Done, "unchanged", 1)
+	if s.read.Load() != 1 {
+		t.Fatal("unchanged timestamp should avoid a full article read")
+	}
+	item := f.items(t)[0]
+	if !item.LocalModified || !slices.Equal(item.ModifiedFields, []string{"title"}) || item.Status != "synced" || item.EditedAt == nil {
+		t.Fatalf("local status: %+v", item)
+	}
+	expect(t, f.run(t, false, false), tasks.Failed, "kept", 1)
+	expect(t, f.run(t, true, false), tasks.Done, "updated", 1)
+	p = f.post(t)
+	if p.LocalModified || p.Title != "Original 1 v0" || p.EditedAt != nil {
+		t.Fatal("did not restore original")
+	}
+	p = f.edit(t, p, "Local title")
+	s.version.Store(1)
+	expect(t, f.run(t, false, true), tasks.Done, "updated", 1)
+	expect(t, f.check(t), tasks.Done, "updated", 1)
+	item = f.items(t)[0]
+	if item.Status != "updated" || !item.LocalModified || *item.LocalTitle != p.Title || s.downloads.Load() != before {
+		t.Fatalf("update check changed files or lost edit: %+v", item)
+	}
+	expect(t, f.run(t, false, false), tasks.Failed, "kept", 1)
+	expect(t, f.run(t, true, false), tasks.Done, "updated", 1)
+	next := f.post(t)
+	if !next.ArchivedAt.Equal(p.ArchivedAt) || next.ID != p.ID || next.Title != "Original 1 v1" || next.LocalModified || s.downloads.Load() != before || next.Files[0].ID != p.Files[0].ID {
+		t.Fatalf("overwrite = %+v", next)
+	}
+	s.version.Store(2)
+	s.asset.Store(2)
+	expect(t, f.run(t, false, true), tasks.Done, "updated", 1)
+	expect(t, f.run(t, false, false), tasks.Done, "updated", 1)
+	next = f.post(t)
+	if next.Files[0].ID != p.Files[0].ID || s.downloads.Load() != before+1 {
+		t.Fatal("identical file with a new source ID lost its local identity")
+	}
+	f.search(t, "persistent", "notes", 1)
+	f.search(t, "original 1 v2", "title", 1)
+	must(t, f.db.Read(ctx, func(tx *sql.Tx) error {
+		var keys int
+		if err := tx.QueryRow("SELECT count(*) FROM post_keys WHERE labels IS NOT NULL").Scan(&keys); err != nil {
+			return err
+		}
+		if keys != 2 {
+			t.Fatalf("got %d custom keys", keys)
+		}
+		return nil
+	}))
+	s.denied.Store(1)
+	expect(t, f.run(t, false, true), tasks.Done, "hidden", 1)
+	item = f.items(t)[0]
+	if item.Status != "synced" || !item.Hidden || *item.Reason != "noAccess" {
+		t.Fatalf("hidden = %+v", item)
+	}
+	expect(t, f.run(t, true, false), tasks.Failed, "skipped", 1)
+	if f.post(t).Revision != next.Revision {
+		t.Fatal("invisible article was changed")
+	}
+}
+
+func TestPlatformErrorsAndCircuitBreaker(t *testing.T) {
+	f := setup(t, 9)
+	f.remote.denied.Store(9)
+	expect(t, f.check(t), tasks.Done, "unavailable", 1)
+	old := f.items(t)
+	f.remote.failList.Store(403)
+	check := f.check(t)
+	if check.Error != "challenge" || len(f.items(t)) != len(old) {
+		t.Fatalf("failed refresh lost checklist: %+v", check)
+	}
+	f.remote.failList.Store(0)
+	for _, tc := range []struct {
+		status   int32
+		code     string
+		attempts int32
+	}{{401, "connectionExpired", 1}, {403, "challenge", 1}, {503, "network", 3}, {200, "incomplete", 5}, {429, "rateLimited", 1}} {
+		f.remote.failRead.Store(tc.status)
+		f.remote.attempts.Store(0)
+		v := f.run(t, false, false)
+		if v.Error != tc.code || f.remote.attempts.Load() != tc.attempts || len(v.Issues) == 0 {
+			t.Fatalf("%d: attempts %d, view %+v", tc.status, f.remote.attempts.Load(), v)
+		}
+		if tc.status == 429 && (v.ResumeAt == nil || time.Until(*v.ResumeAt) < 15*time.Minute) {
+			t.Fatalf("missing long cooldown: %+v", v)
+		}
+	}
+}
+
+func TestCancellationAndConcurrentEdit(t *testing.T) {
+	f := setup(t, 1)
+	ctx := t.Context()
+	expect(t, f.check(t), tasks.Done, "unsynced", 1)
+	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	p := f.post(t)
+	f.remote.version.Store(1)
+	expect(t, f.run(t, false, true), tasks.Done, "updated", 1)
+	barrier := f.remote.pause(f.remote.read.Load() + 1)
+	a, err := f.Submit(ctx, f.selected(false), false)
+	must(t, err)
+	barrier.wait(t)
+	b, err := f.Submit(ctx, f.selected(false), false)
+	must(t, err)
+	f.edit(t, p, "Wait for me")
+	close(barrier.resume)
+	for _, id := range []string{a.TaskIDs[0], b.TaskIDs[0]} {
+		expect(t, f.await(t, id), tasks.Failed, "kept", 1)
+	}
+	if f.post(t).Title != "Wait for me" {
+		t.Fatal("lost a concurrent edit")
+	}
+	expect(t, f.run(t, true, false), tasks.Done, "updated", 1)
+	_, _, err = f.files.Update(ctx, p.ID, library.PostPatch{Title: new("stale"), Revision: p.Revision})
+	if !errors.Is(err, library.ErrConflict) {
+		t.Fatalf("stale edit: %v", err)
+	}
+	barrier = f.remote.pause(f.remote.read.Load() + 1)
+	f.remote.version.Store(2)
+	request, err := f.Submit(ctx, f.selected(false), true)
+	must(t, err)
+	barrier.wait(t)
+	undo, err := f.lib.DeletePosts(ctx, []string{p.ID})
+	must(t, err)
+	if v := f.await(t, request.TaskIDs[0]); v.State != tasks.Canceled {
+		t.Fatalf("deleted target kept running: %+v", v)
+	}
+	close(barrier.resume)
+	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	if _, err = f.lib.RestorePosts(ctx, undo.Token); !errors.Is(err, library.ErrConflict) {
+		t.Fatalf("restored over re-sync: %v", err)
+	}
+}
+
+func (p *pause) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-p.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("job never reached test barrier")
+	}
+}
+
+func TestShutdownAndResume500(t *testing.T) {
+	f := setup(t, 500)
+	ctx := t.Context()
+	f.remote.delay.Store(int64(time.Millisecond))
+	expect(t, f.check(t), tasks.Done, "unsynced", 500)
+	p := f.remote.pause(60)
+	_, err := f.Submit(ctx, f.selected(false), false)
+	must(t, err)
+	p.wait(t)
+	// While all workers are active, read, edit and search the committed prefix.
+	var saved *string
+	for _, item := range f.items(t) {
+		if item.PostID != nil {
+			saved = item.PostID
+			break
+		}
+	}
+	if saved == nil {
+		t.Fatal("no partial progress")
+	}
+	post, err := f.lib.Post(ctx, *saved)
+	must(t, err)
+	f.edit(t, post, "Kept on restart")
+	f.search(t, "Kept on restart", "title", 1)
+	f.close()
+	close(p.resume)
+	f.open(t)
+	check := f.check(t)
+	n := check.Result["synced"]
+	if n < 5 || n >= 500 {
+		t.Fatalf("committed %d", n)
+	}
+	f.remote.read.Store(0)
+	v := f.run(t, false, false)
+	expect(t, v, tasks.Done, "saved", 500-n)
+	if v.Result["kept"] != 1 || v.Result["skipped"] != n-1 || int64(f.remote.read.Load()) != 500-n {
+		t.Fatalf("wrong resume: %+v", v)
+	}
+	f.search(t, "Kept on restart", "title", 1)
+	f.search(t, "first paragraph", "body", 500)
+	if entries, err := fs.ReadDir(f.root.FS(), "temp/downloads"); err != nil || len(entries) != 0 {
+		t.Fatalf("staging cleanup: %v %v", entries, err)
+	}
+	t.Logf("%d articles persisted before shutdown, %d new articles after reopening", n, 500-n)
+}
+
+func TestRateWaitAndCancellation(t *testing.T) {
+	f := setup(t, 1)
+	l := &f.sites["fanbox"].limit
+	l.Until(time.Now().Add(10 * time.Second))
+	ctx := t.Context()
+	a, err := f.Checks(ctx, Scope{AuthorIDs: []string{f.id}})
+	must(t, err)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		v := f.queue.List()[0]
+		if v.Stage == "waiting" && v.ResumeAt != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("missing waiting state: %+v", v)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	must(t, f.queue.Cancel(a.TaskIDs[0]))
+	if v := f.await(t, a.TaskIDs[0]); v.State != tasks.Canceled {
+		t.Fatalf("task did not stop: %+v", v)
+	}
+}
+
+func TestInvalidSource(t *testing.T) {
+	if _, err := sourceHash(connector.Draft{}, "1"); !errors.Is(err, connector.ErrIncomplete) {
+		t.Fatal(err)
+	}
+}
+
+// Sample actual UI operations against the same library while the workers
+// are writing, and assert that both sides made progress. Avoid a fixed
+// latency threshold that depends on the local machine and race detector.
+func TestReadingDuringSync(t *testing.T) {
+	f := setup(t, 150)
+	f.remote.delay.Store(int64(8 * time.Millisecond))
+	expect(t, f.check(t), tasks.Done, "unsynced", 150)
+	a, err := f.Submit(t.Context(), f.selected(false), false)
+	must(t, err)
+	var elapsed [3]time.Duration
+	samples, first, last := 0, 0, 0
+	edited := map[string]bool{}
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		start := time.Now()
+		page, err := f.lib.Posts(t.Context(), f.id, library.PostQuery{PageSize: 10})
+		must(t, err)
+		if page.Total == 150 {
+			break
+		}
+		if page.Total > 5 {
+			if samples == 0 {
+				first = page.Total
+			}
+			last = page.Total
+			p, err := f.lib.Post(t.Context(), page.Posts[0].ID)
+			must(t, err)
+			editStart := time.Now()
+			f.edit(t, p, "My copy "+strconv.Itoa(samples))
+			searchStart := time.Now()
+			edited[p.ID] = true
+			f.search(t, "My copy", "title", len(edited))
+			elapsed[0] += editStart.Sub(start)
+			elapsed[1] += searchStart.Sub(editStart)
+			elapsed[2] += time.Since(searchStart)
+			samples++
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	expect(t, f.await(t, a.TaskIDs[0]), tasks.Done, "saved", 150)
+	if samples < 2 || first >= last {
+		t.Fatalf("no overlapping writes: %d samples, %d to %d", samples, first, last)
+	}
+	t.Logf("%d samples, mean list + read %v, edit %v, search %v", samples, elapsed[0]/time.Duration(samples), elapsed[1]/time.Duration(samples), elapsed[2]/time.Duration(samples))
+}

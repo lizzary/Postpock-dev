@@ -14,7 +14,7 @@ var (
 	number = regexp.MustCompile(`^[0-9]+$`)
 )
 
-// 只提取页面已请求的数据中的身份、资料和关注关系。两个页面布局分别使用
+// 只提取页面已请求的数据。两个页面布局分别使用
 // data.user.result 和 data.user_result_by_screen_name.result。
 type payload struct {
 	Errors []struct{ Code int }
@@ -23,8 +23,11 @@ type payload struct {
 		Viewer *struct {
 			UserResults result `json:"user_results"`
 		}
-		User   result
-		ByName result `json:"user_result_by_screen_name"`
+		User         result
+		ByName       result       `json:"user_result_by_screen_name"`
+		Conversation *timeline    `json:"threaded_conversation_with_injections_v2"`
+		TweetResult  *tweetResult `json:"tweetResult"`
+		ByRestID     *tweetResult `json:"tweet_result_by_rest_id"`
 	}
 }
 
@@ -50,10 +53,16 @@ type user struct {
 	Avatar struct {
 		ImageURL string `json:"image_url"`
 	}
+	Banner struct {
+		ImageURL string `json:"image_url"`
+	}
 	ProfileBio struct{ Description string } `json:"profile_bio"`
 	Timeline   *timeline
 	TimelineV2 *timeline `json:"timeline_v2"`
 	Following  *timeline `json:"following_timeline"`
+	Posts      *timeline `json:"posts_timeline"`
+	Tweets     *timeline `json:"tweets_timeline"`
+	Originals  *timeline `json:"profile_user_originals_timeline"`
 }
 
 func (u *user) id() string {
@@ -102,11 +111,11 @@ func (p *payload) profile(name string) (site.Profile, error) {
 	if err != nil || !strings.EqualFold(a.Handle, name) {
 		return site.Profile{}, site.ErrIncomplete
 	}
-	return site.Profile{Author: a, URL: home + a.Handle, HeaderURL: site.Image(u.Legacy.Banner, "pbs.twimg.com"),
+	return site.Profile{Author: a, URL: home + a.Handle, HeaderURL: site.Image(cmp.Or(u.Banner.ImageURL, u.Legacy.Banner), "pbs.twimg.com"),
 		Bio: cmp.Or(u.ProfileBio.Description, u.Legacy.Description)}, nil
 }
 
-type variables struct{ UserID, ScreenName, Cursor string }
+type variables struct{ UserID, ScreenName, Cursor, TweetID, FocalTweetID string }
 
 // Following 用数字账号，followingQuery 用用户名并在响应中返回 User:<id> 节点。
 // 必须在每一页校验请求和响应，不能将预加载的其他账号名单混进来。
@@ -120,8 +129,8 @@ func (p *payload) owner(me site.Account, v variables) (*user, string, error) {
 		if u == nil {
 			return nil, "", site.ErrIncomplete
 		}
-		node := u.nodeID()
-		if id != "" && id != node {
+		node := u.id()
+		if id != "" && id != node || u.Node != "" && u.nodeID() != node {
 			return nil, "", site.ErrIncomplete
 		}
 		id = node
@@ -141,6 +150,7 @@ type timeline struct {
 		Type, Direction      string
 		Typename             string `json:"__typename"`
 		Entries, ModuleItems []entry
+		ItemsByName          []entry `json:"module_items"`
 		Entry                *entry
 	}
 }
@@ -151,8 +161,10 @@ type entry struct {
 	CursorByName               string `json:"cursor_type"`
 	PromotedMetadata           *struct{}
 	Content, Item, ItemContent *entry
+	ItemByName                 *entry `json:"item_content"`
 	Items                      []entry
-	UserResults                *result `json:"user_results"`
+	UserResults                *result      `json:"user_results"`
+	TweetResults               *tweetResult `json:"tweet_results"`
 }
 
 type batch struct {
@@ -188,7 +200,7 @@ func (b *batch) add(e *entry) error {
 		return nil
 	}
 	before := len(b.users) + b.unavailable
-	for _, child := range []*entry{e.Content, e.Item, e.ItemContent} {
+	for _, child := range []*entry{e.Content, e.Item, e.ItemContent, e.ItemByName} {
 		if err := b.add(child); err != nil {
 			return err
 		}
@@ -220,7 +232,7 @@ func (u *user) following() (batch, error) {
 		if err := b.add(ins.Entry); err != nil {
 			return batch{}, err
 		}
-		for _, group := range [][]entry{ins.Entries, ins.ModuleItems} {
+		for _, group := range [][]entry{ins.Entries, ins.ModuleItems, ins.ItemsByName} {
 			for i := range group {
 				if err := b.add(&group[i]); err != nil {
 					return batch{}, err

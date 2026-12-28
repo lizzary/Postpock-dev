@@ -85,13 +85,17 @@ var en = text{
 	},
 	results: map[string]string{
 		"saved": "{n} saved", "updated": "{n} updated", "skipped": "{n} skipped", "kept": "{n} kept for local edits",
-		"failed": "{n} failed", "synced": "{n} synced", "unsynced": "{n} not synced", "expired": "{n} gone",
+		"failed": "{n} failed", "synced": "{n} synced", "unsynced": "{n} not synced", "unavailable": "{n} unavailable",
+		"status-check.updated": "{n} with updates",
 		"update-check.updated": "{n} with updates", "unchanged": "{n} unchanged", "hidden": "{n} no longer visible",
 		"missing": "{n} not in the library", "posts": "{n} posts", "files": "{n} files", "bytes": "{n}",
 		"changes": "{n} changes", "snapshots": "{n} snapshots",
 	},
 	errors: map[string]string{
 		"notConnected": "{platform} is not connected", "connectionExpired": "{platform} connection expired",
+		"incomplete": "Unrecognized platform response", "accountChanged": "Platform account changed",
+		"browserWindow": "Could not start browser", "driverDownload": "Could not prepare browser driver", "browserMissing": "Browser not found",
+		"gone": "Content removed", "noAccess": "Access denied", "fileUnavailable": "Article file unavailable",
 		"network": "No network", "challenge": "{platform} asked for verification",
 		"rateLimited": "{platform} limited requests", "diskFull": "Not enough disk space",
 		"checksum": "A file failed its checksum", "modelGone": "The model was deleted",

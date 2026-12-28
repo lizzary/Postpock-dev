@@ -75,6 +75,7 @@ func New(opts Options) *API {
 	a.mux.HandleFunc("POST /api/host/folders", a.endpoint(createFolder))
 	a.databaseRoutes()
 	a.connectionRoutes()
+	a.syncRoutes()
 	a.fileRoutes()
 	a.mediaRoutes()
 	a.mux.HandleFunc("POST /api/search", a.search)

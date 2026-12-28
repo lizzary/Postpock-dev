@@ -33,6 +33,8 @@ func (s *Scheduler) List() []View {
 	}
 	for i := range out {
 		out[i].Authors = slices.Clone(out[i].Authors)
+		out[i].Issues = slices.Clone(out[i].Issues)
+		out[i].ResumeAt = copyTime(out[i].ResumeAt)
 		out[i].Started = copyTime(out[i].Started)
 		out[i].Finished = copyTime(out[i].Finished)
 	}

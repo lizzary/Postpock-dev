@@ -9,6 +9,9 @@ import (
 type Info struct {
 	ID, Name, URL, LoginURL, AuthorURL string
 	Domains                            []string
+	FileDomains                        []string
+	ParserVersion                      int
+	LimitedHistory                     bool
 	HeadedFallback                     bool
 }
 
@@ -48,4 +51,6 @@ var (
 	ErrRateLimited = errors.New("平台限制了请求频率")
 	ErrIncomplete  = errors.New("无法确认平台数据完整")
 	ErrNetwork     = errors.New("无法访问平台")
+	ErrGone        = errors.New("文章已删除或不存在")
+	ErrNoAccess    = errors.New("当前账号无权查看")
 )

@@ -118,7 +118,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 					if !emit(c.Topic, a.Tasks.List()) {
 						return
 					}
-				case events.Library:
+				case events.Library, events.Checklists:
 					if !emit(c.Topic, struct {
 						AuthorIDs []string `json:"authorIds,omitempty"`
 						PostIDs   []string `json:"postIds,omitempty"`

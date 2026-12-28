@@ -141,3 +141,18 @@ func TestProfileAndErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestUserByScreenNameProfile(t *testing.T) {
+	var p payload
+	if err := json.Unmarshal([]byte(`{"data":{"user":{"result":{
+		"rest_id":"42","core":{"name":"Alice","screen_name":"artist"},
+		"avatar":{"image_url":"https://pbs.twimg.com/profile_images/example.jpg"},
+		"banner":{"image_url":"https://pbs.twimg.com/profile_banners/example?size=normal"},
+		"profile_bio":{"description":"Bio"}}}}}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	a, err := p.profile("Artist")
+	if err != nil || a.ID != "42" || a.HeaderURL != "https://pbs.twimg.com/profile_banners/example" || a.AvatarURL == "" || a.Bio != "Bio" {
+		t.Fatalf("profile: %+v, %v", a, err)
+	}
+}

@@ -3,6 +3,8 @@ package library
 import (
 	"context"
 	"database/sql"
+
+	"postpock/internal/events"
 )
 
 type Impact struct {
@@ -112,6 +114,9 @@ func (s *Service) Delete(ctx context.Context, kind, id string) error {
 		return err
 	}
 	s.removeMedia(paths)
+	if len(ids) > 0 {
+		s.bus.Publish(events.Change{Topic: events.Checklists, AuthorIDs: ids, Deleted: true})
+	}
 	if kind == "platform" {
 		s.changed(nil, nil)
 	} else {

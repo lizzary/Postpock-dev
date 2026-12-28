@@ -220,7 +220,7 @@ const (
 
 // Count is one figure of a task's result, keyed as the tasks module reports it.
 type Count struct {
-	Key string // saved, updated, skipped, kept, failed, synced, unsynced, expired, unchanged, hidden, missing, posts, files, bytes, changes, snapshots
+	Key string // saved, updated, skipped, kept, failed, synced, unsynced, unavailable, unchanged, hidden, missing, posts, files, bytes, changes, snapshots
 	N   int64
 }
 

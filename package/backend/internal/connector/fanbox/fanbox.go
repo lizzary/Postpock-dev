@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	pw "github.com/mxschmitt/playwright-go"
 
@@ -27,7 +28,8 @@ type Platform struct{}
 
 func (Platform) Info() site.Info {
 	return site.Info{ID: "fanbox", Name: "Fanbox", URL: home, LoginURL: home, AuthorURL: home + "@{id}",
-		Domains: []string{"fanbox.cc", "www.fanbox.cc", "api.fanbox.cc"}}
+		Domains: []string{"fanbox.cc", "www.fanbox.cc", "api.fanbox.cc"}, ParserVersion: 1,
+		FileDomains: []string{"downloads.fanbox.cc", "fanbox.pixiv.net", "i.pximg.net", "s.pximg.net", "pixiv.pximg.net"}}
 }
 
 func (Platform) PostID(raw string) (string, bool) {
@@ -82,36 +84,65 @@ func (Platform) Account(ctx context.Context, page pw.Page) (site.Account, error)
 }
 
 // 只在平台页面中发带凭证的 API 请求，禁止分页地址重定向。
-func read(ctx context.Context, page pw.Page, target string) (json.RawMessage, error) {
+func read(ctx context.Context, page pw.Page, target string, limit *site.Limiter) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !site.Official(page.URL(), "www.fanbox.cc", "fanbox.cc") || !site.Official(target, "api.fanbox.cc") {
+	if !site.Official(target, "api.fanbox.cc") {
 		return nil, site.ErrChallenge
 	}
-	value, err := page.Evaluate(`async target => {
-		const r = await fetch(target, {credentials:"include", redirect:"error",
-			cache:"no-store", signal:AbortSignal.timeout(30000)})
-		return JSON.stringify({status:r.status, body:r.ok ? (await r.json().catch(() => null))?.body : null})
-	}`, target)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	for {
+		if limit != nil {
+			if err := limit.Wait(ctx); err != nil {
+				return nil, err
+			}
+		}
+		if !site.Official(page.URL(), "www.fanbox.cc", "fanbox.cc") {
+			if err := site.Navigate(ctx, page, home, "www.fanbox.cc", "fanbox.cc"); err != nil {
+				return nil, err
+			}
+		}
+		// Observe the browser response directly. Retry-After isn't exposed to
+		// cross-origin scripts unless the server explicitly permits it.
+		response, err := page.ExpectResponse(target, func() error {
+			_, err := page.Evaluate(`async target => {
+				const r = await fetch(target, {credentials:"include", redirect:"error",
+					cache:"no-store", signal:AbortSignal.timeout(30000)})
+				if (r.ok) await r.arrayBuffer()
+			}`, target)
+			return err
+		}, pw.PageExpectResponseOptions{Timeout: pw.Float(35000)})
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil || response == nil {
+			return nil, site.ErrNetwork
+		}
+		switch response.Status() {
+		case 404, 410:
+			return nil, site.ErrGone
+		case 429:
+			if retry := site.RetryAfter(response.Headers()["retry-after"]); limit != nil && retry.After(time.Now()) {
+				limit.Until(retry)
+				continue
+			}
+		}
+		if err := site.Status(response.Status()); err != nil {
+			return nil, err
+		}
+		if strings.HasPrefix(strings.ToLower(response.Headers()["content-type"]), "text/html") {
+			return nil, site.ErrChallenge
+		}
+		raw, err := response.Body()
+		if err != nil {
+			return nil, site.ErrNetwork
+		}
+		var data struct{ Body json.RawMessage }
+		if json.Unmarshal(raw, &data) != nil || data.Body == nil {
+			return nil, site.ErrIncomplete
+		}
+		return data.Body, nil
 	}
-	raw, ok := value.(string)
-	var response struct {
-		Status int
-		Body   json.RawMessage
-	}
-	if err != nil || !ok || json.Unmarshal([]byte(raw), &response) != nil {
-		return nil, site.ErrNetwork
-	}
-	if err := site.Status(response.Status); err != nil {
-		return nil, err
-	}
-	if response.Body == nil {
-		return nil, site.ErrIncomplete
-	}
-	return response.Body, nil
 }
 
 type creator struct {
@@ -125,7 +156,7 @@ type creator struct {
 }
 
 func publicImage(raw string) string {
-	return site.Image(raw, "downloads.fanbox.cc", "fanbox.pixiv.net", "i.pximg.net", "s.pximg.net", "pixiv.pximg.net")
+	return site.Image(raw, Platform{}.Info().FileDomains...)
 }
 
 func (c creator) author() site.Author {
@@ -139,12 +170,7 @@ func (Platform) Profile(ctx context.Context, page pw.Page, name string) (site.Pr
 	if !handle.MatchString(name) {
 		return site.Profile{}, site.ErrIncomplete
 	}
-	if !site.Official(page.URL(), "www.fanbox.cc", "fanbox.cc") {
-		if err := site.Navigate(ctx, page, home, "www.fanbox.cc", "fanbox.cc"); err != nil {
-			return site.Profile{}, err
-		}
-	}
-	body, err := read(ctx, page, api+"/creator.get?creatorId="+url.QueryEscape(name))
+	body, err := read(ctx, page, api+"/creator.get?creatorId="+url.QueryEscape(name), nil)
 	if err != nil {
 		return site.Profile{}, err
 	}
@@ -152,19 +178,12 @@ func (Platform) Profile(ctx context.Context, page pw.Page, name string) (site.Pr
 }
 
 func parseProfile(body []byte, name string) (site.Profile, error) {
-	var data struct {
-		creator
-		Wrapped *creator `json:"creator"`
-	}
-	if json.Unmarshal(body, &data) != nil {
+	var c creator
+	if unpack(body, "creator", &c) != nil {
 		return site.Profile{}, site.ErrIncomplete
 	}
-	c := data.creator
-	if data.Wrapped != nil {
-		c = *data.Wrapped
-	}
 	a := c.author()
-	if a.ID == "" || !strings.EqualFold(a.Handle, name) || !handle.MatchString(a.Handle) {
+	if !numericID.MatchString(a.ID) || !strings.EqualFold(a.Handle, name) || !handle.MatchString(a.Handle) {
 		return site.Profile{}, site.ErrIncomplete
 	}
 	a.Name = cmp.Or(a.Name, a.Handle)

@@ -171,3 +171,42 @@ func TestBatchFailureClassification(t *testing.T) {
 		}
 	}
 }
+
+func TestBatchVerifiesSavedAccount(t *testing.T) {
+	s, _, _ := serviceForTest(t)
+	p := s.sites["fanbox"].platform.(*testPlatform)
+	p.accountID = "42"
+	if v := signIn(t, s, "fanbox"); v.State != Connected {
+		t.Fatal(v)
+	}
+	b, err := s.Batch(t.Context(), "fanbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.Verify(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	p.accountID = "77"
+	if err = b.Verify(t.Context()); !errors.Is(err, errAccountChanged) {
+		t.Fatalf("unnoticed account change: %v", err)
+	}
+	for _, v := range s.List() {
+		if v.PlatformID == "fanbox" && (v.State != Connected || v.Account == nil || v.Account.ID != "42") {
+			t.Fatal("original account lost")
+		}
+	}
+	ctx, stop := b.Context(t.Context())
+	defer stop()
+	p.failed = connector.ErrSignedOut
+	if err = b.Verify(t.Context()); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expiry: %v", err)
+	}
+	select {
+	case <-ctx.Done():
+		if !errors.Is(context.Cause(ctx), ErrExpired) {
+			t.Fatalf("wrong cancellation: %v", context.Cause(ctx))
+		}
+	case <-time.After(time.Second):
+		t.Fatal("non-browser work was not stopped")
+	}
+}

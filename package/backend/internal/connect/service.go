@@ -236,7 +236,7 @@ func (p *site) check() error {
 
 // Only fixed codes cross the process boundary. Playwright errors may contain
 // navigation URLs, request bodies or snippets of authenticated pages.
-func errorCode(err error) string {
+func ErrorCode(err error) string {
 	switch {
 	case err == nil || errors.Is(err, context.Canceled):
 		return ""

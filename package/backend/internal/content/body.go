@@ -25,6 +25,7 @@ type Block struct {
 	Children    Body   `json:"children,omitempty"`
 	Text        string `json:"text,omitempty"`
 	FileID      string `json:"fileId,omitempty"`
+	PosterID    string `json:"posterId,omitempty"`
 	Title       string `json:"title,omitempty"`
 	Description string `json:"description,omitempty"`
 	Link        *Link  `json:"link,omitempty"`
@@ -105,6 +106,9 @@ func (b Body) check(files map[string]bool, depth int) error {
 }
 
 func (b Block) valid(files map[string]bool, depth int) bool {
+	if b.PosterID != "" && (b.Type != "video" || !files[b.PosterID]) {
+		return false
+	}
 	if b.FileID != "" && !files[b.FileID] {
 		return false
 	}

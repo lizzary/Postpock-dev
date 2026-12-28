@@ -24,7 +24,7 @@ import (
 type Service struct {
 	root        *os.Root
 	lib         *library.Service
-	media       *media.Service
+	processor   *filestore.Processor
 	tasks       *tasks.Scheduler
 	gate        *workspace.Gate
 	log         *slog.Logger
@@ -42,9 +42,9 @@ type upload struct {
 	expires time.Time
 }
 
-func New(root *os.Root, lib *library.Service, m *media.Service, queue *tasks.Scheduler, gate *workspace.Gate, log *slog.Logger) *Service {
+func New(lib *library.Service, p *filestore.Processor, gate *workspace.Gate) *Service {
 	ctx, stop := context.WithCancel(context.Background())
-	return &Service{root: root, lib: lib, media: m, tasks: queue, gate: gate, log: log, ctx: ctx, stop: stop, ready: make(chan struct{}), receiving: map[*os.File]string{}, available: map[string]upload{}}
+	return &Service{root: p.Root, lib: lib, processor: p, tasks: p.Tasks, gate: gate, log: p.Log, ctx: ctx, stop: stop, ready: make(chan struct{}), receiving: map[*os.File]string{}, available: map[string]upload{}}
 }
 
 // Activate releases recovered jobs once the exclusive switch is complete.
@@ -145,13 +145,7 @@ func (s *Service) inspect(ctx context.Context, src *os.File, f *filestore.File) 
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
-	release, err := s.tasks.Compute(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
-	f.Info, err = s.media.Inspect(ctx, src, f.Filename())
-	return err
+	return s.processor.Inspect(ctx, src, f)
 }
 
 func (s *Service) Discard(id string) error {
@@ -264,7 +258,7 @@ func (s *Service) Author(ctx context.Context, id string, in library.AuthorInput)
 		if err != nil {
 			return library.Author{}, err
 		}
-		if err = s.preparePreview(ctx, f.Temporary(), f); err != nil {
+		if err = s.processor.Preview(ctx, f.Temporary(), f); err != nil {
 			return library.Author{}, err
 		}
 		if err = filestore.Install(s.root, f.Temporary(), dst); err != nil {
@@ -285,7 +279,7 @@ func (s *Service) Open(ctx context.Context, id, size string) (*os.File, string, 
 	if size == "" {
 		return src, f.Filename(), f.MIME, nil
 	}
-	name, mime, err := s.media.Thumbnail(ctx, s.root, src, id, f.Info, size)
+	name, mime, err := s.processor.Media.Thumbnail(ctx, s.root, src, id, f.Info, size)
 	if name == "" && err == nil {
 		return src, f.Filename(), f.MIME, nil
 	}

@@ -25,7 +25,8 @@ type Platform struct{}
 
 func (Platform) Info() site.Info {
 	return site.Info{ID: "x", Name: "X", URL: home, LoginURL: home + "i/flow/login", AuthorURL: home + "{id}",
-		Domains: []string{"x.com", "www.x.com", "api.x.com"}, HeadedFallback: true}
+		Domains: []string{"x.com", "www.x.com", "api.x.com"}, HeadedFallback: true,
+		FileDomains: []string{"pbs.twimg.com", "video.twimg.com", "abs.twimg.com"}, ParserVersion: 1, LimitedHistory: true}
 }
 
 var postPath = regexp.MustCompile(`^/(?:[A-Za-z0-9_]{1,15}/status(?:es)?|i/web/status)/([0-9]+)(?:/(?:photo|video)/[0-9]+)?/?$`)
@@ -202,8 +203,12 @@ func (Platform) Profile(ctx context.Context, page pw.Page, name string) (site.Pr
 	}
 	s := observe(page, "UserByScreenName", "profileQuery", "userByScreenNameQuery")
 	defer s.close()
-	if err := site.Navigate(ctx, page, home+name, "x.com", "www.x.com"); err != nil {
+	first, err := openDocument(ctx, page, name, "")
+	if err != nil {
 		return site.Profile{}, err
+	}
+	if first.profile != nil {
+		return first.profile.profile(name)
 	}
 	select {
 	case <-ctx.Done():

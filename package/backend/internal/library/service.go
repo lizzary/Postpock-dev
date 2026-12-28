@@ -53,6 +53,10 @@ func (s *Service) changed(authorIDs, postIDs []string) {
 	s.bus.Publish(events.Change{Topic: events.Library, AuthorIDs: authorIDs, PostIDs: postIDs})
 }
 
+func (s *Service) checklistChanged(authorIDs, postIDs []string) {
+	s.bus.Publish(events.Change{Topic: events.Checklists, AuthorIDs: authorIDs, PostIDs: postIDs})
+}
+
 func (s *Service) removeMedia(paths []string) {
 	if len(paths) == 0 {
 		return
