@@ -81,7 +81,7 @@ func TestExportAPI(t *testing.T) {
 		t.Fatal(err, raw)
 	}
 	parent := preview.Root.Directories[0]
-	if parent.Name != "作者" || len(parent.Directories) != 1 {
+	if parent.Name != "作者" || len(parent.Directories) != 1 || parent.Count != 2 || parent.Bytes != 9 {
 		t.Fatal(raw)
 	}
 	d := parent.Directories[0]

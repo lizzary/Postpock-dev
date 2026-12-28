@@ -98,7 +98,7 @@ export function Face({ item, crop }) {
   const look = video ? { onPointerEnter: (e) => { if (e.pointerType === 'mouse') timer.current = setTimeout(() => setPlaying(true), 380); }, onPointerLeave: () => { clearTimeout(timer.current); setPlaying(false); } } : null;
   return (
     <span className={s.look} data-kind={kind} {...look}>
-      {preview ? <Picture src={preview} alt={item.alt ?? ''} fit={!crop && kind === 'image' && isExtreme(proportionsOf(item)) ? 'contain' : 'cover'} className={s.pic} />
+      {preview ? <Picture src={item.previewSource ?? preview} alt={item.alt ?? ''} fit={!crop && kind === 'image' && isExtreme(proportionsOf(item)) ? 'contain' : 'cover'} className={s.pic} />
         : <span className={`${s.plain} typed`} style={{ '--tint': `var(--kind-${kind})` }}><Icon name={kind} size={24} /><b>{item.name}.{item.ext}</b></span>}
       {playing && <video className={s.moving} src={item.url} muted autoPlay loop playsInline />}
       {kind === 'audio' && <span className={s.wave}>{waveOf(item.id, 26).map((h, i) => <i key={i} style={{ height: `${h * 100}%` }} />)}</span>}

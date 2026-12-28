@@ -1,9 +1,10 @@
 import { PENS } from '../domain/media.js';
 import { hashString } from '../domain/random.js';
+import { optional } from './catalog.js';
 import { events } from './events.js';
 import { fileUrl, previewUrl } from './files.js';
 import { request } from './http.js';
-import { library, saveOrder } from './library.js';
+import { library, readView, saveOrder } from './library.js';
 import { uploadId } from './uploads.js';
 
 export { PENS };
@@ -37,10 +38,11 @@ function noteInput(note) {
 
 export function toMedia(raw) {
   const url = raw.url ?? fileUrl(raw.id);
+  const previewSource = ['image', 'video'].includes(raw.kind) ? url : null;
   return {
     ...raw, url: raw.mime === 'image/tiff' ? previewUrl(url, 1600) : url,
+    previewSource, preview: raw.thumbnailUrl ?? previewUrl(previewSource, 800),
     ext: raw.extension, duration: raw.durationMs ? raw.durationMs / 1000 : null,
-    preview: raw.thumbnailUrl ?? (['image', 'video'].includes(raw.kind) ? previewUrl(url, 800) : null),
     savedAt: raw.post?.archivedAt, index: raw.kind === 'image' ? raw.indexStatus : null,
     notes: (raw.notes ?? []).map(toNote),
   };
@@ -104,6 +106,14 @@ async function download(ids) {
   return { url: '/api/downloads/' + encodeURIComponent(token), name: 'PostPock.zip' };
 }
 
+// File selections include their notes automatically. Indexing just the text
+// from the details panel must not also submit the other files in that post.
+async function submitIndex({ fileIds, postId }) {
+  const body = postId ? { postIds: [postId], files: false } : { fileIds: [...new Set(fileIds)] };
+  const { accepted, unavailable } = await request('/index/runs', { method: 'POST', body });
+  return { accepted, blocked: unavailable };
+}
+
 function query({ platforms, authors, sort = 'library', fields, like, ...filters }) {
   const [field, order] = sort.split('-');
   return {
@@ -117,28 +127,31 @@ function query({ platforms, authors, sort = 'library', fields, like, ...filters 
 async function find(input) {
   const body = query(input);
   const result = await request('/media/query', { method: 'POST', body });
-  const starts = Object.values(result.postStarts).sort((a, b) => a - b);
-  const found = { ids: result.ids, counts: result.counts, starts, groups: [], parts: [], similar: 0 };
-  if (body.postId || !result.groups.length || body.pictureId || body.fuzzy) return found;
-  const catalog = await owners(), authors = byId(result.authors);
-  const type = body.authorIds?.length || body.platformIds?.length > 1 ? null : body.platformIds?.length ? 'author' : 'platform';
-  const parts = new Map();
+  const starts = Object.values(result.postStarts).concat(result.continuedAt ?? []).sort((a, b) => a - b);
+  const found = {
+    ids: result.ids, counts: result.counts, starts, groups: [], parts: [],
+    similar: result.similarCount, searched: result.hasIndexedPictures,
+  };
+  if (body.postId || !result.ids.length) return found;
+  const catalog = await owners();
+  if (!body.authorIds?.length && (body.platformIds?.length ?? 0) <= 1) {
+    const type = body.platformIds?.length ? 'author' : 'platform';
+    const parts = type === 'author' ? result.authors : result.platforms;
+    found.parts = parts.map(({ id, name, count, previewId }) => ({
+      ...catalog[type + 's'].get(id), type, id, name, count, preview: previewUrl(fileUrl(previewId), 400),
+    }));
+  }
+  // Relevance can return to the same author or month repeatedly. The wall
+  // stays flat in that order, with navigation available above it.
+  if (body.pictureId || body.fuzzy || (body.sort === 'library' && body.text) || !result.groups.length) return found;
+  const authors = byId(result.authors);
   let p = 0;
   for (const { authorId, month, start, count } of result.groups) {
     const first = p;
     while (starts[p] < start + count) p++;
     const author = catalog.authors.get(authorId) ?? authors.get(authorId);
     found.groups.push({ start, count, posts: p - first, author, month });
-    if (!author || !type) continue;
-    const owner = type === 'author' ? author : catalog.platforms.get(author.platformId);
-    if (!owner) continue;
-    if (!parts.has(owner.id)) {
-      const preview = body.kind === 'audio' || result.counts.audio === result.ids.length ? null : previewUrl(fileUrl(result.ids[start]), 400);
-      parts.set(owner.id, { ...owner, type, count: 0, preview });
-    }
-    parts.get(owner.id).count += count;
   }
-  found.parts = [...parts.values()];
   return found;
 }
 
@@ -148,15 +161,16 @@ async function pick(scope, { count, seed }) {
     const picks = await request(`/media/picks?limit=${count}&seed=${n}`);
     return items(picks.map((p) => p.id));
   }
-  const { ids } = await find({ ...scope, sort: 'random', seed: n, kind: 'image' });
-  return items(ids.slice(0, count));
+  const body = query({ ...scope, sort: 'random', seed: n, kind: 'image' });
+  const { ids, postStarts } = await request('/media/query', { method: 'POST', body });
+  return items(Object.values(postStarts).sort((a, b) => a - b).slice(0, count).map((i) => ids[i]));
 }
 
-export const media = { find, items, pick, saveNotes, download };
+export const media = { find, items, pick, saveNotes, download, submitIndex };
 const viewPath = (scope) => scope === 'all' ? '/views/media' : '/views/media:' + encodeURIComponent(scope);
 export const multimediaView = {
   async get(scope) {
-    const [all, own] = await Promise.all([request(viewPath('all')), scope === 'all' ? null : request(viewPath(scope))]);
+    const [all, own] = await Promise.all([readView(viewPath('all')), scope === 'all' ? null : readView(viewPath(scope), optional)]);
     const view = { ...all, ...own };
     const columns = Number.isInteger(view.columns) && view.columns >= 2 && view.columns <= 12 ? view.columns : null;
     return { columns, crop: !!view.crop, titles: view.titles !== false };

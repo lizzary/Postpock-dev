@@ -10,6 +10,7 @@ import (
 type Impact struct {
 	AuthorCount int     `json:"authorCount"`
 	PostCount   int     `json:"postCount"`
+	HiddenCount int     `json:"hiddenCount"`
 	FileCount   int     `json:"fileCount"`
 	Bytes       int64   `json:"bytes"`
 	Account     *string `json:"account"`
@@ -51,11 +52,12 @@ func (s *Service) Deletion(ctx context.Context, kind, id string) (Impact, error)
             SELECT
                 (SELECT count(*) FROM selected),
                 (SELECT count(*) FROM posts WHERE author_id IN (SELECT pk FROM selected)),
+                (SELECT count(*) FROM posts p WHERE p.author_id IN (SELECT pk FROM selected) AND `+hiddenPostSQL+`),
                 (SELECT count(*) FROM files f WHERE f.author_id IN (SELECT pk FROM selected) AND `+ArticleFileSQL+`),
                 (SELECT coalesce(sum(size),0) FROM files WHERE author_id IN (SELECT pk FROM selected)),
                 (SELECT coalesce(nullif(account->>'name',''),account->>'id') FROM connections
                     WHERE ?1='platform' AND platform_id=?2 AND invalid=0)`, kind, pk).
-			Scan(&impact.AuthorCount, &impact.PostCount, &impact.FileCount, &impact.Bytes, &impact.Account)
+			Scan(&impact.AuthorCount, &impact.PostCount, &impact.HiddenCount, &impact.FileCount, &impact.Bytes, &impact.Account)
 		if err != nil {
 			return err
 		}
@@ -165,6 +167,9 @@ func (s *Service) deleteCatalog(ctx context.Context, kind, id string, emptyOnly 
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM authors WHERE "+where, pk); err != nil {
+			return err
+		}
+		if err := pruneIgnored(ctx, tx); err != nil {
 			return err
 		}
 		if kind == "platform" {

@@ -118,6 +118,11 @@ async function remove(path, { snapshot, onProgress } = {}) {
 // work on a library switch so a queued preference cannot reach a new database.
 const pending = new Map();
 events.subscribe((topic) => { if (topic === 'reset') pending.clear(); });
+export async function readView(path, read = request) {
+  // A sheet can reopen while the last optimistic edit is still in flight.
+  if (pending.has(path)) await pending.get(path);
+  return read(path);
+}
 export function saveOrder(path, body) {
   const previous = pending.get(path);
   const send = () => request(path, { method: 'PUT', body });
@@ -142,7 +147,14 @@ export const library = {
   home,
   platforms: async () => (await request('/platforms')).map(toPlatform),
   authors: async () => (await request('/authors')).map(toAuthor),
-  author: fetchAuthor,
+  async author(id) {
+    const author = await fetchAuthor(id);
+    if (!author?.platform.connectable || !author.handle) return author;
+    const platforms = await request('/sync/scope');
+    const row = platforms.find((p) => p.id === author.platformId)?.authors.find((a) => a.id === id);
+    if (row) Object.assign(author.stats, { checkedAt: row.checkedAt, unsynced: row.counts.unsynced });
+    return author;
+  },
   posts, post, createPost, updatePost,
   recordView: (id) => request('/posts/' + encodeURIComponent(id) + '/views', { method: 'POST' }).catch(() => {}),
   async randomPost(excludeId) {

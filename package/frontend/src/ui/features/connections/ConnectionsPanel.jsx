@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useConnections, connectionActions } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { connectionError } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
 import { calm } from '../../lib/motion.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -8,7 +9,7 @@ import { Button } from '../../components/controls.jsx';
 import { StatusDot } from '../../components/feedback.jsx';
 import { usePresence } from '../../components/overlay.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
-import { SignIn, isSigningIn } from './SignIn.jsx';
+import { SignIn, isSigningIn, justConnected } from './SignIn.jsx';
 import s from './ConnectionsPanel.module.css';
 
 let shown = 0;
@@ -38,8 +39,11 @@ function Platform({ connection: c, focus }) {
   const item = useRef(null);
   const underWay = isSigningIn(c.status);
   // that it went well stays to be seen for a moment
-  const [was, setWas] = useState(c.status), [through, setThrough] = useState(false);
-  if (was !== c.status) { setWas(c.status); setThrough(isSigningIn(was) && c.status === 'connected'); }
+  const [was, setWas] = useState(c), [through, setThrough] = useState(false);
+  if (was.status !== c.status) {
+    setWas(c);
+    setThrough(isSigningIn(was.status) && justConnected(was, c));
+  }
   useEffect(() => { if (!through) return undefined; const id = setTimeout(() => setThrough(false), 2100); return () => clearTimeout(id); }, [through]);
   const { mounted, state } = usePresence(underWay || through, 340);
 
@@ -71,7 +75,7 @@ function Platform({ connection: c, focus }) {
         {c.status === 'expired' && signIn('primary', t('connections.signInAgain'))}
       </div>
 
-      {c.error ? <p className={`${s.note} ${s.failed}`} role="status"><Icon name="alert" size={15} />{t(`connections.errors.${c.error}`, { platform: c.name })}</p>
+      {c.error ? <p className={`${s.note} ${s.failed}`} role="status"><Icon name="alert" size={15} />{connectionError(t, c.error, c.name)}</p>
         : c.status === 'expired' && <p className={s.note}>{t('connections.expiredBody')}</p>}
       {c.status === 'connected' && <p className={`${s.note} num`}>{c.authors ? t('connections.authors', { n: fmt.number(c.authors) }) : t('connections.noAuthors')}</p>}
 

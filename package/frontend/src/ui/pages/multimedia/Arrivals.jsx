@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useMediaItems } from '../../../bridge/index.js';
+import { previewUrl, useMediaItems } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -15,7 +15,7 @@ export function Arrivals({ ids, searched, low, onShow }) {
     <div className={s.place} data-low={low} role="status">
       {ids.length > 0 && (
         <button type="button" className={`${s.label} num`} onClick={onShow}>
-          <span className={s.stack}>{first.map((id) => <span key={id}>{get(id)?.preview ? <img src={get(id).preview} alt="" draggable={false} /> : <Icon name={get(id)?.kind ?? 'image'} size={13} />}</span>)}</span>
+          <span className={s.stack}>{first.map((id) => <span key={id}>{get(id)?.preview ? <img src={previewUrl(get(id).previewSource, 400)} alt="" draggable={false} /> : <Icon name={get(id)?.kind ?? 'image'} size={13} />}</span>)}</span>
           {t(searched ? 'multimedia.more' : 'multimedia.arrived', { n: fmt.number(ids.length) })}
         </button>
       )}

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { syncActions, useChecklists, useSyncScope, useTasks } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { errorText } from '../../../i18n/errors.js';
 import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { calm } from '../../lib/motion.js';
@@ -14,18 +15,23 @@ import { ConnectBoard } from '../connections/ConnectBoard.jsx';
 import { ConnectionsPanel } from '../connections/ConnectionsPanel.jsx';
 import { isSigningIn } from '../connections/SignIn.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
+import { useTaskText } from '../tasks/TasksPanel.jsx';
 import { AuthorMark, RefreshAuthors, isMarked, useAuthorListNews } from './AuthorList.jsx';
 import { Checklist } from './Checklist.jsx';
 import s from './SyncSheet.module.css';
 
 const isNew = (a) => !a.inLibrary;
+const isActive = (task) => task.state === 'running' || task.state === 'queued';
 
 export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
   const t = useT();
-  const { data: scopeData } = useSyncScope();
+  const { data: scopeData, error, refetch } = useSyncScope(open);
   const [chosen, setChosen] = useState(new Set());
-  const [checkId, setCheckId] = useState(null);
-  const [show, setShow] = useState(null);              // what the checklist is to list: { filter, n }
+  const [checkIds, setCheckIds] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const tasks = useTasks();
+  const checks = tasks.filter((task) => checkIds.includes(task.id));
+  const running = checks.some(isActive);
   const narrow = useSmall();
   const [step, setStep] = useState('scope');           // on a phone the two parts are not beside each other: 'scope' | 'list'
   const inited = useRef(null);
@@ -35,28 +41,42 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
   useEffect(() => {
     if (!open || !scopeData || inited.current === nonce) return;
     inited.current = nonce;
-    const usable = (a) => scopeData.platforms.find((p) => p.id === a.platformId)?.syncable;
-    setChosen(new Set(scope === 'author' && authorId ? [authorId] : scopeData.authors.filter((a) => usable(a) && a.checkedAt).map((a) => a.id)));
-    setCheckId(null);
+    const initial = scopeData.authors.filter((a) => scope === 'author' ? a.id === authorId : a.checkedAt);
+    setChosen(new Set(initial.map((a) => a.id)));
+    setCheckIds([]);
     // from an author's page to the list of their posts, if there is one
-    if (scope === 'author' && scopeData.authors.find((a) => a.id === authorId)?.checkedAt) setStep('list');
+    if (scope === 'author' && initial[0]?.checkedAt) setStep('list');
   }, [open, scopeData, scope, authorId, nonce]);
 
   const platforms = scopeData?.platforms ?? [];
   const connected = (pid) => platforms.find((p) => p.id === pid)?.connection === 'connected';
-  const chosenList = [...chosen];
-  const checkable = (scopeData?.authors ?? []).filter((a) => chosen.has(a.id) && connected(a.platformId)).map((a) => a.id);
+  const selected = useMemo(() => (scopeData?.authors ?? []).filter((a) => chosen.has(a.id)), [scopeData, chosen]);
+  const pending = selected.filter(isNew);
+  const checkable = selected.filter((a) => a.inLibrary && connected(a.platformId)).map((a) => a.id);
+  const complete = !running && checks.length === checkIds.length && checks.some((task) => task.state === 'done');
+  useEffect(() => { if (complete && open) setStep('list'); }, [complete]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const add = async (people = pending) => {
+    if (busy || !people.length) return;
+    setBusy(true);
+    try {
+      const added = await syncActions.addAuthors(people);
+      if (!added.size) return;
+      setChosen((ids) => new Set([...ids, ...added.keys()].map((id) => added.get(id) ?? id)));
+      toast(t('sync.addedAuthors', { n: added.size }), { tone: 'ok', icon: 'users' });
+      refetch();
+    } finally { setBusy(false); }
+  };
 
   /** Without ids those that are chosen; whoever else is asked for is chosen with that, or nothing of it would be seen. */
   const runCheck = async (ids = checkable) => {
-    if (!ids.length) return;
+    if (busy || running || !ids.length) return;
     if (ids.some((id) => !chosen.has(id))) setChosen(new Set([...chosen, ...ids]));
-    const { taskId } = await syncActions.checkStatus(ids);
-    setCheckId(taskId);
-  };
-  const onChecked = ({ removed }) => {
-    setStep('list');
-    if (removed) toast(t('sync.removed', { n: removed }), { icon: 'cloud-off', duration: 9000, action: { label: t('connections.show'), onClick: () => setShow({ filter: 'only', n: Date.now() }) } });
+    setBusy(true);
+    setCheckIds([]);
+    try { setCheckIds((await syncActions.checkStatus(ids)).taskIds); }
+    catch { /* The shared client announces failures. */ }
+    finally { setBusy(false); }
   };
 
   return (
@@ -75,26 +95,29 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
           </nav>
         )}
         <div className={s.main} data-step={step}>
-          <ScopePane data={scopeData} chosen={chosen} setChosen={setChosen} onCheck={runCheck} checkable={checkable.length} checkId={checkId} onChecked={onChecked} onClose={onClose} />
-          <ChecklistPane authorIds={chosenList} nobody={scopeData?.authors.length === 0} show={show} onCheck={runCheck} checkable={checkable.length} platforms={platforms}
-            blocked={[...new Set((scopeData?.authors ?? []).filter((a) => chosen.has(a.id) && !connected(a.platformId)).map((a) => a.platformId))]
-              .map((pid) => platforms.find((p) => p.id === pid)).filter((p) => p?.syncable)} />
+          {!scopeData && error ? <aside className={s.scope}><Retry error={error} onRetry={refetch} /></aside> :
+            <ScopePane data={scopeData} chosen={chosen} setChosen={setChosen} onCheck={runCheck} checkable={checkable.length} checks={checks} onClose={onClose}
+              busy={busy || running} pending={pending.length} onAdd={add} />}
+          <ChecklistPane selected={selected} nobody={scopeData?.authors.length === 0} onCheck={runCheck} checkable={checkable.length} platforms={platforms}
+            busy={busy || running} pending={pending.length} onAdd={add} completed={complete ? checks : null} />
         </div>
       </div>
     </Sheet>
   );
 }
 
-/** onCheck(author ids), without any those that are chosen · onChecked(result): the check that was asked for is done, and what it found is in the list */
-function ScopePane({ data, chosen, setChosen, onCheck, checkable, checkId, onChecked, onClose }) {
+function Retry({ error, onRetry }) {
+  const t = useT();
+  return <div className={s.center}><Empty title={errorText(t, error)} action={<Button icon="refresh" onClick={onRetry}>{t('common.retry')}</Button>} /></div>;
+}
+
+/** The same picker presents local authors and the connected account's directory. */
+function ScopePane({ data, chosen, setChosen, onCheck, checkable, checks, onClose, busy, pending, onAdd }) {
   const t = useT();
   const fmt = useFormat();
-  const tasks = useTasks();
-  const task = checkId ? tasks.find((x) => x.id === checkId) : null;
-  const running = task && (task.state === 'running' || task.state === 'queued');
+  const text = useTaskText();
   const [connectFor, setConnectFor] = useState(null);
   const connectAnchor = useRef(null), pane = useRef(null);
-  useEffect(() => { if (task?.state === 'done') onChecked(task.result); }, [task?.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const platforms = data?.platforms ?? [];
   const live = (pid) => platforms.find((p) => p.id === pid)?.connection === 'connected';
@@ -105,12 +128,14 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checkId, onChe
     if (!data) return;
     const fresh = liveIds.filter((id) => !(wasLive.current ?? (chosen.size || data.authors.some((a) => a.checkedAt) ? liveIds : [])).includes(id));
     wasLive.current = liveIds;
-    if (fresh.length) setReveal({ ids: fresh, n: Date.now() });
+    if (fresh.length) setReveal({ ids: fresh, others: true, n: Date.now() });
   }, [liveIds.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   // somebody new on a list is brought into view, once the list that has them is here
   const wanted = useRef(false);
-  useAuthorListNews(platforms, (platformId, { added }) => {
-    if (!added) return;
+  const [recent, setRecent] = useState({});
+  useAuthorListNews(platforms, (platformId, added) => {
+    setRecent((cur) => ({ ...cur, [platformId]: added }));
+    if (!added.size) return;
     wanted.current = true;
     setReveal({ ids: [platformId], others: true, n: Date.now() });
   });
@@ -126,13 +151,15 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checkId, onChe
   const check = { icon: 'refresh', label: t('sync.check') };
   const authorMenu = (a) => {
     const platform = platforms.find((p) => p.id === a.platformId);
-    const also = [[live(a.platformId) && { ...check, onClick: () => onCheck([a.id]) }, { icon: 'select', label: t('sync.onlyAuthor'), onClick: () => setChosen(new Set([a.id])) }]];
+    const action = isNew(a) ? { icon: 'user-plus', label: t('sync.addAuthors', { n: 1 }), onClick: () => onAdd([a]) }
+      : live(a.platformId) && { ...check, onClick: () => onCheck([a.id]) };
+    const also = [[!busy && action, { icon: 'select', label: t('sync.onlyAuthor'), onClick: () => setChosen(new Set([a.id])) }]];
     return a.inLibrary ? { type: 'author', author: a, platform, at: 'sync', leave: onClose, also }
       : { type: 'listed', look: <Avatar src={a.avatar} name={a.name} size={40} />, title: a.name, sub: platform.name, also: [...also, [a.url && { icon: 'arrow-up-right', label: t('author.openOn', { platform: platform.name }), onClick: () => window.open(a.url, '_blank', 'noreferrer') }]] };
   };
   const platformMenu = (p) => ({
     type: 'platform', platform: p, files: data.authors.some((a) => a.platformId === p.id && a.postCount), leave: onClose,
-    also: [[live(p.id) ? { icon: 'users', label: t('sync.refresh'), onClick: () => syncActions.refreshAuthors(p.id) } : { icon: 'plug', label: t(p.connection === 'expired' ? 'connections.signInAgain' : 'sync.connect'), onClick: () => connect(p.id) }]],
+    also: [[live(p.id) ? !p.progress && { icon: 'users', label: t('sync.refresh'), onClick: () => syncActions.refreshAuthors(p.id) } : { icon: 'plug', label: t(p.connection === 'expired' ? 'connections.signInAgain' : 'sync.connect'), onClick: () => connect(p.id) }]],
   });
   const paneMenu = () => (checkable || chosen.size ? { type: 'listed', here: true, also: [[checkable > 0 && { ...check, onClick: () => onCheck() }, chosen.size > 0 && { icon: 'close', label: t('common.selectNone'), onClick: () => setChosen(new Set()) }]] } : null);
 
@@ -142,34 +169,33 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checkId, onChe
       <AuthorSelector layout="stacked" className={s.scopeList} showEmpty reveal={reveal}
         authors={data.authors} platforms={syncable} value={[...chosen]} onChange={(ids) => setChosen(new Set(ids))}
         apart={{ is: isNew, label: t('sync.notSaved') }}
-        isDisabled={(a) => !live(a.platformId) && !chosen.has(a.id)}
         platformProps={(p) => about(() => platformMenu(p))} authorProps={(a) => about(() => authorMenu(a))}
-        platformAside={(p) => (live(p.id)
+        platformAside={(p) => (live(p.id) && !isSigningIn(p.status)
           ? <><RefreshAuthors platform={p} /><StatusDot status="connected" /></>
-          : <button type="button" className={s.connect} data-status={p.connection} data-connect={p.id} onClick={(e) => { e.stopPropagation(); connect(p.id); }}>
-              <StatusDot status={p.connection} />{t(isSigningIn(p.connection) ? 'connections.signingIn' : 'sync.connect')}
+          : <button type="button" className={s.connect} data-status={p.status} data-connect={p.id} onClick={(e) => { e.stopPropagation(); connect(p.id); }}>
+              <StatusDot status={p.status} />{t(isSigningIn(p.status) ? 'connections.signingIn' : 'sync.connect')}
             </button>)}
-        authorMark={(a) => isMarked(a) && <AuthorMark author={a} platform={platforms.find((p) => p.id === a.platformId).name} />}
+        authorMark={(a) => (isMarked(a) || recent[a.platformId]?.has(a.remoteId)) && <AuthorMark author={{ ...a, isNew: true }} platform={platforms.find((p) => p.id === a.platformId).name} />}
         authorMeta={(a) => (
           <span className={s.authorMeta}>
-            {a.checkedAt ? t('sync.checkedAt', { date: fmt.relative(a.checkedAt) }) : t('sync.neverChecked')}
+            {isNew(a) ? `${a.handle} · ${t('sync.notSaved')}` : a.checkedAt ? t('sync.checkedAt', { date: fmt.relative(a.checkedAt) }) : t('sync.neverChecked')}
             {a.counts?.unsynced > 0 && <span className={`${s.badge} num`}>{t('sync.unsyncedN', { n: a.counts.unsynced })}</span>}
           </span>
         )} />
       <div className={s.scopeFoot}>
-        {running ? (
-          <div className={s.checking}>
+        {checks.map((task) => isActive(task) ? (
+          <div className={s.checking} key={task.id}>
             <div className={s.checkingHead}>
-              <span>{t(`tasks.stages.${task.stage}`)}</span>
+              <span>{checks.length > 1 && (platforms.find((p) => p.id === task.platformId)?.name ?? task.platformId) + ' · '}{text.stage(task)}</span>
               <span className="num">{t('sync.authorProgress', { done: task.processed, total: task.total })}</span>
             </div>
             <ProgressBar value={task.processed} max={task.total} indeterminate={task.stage === 'connecting' || task.state === 'queued'} />
           </div>
-        ) : task?.state === 'failed' ? (
-          <div className={s.failed}><Icon name="alert" size={15} />{t(`tasks.errors.${task.error?.code}`, { platform: platforms.find((p) => p.id === task.error?.platformId)?.name })}</div>
-        ) : null}
-        <Button variant="primary" size="lg" icon="refresh" className={s.checkBtn} disabled={!checkable || running} loading={running} onClick={() => onCheck()}>
-          {t('sync.check')}{checkable > 0 && <span className={s.btnCount}>{checkable}</span>}
+        ) : task.state === 'failed' ? (
+          <div key={task.id} className={s.failed}><Icon name="alert" size={15} />{text.error(task)}</div>
+        ) : null)}
+        <Button variant="primary" size="lg" icon={pending ? 'user-plus' : 'refresh'} className={s.checkBtn} disabled={busy || (!pending && !checkable)} loading={busy} onClick={() => pending ? onAdd() : onCheck()}>
+          {pending ? t('sync.addAuthors', { n: pending }) : <>{t('sync.check')}{checkable > 0 && <span className={s.btnCount}>{checkable}</span>}</>}
         </Button>
       </div>
       <Popover open={!!connectFor} onClose={() => setConnectFor(null)} anchor={connectAnchor} placement="right-start" label={t('connections.title')} className={s.connPop} headed>
@@ -180,19 +206,48 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checkId, onChe
 }
 
 /** nobody: there is no author at all, neither in the library nor on a list: no platform was connected yet */
-function ChecklistPane({ authorIds, nobody, show, onCheck, checkable, blocked, platforms }) {
+function ChecklistPane({ selected, nobody, onCheck, checkable, platforms, busy, pending, onAdd, completed }) {
   const t = useT();
-  const { data: lists, loading } = useChecklists(authorIds);
+  const authorIds = selected.filter((a) => a.inLibrary).map((a) => a.id);
+  const { data: lists, loading, settled, error, refetch } = useChecklists(authorIds);
   const [connect, setConnect] = useState(null);
   const anchor = useRef(null);
-  const checked = (lists ?? []).filter((l) => l.checkedAt);
+  const [show, setShow] = useState(null);
+  const announced = useRef(null);
+  const text = useTaskText();
+  const checked = useMemo(() => {
+    const authors = new Map(selected.map((a) => [a.id, a]));
+    return (lists ?? []).filter((l) => l.checkedAt && authors.has(l.authorId))
+      .map((l) => ({ ...l, author: authors.get(l.authorId) }));
+  }, [lists, selected]);
+  useEffect(() => {
+    if (!completed || loading || !settled || error || announced.current === completed[0].id) return;
+    announced.current = completed[0].id;
+    const ids = new Set();
+    for (const task of completed) {
+      if (task.state === 'failed') toast(text.error(task), { tone: 'warn' });
+      if (task.state !== 'done') continue;
+      if (task.result?.failed) toast(text.result(task), { tone: 'warn' });
+      for (const author of task.authors) ids.add(author.id);
+    }
+    // The task counts hidden posts as synced. Read the flag from the checklist
+    // for the completed authors so that a retained copy isn't called deleted.
+    const n = checked.reduce((sum, l) => sum + (ids.has(l.authorId) ? l.items.filter((i) => i.hidden).length : 0), 0);
+    if (n) toast(t('sync.removed', { n }), { icon: 'cloud-off', duration: 9000, action: { label: t('connections.show'), onClick: () => setShow({ filter: 'only', n: Date.now() }) } });
+  }, [checked, completed, loading, settled, error, text, t]);
 
   if (nobody) return <section className={s.listPane}><div className={s.first}><h3>{t('sync.connectFirst')}</h3><ConnectBoard /></div></section>;
-  if (!authorIds.length) return <section className={s.listPane}><div className={s.center}><Empty title={t('sync.pickHint')} /></div></section>;
-  if (!lists && loading) return <section className={s.listPane} />;
+  if (!selected.length) return <section className={s.listPane}><div className={s.center}><Empty title={t('sync.pickHint')} /></div></section>;
+  if (error) return <section className={s.listPane}><Retry error={error} onRetry={refetch} /></section>;
+  if (!settled && loading && !checked.length) return <section className={s.listPane} />;
+  if (!checked.length && pending) return (
+    <section className={s.listPane}><div className={s.center}>
+      <Empty title={t('sync.notSaved')} action={<Button variant="primary" icon="user-plus" disabled={busy} onClick={() => onAdd()}>{t('sync.addAuthors', { n: pending })}</Button>} />
+    </div></section>
+  );
   if (!checked.length) {
     // nothing to show yet: either check now, or connect the platform first
-    const first = !checkable && blocked[0];
+    const first = !checkable && platforms.find((p) => p.id === selected[0].platformId);
     return (
       <section className={s.listPane}>
         <div className={s.center}>
@@ -201,7 +256,7 @@ function ChecklistPane({ authorIds, nobody, show, onCheck, checkable, blocked, p
               <Button ref={anchor} variant="primary" icon="plug" onClick={() => setConnect(first.id)}>{t('sync.connect')}</Button>
             } />
           ) : (
-            <Empty title={t('sync.emptyList')} action={<Button variant="primary" icon="refresh" disabled={!checkable} onClick={() => onCheck()}>{t('sync.check')}</Button>} />
+            <Empty title={t('sync.emptyList')} action={<Button variant="primary" icon="refresh" disabled={busy || !checkable} onClick={() => onCheck()}>{t('sync.check')}</Button>} />
           )}
         </div>
         <Popover open={!!connect} onClose={() => setConnect(null)} anchor={anchor} placement="bottom-center" label={t('connections.title')} className={s.connPop} headed>

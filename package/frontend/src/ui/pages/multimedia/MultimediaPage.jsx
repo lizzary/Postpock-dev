@@ -187,7 +187,7 @@ function Multimedia({ part, address, state, setState, author }) {
   // ---------------------------------------------------------------- searching with a picture
   const [refused, setRefused] = useState(null);   // 'fuzzy' | 'image': what was asked for and has no model
   const allowed = useCallback(() => setRefused(null), []);
-  // a picture is not released while the app is open: going back can bring up what was searched for with it
+  // The picture stays available while a page in the back stack uses it.
   const intake = usePictureIntake({
     allowed: can.image, onPicture: (like) => { setRefused(null); set({ like, sort: 'library' }); }, onRefused: () => setRefused('image'), onBad: () => toast(t('search.notImage'), { tone: 'warn' }),
   });

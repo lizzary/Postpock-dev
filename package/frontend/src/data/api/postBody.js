@@ -66,7 +66,7 @@ export function presentPost(raw, author, newer, older) {
   }
   const blocks = displayBody(raw.body, files, raw.links);
   return {
-    id: raw.id, title: raw.title, subtitle: raw.subtitle, revision: raw.revision,
+    id: raw.id, title: raw.title, subtitle: raw.subtitle, revision: raw.revision, hidden: raw.hidden,
     publishedAt: raw.publishedAt, archivedAt: raw.archivedAt, lang: raw.language,
     authorId: raw.authorId, platformId: author.platformId, platform: author.platform, author,
     blocks, cover: files.get(raw.coverId) ?? null, counts, size, newer, older,

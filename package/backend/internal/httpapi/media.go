@@ -25,13 +25,20 @@ func (a *API) mediaRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		image := a.Models.Current("image")
-		for i, item := range items {
+		image, text := a.Models.Current("image"), a.Models.Current("text")
+		status := func(id, current, model, selected string) string {
 			switch {
-			case o.Index != nil && o.Index.Queued(item.ID):
-				items[i].IndexStatus = "queued"
-			case item.IndexStatus == "indexed" && item.IndexModel != image.ID:
-				items[i].IndexStatus = "stale"
+			case o.Index != nil && o.Index.Queued(id):
+				return "queued"
+			case current == "indexed" && model != selected:
+				return "stale"
+			}
+			return current
+		}
+		for i, item := range items {
+			items[i].IndexStatus = status(item.ID, item.IndexStatus, item.IndexModel, image.ID)
+			if item.NotesIndex != "" {
+				items[i].NotesIndex = status(item.Post.ID, item.NotesIndex, item.NotesModel, text.ID)
 			}
 		}
 		return items, nil

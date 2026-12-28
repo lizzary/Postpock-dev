@@ -1,4 +1,4 @@
-// Isolated until the sync, export, search, statistics and snapshot screens are connected.
+// Isolated until the search, statistics and snapshot screens are connected.
 import * as backend from './backend.js';
 import * as snapshotBackend from './snapshots.js';
 import * as indexBackend from './indexing.js';
@@ -110,67 +110,6 @@ export const stats = {
   day: (day) => call('read', () => statsBackend.getDay(day)),
   space: (scope) => call('read', () => statsBackend.getSpace(scope)),
   files: (query) => call('read', () => statsBackend.getFiles(query)),
-};
-// ------------------------------------------------------------------ sync
-/**
- * There can be three versions of a post (see domain/versions.js): the remote original, which the platform has now; the local
- * original, which it had when the post was last synced; and the post in the library, which somebody may have changed since.
- *
- * scope → { platforms: [{ …, syncable, list: { readAt, authors (how many) } | null (nobody is signed in) }], authors: [author] }
- *   authors: those of the library, then everybody else on the lists of authors that the signed-in accounts follow and support.
- *   author: { id, name, handle, avatar, platformId, url (their page there), postCount, checkedAt, counts: { [status]: n, ignored } | null,
- *     inLibrary: false for somebody of whom nothing is saved yet. They can be checked and synced like all others, and come into the library
- *       with the first post that is saved,
- *     isNew: they were not on the list before the last reading, and nothing has been checked of them yet,
- *     unfollowedAt: when a reading missed somebody of the library who had been on the list of this account before; null for all others. Nobody
- *       leaves the library for that, and what was saved of them stays: only a user deletes. It is over once they are on the list again }
- * refreshAuthors(platformId) → { taskId }. Reads the list of a platform again, with the session there is. A task ('author-list') that waits for no other;
- *   result: { authors (on the list), added, unfollowed (of the library, missed for the first time) }. A reading that is not finished changes nothing.
- *
- * checklists → [{ author (as above), checkedAt, items: [{ key, authorId, remoteId, title (on the platform), publishedAt, url (there, or null), plan, postId, status, ignored, modified }] }]
- *   items: every post the platform has, and those it does not have any more, if they are here or were on the list before.
- *   status: 'unsynced' | 'synced' (both originals are the same) | 'updated' (they are not: there is an update) | 'only' (it is here, and gone from
- *     the platform: there is no other copy left. The post is not touched for that) | 'expired' (it is not here, and can't be opened there any more).
- *     An update check compares the two originals, and nothing else. A status check notices what is gone (`removed` in its result: saved posts
- *     that are missed for the first time), and so do the other tasks when they come across it.
- *   ignored: somebody does not want it. Only what is not here can be ignored. It has its status all the same, but counts nowhere as 'unsynced' and is never synced.
- *   modified: divides 'synced', 'updated' and 'only' further. null, or what somebody has changed since the post was synced:
- *     { at, parts: any of 'title' | 'subtitle' | 'published' | 'cover' | 'body', title, cover (as they are in the library) }
- */
-export const sync = {
-  scope: () => call('read', backend.getSyncScope),
-  refreshAuthors: (platformId) => call('write', () => backend.refreshAuthors(platformId)),
-  checklists: (authorIds) => call('read', () => backend.getChecklists(authorIds)),
-  checkStatus: (authorIds) => call('write', () => backend.checkStatus(authorIds)),
-  /** items: [{ authorId, remoteId }]. on: ignore them, until they are not any more; it outlasts every check. Those that are waiting to be synced are not. → { changed (how many) } */
-  ignore: (items, on) => call('write', () => backend.ignorePosts(items, on)),
-  /**
-   * type: 'sync' | 'update-check'; items: [{ authorId, remoteId, overwrite }] → { taskId, accepted, skipped }
-   * Posts that are ignored are skipped. Syncing puts the remote original in the place of the post. What was changed in a modified post is lost with that,
-   * so it is only synced with `overwrite`: true, and skipped without. One that is modified while the task is already under way is kept
-   * too (`kept` in the result of the task). Notes on files stay as long as the file is still in the post.
-   */
-  submit: (type, items) => call('write', () => backend.submitSync(type, items)),
-};
-
-// ------------------------------------------------------------------ export
-/**
- * Files are exported as one ZIP archive, which the browser downloads: on whatever device somebody uses PostPock, that is
- * where it arrives. The file-name template describes the paths inside the archive.
- * preview → { root (the archive as a directory, see domain/exportPlan.js), files, bytes, dirs }
- * start → { taskId, files }. The archive is packed by a task, and stays until that is cleared from the history; until then
- *   the task has its name as `archive`, and it can be downloaded on every device.
- * archive(taskId) → { url, name } as soon as it can be fetched; null when there is none, as the export was canceled or
- *   cleared. Rejects when the export failed.
- */
-export const exporter = {
-  options: (query) => call('read', () => backend.getExportOptions(query)),
-  dayPosts: (query) => call('read', () => backend.getDayPosts(query)),
-  preview: (config, opts) => call('read', () => backend.previewExport(config, opts)),
-  start: (config) => call('write', () => backend.startExport(config)),
-  archive: (taskId) => call('write', () => backend.getArchive(taskId)),
-  lastConfig: (scope) => call('read', () => backend.getLastExportConfig(scope)),
-  saveConfig: (scope, config) => { call('write', () => backend.saveLastExportConfig(scope, config)).catch(() => {}); },
 };
 export const indexing = {
   /** Every post by author, newest first: [{ id, name, avatar, platformId, platform, posts: [{ id, title, publishedAt, status, notes (how many are written on its media), files: [{ id, kind, status }], others (files that cannot be indexed), state }] }] */

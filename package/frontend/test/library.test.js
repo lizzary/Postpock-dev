@@ -3,6 +3,14 @@ import { test } from 'node:test';
 import { authorInput, platformInput, toAuthor, toPlatform } from '../src/data/api/catalog.js';
 import { emit } from '../src/data/api/events.js';
 import { homeView, library } from '../src/data/api/library.js';
+import { sortAuthors } from '../src/data/domain/order.js';
+
+test('catalog distinguishes built-ins without a connector and follows the same name order as the media query', () => {
+  assert.equal(toPlatform({ id: 'fantia', builtin: true, connectable: false }).connection, 'unsupported');
+  assert.equal(toPlatform({ id: 'x', builtin: true, connectable: true }).connection, 'disconnected');
+  const authors = ['雪', 'B', '桜', 'a', 'A', 'É'].map((name) => ({ name }));
+  assert.deepEqual(sortAuthors(authors, 'name').map((a) => a.name), ['a', 'A', 'B', 'É', '桜', '雪']);
+});
 
 test('a letter icon and platform ID placeholder can be edited and cleared', () => {
   const platform = toPlatform({ id: 'example', name: 'Example', icon: 'letter-A', authorUrl: 'https://example.org/{id}' });

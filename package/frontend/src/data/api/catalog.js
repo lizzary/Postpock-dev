@@ -15,7 +15,7 @@ export function toPlatform(p) {
   return {
     ...p, kind: p.builtin ? 'builtin' : 'custom', site: p.url,
     authorUrl: p.authorUrl?.replace('{id}', '{handle}') ?? '',
-    connection: connection?.status ?? (p.builtin ? 'disconnected' : null),
+    connection: connection?.state ?? (p.builtin ? (p.connectable ? 'disconnected' : 'unsupported') : null),
   };
 }
 

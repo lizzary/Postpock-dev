@@ -91,7 +91,7 @@ func (j *run) pending(ctx context.Context) ([]article, error) {
 			}
 			key := ""
 			switch {
-			case err != nil || original != "" && w.postID != original || j.deleted(w.AuthorID, original):
+			case err != nil || w.ignored || original != "" && w.postID != original || j.deleted(w.AuthorID, original):
 				key = "skipped"
 				if j.kind == "update-check" {
 					key = "missing"
@@ -260,6 +260,11 @@ func (j *run) one(ctx context.Context, item article, trial bool) error {
 
 func (j *run) handle(ctx context.Context, item article) (string, error) {
 	if j.deleted(item.AuthorID, item.postID) {
+		return "skipped", nil
+	}
+	if ignored, err := j.ignored(ctx, item); err != nil {
+		return "", err
+	} else if ignored {
 		return "skipped", nil
 	}
 	if p := item.fresh; p != nil {

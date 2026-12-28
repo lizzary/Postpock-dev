@@ -44,9 +44,9 @@ export function loadConfig() {
 export const asked = (word) => typeof location !== 'undefined' && new URLSearchParams(location.search).has(word);
 export const saveConfig = (cfg) => write(CONFIG_KEY, cfg);
 
-/** Page settings, favorites (null until there were any, see mock/favorites.js), posts that are ignored, last export configurations, the last viewed post and the days of use (see mock/stats.js) of one database. */
+/** Page settings, favorites (null until there were any, see mock/favorites.js), the last viewed post and the days of use (see mock/stats.js) of one database. */
 export function loadDbPrefs(path) {
-  return read(dbKey(path), { views: {}, multimedia: {}, favorites: null, ignored: {}, exports: {}, lastViewed: null, use: {} });
+  return read(dbKey(path), { views: {}, multimedia: {}, favorites: null, lastViewed: null, use: {} });
 }
 export const saveDbPrefs = (path, prefs) => write(dbKey(path), prefs);
 

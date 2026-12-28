@@ -15,19 +15,23 @@ import s from './OverwriteDialog.module.css';
 export function OverwriteDialog({ open, items, rest, authorOf, onClose, onConfirm }) {
   const t = useT();
   const changed = useChanged();
-  const shown = useKept(items, !open), more = useKept(rest, !open);
+  const shown = useKept(items.map((item) => ({ ...item, author: authorOf(item) })), !open), more = useKept(rest, !open);
   const [chosen, setChosen] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) { setChosen(new Set(items.map((i) => i.key))); setBusy(false); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const n = shown.filter((i) => chosen.has(i.key)).length, several = shown.length > 1;
   const choosable = several || more > 0;               // with a single post, not to overwrite it is to cancel
   const toggle = (key) => setChosen((cur) => { const next = new Set(cur); if (!next.delete(key)) next.add(key); return next; });
-  const run = async () => { setBusy(true); await onConfirm(chosen); setBusy(false); };
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    try { await onConfirm(chosen); } finally { setBusy(false); }
+  };
   return (
     <Dialog open={open} onClose={onClose} dismissible={!busy} title={t('sync.overwrite.title')}
       footer={<>
         <Button variant="ghost" disabled={busy} onClick={onClose} data-autofocus>{t('common.cancel')}</Button>
-        <Button variant={n ? 'danger' : 'primary'} icon="sync" loading={busy} disabled={!n && !more} onClick={run}>
+        <Button variant={n ? 'danger' : 'primary'} icon="sync" loading={busy} disabled={busy || (!n && !more)} onClick={run}>
           {!n && more ? t('sync.syncN', { n: more }) : t(more ? 'sync.overwrite.runMore' : 'sync.overwrite.run', { n })}
         </Button>
       </>}>
@@ -40,7 +44,7 @@ export function OverwriteDialog({ open, items, rest, authorOf, onClose, onConfir
         )}
         <ul>
           {shown.map((i) => {
-            const on = chosen.has(i.key), author = authorOf(i);
+            const on = chosen.has(i.key), { author } = i;
             return (
               <li key={i.key}>
                 <button type="button" role="checkbox" aria-checked={on} disabled={!choosable} className={s.row} onClick={() => toggle(i.key)}>

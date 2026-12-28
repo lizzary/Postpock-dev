@@ -1,6 +1,6 @@
 import { useConnections, useTasks, taskActions } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
-import { errorText } from '../../../i18n/errors.js';
+import { connectionError, errorText } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
@@ -10,7 +10,7 @@ import s from './TasksPanel.module.css';
 
 const TYPE_ICON = {
   ingest: 'edit', 'snapshot-create': 'snapshot', 'snapshot-load': 'snapshot', 'gpu-install': 'download', 'gpu-check': 'gpu', 'gpu-remove': 'trash',
-  'author-list': 'users', 'status-check': 'refresh', sync: 'sync', 'update-check': 'layers', export: 'export', snapshot: 'snapshot', 'snapshot-export': 'export', 'snapshot-import': 'import',
+  'status-check': 'refresh', sync: 'sync', 'update-check': 'layers', export: 'export', snapshot: 'snapshot', 'snapshot-export': 'export', 'snapshot-import': 'import',
   index: 'index', 'model-download': 'download', 'gpu-download': 'download',
 };
 const INDEX_STAGES = new Set(['loading-model', 'indexing-text', 'indexing-images']);
@@ -20,7 +20,19 @@ export function useTaskText() {
   const fmt = useFormat();
   const conns = useConnections();
   const platformName = (id) => conns.find((c) => c.platformId === id)?.name ?? id;
+  const stage = ({ stage, listed, resumeAt }) => {
+    if (stage === 'waiting' && resumeAt) return t('tasks.resume', { time: fmt.time(resumeAt) });
+    const label = t(`tasks.stages.${stage}`);
+    return stage === 'listing' && listed ? label + ' · ' + t('tasks.listed', { n: fmt.number(listed) }) : label;
+  };
+  const reason = (code, platform) => {
+    const key = 'tasks.errors.' + code;
+    const message = t(key, { platform });
+    if (message !== key) return message;
+    return platform ? connectionError(t, code, platform) : errorText(t, { code });
+  };
   return {
+    stage,
     scope: (task) => {
       const [first] = task.authors;
       if (!first) return task.label ?? platformName(task.platformId) ?? '';
@@ -29,17 +41,25 @@ export function useTaskText() {
     result: (task) => {
       const r = task.result;
       if (!r || task.type === 'ingest') return t(task.type === 'ingest' ? 'tasks.saved' : 'tasks.stages.done');
-      if (task.type === 'sync') return t('tasks.result.sync', r) + (r.kept ? t('tasks.result.syncKept', r) : '') + (r.failed ? t('tasks.result.syncFailed', r) : '');
-      if (task.type === 'update-check') return t('tasks.result.update-check', r) + (r.only ? t('tasks.result.only', r) : '') + (r.missing ? t('tasks.result.missing', r) : '');
-      if (task.type === 'author-list') return t('tasks.result.author-list', { n: r.authors }) + (r.added ? t('tasks.result.listAdded', r) : '') + (r.unfollowed ? t('tasks.result.listUnfollowed', r) : '');
+      if (['status-check', 'sync', 'update-check'].includes(task.type)) {
+        const parts = { ignored: 'ignored', kept: 'syncKept', skipped: 'skipped', hidden: 'hidden', missing: 'missing', failed: 'syncFailed' };
+        return t('tasks.result.' + task.type, r) + Object.entries(parts)
+          .filter(([key]) => r[key]).map(([, label]) => t('tasks.result.' + label, r)).join('');
+      }
       if (task.type === 'export') return t('tasks.result.export', { files: fmt.number(r.files), size: fmt.bytes(r.bytes) });
       if (task.type === 'index') return t('tasks.indexed', r) + (r.failed ? t('tasks.result.indexFailed', r) : '');
-      if (task.type === 'status-check') return t('tasks.result.status-check', { ...r, expired: r.unavailable });
       if (task.type.startsWith('snapshot-')) return t('tasks.snapshots', { n: r.snapshots });
       if (task.unit === 'bytes') return fmt.bytes(r.bytes ?? task.processed);
       return t('tasks.stages.done');
     },
-    error: (task) => errorText(t, task.error, platformName(task.platformId)),
+    error: (task) => {
+      if (task.missingBytes) return t('tasks.needSpace', { size: fmt.bytes(task.missingBytes) });
+      if (task.resumeAt && task.error?.code === 'rateLimited') return t('tasks.resume', { time: fmt.time(task.resumeAt) });
+      return reason(task.error?.code, platformName(task.platformId));
+    },
+    issues: (task) => task.issues?.map(({ authorId, remoteId, reason: code }) => [
+      task.authors.find((a) => a.id === authorId)?.name, remoteId, reason(code, platformName(task.platformId)),
+    ].filter(Boolean).join(' · ')).join('\n'),
   };
 }
 
@@ -59,7 +79,7 @@ export function TasksPanel() {
   const row = (task, i) => (
     <li key={task.id} className={s.task} data-state={task.state} data-type={task.type}>
       <span className={s.typeIcon}><Icon name={TYPE_ICON[task.type]} size={17} /></span>
-      <div className={s.body}>
+      <div className={s.body} title={text.issues(task)}>
         <div className={s.line}>
           <span className={s.type}>{t(`tasks.types.${task.type}`)}</span>
           <span className={s.scope}>
@@ -70,7 +90,7 @@ export function TasksPanel() {
         {task.state === 'running' && (
           <>
             <div className={s.meta}>
-              <span className={s.stage}>{t(`tasks.stages.${task.stage}`)}</span>
+              <span className={s.stage}>{text.stage(task)}</span>
               {task.total > 0 ? <span className="num">{amount(task)} / {amount({ ...task, processed: task.total })}</span> : task.processed > 0 && <span className="num">{amount(task)}</span>}
             </div>
             <ProgressBar value={task.processed} max={task.total || 1} indeterminate={!task.total || task.stage === 'loading-model'} className={s.bar} />

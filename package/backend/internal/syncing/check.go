@@ -182,7 +182,8 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 				return err
 			}
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT status,count(*) FROM checklist_items WHERE author_id=? GROUP BY status", pk)
+		rows, err := tx.QueryContext(ctx, `SELECT iif(ig.key IS NULL,i.status,'ignored'),count(*)
+			FROM checklist_items i`+ignoredJoin+`WHERE i.author_id=? GROUP BY 1`, pk)
 		if err != nil {
 			return err
 		}

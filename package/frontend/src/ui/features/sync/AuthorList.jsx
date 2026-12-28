@@ -1,22 +1,20 @@
 // The lists of authors that the accounts follow and support: reading them again, and what they say about an author.
 import { useEffect, useRef, useState } from 'react';
-import { syncActions, useTasks } from '../../../bridge/index.js';
+import { syncActions, useConnections } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { connectionError } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
 import { IconButton } from '../../components/controls.jsx';
 import { Tooltip } from '../../components/overlay.jsx';
 import { toast } from '../../components/feedback.jsx';
-import { useTaskText } from '../tasks/TasksPanel.jsx';
 import s from './AuthorList.module.css';
-
-const isUnderWay = (x) => x.state === 'running' || x.state === 'queued';
 
 /** Reads the list of one platform again. platform: see the scope in the sync API */
 export function RefreshAuthors({ platform }) {
   const t = useT();
   const fmt = useFormat();
-  const reading = useTasks().find((x) => x.type === 'author-list' && x.platformId === platform.id && isUnderWay(x));
-  const [asked, setAsked] = useState(false), busy = asked || !!reading;       // it takes a moment until there is a task for it
+  const progress = useConnections().find((c) => c.platformId === platform.id)?.progress;
+  const [asked, setAsked] = useState(false), busy = asked || progress?.kind === 'refresh';
   const read = async (e) => {
     e.stopPropagation();
     if (busy) return;
@@ -24,31 +22,36 @@ export function RefreshAuthors({ platform }) {
     try { await syncActions.refreshAuthors(platform.id); } finally { setAsked(false); }
   };
   return (
-    <Tooltip label={<>{t(busy ? 'connections.steps.authors' : 'sync.refresh')}<br />{busy ? t('home.authors', { n: fmt.number(reading?.processed ?? 0) }) : t('sync.refreshedAt', { date: fmt.relative(platform.list?.readAt) })}</>}>
+    <Tooltip label={<>{t(busy ? 'connections.steps.authors' : 'sync.refresh')}<br />{t('connections.authors', { n: fmt.number(busy ? progress?.authors ?? 0 : platform.accountIds.length) })}</>}>
       <IconButton icon="refresh" size="sm" tip={false} label={`${t('sync.refresh')}: ${platform.name}`} className={s.refresh} aria-busy={busy} onClick={read} />
     </Tooltip>
   );
 }
 
-/** Says what came of every reading that ends while the page is open. onRead(platformId, { added, unfollowed }) */
+/** Refresh runs in the connection manager. Compare IDs, not just account counts. */
 export function useAuthorListNews(platforms, onRead) {
   const t = useT();
   const fmt = useFormat();
-  const tasks = useTasks();
-  const { error } = useTaskText();
-  const seen = useRef(new Set());                         // those that were under way when the page was open
+  const before = useRef([]);
   useEffect(() => {
-    for (const task of tasks) {
-      if (task.type !== 'author-list') continue;
-      if (isUnderWay(task)) { seen.current.add(task.id); continue; }
-      if (!seen.current.delete(task.id) || task.state === 'canceled') continue;
-      const { platformId, result } = task, platform = platforms.find((p) => p.id === platformId)?.name ?? task.label;
-      if (task.state === 'failed') { toast(t('sync.refreshFailed', { platform, why: error(task) }), { tone: 'warn' }); continue; }
-      const { added, unfollowed } = result, what = [added && t('sync.listAdded', { n: fmt.number(added) }), unfollowed && t('sync.listUnfollowed', { n: fmt.number(unfollowed) })].filter(Boolean);
+    const previous = before.current;
+    before.current = platforms;
+    for (const p of platforms) {
+      const old = previous.find((x) => x.id === p.id);
+      if (!old?.refreshing || p.refreshing || p.accountId !== old.accountId) continue;
+      const platform = p.name;
+      if (p.error) {
+        toast(t('sync.refreshFailed', { platform, why: connectionError(t, p.error, platform) }), { tone: 'warn' });
+        continue;
+      }
+      const then = new Set(old.accountIds), now = new Set(p.accountIds);
+      const added = p.accountIds.filter((id) => !then.has(id));
+      const unfollowed = old.accountIds.filter((id) => !now.has(id)).length;
+      const what = [added.length && t('sync.listAdded', { n: fmt.number(added.length) }), unfollowed && t('sync.listUnfollowed', { n: fmt.number(unfollowed) })].filter(Boolean);
       toast(what.length ? t('sync.refreshed', { platform, what: what.join(t('stats.comma')) }) : t('sync.refreshedSame', { platform }), { tone: 'ok', icon: 'users' });
-      onRead(platformId, result);
+      onRead(p.id, new Set(added));
     }
-  }, [tasks]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [platforms]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** What there is to say about an author beside the name: that the account does not follow them any more, or that they have just turned up on its list. */

@@ -99,6 +99,10 @@ func TestMediaSortScopeAndPicks(t *testing.T) {
 		got.PostStarts["p1"] != 2 || len(got.Platforms) != 2 || got.Platforms[0].ID != "fanbox" || len(got.Authors) != 3 {
 		t.Fatalf("grouping: %+v", got)
 	}
+	if got.Platforms[0].Count != 4 || got.Platforms[0].PreviewID != "f3" || got.Authors[0].PreviewID != "" ||
+		got.Authors[1].Count != 3 || got.Authors[1].PreviewID != "f3" || len(got.ContinuedAt) != 0 {
+		t.Fatalf("media navigation: %+v", got)
+	}
 	got = check(MediaQuery{Kind: "image", AuthorIDs: []string{"a"}, PlatformIDs: []string{"x"}}, "f2", "f1", "f5")
 	if got.Counts["video"] != 1 || got.Counts["image"] != 3 || got.Counts["audio"] != 0 {
 		t.Fatalf("kind counts: %+v", got)
@@ -115,6 +119,7 @@ func TestMediaSortScopeAndPicks(t *testing.T) {
 	}
 	check(MediaQuery{Sort: "archivedAt"}, "f5", "f2", "f1", "f4", "f3")
 	check(MediaQuery{Sort: "size"}, "f5", "f4", "f3", "f2", "f1")
+	check(MediaQuery{Picture: imageQuery, AuthorIDs: []string{"b"}})
 	q := MediaQuery{Sort: "random", Seed: 17}
 	random, err := q.Run(ctx, lib)
 	if err != nil || len(random.IDs) != 5 {
@@ -122,6 +127,12 @@ func TestMediaSortScopeAndPicks(t *testing.T) {
 	}
 	check(q, random.IDs...)
 	check(MediaQuery{PostID: "missing"})
+	for _, mode := range []string{"recent", "posts", "name"} {
+		if err := lib.SaveView(ctx, "home", []byte(`{"sort":"`+mode+`","authorOrder":["b","a"]}`)); err != nil {
+			t.Fatal(err)
+		}
+		check(MediaQuery{}, "f3", "f2", "f1", "f4", "f5")
+	}
 	picks, err := MediaPicks(ctx, lib, 77, 12)
 	if err != nil || len(picks) != 2 || picks[0].PostID == picks[1].PostID {
 		t.Fatal(picks, err)
@@ -129,5 +140,32 @@ func TestMediaSortScopeAndPicks(t *testing.T) {
 	again, err := MediaPicks(ctx, lib, 77, 1)
 	if err != nil || len(again) != 1 || picks[0] != again[0] {
 		t.Fatal(again, err)
+	}
+}
+
+func TestMediaRunsAndNotesStatus(t *testing.T) {
+	lib := mediaLibrary(t, `
+        INSERT INTO authors(id,platform_id,name) VALUES('a',1,'Artist');
+        INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language,text_revision)
+            VALUES ('p1',1,'One','one',1,1,'[]','en',2),('p2',1,'Two','two',2,2,'[]','en',1);
+        INSERT INTO files(id,author_id,post_id,position,size,role,kind)
+            VALUES ('f1',1,1,1,104,'image','image'),('f2',1,1,2,101,'image','image'),
+                   ('f3',1,2,1,103,'image','image'),('f4',1,2,2,102,'image','image');
+        INSERT INTO notes(file_id,position,data) VALUES(1,1,'{"text":"edited"}'),(3,1,'{"text":"unread"}');
+        INSERT INTO index_entries(post_id,file_id,model,text_revision,status,updated_at)
+            VALUES(1,NULL,'qwen3_06b_int8',1,'indexed',0),(2,3,'siglip2_base',1,'indexed',0);`)
+	ctx := t.Context()
+	got, err := (MediaQuery{Sort: "size"}).Run(ctx, lib)
+	if err != nil || !slices.Equal(got.IDs, []string{"f1", "f3", "f4", "f2"}) || !slices.Equal(got.ContinuedAt, []int{3}) {
+		t.Fatalf("interleaved files: %+v, %v", got, err)
+	}
+	items, err := lib.MediaItems(ctx, got.IDs)
+	if err != nil || len(items) != 4 || items[0].NotesIndex != "stale" || items[1].NotesIndex != "none" ||
+		items[2].NotesIndex != "" || items[3].NotesIndex != "" {
+		t.Fatalf("note indices: %+v, %v", items, err)
+	}
+	empty, err := (MediaQuery{Picture: imageQuery, AuthorIDs: []string{"a"}}).Run(ctx, lib)
+	if err != nil || !empty.HasIndexedPictures || len(empty.IDs) != 0 {
+		t.Fatalf("indexed but no similar pictures: %+v, %v", empty, err)
 	}
 }

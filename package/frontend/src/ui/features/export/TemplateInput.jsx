@@ -269,10 +269,10 @@ function KeyPicker({ catalog, only, onPick }) {
   );
   const customGroup = (kind) => {
     const list = custom[kind];
-    if (!list.length && custom.enabled) return null;
+    if (!list.length && custom.reason !== 'mixedPlatforms') return null;
     return (
       <div className={s.group}>
-        <div className={s.groupName}>{custom.platform ? t('export.customKeys', { platform: custom.platform }) : t('common.more')}</div>
+        <div className={s.groupName}>{catalog.platform && custom.enabled ? t('export.customKeys', { platform: catalog.platform }) : t('common.more')}</div>
         <div className={s.keys}>
           {custom.enabled
             ? list.map((k) => btn(kind, k))

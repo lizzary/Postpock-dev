@@ -24,10 +24,10 @@ export { useUseClock } from './useClock.js';
 // ------------------------------------------------------------------ library
 // Page data suspends (see useSuspenseQuery); smaller pieces load in place.
 const PAGE_DATA = {
-  home: () => ['home', api.library.home, ['library', 'connections']],
-  author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connections', 'checklists']],
-  posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library']],
-  post: (id) => [`post:${id}`, () => api.library.post(id), ['library']],
+  home: () => ['home', api.library.home, ['library', 'connectionChange']],
+  author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connectionChange', 'checklists']],
+  posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library', 'checklists']],
+  post: (id) => [`post:${id}`, () => api.library.post(id), ['library', 'checklists']],
   stats: () => ['stats', api.stats.overview, ['stats']],
   favorites: () => ['favorites', api.favorites.all, ['favorites', 'library']],
   /** first(found, view): the files that are shown first; they are read along, so that the wall is there as a whole */
@@ -37,7 +37,7 @@ const PAGE_DATA = {
     return { found, view };
   }, query.unindexed || query.like ? ['library', 'index'] : ['library']],
 };
-const PLATFORMS = ['platforms', api.library.platforms, ['library', 'connections']], AUTHORS = ['authors', api.library.authors, ['library']];
+const PLATFORMS = ['platforms', api.library.platforms, ['library', 'connectionChange']], AUTHORS = ['authors', api.library.authors, ['library']];
 /** How an author's posts are listed until the reader turns a page or picks another order. */
 export const POSTS_QUERY = { page: 1, pageSize: 12, sort: 'published-desc' };
 export const useHome = () => useSuspenseQuery(...PAGE_DATA.home());
@@ -57,7 +57,7 @@ export function useMultimedia({ fuzzy, ...words }, scope, first) {
   if (fuzzy) preloadQuery(...all);                       // at the same time as the words, not after them
   const { found, view } = useSuspenseQuery(...PAGE_DATA.multimedia(words, scope, first));
   const { data, settled, error } = useQuery(...all);
-  return { found: useSteady(settled ? data : found), done: !fuzzy || settled || !!error, failed: !!error, view };
+  return { found: useSteady(settled && !error ? data : found), done: !fuzzy || settled || !!error, failed: !!error, view };
 }
 export const preloadMultimedia = (...asked) => preloadSuspense(...PAGE_DATA.multimedia(...asked));
 /** Load a page's data before it is shown, so that it opens whole (the first page of a visit, or after signing in). */
@@ -77,7 +77,7 @@ export const preloadPage = async ({ name, id, ...scope }) => {
 export const usePlatforms = () => useQuery(...PLATFORMS);
 export const useAuthorList = () => useQuery(...AUTHORS);
 /** What goes when an author ({ authorId }) or a platform ({ platformId }) is deleted, see api.library.wouldDelete. */
-export const useWouldDelete = (part) => useQuery(part && `would-delete:${JSON.stringify(part)}`, () => api.library.wouldDelete(part), ['library', 'snapshots', 'connections']);
+export const useWouldDelete = (part) => useQuery(part && `would-delete:${JSON.stringify(part)}`, () => api.library.wouldDelete(part), ['library', 'snapshots', 'connectionChange', 'checklists']);
 /** One post by its id, for showing where a link leads. `data` is null when there is no such post. */
 export const useFoundPost = (id) => useQuery(id ? `found-post:${id}` : null, () => api.library.post(id), ['library']);
 
@@ -138,7 +138,9 @@ export const usePostMedia = (postId) => useQuery(`post-media:${postId}`, () => a
 export const useMediaCounts = (scope) => useQuery(`media-counts:${JSON.stringify(scope)}`, async () => { const { counts, groups } = await api.media.find(scope); return { ...counts, authors: groups.length }; }, ['library']);
 /** A few pictures from a scope, others for every seed. */
 export const useMediaPicks = (scope, count, seed) => useQuery(`media-picks:${JSON.stringify(scope)}:${count}:${seed}`, () => api.media.pick(scope, { count, seed }), ['library']);
-export const mediaActions = { load: loadMedia, saveNotes, saveView: api.multimediaView.save, download: api.media.download };
+export const mediaActions = {
+  load: loadMedia, saveNotes, saveView: api.multimediaView.save, download: api.media.download, submitIndex: api.media.submitIndex,
+};
 
 // ------------------------------------------------------------------ favorites
 const onFavorites = () => api.favorites.getSnapshot().on;
@@ -243,33 +245,68 @@ export const backupActions = {
 };
 
 // ------------------------------------------------------------------ sync
-export const useSyncScope = () => useQuery('sync-scope', api.sync.scope, ['library', 'connections', 'checklists']);
+export const useSyncScope = (open) => useQuery(open ? 'sync-scope' : null, api.sync.scope, ['library', 'connectionChange', 'checklists'], { retain: false });
 export function useChecklists(authorIds) {
   const key = authorIds.length ? `checklists:${[...authorIds].sort().join(',')}` : null;
-  return useQuery(key, () => api.sync.checklists(authorIds), ['checklists', 'library']);
+  const query = useQuery(key, () => api.sync.checklists(authorIds), ['checklists', 'library'], { retain: false });
+  useEffect(() => api.sync.acknowledge(query.data), [query.data]);
+  return query;
 }
-export const syncActions = { refreshAuthors: api.sync.refreshAuthors, checkStatus: api.sync.checkStatus, submit: api.sync.submit, ignore: api.sync.ignore };
+export const usePendingIgnores = () => useLive(api.sync.pending);
+export const syncActions = { refreshAuthors: api.sync.refreshAuthors, addAuthors: api.sync.addAuthors, checkStatus: api.sync.checkStatus, submit: api.sync.submit, ignore: api.sync.ignore };
 
 // ------------------------------------------------------------------ export
-export function useExportOptions(scope, authorIds) {
+function useExportOptions(scope, authorIds) {
+  const { language } = useSettings();
   const ids = useDebounced(authorIds, 120);
-  return useQuery(`export-options:${scope}:${[...ids].sort().join(',')}`, () => api.exporter.options({ scope, authorIds: ids }), ['library']);
+  const key = authorIds && ids && `export-options:${language}:${scope}:${ids.join(',')}`;
+  const query = useQuery(key, () => api.exporter.options({ scope, authorIds: ids, language }), ['library', 'settings'], { retain: false });
+  return { ...query, ready: ids === authorIds && query.settled && !query.loading && !query.error };
 }
-export function useDayPosts(authorIds, day) {
-  return useQuery(day ? `day-posts:${day}:${[...authorIds].sort().join(',')}` : null, () => api.exporter.dayPosts({ authorIds, day }), ['library']);
+function useDayPosts(authorIds, day) {
+  const key = day && authorIds.length ? `day-posts:${day}:${authorIds.join(',')}` : null;
+  return useQuery(key, () => api.exporter.dayPosts({ authorIds, day }), ['library'], { retain: false });
 }
-export function useExportPreview(config, maxPerDir) {
-  const debounced = useDebounced(config, 160);
-  const key = debounced ? `export-preview:${maxPerDir}:${JSON.stringify(debounced)}` : null;
-  return useQuery(key, () => api.exporter.preview(debounced, { maxPerDir }), ['library']);
+function useExportPreview(config) {
+  const { language } = useSettings();
+  const key = config && `export-preview:${language}:${JSON.stringify(config)}`;
+  const debounced = useDebounced(key, 160);
+  // A preview tree can be large. Don't retain one for each keystroke, or
+  // allow submission while the controls and the fetched plan disagree.
+  const query = useQuery(key === debounced ? key : null, () => api.exporter.preview(config), ['library', 'settings'], { retain: false });
+  const loading = key !== debounced || query.loading;
+  return { loading, error: query.error, data: query.settled && !loading && !query.error ? query.data : null };
 }
-export const useLastExportConfig = (scope) => useQuery(`export-last:${scope}`, () => api.exporter.lastConfig(scope), []);
+export function useExportPlan(scope, config) {
+  const { data: platforms } = usePlatforms();
+  const { data: options, ready } = useExportOptions(scope, config?.authorIds);
+  const dates = config?.dates;
+  const single = dates?.mode === 'range' && dates.from === dates.to ? dates.from : null;
+  const day = useDayPosts(config?.authorIds, single);
+  const authors = new Map(options?.authors.map((a) => [a.id, a]));
+  const platformId = authors.get(config?.authorIds[0])?.platformId;
+  const platform = platforms?.find((p) => p.id === platformId)?.name;
+  const posts = day.settled && day.data.map((p) => ({ ...p, author: authors.get(p.authorId) }));
+  // Deleted posts can outlive their last saved selection. An empty selection
+  // must remain empty, since omitting the filter would export the whole day.
+  const chosen = config?.dayPosts && posts ? new Set(config.dayPosts) : null;
+  const dayPosts = chosen ? posts.filter((p) => chosen.has(p.id)).map((p) => p.id) : null;
+  const localErrors = config ? api.exporter.validate(config.template) : [];
+  const valid = ready && config?.authorIds.length && !localErrors.length && (!single || (posts && !day.loading && !day.error));
+  const preview = useExportPreview(valid ? { ...config, dayPosts } : null);
+  return {
+    options, platforms, keys: options && { ...options.keys, platform },
+    posts, dayPosts, loadingDay: !!single && day.loading && !posts,
+    plan: preview.data?.request ? preview.data : null, planning: preview.loading,
+    problems: preview.data?.errors ?? localErrors, error: preview.error,
+  };
+}
+export const useLastExportConfig = (scope) => useQuery(scope && `export-last:${scope}`, () => api.exporter.lastConfig(scope), [], { retain: false });
 export const exportActions = {
   start: api.exporter.start,
   archive: api.exporter.archive,
   saveConfig: api.exporter.saveConfig,
   filterText: api.exporter.filterText,
-  validate: api.exporter.validate,
 };
 
 /** Re-run an effect whenever the data layer announces a topic (e.g. to reset state after a database switch). */

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { indexActions } from '../../../bridge/index.js';
+import { mediaActions } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { download } from '../../lib/files.js';
@@ -20,12 +20,18 @@ export function ChosenFiles({ picked, ids, get, onAll, onDone }) {
 
   const index = async () => {
     setBusy('index');
-    const { accepted, blocked } = await indexActions.submit([...picked]);
+    const result = await mediaActions.submitIndex({ fileIds: [...picked] }).catch(() => null);
     setBusy(null);
+    if (!result) return;
+    const { accepted, blocked } = result;
     const toModels = { label: t('indexing.chooseModel'), onClick: () => open('index', { part: 'models' }) };
+    if (known.every((f) => f && f.index == null && f.notesIndex == null) && !accepted) {
+      toast(t('multimedia.notIndexable'), { tone: 'warn' });
+      return;
+    }
     if (accepted) { toast(t('indexing.started', { n: fmt.number(accepted) }), { tone: 'ok', icon: 'index' }); onDone(); }
     if (blocked) toast(t('indexing.withoutModel', { n: fmt.number(blocked) }), { tone: 'warn', action: toModels, duration: 6000 });
-    else if (!accepted) toast(t(known.length && known.every((f) => f && f.index == null && f.notesIndex == null) ? 'multimedia.notIndexable' : 'indexing.nothingToDo'), { tone: 'warn' });
+    else if (!accepted) toast(t('indexing.nothingToDo'), { tone: 'warn' });
   };
   const save = async () => {
     const n = picked.size;

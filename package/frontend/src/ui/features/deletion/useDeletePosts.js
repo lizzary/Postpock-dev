@@ -26,9 +26,9 @@ export function useDeletePosts() {
       if (!ids.length) { toast(t('common.undoLate'), { tone: 'warn' }); return; }
       onBack?.();
     };
-    // what is gone from its platform too can't be synced again: that is said along with it
+    // The current account may be unable to retrieve the original again.
     const [{ title }] = gone, done = t('deletion.posts', { n: fmt.number(deleted) });
-    const only = gone.filter((p) => p.removedAt).length;
+    const only = gone.filter((p) => p.hidden).length;
     const message = deleted === 1 && title ? t(only ? 'deletion.doneOnly' : 'deletion.done', { name: title }) : only ? t('deletion.postsOnly', { done, n: fmt.number(only) }) : done;
     undoToast(message, { icon: 'trash', label: t('common.undo'), onUndo: takeBack, onDismiss: restore.discard, lasts: Math.max(1, Date.parse(expiresAt) - Date.now()) });
     return deleted === posts.length;

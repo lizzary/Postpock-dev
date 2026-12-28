@@ -63,9 +63,10 @@ export function Empty({ title, children, action, compact }) {
   );
 }
 
-/** Connection status dot. status: connected | disconnected | expired | awaiting | verifying | blocked */
+/** Connection status dot. Unsupported built-ins have no login action. */
 export function StatusDot({ status, className }) {
-  return <span className={`${s.dot} ${s[`dot_${status}`] ?? ''} ${className ?? ''}`} aria-hidden="true" />;
+  const tone = status === 'preparing' ? 'verifying' : status === 'unsupported' ? 'disconnected' : status;
+  return <span className={`${s.dot} ${s[`dot_${tone}`] ?? ''} ${className ?? ''}`} aria-hidden="true" />;
 }
 
 // ------------------------------------------------------------------ toasts

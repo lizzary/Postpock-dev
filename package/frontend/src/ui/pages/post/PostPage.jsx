@@ -197,10 +197,10 @@ function PostView({ post, deleting, onDeleting }) {
                   <span className="num">{fmt.bytes(post.size)}</span>
                 </span>
               </div>
-              {post.removedAt && (
+              {post.hidden && (
                 <div className={s.only}>
                   <Icon name="cloud-off" size={20} />
-                  <p><b>{t('post.onlyTitle')}</b>{t('post.onlyBody', { platform: post.platform.name, date: fmt.relative(post.removedAt) })}</p>
+                  <p><b>{t('post.onlyTitle')}</b>{t('post.onlyBody', { platform: post.platform.name })}</p>
                 </div>
               )}
               <div ref={actions} className={s.actions}>

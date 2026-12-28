@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { connectionActions, useConnections } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { connectionError } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
@@ -10,6 +11,9 @@ import { PlatformMark } from '../../components/platform.jsx';
 import { useShown } from './ConnectionsPanel.jsx';
 import { SignIn, isSigningIn } from './SignIn.jsx';
 import s from './ConnectBoard.module.css';
+
+// A failed list refresh does not prevent using a connected account.
+const failedLogin = (c) => !!c?.error && c.state !== 'connected';
 
 /**
  * To begin with: the platforms there are, for somebody who has nothing in the library yet. Each is signed in to right here, and once one
@@ -25,9 +29,10 @@ export function ConnectBoard({ tone, onGo, className }) {
   const [asked, setAsked] = useState(null);               // …and the one whose window is about to open. What is shown below stays until then
   const connected = list.filter((c) => c.status === 'connected'), found = connected.reduce((n, c) => n + c.authors, 0);
   // what the lower part is about: the platform that was chosen, or whichever is being signed in to, or else that there are some now
-  const isOpen = (c) => isSigningIn(c.status) || !!c.error;
-  const at = list.find((c) => c.platformId === pressed && isOpen(c)) ?? list.find((c) => isSigningIn(c.status)) ?? connected.find((c) => c.platformId === pressed) ?? connected.at(-1);
-  const failed = !!at?.error && !isSigningIn(at.status);
+  const at = list.find((c) => c.platformId === pressed && (isSigningIn(c.status) || failedLogin(c)))
+    ?? list.find((c) => isSigningIn(c.status)) ?? connected.find((c) => c.platformId === pressed)
+    ?? list.find(failedLogin) ?? connected.at(-1);
+  const failed = failedLogin(at);
   const { mounted, state } = usePresence(!!at, 340);
   const last = useRef(at);                                // still there while it folds up
   if (at) last.current = at;
@@ -69,9 +74,9 @@ export function ConnectBoard({ tone, onGo, className }) {
         <div className={s.fold} data-state={state} inert={!at}>
           <div>
             <div className={s.below}>
-              {now.error && !isSigningIn(now.status) ? (
+              {failedLogin(now) ? (
                 <div className={s.failed} role="status">
-                  <p><Icon name="alert" size={17} />{t(`connections.errors.${now.error}`, { platform: now.name })}</p>
+                  <p><Icon name="alert" size={17} />{connectionError(t, now.error, now.name)}</p>
                   <Button variant="primary" size="sm" onClick={() => press(now)}>{t('connections.signInAgain')}</Button>
                 </div>
               ) : (

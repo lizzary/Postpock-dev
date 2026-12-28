@@ -1,10 +1,9 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useMediaItems } from '../../../bridge/index.js';
+import { previewUrl, useMediaItems } from '../../../bridge/index.js';
 import { useFormat } from '../../lib/format.js';
 import { useNarrow } from '../../lib/useNarrow.js';
 import { calm } from '../../lib/motion.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { resolveArt } from '../../art/banners/banners.js';
 import { postAt } from '../../pages/multimedia/plan.js';
 import s from './Strip.module.css';
 
@@ -43,7 +42,7 @@ export function Strip({ ids, starts, i, hidden, onPick }) {
             const n = from + k, item = get(id);
             return (
               <button key={id} type="button" tabIndex={-1} className={s.one} data-on={n === i} data-new={n > 0 && postAt({ ids, starts }, n).from === n} style={{ [flat ? 'left' : 'top']: n * slot }} onClick={() => onPick(n)} aria-label={fmt.number(n + 1)} title={item?.post.title}>
-                <span>{item?.preview ? <img src={resolveArt(item.preview)} alt="" draggable={false} decoding="async" /> : item && <Icon name={item.kind} size={18} />}{item && item.kind !== 'image' && <Icon name={item.kind === 'video' ? 'play' : 'music'} size={11} className={s.kind} />}</span>
+                <span>{item?.preview ? <img src={previewUrl(item.previewSource, slot * window.devicePixelRatio)} alt="" draggable={false} decoding="async" /> : item && <Icon name={item.kind} size={18} />}{item && item.kind !== 'image' && <Icon name={item.kind === 'video' ? 'play' : 'music'} size={11} className={s.kind} />}</span>
               </button>
             );
           })}

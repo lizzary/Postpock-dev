@@ -1,3 +1,9 @@
+export function connectionError(t, code, platform) {
+  const key = 'connections.errors.' + code;
+  const message = t(key, { platform });
+  return message === key ? errorText(t, { code }, platform) : message;
+}
+
 /** Server messages are diagnostics. Only localized text belongs in the app. */
 export function errorText(t, error, platform = '') {
   const { code, details, fields } = error ?? {};

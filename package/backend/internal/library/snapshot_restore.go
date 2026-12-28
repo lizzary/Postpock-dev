@@ -136,7 +136,11 @@ func RestoreSnapshot(ctx context.Context, tx *sql.Tx, records []SnapshotRecord) 
 			return fmt.Errorf("restore post %s: %w", r.ID, err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM app_state WHERE key GLOB 'removed:*'`); err != nil {
+	if err := pruneIgnored(ctx, tx); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM app_state WHERE key GLOB 'removed:*' OR key IN
+		(SELECT `+IgnoredPostKeySQL+` FROM posts i WHERE i.remote_id IS NOT NULL)`); err != nil {
 		return err
 	}
 	return forgetMissingLastPost(ctx, tx)

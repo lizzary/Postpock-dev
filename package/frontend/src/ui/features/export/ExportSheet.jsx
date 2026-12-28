@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { FILE_KINDS, exportActions, useDayPosts, useExportOptions, useExportPreview, useLastExportConfig, usePlatforms } from '../../../bridge/index.js';
+import { useEffect, useRef, useState } from 'react';
+import { FILE_KINDS, exportActions, useExportPlan, useLastExportConfig } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { errorText } from '../../../i18n/errors.js';
 import { FILE_ICON, downloadExport } from '../../lib/files.js';
 import { dayKey, useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -15,9 +16,9 @@ import { TreePreview } from './TreePreview.jsx';
 import s from './ExportSheet.module.css';
 
 const DEFAULT_TEMPLATE = [
-  { type: 'key', kind: 'agg', id: 'author.name' }, { type: 'text', text: '/' },
-  { type: 'key', kind: 'agg', id: 'date.published', fmt: 'YM' }, { type: 'text', text: '/' },
-  { type: 'key', kind: 'data', id: 'post.title' }, { type: 'text', text: '_' }, { type: 'key', kind: 'data', id: 'index.inPost' },
+  { type: 'key', kind: 'agg', id: 'authorName' }, { type: 'text', text: '/' },
+  { type: 'key', kind: 'agg', id: 'publishedDate', fmt: 'publishedYearMonth' }, { type: 'text', text: '/' },
+  { type: 'key', kind: 'data', id: 'postTitle' }, { type: 'text', text: '_' }, { type: 'key', kind: 'data', id: 'position' },
 ];
 const PRESETS = ['today', 'd7', 'd30', 'month', 'year', 'all'];
 function presetRange(key) {
@@ -34,51 +35,50 @@ function presetRange(key) {
 }
 const sameDates = (a, b) => a.mode === b.mode && (a.mode === 'all' || (a.from === b.from && a.to === b.to));
 
-export default function ExportSheet({ open, onClose, scope = 'home', authorId, postId, postDay, nonce }) {
+export default function ExportSheet({ nonce, ...props }) {
+  return <ExportForm key={nonce} {...props} />;
+}
+
+function ExportForm({ open, onClose, scope = 'home', authorId, postId, postDay }) {
   const t = useT();
   const fmt = useFormat();
   const scopeKey = scope === 'home' ? 'home' : `author:${authorId}`;
-  const { data: last, loading: lastLoading } = useLastExportConfig(scopeKey);
+  const last = useLastExportConfig(open ? scopeKey : null);
   const [cfg, setCfg] = useState(null);
   const [starting, setStarting] = useState(false);
-  const inited = useRef(null);
 
   // each opening: the page's last configuration; the author page always includes its author; a post selects itself
   useEffect(() => {
-    if (!open || lastLoading || inited.current === nonce) return;
-    inited.current = nonce;
-    const base = { authorIds: scope === 'home' ? [] : [authorId], dates: { mode: 'all' }, dayPosts: null, fileTypes: null, template: DEFAULT_TEMPLATE, maxPerDir: 5, ...(last ?? {}) };
+    if (!open || cfg || last.loading || (!last.settled && !last.error)) return;
+    const base = { authorIds: scope === 'home' ? [] : [authorId], dates: { mode: 'all' }, dayPosts: null, fileTypes: null, template: DEFAULT_TEMPLATE, maxPerDir: 5, ...last.data };
     if (scope !== 'home' && !base.authorIds.includes(authorId)) base.authorIds = [authorId, ...base.authorIds];
     if (postId && postDay) Object.assign(base, { dates: { mode: 'range', from: postDay, to: postDay }, dayPosts: [postId] });
     setCfg(base);
-  }, [open, lastLoading, last, nonce, scope, authorId, postId, postDay]);
+  }, [open, cfg, last.loading, last.settled, last.error, last.data, scope, authorId, postId, postDay]);
 
-  useEffect(() => {
-    if (!cfg) return undefined;
-    const id = setTimeout(() => exportActions.saveConfig(scopeKey, cfg), 500);
-    return () => clearTimeout(id);
-  }, [cfg, scopeKey]);
-
-  const set = (patch) => setCfg((c) => ({ ...c, ...patch }));
-  const { data: options } = useExportOptions(scope, cfg?.authorIds ?? []);
+  const set = (patch) => {
+    const next = { ...cfg, ...patch };
+    setCfg(next);
+    exportActions.saveConfig(scopeKey, next);
+  };
+  const { options, platforms, keys, posts, dayPosts, loadingDay, plan, planning, problems, error } = useExportPlan(scope, open ? cfg : null);
   const allTypes = options?.fileTypes.map((f) => f.ext) ?? [];
-  const errors = useMemo(() => (cfg ? exportActions.validate(cfg.template) : []), [cfg]);
-  const resolved = cfg && options ? {
-    authorIds: cfg.authorIds, dates: cfg.dates, dayPosts: cfg.dayPosts,
-    fileTypes: (cfg.fileTypes ?? allTypes).filter((x) => allTypes.includes(x)), template: cfg.template,
-  } : null;
-  const previewable = resolved && !errors.length && resolved.authorIds.length > 0;
-  const { data: plan, loading: planning } = useExportPreview(previewable ? resolved : null, cfg?.maxPerDir ?? 5);
-  const canStart = previewable && plan?.files > 0 && !starting;
+  const errors = problems.map((code) => t('export.errors.' + code));
+  if (error?.code === 'invalid') errors.push(errorText(t, error));
+  const canStart = plan?.files > 0 && !starting;
+  const example = cfg?.fileTypes?.find((ext) => allTypes.includes(ext)) ?? allTypes[0];
 
   const start = async () => {
+    if (!canStart) return;
     setStarting(true);
-    const { taskId, files } = await exportActions.start(resolved);
-    setStarting(false);
-    toast(t('export.started', { n: fmt.number(files) }), { tone: 'ok', icon: 'archive' });
-    onClose();
-    // the tasks show how far it is; the browser takes over once the archive is there
-    if (!(await downloadExport(taskId))) toast(t('export.failed'), { tone: 'warn' });
+    try {
+      const { taskId } = await exportActions.start(plan);
+      exportActions.saveConfig(scopeKey, { ...cfg, dayPosts });
+      toast(t('export.started', { n: fmt.number(plan.files) }), { tone: 'ok', icon: 'archive' });
+      onClose();
+      downloadExport(taskId);
+    } catch { /* The request client reports submission errors. */ }
+    finally { setStarting(false); }
   };
 
   return (
@@ -93,10 +93,12 @@ export default function ExportSheet({ open, onClose, scope = 'home', authorId, p
           <div className={s.main}>
             <div className={s.config}>
               <Section n={1} title={t('export.authors')}>
-                <AuthorsField ids={cfg.authorIds} options={options?.authors ?? []} onChange={(authorIds) => set({ authorIds, dayPosts: null })} />
+                <AuthorsField ids={cfg.authorIds} options={options?.authors ?? []} platforms={platforms} onChange={(authorIds) => set({ authorIds, dayPosts: null })} />
               </Section>
               <Section n={2} title={t('export.dates')}>
-                <DatesField cfg={cfg} set={set} marks={options?.calendar} />
+                <DatesField cfg={cfg} set={set} marks={options?.calendar}>
+                  {loadingDay ? <Spinner size={16} /> : posts && <DayPosts posts={posts} selected={dayPosts} set={set} />}
+                </DatesField>
               </Section>
               <Section n={3} title={t('export.fileTypes')} aside={allTypes.length > 0 && (
                 <span className={s.miniActions}>
@@ -111,16 +113,16 @@ export default function ExportSheet({ open, onClose, scope = 'home', authorId, p
             <div className={s.result}>
               <div className={s.nameBlock}>
                 <div className={s.nameHead}><span className={s.step}>4</span>{t('export.fileName')}</div>
-                <TemplateInput value={cfg.template} onChange={(template) => set({ template })} catalog={options?.keys} suffix=".png" invalid={errors.length > 0} />
-                {errors.length > 0 && <ul className={s.errors}>{errors.map((e) => <li key={e.code}><Icon name="alert" size={14} />{t(`export.errors.${e.code}`)}</li>)}</ul>}
+                <TemplateInput value={cfg.template} onChange={(template) => set({ template })} catalog={keys} suffix={example && '.' + example} invalid={errors.length > 0} />
+                {errors.length > 0 && <ul className={s.errors}>{errors.map((message) => <li key={message}><Icon name="alert" size={14} />{message}</li>)}</ul>}
               </div>
-              <TreePreview plan={previewable ? plan : null} loading={planning} maxPerDir={cfg.maxPerDir} onMaxPerDir={(maxPerDir) => set({ maxPerDir })} />
+              <TreePreview plan={plan} loading={planning} maxPerDir={cfg.maxPerDir} onMaxPerDir={(maxPerDir) => set({ maxPerDir })} />
             </div>
           </div>
         )}
         <footer className={s.foot}>
           <div className={s.summary}>
-            {plan && previewable && <span className="num">{t('export.summary', { files: fmt.number(plan.files), size: fmt.bytes(plan.bytes) })}</span>}
+            {plan && <span className="num">{t('export.summary', { files: fmt.number(plan.files), size: fmt.bytes(plan.bytes) })}</span>}
           </div>
           <Button variant="ghost" className={s.cancel} onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" icon="download" disabled={!canStart} loading={starting} onClick={start}>{t('export.start')}</Button>
@@ -144,9 +146,8 @@ function Section({ n, title, aside, children }) {
 }
 
 /** The chosen authors as a compact summary; the full selector opens on demand. */
-function AuthorsField({ ids, options, onChange }) {
+function AuthorsField({ ids, options, platforms, onChange }) {
   const t = useT();
-  const { data: platforms } = usePlatforms();
   const [open, setOpen] = useState(false);
   const btn = useRef(null);
   const chosen = ids.map((id) => options.find((a) => a.id === id)).filter(Boolean);
@@ -176,7 +177,7 @@ function AuthorsField({ ids, options, onChange }) {
 }
 
 /** The date range as one field; presets and the calendar share a popover. */
-function DatesField({ cfg, set, marks }) {
+function DatesField({ cfg, set, marks, children }) {
   const t = useT();
   const fmt = useFormat();
   const [open, setOpen] = useState(false);
@@ -213,7 +214,7 @@ function DatesField({ cfg, set, marks }) {
           </div>
         </div>
       </Popover>
-      {single && <DayPosts day={single} cfg={cfg} set={set} />}
+      {children}
     </div>
   );
 }
@@ -224,7 +225,8 @@ function TypesField({ types, value, onChange }) {
   const fmt = useFormat();
   const [open, setOpen] = useState(() => new Set());
   const all = types.map((x) => x.ext);
-  const on = new Set(value ?? all);
+  const on = new Set(value?.filter((e) => all.includes(e)) ?? all);
+  const label = (ext) => ext ? '.' + ext : t('export.noExtension');
   const kinds = FILE_KINDS.map((k) => ({ k, list: types.filter((x) => x.kind === k) })).filter((g) => g.list.length);
   const put = (exts, yes) => {
     const next = new Set(on);
@@ -249,7 +251,7 @@ function TypesField({ types, value, onChange }) {
                 <Icon name={FILE_ICON[k]} size={15} className={s.kindIcon} />
                 <span className={s.kindName}>{t(`export.kinds.${k}`)}</span>
                 <span className={`${s.kindMeta} num`}>
-                  {exts.length > 1 ? t('export.kindTypes', { n, total: exts.length }) : `.${exts[0]}`} · {t('export.kindFiles', { n: fmt.number(files) })}
+                  {exts.length > 1 ? t('export.kindTypes', { n, total: exts.length }) : label(exts[0])} · {t('export.kindFiles', { n: fmt.number(files) })}
                 </span>
                 {exts.length > 1 && <Icon name="chevron-down" size={14} className={s.kindChev} />}
               </button>
@@ -258,7 +260,7 @@ function TypesField({ types, value, onChange }) {
               <div className={s.exts}>
                 {list.map(({ ext, count }) => (
                   <button key={ext} type="button" className={s.ext} aria-pressed={on.has(ext)} onClick={() => put([ext], !on.has(ext))}>
-                    .{ext}<span className="num">{fmt.number(count)}</span>
+                    {label(ext)}<span className="num">{fmt.number(count)}</span>
                   </button>
                 ))}
               </div>
@@ -271,12 +273,10 @@ function TypesField({ types, value, onChange }) {
 }
 
 /** One day picked: every post of that day, all ticked unless the user says otherwise. */
-function DayPosts({ day, cfg, set }) {
+function DayPosts({ posts, selected, set }) {
   const t = useT();
-  const { data: posts, loading } = useDayPosts(cfg.authorIds, day);
-  if (!posts) return loading ? <Spinner size={16} /> : null;
-  const chosen = cfg.dayPosts ?? posts.map((p) => p.id);
-  const n = posts.filter((p) => chosen.includes(p.id)).length;
+  const chosen = new Set(selected ?? posts.map((p) => p.id));
+  const n = chosen.size;
   const setChosen = (ids) => set({ dayPosts: ids.length === posts.length ? null : ids });
   return (
     <div className={s.day}>
@@ -288,13 +288,13 @@ function DayPosts({ day, cfg, set }) {
       <ul className={s.dayList}>
         {posts.map((p) => (
           <li key={p.id}>
-            <Checkbox className={s.dayRow} checked={chosen.includes(p.id)} onChange={(on) => setChosen(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))}
+            <Checkbox className={s.dayRow} checked={chosen.has(p.id)} onChange={(on) => setChosen(on ? [...chosen, p.id] : [...chosen].filter((x) => x !== p.id))}
               label={
                 <span className={s.dayItem}>
-                  <Picture src={p.cover?.url} className={s.dayCover} />
+                  <Picture src={p.cover} className={s.dayCover} />
                   <span className={s.dayText}>
                     <span className={s.dayTitle}>{p.title}</span>
-                    <span className={s.dayAuthor}><Avatar src={p.author.avatar} name={p.author.name} size={14} />{p.author.name}</span>
+                    <span className={s.dayAuthor}><Avatar src={p.author?.avatar} name={p.author?.name} size={14} />{p.author?.name}</span>
                   </span>
                 </span>
               } />

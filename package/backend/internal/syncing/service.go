@@ -124,7 +124,22 @@ func (s *Service) Submit(ctx context.Context, items []Selection, update bool) (A
 func (s *Service) submit(ctx context.Context, kind string, ids []string, items []Selection) (Accepted, error) {
 	byID := make(map[string]author)
 	groups := make(map[string]*run)
+	included := make(map[string]bool)
 	var jobs []*run
+	// Only create a platform job for authors with work left after filtering.
+	include := func(a author) *run {
+		j := groups[a.platform]
+		if j == nil {
+			j = &run{Service: s, site: s.sites[a.platform], kind: kind, counts: tasks.Result{}}
+			groups[a.platform] = j
+			jobs = append(jobs, j)
+		}
+		if !included[a.local] {
+			j.authors = append(j.authors, a)
+			included[a.local] = true
+		}
+		return j
+	}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		for _, id := range ids {
 			a, err := lookupAuthor(ctx, tx, id)
@@ -135,13 +150,9 @@ func (s *Service) submit(ctx context.Context, kind string, ids []string, items [
 				return err
 			}
 			byID[id] = a
-			j := groups[a.platform]
-			if j == nil {
-				j = &run{Service: s, site: s.sites[a.platform], kind: kind, counts: tasks.Result{}}
-				groups[a.platform] = j
-				jobs = append(jobs, j)
+			if kind == "status-check" {
+				include(a)
 			}
-			j.authors = append(j.authors, a)
 		}
 		if len(items) == 0 {
 			return nil
@@ -157,7 +168,10 @@ func (s *Service) submit(ctx context.Context, kind string, ids []string, items [
 			if err := w.read(ctx, stmt, a); err != nil {
 				return err
 			}
-			j := groups[a.platform]
+			if w.ignored {
+				continue
+			}
+			j := include(a)
 			j.items = append(j.items, w)
 		}
 		return nil
@@ -165,7 +179,7 @@ func (s *Service) submit(ctx context.Context, kind string, ids []string, items [
 	if err != nil {
 		return Accepted{}, err
 	}
-	out := Accepted{}
+	out := Accepted{TaskIDs: []string{}}
 	for _, j := range jobs {
 		job := tasks.Job{Type: kind, Platform: j.Info().ID, Unit: "posts", Total: int64(len(j.items)), Run: j.start, Remove: j.remove}
 		if kind == "status-check" {
@@ -244,7 +258,7 @@ func (j *run) start(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
 	j.progress("connecting", 0)
 	for _, key := range map[string][]string{
 		"sync":         {"saved", "updated", "kept", "skipped", "failed"},
-		"status-check": {"synced", "unsynced", "updated", "unavailable", "failed"},
+		"status-check": {"synced", "unsynced", "updated", "unavailable", "ignored", "failed"},
 		"update-check": {"updated", "unchanged", "hidden", "missing", "failed"},
 	}[j.kind] {
 		j.counts[key] = 0

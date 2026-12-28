@@ -28,7 +28,7 @@ events.subscribe((topic) => {
  * The previous data stays visible while a new key loads (no flashes between pages); settled: it is that of this key.
  * Pass key = null to skip.
  */
-export function useQuery(key, fetcher, topics = []) {
+export function useQuery(key, fetcher, topics = [], { retain = true } = {}) {
   const full = key == null ? null : `${topics.join(',')}|${key}`;
   const [state, setState] = useState(() => ({ data: full ? cache.get(full) : undefined, of: cache.has(full) ? full : null, loading: full != null, error: null }));
   const fetchRef = useRef(fetcher);
@@ -44,7 +44,7 @@ export function useQuery(key, fetcher, topics = []) {
       setState((s) => ({ ...(cache.has(full) ? { data: cache.get(full), of: full } : { data: s.data, of: s.of }), loading: true, error: null }));
       const settle = (done) => { if (!alive || started !== generation) return; busy = false; done(); if (changed) run(); };
       request.then(
-        (data) => settle(() => { cache.set(full, data); setState({ data, of: full, loading: false, error: null }); }),
+        (data) => settle(() => { if (retain) cache.set(full, data); setState({ data, of: full, loading: false, error: null }); }),
         (error) => settle(() => setState((s) => ({ ...s, loading: false, error }))),
       );
     };
@@ -54,7 +54,7 @@ export function useQuery(key, fetcher, topics = []) {
     if (!active.has(full)) active.set(full, new Set());
     active.get(full).add(run);
     return () => { alive = false; active.get(full)?.delete(run); if (!active.get(full)?.size) active.delete(full); };
-  }, [full]);
+  }, [full, retain]);
 
   return { ...state, settled: full != null && state.of === full, refetch: () => { for (const fn of active.get(full) ?? []) fn(); } };
 }
@@ -166,8 +166,9 @@ export function useSuspenseQuery(key, fetcher, topics = []) {
     entry.ahead = false;
     return () => {
       entry.listeners.delete(rerender);
-      // Home ordering is saved optimistically with no library event.
-      if (key === 'home' && !entry.listeners.size && suspended.get(full) === entry) suspended.delete(full);
+      // View changes do not emit library events. Reload their saved state on
+      // return and avoid retaining the entire ID list for every media filter.
+      if ((key === 'home' || key.startsWith('multimedia:')) && !entry.listeners.size && suspended.get(full) === entry) suspended.delete(full);
     };
   }, [full, e]);
   use(e.promise);

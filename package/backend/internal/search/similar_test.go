@@ -128,6 +128,9 @@ func TestMediaExactBeforeMeaningAndSimilarImages(t *testing.T) {
 		if err != nil || !slices.Equal(got.IDs, want) {
 			t.Fatalf("%+v %v, want %v", got, err, want)
 		}
+		if q.Text == "Moon" && got.SimilarCount != 3 || q.Picture.Model != "" && !got.HasIndexedPictures {
+			t.Fatalf("search metadata: %+v", got)
+		}
 	}
 	check(MediaQuery{Text: "Moon", Fuzzy: true, Meaning: textQuery}, "f3", "f2", "f4", "f1")
 	check(MediaQuery{Text: "天空", Fields: []string{"notes"}, Meaning: textQuery}, "f1")

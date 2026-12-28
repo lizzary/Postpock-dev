@@ -77,7 +77,7 @@ export function Room({ ref, scope, author, platform, onView, search }) {
           {pictures.map((p) => (
             <button key={p.file.id} type="button" className={s.picture} data-media={p.file.id} style={{ left: p.x, top: p.y, width: p.w, height: p.h, '--b': `${p.b}px` }} onClick={() => onView(files, p.file.id)} aria-label={`${p.file.post.title} · ${p.file.author.name}`} title={`${p.file.post.title}\n${p.file.author.name}`}
               {...about({ type: 'file', at: 'multimedia', file: p.file, post: p.file.post, author: p.file.author, view: (id) => onView(files, id), search })}>
-              <Picture src={p.file.preview} className={s.pic} eager />
+              <Picture src={p.file.previewSource} className={s.pic} eager />
               <Painted w={p.w + 2 * (p.b + FRAME_ROOM.side)} h={p.h + 2 * p.b + FRAME_ROOM.top + FRAME_ROOM.bottom} rank={2} job={{ type: 'frame', w: p.w, h: p.h, b: p.b, style: p.style, seed: p.file.id, short: !!p.short }}
                 className={s.frame} style={{ left: -p.b - FRAME_ROOM.side, top: -p.b - FRAME_ROOM.top }}><span className={s.moulding} style={{ inset: `${FRAME_ROOM.top}px ${FRAME_ROOM.side}px ${FRAME_ROOM.bottom}px` }} /></Painted>
             </button>

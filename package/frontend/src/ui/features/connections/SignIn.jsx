@@ -1,14 +1,19 @@
 import { useLayoutEffect, useRef } from 'react';
 import { connectionActions, useAccess } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { useFormat } from '../../lib/format.js';
 import { calm } from '../../lib/motion.js';
 import { Button } from '../../components/controls.jsx';
 import { SignInArt } from './SignInArt.jsx';
 import s from './SignIn.module.css';
 
-const UNDER_WAY = new Set(['awaiting', 'verifying', 'blocked']);
+const UNDER_WAY = new Set(['preparing', 'awaiting', 'verifying', 'blocked']);
 /** Is somebody being signed in, from the opening of the window to the end of the check? */
 export const isSigningIn = (status) => UNDER_WAY.has(status);
+
+// Canceling a sign-in can also return to "connected" with the previous account.
+export const justConnected = (was, now) => now.status === 'connected' && !now.error &&
+  (was.state !== 'connected' || was.accountId !== now.accountId);
 
 /**
  * Signing in to a platform, from the window that opens for it to the moment it is connected: how far it is, and what there
@@ -17,21 +22,32 @@ export const isSigningIn = (status) => UNDER_WAY.has(status);
  */
 export function SignIn({ connection, wide, children }) {
   const t = useT();
+  const fmt = useFormat();
   const { local } = useAccess();
   const last = useRef(connection);
   if (isSigningIn(connection.status) || connection.status === 'connected') last.current = connection;
-  const { platformId, name, color, status, step, found, again, opened } = last.current;
+  const { platformId, name, color, status, step, found, again, opened, closed, driver } = last.current;
   const phase = status === 'verifying' ? step : status === 'connected' ? 'done' : status;
-  const box = useSmoothHeight(phase);
+  const box = useSmoothHeight(driver ? 'driver' : closed ? 'closed' : phase);
+  const message = () => {
+    if (driver) {
+      const size = driver.total ? `${fmt.bytes(driver.done)} / ${fmt.bytes(driver.total)}` : fmt.bytes(driver.done);
+      return t('connections.driver', { size });
+    }
+    if (status === 'preparing' || status === 'verifying') return t(`connections.steps.${step}`);
+    if (closed) return t('connections.closed');
+    if (again) return t('connections.stillOpen');
+    return t(`connections.${status}${local ? '' : 'There'}`, { platform: name });
+  };
   const button = (variant, label, action, icon) => <Button variant={variant} size="sm" icon={icon} data-autofocus={variant === 'primary' || undefined} onClick={() => action(platformId)}>{t(label)}</Button>;
   return (
     <div className={s.signIn} data-wide={wide}>
       <SignInArt phase={phase} color={color} found={found} opened={opened} />
-      <div ref={box} className={s.now} data-status={status}>
+      <div ref={box} className={s.now} data-status={status === 'preparing' ? 'verifying' : status}>
         <p className={s.text} role="status">
           {status !== 'connected' && (
             <span key={phase} className={s.fresh} data-again={again}>
-              {status === 'verifying' ? t(`connections.steps.${step}`) : again ? t('connections.stillOpen') : t(`connections.${status}${local ? '' : 'There'}`, { platform: name })}
+              {message()}
             </span>
           )}
         </p>

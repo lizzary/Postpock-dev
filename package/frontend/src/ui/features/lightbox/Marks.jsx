@@ -5,7 +5,7 @@ import s from './Marks.module.css';
 /** One stroke, with a dark edge that keeps it apart from whatever is under it. */
 export const Mark = memo(function Mark({ mark, W, H }) {
   const d = useMemo(() => strokePath(mark, W, H), [mark, W, H]);
-  return <path d={d} fill={PENS[mark.pen] ?? PENS.yellow} strokeWidth={mark.width * W * 0.34} />;
+  return <path d={d} fill={mark.color ?? PENS[mark.pen] ?? PENS.yellow} strokeWidth={mark.width * W * 0.34} />;
 });
 
 const BADGE = 11.5;              // px on the screen, however large the picture is shown

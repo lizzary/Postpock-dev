@@ -79,7 +79,7 @@ export default function DeleteDialog({ open, onClose, author, platform, onBusy, 
         {goes && (
           <div className={s.says}>
             {list && <p className="num">{t('deletion.all', { what: goes.bytes ? t('deletion.size', { what: list, size: fmt.bytes(goes.bytes) }) : list })}</p>}
-            {goes.only > 0 && <p className={`${s.only} num`}><Icon name="cloud-off" size={16} />{t('deletion.only', { n: fmt.number(goes.only) })}</p>}
+            {goes.hiddenCount > 0 && <p className={`${s.only} num`}><Icon name="cloud-off" size={16} />{t('deletion.only', { n: fmt.number(goes.hiddenCount) })}</p>}
             {goes.account && <p>{t('deletion.signedOut', { name: subject.name })}</p>}
             <WayBack goes={goes} />
           </div>

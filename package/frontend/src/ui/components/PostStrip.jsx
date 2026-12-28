@@ -3,6 +3,8 @@ import { useFormat } from '../lib/format.js';
 import { Portal } from './overlay.jsx';
 import s from './PostStrip.module.css';
 
+const published = (item) => item.publishedAt ? Date.parse(item.publishedAt) : -Infinity;
+
 /**
  * Every post of an author on one line, oldest → newest, each in the colour of its status. Drag along it to pick a
  * stretch of time (Alt to unpick).
@@ -13,7 +15,7 @@ export function PostStrip({ items, isOn, onRange, label }) {
   const ref = useRef(null);
   const [drag, setDrag] = useState(null);
   const [hover, setHover] = useState(null);          // { i, x, y }: the post pointed at, and where its label goes
-  const sorted = useMemo(() => [...items].sort((a, b) => a.publishedAt.localeCompare(b.publishedAt)), [items]);
+  const sorted = useMemo(() => [...items].sort((a, b) => published(a) - published(b)), [items]);
   const at = (e) => {
     const r = ref.current.getBoundingClientRect();
     const i = Math.max(0, Math.min(sorted.length - 1, Math.floor(((e.clientX - r.left) / r.width) * sorted.length)));

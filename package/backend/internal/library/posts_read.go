@@ -27,6 +27,7 @@ type PostSummary struct {
 	Revision        int64      `json:"revision"`
 	TextRevision    int64      `json:"textRevision"`
 	LocalModified   bool       `json:"localModified"`
+	Hidden          bool       `json:"hidden"`
 	EditedAt        *time.Time `json:"editedAt"`
 }
 
@@ -58,14 +59,18 @@ type PostPage struct {
 	IDs   []string      `json:"ids,omitzero"`
 }
 
-const postCover = `COALESCE(p.cover_id, (SELECT f.id FROM files f WHERE f.post_id=p.pk AND f.role='image' ORDER BY f.position LIMIT 1))`
+// PostCoverSQL selects the explicit cover or the first body image of post p.
+const PostCoverSQL = `COALESCE(p.cover_id, (SELECT f.id FROM files f WHERE f.post_id=p.pk AND f.role='image' ORDER BY f.position LIMIT 1))`
 
-const summaryColumns = `p.id,a.id,p.title,p.subtitle,p.published_at,p.archived_at,` + postCover + `,
+const hiddenPostSQL = `EXISTS (SELECT 1 FROM checklist_items i
+        WHERE i.author_id=p.author_id AND i.remote_id=p.remote_id AND i.reason IS NOT NULL)`
+
+const summaryColumns = `p.id,a.id,p.title,p.subtitle,p.published_at,p.archived_at,` + PostCoverSQL + `,
         (SELECT count(*) FROM files f WHERE f.post_id=p.pk AND f.role='image'),
         (SELECT count(*) FROM files f WHERE f.post_id=p.pk AND f.role='video'),
         (SELECT count(*) FROM files f WHERE f.post_id=p.pk AND f.role='audio'),
         (SELECT count(*) FROM files f WHERE f.post_id=p.pk AND f.role='attachment'),
-        p.language,p.revision,p.text_revision,p.local_modified,p.edited_at`
+        p.language,p.revision,p.text_revision,p.local_modified,p.edited_at,` + hiddenPostSQL
 
 const postFrom = ` FROM posts p JOIN authors a ON a.pk=p.author_id `
 
@@ -74,7 +79,7 @@ func (p *PostSummary) scan(row interface{ Scan(...any) error }, extra ...any) er
 	var edited sql.NullInt64
 	fields := []any{&p.ID, &p.AuthorID, &p.Title, &p.Subtitle, &published, &archived,
 		&p.CoverID, &p.ImageCount, &p.VideoCount, &p.AudioCount, &p.AttachmentCount,
-		&p.Language, &p.Revision, &p.TextRevision, &p.LocalModified, &edited}
+		&p.Language, &p.Revision, &p.TextRevision, &p.LocalModified, &edited, &p.Hidden}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -293,7 +298,7 @@ func (s *Service) Covers(ctx context.Context, authorID string, limit int) ([]Pos
 	var result []PostSummary
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		result, err = postSummaries(ctx, tx, "WHERE (?='' OR a.id=?) AND "+postCover+" IS NOT NULL ORDER BY random() LIMIT ?", authorID, authorID, limit)
+		result, err = postSummaries(ctx, tx, "WHERE (?='' OR a.id=?) AND "+PostCoverSQL+" IS NOT NULL ORDER BY random() LIMIT ?", authorID, authorID, limit)
 		return err
 	})
 	return result, err

@@ -210,6 +210,10 @@ func (s *Service) RestorePosts(ctx context.Context, token string) ([]string, err
 			if err := restoreTables(ctx, tx, token, string(ids), "indexes", indexTables); err != nil {
 				return err
 			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM app_state WHERE key IN
+				(SELECT `+IgnoredPostKeySQL+` FROM posts i WHERE i.id IN (SELECT value FROM json_each(?)) AND i.remote_id IS NOT NULL)`, string(ids)); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE checklist_items AS c SET
                 status=CASE WHEN c.status='unavailable' THEN 'synced' ELSE coalesce(json_extract(d.data,'$.status'),'synced') END,
                 reason=coalesce(c.reason,json_extract(d.data,'$.reason'))

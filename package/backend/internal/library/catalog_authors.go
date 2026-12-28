@@ -256,6 +256,9 @@ func (s *Service) saveAuthor(ctx context.Context, id string, create bool, in Aut
                 url=coalesce(?,url),avatar=coalesce(?,avatar),header=coalesce(?,header),cover=coalesce(?,cover),crop=coalesce(?,crop),edited=?,
                 remote_id=CASE WHEN platform_id=? THEN remote_id END,revision=revision+1 WHERE pk=?`,
 				platform, updatedName, in.Handle, in.Bio, in.URL, in.Avatar, in.Header, in.Cover, in.Crop, edited, platform, pk)
+			if err == nil && oldPlatform != platform {
+				err = pruneIgnored(ctx, tx)
+			}
 		}
 		if err != nil {
 			return err

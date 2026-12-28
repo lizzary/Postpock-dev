@@ -18,6 +18,8 @@ type Tree struct {
 
 type Folder struct {
 	Name        string        `json:"name"`
+	Count       int           `json:"count"`
+	Bytes       int64         `json:"bytes"`
 	Directories []*Folder     `json:"directories"`
 	Files       []PreviewFile `json:"files"`
 	Remaining   int           `json:"remaining"`
@@ -47,10 +49,11 @@ func Preview(ctx context.Context, lib *library.Service, req Request, lang string
 		if err := ctx.Err(); err != nil {
 			return Tree{}, err
 		}
-		tree.Bytes += e.Size
 		d := tree.Root
 		path := e.Name
 		for {
+			d.Count++
+			d.Bytes += e.Size
 			name, rest, dir := strings.Cut(path, "/")
 			if !dir {
 				break
@@ -69,5 +72,6 @@ func Preview(ctx context.Context, lib *library.Service, req Request, lang string
 			d.Remaining++
 		}
 	}
+	tree.Bytes = tree.Root.Bytes
 	return tree, nil
 }

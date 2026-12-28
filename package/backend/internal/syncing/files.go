@@ -263,6 +263,13 @@ func (s *staging) resolve(ctx context.Context, item article, refs []connector.Fi
 		if ids[ref.SourceID] != "" {
 			continue
 		}
+		// A large attachment can finish long after the user ignored the post.
+		// Skip the remaining files and let staging discard the partial set.
+		if ignored, err := j.ignored(ctx, item); err != nil {
+			return nil, err
+		} else if ignored {
+			return nil, library.ErrNotFound
+		}
 		f, err := s.fetch(ctx, ref)
 		if errors.Is(err, connector.ErrGone) || errors.Is(err, connector.ErrNoAccess) {
 			return nil, fileUnavailable

@@ -14,21 +14,10 @@ export const mediaKindOf = (ext) => { const kind = kindOfExt(ext); return MEDIA_
 /** The same for a file of a post. Its cover only dresses the post and is none of its media. */
 export const mediaKindOfFile = (file) => (file.resource === 'cover' ? null : mediaKindOf(file.ext));
 
-/** At most so many text boxes on a picture, so many letters in each; and the same for a moment of a video or a recording. */
+// Immediate editor limits. The service validates the submitted notes.
 export const NOTE_LIMITS = { boxes: 20, box: 200, title: 60, text: 1000 };
 
 /** What a note says, as one text to search in. */
 export const wordsOf = (note) => [note.title, note.text].filter(Boolean).join('\n');
 /** Everything that is written on a file, note by note: marks alone say nothing. */
 export const writtenOn = (file) => (file.notes ?? []).map(wordsOf).filter(Boolean);
-
-/** Notes as they are kept: within their limits, in order, and without those that hold nothing at all. */
-export function tidyNotes(kind, notes) {
-  const cut = (text, most) => String(text ?? '').trim().slice(0, most);
-  if (kind === 'image') {
-    return notes.map((n) => ({ id: n.id, text: cut(n.text, NOTE_LIMITS.box), x: n.x, y: n.y, marks: n.marks ?? [] }))
-      .filter((n) => n.text || n.marks.length).slice(0, NOTE_LIMITS.boxes);
-  }
-  return notes.map((n) => ({ id: n.id, at: Math.max(0, n.at), title: cut(n.title, NOTE_LIMITS.title), text: cut(n.text, NOTE_LIMITS.text) }))
-    .filter((n) => n.title || n.text).sort((a, b) => a.at - b.at);
-}

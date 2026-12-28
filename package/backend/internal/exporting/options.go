@@ -24,9 +24,11 @@ type Choices struct {
 }
 
 type Author struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	PlatformID string `json:"platformId"`
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	PlatformID string  `json:"platformId"`
+	Handle     *string `json:"handle"`
+	Avatar     *string `json:"avatar"`
 }
 
 type Extension struct {
@@ -49,6 +51,7 @@ type Post struct {
 	AuthorID    string    `json:"authorId"`
 	Title       string    `json:"title"`
 	PublishedAt time.Time `json:"publishedAt"`
+	CoverID     *string   `json:"coverId"`
 }
 
 // Use one SQLite parameter for the whole set, even for a library-wide export.
@@ -105,7 +108,7 @@ func Options(ctx context.Context, lib *library.Service, req OptionsRequest, lang
 			return err
 		}
 		out.Keys, out.CustomAvailable, out.CustomReason = keys.keys, keys.reason == nil, keys.reason
-		rows, err := tx.QueryContext(ctx, `SELECT a.id,a.name,p.id FROM authors a
+		rows, err := tx.QueryContext(ctx, `SELECT a.id,a.name,p.id,NULLIF(a.handle,''),NULLIF(a.avatar,'') FROM authors a
             JOIN platforms p ON p.pk=a.platform_id ORDER BY p.position,coalesce(a.position,a.pk)`)
 		if err != nil {
 			return err
@@ -113,7 +116,7 @@ func Options(ctx context.Context, lib *library.Service, req OptionsRequest, lang
 		defer rows.Close()
 		for rows.Next() {
 			var a Author
-			if err := rows.Scan(&a.ID, &a.Name, &a.PlatformID); err != nil {
+			if err := rows.Scan(&a.ID, &a.Name, &a.PlatformID, &a.Handle, &a.Avatar); err != nil {
 				return err
 			}
 			out.Authors = append(out.Authors, a)
@@ -175,7 +178,7 @@ func DayPosts(ctx context.Context, lib *library.Service, req DayRequest) ([]Post
 		if _, err := authorPlatform(ctx, tx, req.AuthorIDs); err != nil {
 			return err
 		}
-		query := `SELECT p.id,a.id,p.title,p.published_at FROM posts p JOIN authors a ON p.author_id=a.pk
+		query := `SELECT p.id,a.id,p.title,p.published_at,` + library.PostCoverSQL + ` FROM posts p JOIN authors a ON p.author_id=a.pk
             WHERE local_date(p.published_at)=?`
 		args := []any{req.Day}
 		if len(req.AuthorIDs) > 0 {
@@ -190,7 +193,7 @@ func DayPosts(ctx context.Context, lib *library.Service, req DayRequest) ([]Post
 		for rows.Next() {
 			var p Post
 			var ms int64
-			if err := rows.Scan(&p.ID, &p.AuthorID, &p.Title, &ms); err != nil {
+			if err := rows.Scan(&p.ID, &p.AuthorID, &p.Title, &ms, &p.CoverID); err != nil {
 				return err
 			}
 			p.PublishedAt = time.UnixMilli(ms)

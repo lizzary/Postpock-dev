@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { indexActions, useIndexing } from '../../../bridge/index.js';
+import { mediaActions, useIndexing } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { Link, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -57,8 +57,10 @@ function IndexState({ state, kind, id, onLeave, className = '', title }) {
   const works = ready[kind], todo = ['none', 'stale', 'failed'].includes(state);
   const start = async () => {
     setBusy(true);
-    const { accepted } = await indexActions.submit([id]);
+    const result = await mediaActions.submitIndex(kind === 'text' ? { postId: id } : { fileIds: [id] }).catch(() => null);
     setBusy(false);
+    if (!result) return;
+    const { accepted } = result;
     toast(accepted ? t('indexing.started', { n: accepted }) : t('indexing.nothingToDo'), accepted ? { tone: 'ok', icon: 'index' } : { tone: 'warn' });
   };
   return (

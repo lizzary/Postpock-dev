@@ -40,18 +40,34 @@ type MediaGroup struct {
 	Count    int    `json:"count"`
 }
 
-type MediaAuthor struct {
+type MediaPart struct {
 	library.MediaOwner
+	Count     int    `json:"count"`
+	PreviewID string `json:"previewId,omitempty"`
+}
+
+func (p *MediaPart) include(f mediaRow) {
+	p.Count++
+	if p.PreviewID == "" && f.preview {
+		p.PreviewID = f.id
+	}
+}
+
+type MediaAuthor struct {
+	MediaPart
 	PlatformID string `json:"platformId"`
 }
 
 type MediaResult struct {
-	IDs        []string             `json:"ids"`
-	PostStarts map[string]int       `json:"postStarts"`
-	Groups     []MediaGroup         `json:"groups"`
-	Counts     map[string]int       `json:"counts"`
-	Platforms  []library.MediaOwner `json:"platforms"`
-	Authors    []MediaAuthor        `json:"authors"`
+	IDs                []string       `json:"ids"`
+	PostStarts         map[string]int `json:"postStarts"`
+	ContinuedAt        []int          `json:"continuedAt,omitempty"`
+	Groups             []MediaGroup   `json:"groups"`
+	Counts             map[string]int `json:"counts"`
+	Platforms          []MediaPart    `json:"platforms"`
+	Authors            []MediaAuthor  `json:"authors"`
+	SimilarCount       int            `json:"similarCount"`
+	HasIndexedPictures bool           `json:"hasIndexedPictures"`
 }
 
 func (q MediaQuery) Validate() error {
@@ -96,7 +112,7 @@ func (q MediaQuery) Validate() error {
 
 type mediaOrder struct {
 	author   MediaAuthor
-	platform library.MediaOwner
+	platform MediaPart
 	rank     int
 	sort     string
 	asc      bool
@@ -105,15 +121,22 @@ type mediaOrder struct {
 // Read page preferences once per author. A missing or unrecognized preference
 // falls back to the article list's default, newest publication first.
 func mediaOrderByAuthor(ctx context.Context, tx *sql.Tx) (map[int64]*mediaOrder, error) {
-	rows, err := tx.QueryContext(ctx, `WITH ordering AS MATERIALIZED (
-          SELECT value,key FROM json_each((SELECT value FROM view_prefs WHERE scope='home'),'$.authorOrder')
+	rows, err := tx.QueryContext(ctx, `WITH home AS MATERIALIZED (
+          SELECT value,coalesce(json_extract(value,'$.sort'),'custom') AS sort FROM view_prefs WHERE scope='home'
+        ), ordering AS MATERIALIZED (
+          SELECT value,key FROM json_each((SELECT value FROM home WHERE sort='custom'),'$.authorOrder')
         )
         SELECT a.pk,a.id,a.name,l.id,l.name,coalesce(json_extract(v.value,'$.sort'),''),
             coalesce(json_extract(v.value,'$.order')='asc',0)
         FROM authors a JOIN platforms l ON l.pk=a.platform_id
+        LEFT JOIN home h ON true
         LEFT JOIN ordering o ON o.value=a.id
         LEFT JOIN view_prefs v ON v.scope='author:'||a.id
-        ORDER BY l.position,o.key NULLS LAST,coalesce(a.position,a.pk)`)
+        ORDER BY l.position,o.key NULLS LAST,
+            CASE WHEN h.sort='name' THEN a.name END COLLATE NOCASE,
+            CASE h.sort WHEN 'posts' THEN (SELECT count(*) FROM posts WHERE author_id=a.pk)
+                WHEN 'name' THEN NULL ELSE (SELECT max(published_at) FROM posts WHERE author_id=a.pk) END DESC,
+            coalesce(a.position,a.pk)`)
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +161,7 @@ type mediaRow struct {
 	owner                     *mediaOrder
 	score                     float32
 	fuzzyOnly                 bool
+	preview                   bool
 }
 
 func (q MediaQuery) compare(a, b mediaRow) int {
@@ -196,11 +220,14 @@ func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult,
 		defer rows.Close()
 		var row mediaRow
 		var author, pk, postPK int64
-		var attachment bool
+		var attachment, indexed bool
 		var kind, title, name, notes string
 		fields := []any{&row.id, &kind, &row.size, &row.position, &row.post, &row.published, &row.archived, &author, &row.titleKey}
 		if scores != nil {
 			fields = append(fields, &pk, &postPK, &attachment)
+		}
+		if q.Picture.Model != "" {
+			fields = append(fields, &indexed)
 		}
 		if len(terms) > 0 {
 			fields = append(fields, &title, &name, &notes)
@@ -210,6 +237,10 @@ func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult,
 				return err
 			}
 			row.owner = owners[author]
+			row.preview = kind != "audio"
+			if kind == "image" && indexed {
+				result.HasIndexedPictures = true
+			}
 			row.fuzzyOnly = len(terms) > 0 && !q.matches(terms, title, row.owner.author.Name, name, notes)
 			if row.fuzzyOnly {
 				if scores == nil {
@@ -229,6 +260,7 @@ func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult,
 				if !ok || kind != "image" {
 					continue
 				}
+				result.HasIndexedPictures = true
 			}
 			result.Counts[kind]++
 			if q.Kind == "" || q.Kind == kind {
@@ -272,9 +304,15 @@ func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult,
 }
 
 func (q MediaQuery) rows(ctx context.Context, tx *sql.Tx, text bool) (*sql.Rows, error) {
+	var args []any
 	query := `SELECT f.id,f.kind,f.size,coalesce(f.position,0),p.id,p.published_at,p.archived_at,p.author_id,p.title_key`
 	if q.Meaning.Model != "" || q.Picture.Model != "" {
 		query += ",f.pk,p.pk,f.role='attachment'"
+	}
+	if q.Picture.Model != "" {
+		// The vector search itself omits pictures below the similarity threshold.
+		query += ",EXISTS(SELECT 1 FROM index_entries WHERE file_id=f.pk AND model=? AND status='indexed')"
+		args = append(args, q.Picture.Model)
 	}
 	if text {
 		query += `,p.title||' '||p.subtitle,f.name||CASE WHEN f.extension='' THEN '' ELSE '.'||f.extension END`
@@ -286,7 +324,6 @@ func (q MediaQuery) rows(ctx context.Context, tx *sql.Tx, text bool) (*sql.Rows,
 		}
 	}
 	query += " FROM files f JOIN posts p ON p.pk=f.post_id WHERE " + library.MediaFileSQL
-	var args []any
 	if len(q.AuthorIDs)+len(q.PlatformIDs) > 0 {
 		authors, err := json.Marshal(q.AuthorIDs)
 		if err != nil {
@@ -338,22 +375,30 @@ func (r *MediaResult) collect(files []mediaRow, order string) {
 	r.PostStarts = map[string]int{}
 	r.Groups = []MediaGroup{}
 	r.Authors = []MediaAuthor{}
-	r.Platforms = []library.MediaOwner{}
-	authors, platforms := map[string]bool{}, map[string]bool{}
+	r.Platforms = []MediaPart{}
+	authors, platforms := map[string]int{}, map[string]int{}
 	for i, f := range files {
 		r.IDs[i] = f.id
+		if f.fuzzyOnly {
+			r.SimilarCount++
+		}
 		if _, ok := r.PostStarts[f.post]; !ok {
 			r.PostStarts[f.post] = i
+		} else if files[i-1].post != f.post {
+			// Size, random and relevance order may split one article into multiple runs.
+			r.ContinuedAt = append(r.ContinuedAt, i)
 		}
 		a, p := f.owner.author, f.owner.platform
-		if !authors[a.ID] {
+		if _, ok := authors[a.ID]; !ok {
+			authors[a.ID] = len(r.Authors)
 			r.Authors = append(r.Authors, a)
-			authors[a.ID] = true
 		}
-		if !platforms[p.ID] {
+		r.Authors[authors[a.ID]].include(f)
+		if _, ok := platforms[p.ID]; !ok {
+			platforms[p.ID] = len(r.Platforms)
 			r.Platforms = append(r.Platforms, p)
-			platforms[p.ID] = true
 		}
+		r.Platforms[platforms[p.ID]].include(f)
 		group := MediaGroup{Start: i}
 		switch order {
 		case "", "library":

@@ -141,7 +141,7 @@ function ActiveTasks({ authorId }) {
         <div key={task.id} className={s.task} data-state={task.state} data-type={task.type}>
           <Icon name={TASK_ICON[task.type] ?? 'sync'} size={16} className={s.taskIcon} />
           <span className={s.taskName}>{t(`tasks.types.${task.type}`)}</span>
-          <span className={s.taskStage}>{t(`tasks.stages.${task.stage}`)}</span>
+          <span className={s.taskStage}>{text.stage(task)}</span>
           {task.state === 'running' && task.total > 0 && task.stage !== 'connecting' && <span className={`${s.taskCount} num`}>{fmt.number(task.processed)} / {fmt.number(task.total)}</span>}
           <ProgressBar value={task.processed} max={task.total || 1} indeterminate={task.state === 'queued' || task.stage === 'connecting' || task.stage === 'loading-model'} className={s.taskBar} />
           {task.authors.length > 1 && <span className={s.taskScope}>{text.scope(task)}</span>}
@@ -278,7 +278,7 @@ function PostCard({ post, index, single, picked, going, selecting, pick, subject
         <div className={s.cardBody}>
           <span className={s.dates}>
             <time className={s.date} dateTime={post.publishedAt}>{fmt.date(post.publishedAt.slice(0, 10))}</time>
-            {post.removedAt && <span className={s.only}><Icon name="cloud-off" size={14} />{t('post.only')}</span>}
+            {post.hidden && <span className={s.only}><Icon name="cloud-off" size={14} />{t('post.only')}</span>}
           </span>
           <h3 className={s.title}>{post.title}</h3>
           {post.subtitle && <p className={`${s.subtitle} ${single ? 'clamp-3' : 'clamp-2'}`}>{post.subtitle}</p>}

@@ -15,6 +15,17 @@ import (
 
 var ErrKeepLocal = errors.New("local changes require explicit consent")
 
+// IgnoredPostKeySQL identifies a checklist item (alias i) within this library.
+const IgnoredPostKeySQL = `'ignored:'||i.author_id||':'||i.remote_id`
+
+// The stored owner pair also invalidates a preference when an author moves
+// to another platform, even if that platform uses the same remote IDs.
+func pruneIgnored(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM app_state WHERE key GLOB 'ignored:*'
+		AND value NOT IN (SELECT pk||':'||platform_id FROM authors)`)
+	return err
+}
+
 type Source struct {
 	Platform, Hash string
 	ParserVersion  int
@@ -58,11 +69,12 @@ func (e *Edit) checkSource(ctx context.Context, tx *sql.Tx) error {
 	var current int64
 	var modified bool
 	var reason string
-	err := tx.QueryRowContext(ctx, `SELECT coalesce(p.pk,0),coalesce(p.local_modified,0),coalesce(c.reason,'')
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(p.pk,0),coalesce(p.local_modified,0),coalesce(i.reason,'')
  FROM authors a JOIN platforms pl ON a.platform_id=pl.pk
- JOIN checklist_items c ON c.author_id=a.pk
- LEFT JOIN posts p ON p.author_id=a.pk AND p.remote_id=c.remote_id
- WHERE a.id=? AND pl.id=? AND c.remote_id=?`, p.AuthorID, s.Platform, s.Post.ID).Scan(&current, &modified, &reason)
+ JOIN checklist_items i ON i.author_id=a.pk
+ LEFT JOIN posts p ON p.author_id=a.pk AND p.remote_id=i.remote_id
+ WHERE a.id=? AND pl.id=? AND i.remote_id=?
+ AND NOT EXISTS (SELECT 1 FROM app_state WHERE key=`+IgnoredPostKeySQL+`)`, p.AuthorID, s.Platform, s.Post.ID).Scan(&current, &modified, &reason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}

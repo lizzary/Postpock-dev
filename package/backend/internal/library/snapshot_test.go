@@ -235,6 +235,43 @@ func TestSnapshotRestoreContentsAndIndexes(t *testing.T) {
 	}
 }
 
+func TestIgnoreMarkersStayLocalThroughRestore(t *testing.T) {
+	ctx := t.Context()
+	s := testLibrary(t)
+	author := testAuthor(t, s)
+	post, err := s.CreatePost(ctx, author.ID, NewPost{Title: "Archived"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveOriginal(t, s, post, "saved")
+	records := snapshotRecords(t, s)
+	if _, err := s.DeletePosts(ctx, []string{post.ID}); err != nil {
+		t.Fatal(err)
+	}
+	// The second author is absent from the snapshot. Only the first author's
+	// unsaved entry should still be ignored after restoring the saved post.
+	testAuthor(t, s)
+	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`WITH ids(id) AS (VALUES('saved'),('pending'))
+			INSERT INTO app_state SELECT 'ignored:'||a.pk||':'||ids.id,a.pk||':'||a.platform_id
+			FROM authors a CROSS JOIN ids`)
+		if err != nil {
+			return err
+		}
+		return RestoreSnapshot(ctx, tx, records)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertRecordCount(t, s, 1, "app_state WHERE key GLOB 'ignored:*'", "app_state WHERE key GLOB 'ignored:*:pending'")
+	if !reflect.DeepEqual(records, snapshotRecords(t, s)) {
+		t.Fatal("local ignore markers changed snapshot contents")
+	}
+	if err := s.Delete(ctx, "author", author.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertRecordCount(t, s, 0, "app_state WHERE key GLOB 'ignored:*'")
+}
+
 func TestSnapshotSelectionValidationAndFailedRestore(t *testing.T) {
 	s := testLibrary(t)
 	ctx := t.Context()

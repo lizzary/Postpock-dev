@@ -31,7 +31,7 @@ const FEW = 400;                 // rows that can still be measured one by one w
  * Built for many authors: groups fold away (their header still shows counts and the timeline), an author filter narrows
  * the list, and bulk tools work at every level — author ticks, shift-click ranges, press-and-drag, timeline drags. What can be done with
  * a post, with all that are picked and with an author is in the menu of the right mouse button too.
- * show: { filter, n }: what to list, whenever n is another · onCheck(author ids): check the posts of these authors again, canCheck(author)
+ * onCheck(author ids): check the posts of these authors again, canCheck(author)
  */
 export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
   const t = useT();
@@ -50,7 +50,7 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
   const [picked, setFilter] = useState(counts.unsynced ? 'unsynced' : 'all');
   // there is none left of what was picked: of modified posts the status they were part of remains, of the others the whole list
   const filter = counts[picked] || !(picked.endsWith('+') || NOW_AND_THEN.has(picked)) ? picked : picked.endsWith('+') ? picked.slice(0, -1) : counts.unsynced ? 'unsynced' : 'all';
-  useEffect(() => { if (show) setFilter(show.filter); }, [show?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (show) setFilter(show.filter); }, [show]);
   const [query, setQuery] = useState('');
   const [focus, setFocus] = useState([]);
   const [open, setOpen] = useState(() => new Set(lists.length <= 3 ? lists.map((l) => l.author.id) : []));
@@ -81,21 +81,25 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
   };
 
   const chosen = [...selected].map((k) => byKey.get(k)).filter(Boolean);
-  const forSync = chosen.filter(canSync), forUpdate = chosen.filter(canUpdate), forIgnoring = chosen.filter(canIgnore), ignored = chosen.filter((i) => i.ignored);
+  const live = new Set(lists.filter((l) => canCheck(l.author)).map((l) => l.author.id));
+  const syncable = (i) => live.has(i.authorId) && canSync(i);
+  const updatable = (i) => live.has(i.authorId) && canUpdate(i);
+  const forSync = chosen.filter(syncable), forUpdate = chosen.filter(updatable), forIgnoring = chosen.filter(canIgnore), ignored = chosen.filter((i) => i.ignored);
   /** Afterwards nothing is picked any more, unless it was done with a post that was not. */
   const run = async (type, items, overwrite) => {
-    if (await submit(type, items.map((i) => ({ authorId: i.authorId, remoteId: i.remoteId, overwrite: !!overwrite?.has(i.key) }))) && items.some((i) => selected.has(i.key))) setSelected(new Set());
+    const sent = await submit(type, items.map((i) => ({ authorId: i.authorId, remoteId: i.remoteId, overwrite: !!i.modified && !!overwrite?.has(i.key) })));
+    if (sent && items.some((i) => selected.has(i.key))) setSelected(new Set());
+    return sent;
   };
   /** What was changed in modified posts would be lost, so that is asked first. */
   const sync = (items) => (items.some((i) => i.modified) ? setAsking(items.map((i) => i.key)) : run('sync', items));
-  const asked = (asking ?? []).map((k) => byKey.get(k)).filter((i) => i && canSync(i)), modified = asked.filter((i) => i.modified);
+  const asked = (asking ?? []).map((k) => byKey.get(k)).filter((i) => i && syncable(i)), modified = asked.filter((i) => i.modified);
   const syncOver = async (keys) => {
-    await run('sync', asked.filter((i) => !i.modified || keys.has(i.key)), keys);
-    setAsking(null);
+    if (await run('sync', asked.filter((i) => !i.modified || keys.has(i.key)), keys)) setAsking(null);
   };
   const unsyncedIn = (some) => some.flatMap((g) => g.items.filter((i) => i.status === 'unsynced'));
   const listAuthors = lists.map((l) => ({ ...l.author, postCount: l.items.length }));
-  const authorOf = (i) => lists.find((l) => l.author.id === i.authorId).author;
+  const authorOf = (i) => lists.find((l) => l.author.id === i.authorId)?.author;
   const platformOf = (author) => platforms.find((p) => p.id === author.platformId);
   const focusLabel = !focus.length ? t('picker.allAuthors')
     : focus.length === 1 ? lists.find((l) => l.author.id === focus[0])?.author.name : t('picker.authorsCount', { n: focus.length });
@@ -120,11 +124,11 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
     }
     const author = authorOf(i), platform = platformOf(author);
     const also = [
-      [canSync(i) && { icon: 'sync', label: t('sync.syncThis'), onClick: () => sync([i]) }, canUpdate(i) && { icon: 'layers', label: t('sync.updateThis'), onClick: () => run('update-check', [i]) }],
+      [syncable(i) && { icon: 'sync', label: t('sync.syncThis'), onClick: () => sync([i]) }, updatable(i) && { icon: 'layers', label: t('sync.updateThis'), onClick: () => run('update-check', [i]) }],
       ignoring([i]),
       [!selected.has(i.key) && { icon: 'select', label: t('multimedia.select'), onClick: () => setMany([i.key], true) }, i.url && { icon: 'arrow-up-right', label: t('author.openOn', { platform: platform.name }), onClick: () => window.open(i.url, '_blank', 'noreferrer') }],
     ];
-    return i.postId ? { type: 'post', post: { id: i.postId, title: i.title }, leave, also } : { type: 'listed', platform, title: i.title, sub: `${author.name} · ${t(`sync.statuses.${i.status}`)}`, also };
+    return i.postId ? { type: 'post', post: { id: i.postId, title: i.title }, leave, also } : { type: 'listed', platform, title: i.title, sub: `${author.name} · ${statusName(i)}`, also };
   };
   const authorMenu = (g) => {
     const { author } = g, platform = platformOf(author), open = unsyncedIn([g]), n = open.length;
@@ -246,8 +250,9 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
                     return (
                       <div key={i.key} className={s.row} data-on={selected.has(i.key)} data-status={i.status} {...pointer} {...about(() => postMenu(i))}>
                         <button type="button" role="checkbox" aria-checked={selected.has(i.key)} aria-label={i.title} className={s.rowTick} onKeyDown={onKeyDown}><Tick state={selected.has(i.key) ? 'on' : 'off'} size={16} /></button>
-                        <span className={s.status} data-status={i.status}><i />{t(`sync.statuses.${i.status}`)}</span>
+                        <span className={s.status} data-status={i.status} title={statusName(i)}><i />{t(`sync.statuses.${i.status}`)}</span>
                         <span className={s.rowMain}>
+                          {i.reason && <span className={s.authorMeta}>{t(`sync.reasons.${i.reason}`)}</span>}
                           <span className={s.rowTitle}>{i.title}</span>
                           {i.modified && (
                             <Tooltip label={<>{statusName(i)}<br />{changed(i.modified)}</>} placement="top">

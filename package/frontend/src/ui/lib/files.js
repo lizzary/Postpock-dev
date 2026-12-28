@@ -18,9 +18,8 @@ export const chooseFiles = (kind, { multiple } = {}) => new Promise((resolve) =>
 });
 
 /** Have the browser save what can be fetched at an address. */
-function save({ url, name, temporary }) {
+function save({ url, name }) {
   Object.assign(document.createElement('a'), { href: url, download: name }).click();
-  if (temporary) setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 /** Hand files of the library to the browser to save: one as it is, several as an archive. → did it work */
 export async function download(ids) {
@@ -28,7 +27,7 @@ export async function download(ids) {
   if (got) save(got);
   return !!got;
 }
-/** The same for the archive of an export, as soon as it is packed. → did it work; an export that was canceled is no failure */
+/** The server verifies the plan. Leave the ZIP stream and retries to the browser. */
 export async function downloadExport(taskId) {
-  try { const got = await exportActions.archive(taskId); if (got) save(got); return true; } catch { return false; }
+  try { save(await exportActions.archive(taskId)); } catch { /* The task watcher reports failures. */ }
 }

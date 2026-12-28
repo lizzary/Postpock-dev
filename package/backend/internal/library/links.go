@@ -109,7 +109,7 @@ func (p *postRow) resolveLinks(ctx context.Context, tx *sql.Tx, links []content.
             FROM json_each(?)
         )
         SELECT r.idx,p.id,p.title,NULLIF(p.subtitle,''),CASE WHEN p.subtitle='' THEN p.body END,
-            `+postCover+`,
+            `+PostCoverSQL+`,
             p.pk IS NULL AND EXISTS(
                 SELECT 1 FROM authors a JOIN app_state state ON state.key='removed:'||a.pk||':'||r.remote_id
                 WHERE a.platform_id=r.platform_id)

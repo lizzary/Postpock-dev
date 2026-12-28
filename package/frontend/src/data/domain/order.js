@@ -9,9 +9,21 @@ function sorted(BY, first, list, sort, order) {
   return [...list].sort((a, b) => (at.get(a.id) ?? 1e9) - (at.get(b.id) ?? 1e9) || BY[first](a, b));
 }
 
+// Match SQLite NOCASE in the media query. Browser locale-dependent sorting
+// otherwise moves authors when switching between the library and media pages.
+function compareAuthorNames(a, b) {
+  const fold = (code) => code >= 65 && code <= 90 ? code + 32 : code;
+  const left = a.name, right = b.name;
+  for (let i = 0; i < left.length && i < right.length; i++) {
+    const delta = fold(left.codePointAt(i)) - fold(right.codePointAt(i));
+    if (delta) return delta;
+  }
+  return left.length - right.length;
+}
+
 const AUTHORS = {
   recent: (a, b) => (b.lastPostAt ? Date.parse(b.lastPostAt) : -Infinity) - (a.lastPostAt ? Date.parse(a.lastPostAt) : -Infinity),
-  name: (a, b) => a.name.localeCompare(b.name),
+  name: compareAuthorNames,
   posts: (a, b) => b.postCount - a.postCount,
 };
 /** Sort one platform's authors; in the custom order newcomers go last (most recent first). */
