@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$source = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\frontend").Path
+$source = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\package\frontend").Path
 $web = [IO.Directory]::CreateDirectory((Join-Path $Work 'web')).FullName
 $licenses = Join-Path $ProgramDir 'dependence\licenses'
 

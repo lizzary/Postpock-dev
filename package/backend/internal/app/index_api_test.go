@@ -70,7 +70,7 @@ func TestIndexDuringSearchCPU(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(base, "dependence"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	dll, err := os.ReadFile("../../bin/dependence/onnxruntime.dll")
+	dll, err := os.ReadFile(filepath.Join(testProgramDir(t), "dependence", "onnxruntime.dll"))
 	if err != nil {
 		t.Fatal(err)
 	}

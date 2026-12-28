@@ -3,15 +3,11 @@ package engine
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
-
-	"postpock/internal/events"
-	"postpock/internal/tasks"
 )
 
 func TestMain(m *testing.M) {
@@ -59,12 +55,11 @@ func TestGPUModels(t *testing.T) {
 		t.Skip("set POSTPOCK_GPU_RUNTIME, POSTPOCK_GPU_UUID, POSTPOCK_GPU_VERSION for hardware acceptance")
 	}
 	base := offlineDir(t)
+	e := offlineEngine(t)
 	device := GPUDevice{UUID: os.Getenv("POSTPOCK_GPU_UUID"), Dir: dir, Version: os.Getenv("POSTPOCK_GPU_VERSION"), Name: "NVIDIA"}
 	if err := VerifyGPU(t.Context(), device); err != nil {
 		t.Fatal(err)
 	}
-	e := New("../../bin/dependence/onnxruntime.dll", 8, tasks.New(8, &events.Bus{}, slog.Default()))
-	defer e.Close()
 	for _, spec := range offline {
 		t.Run(spec.ID, func(t *testing.T) {
 			spec.Dir = filepath.Join(base, spec.Dir)

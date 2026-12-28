@@ -15,15 +15,13 @@ import (
 
 func ffmpeg(t *testing.T) *Service {
 	t.Helper()
-	dir, err := filepath.Abs("../../bin")
-	if err != nil {
-		t.Fatal(err)
+	dir := os.Getenv("POSTPOCK_TEST_PROGRAM_DIR")
+	if dir == "" {
+		t.Skip("set POSTPOCK_TEST_PROGRAM_DIR to a prepared PostPock directory for FFmpeg tests")
 	}
 	s := New(dir)
 	for _, name := range []string{"ffmpeg.exe", "ffprobe.exe"} {
-		if _, err := os.Stat(filepath.Join(s.bin, name)); errors.Is(err, os.ErrNotExist) {
-			t.Skip("run tools/prepare-ffmpeg.ps1 to enable the FFmpeg integration test")
-		} else if err != nil {
+		if _, err := os.Stat(filepath.Join(s.bin, name)); err != nil {
 			t.Fatal(err)
 		}
 	}

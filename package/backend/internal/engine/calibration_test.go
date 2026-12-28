@@ -1,16 +1,12 @@
 package engine
 
 import (
-	"log/slog"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"postpock/internal/events"
-	"postpock/internal/tasks"
 )
 
 // Cross-language retrieval uses the production dimensions, including the
@@ -44,8 +40,7 @@ var pictures = []struct {
 
 func TestCalibrateSearch(t *testing.T) {
 	base := offlineDir(t)
-	e := New("../../bin/dependence/onnxruntime.dll", 8, tasks.New(8, &events.Bus{}, slog.Default()))
-	defer e.Close()
+	e := offlineEngine(t)
 	for _, spec := range offline {
 		t.Run(spec.ID, func(t *testing.T) {
 			spec.Dir = filepath.Join(base, spec.Dir)

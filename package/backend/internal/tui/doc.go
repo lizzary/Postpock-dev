@@ -7,6 +7,5 @@
 // list of commands are pages of their own, reached with /log, /tasks, /access and /help.
 //
 // The package draws and handles keys only. It reads the server's state through App and gives it the few commands
-// the terminal offers; it never touches the database or the domain modules. tools/tuipreview runs it on made-up
-// state.
+// the terminal offers. It never touches the database or the domain modules.
 package tui

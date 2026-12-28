@@ -42,6 +42,17 @@ func offlineDir(t *testing.T) string {
 	return base
 }
 
+func offlineEngine(t *testing.T) *Engine {
+	t.Helper()
+	dir := os.Getenv("POSTPOCK_TEST_PROGRAM_DIR")
+	if dir == "" {
+		t.Skip("set POSTPOCK_TEST_PROGRAM_DIR to a prepared PostPock directory for ONNX tests")
+	}
+	e := New(filepath.Join(dir, "dependence", "onnxruntime.dll"), 8, tasks.New(8, &events.Bus{}, slog.Default()))
+	t.Cleanup(func() { e.Close() })
+	return e
+}
+
 func TestTokenReference(t *testing.T) {
 	base := offlineDir(t)
 	python := os.Getenv("POSTPOCK_PYTHON")
@@ -125,8 +136,7 @@ func TestLongTextWindows(t *testing.T) {
 
 func TestCPUModels(t *testing.T) {
 	base := offlineDir(t)
-	e := New("../../bin/dependence/onnxruntime.dll", 8, tasks.New(8, &events.Bus{}, slog.Default()))
-	defer e.Close()
+	e := offlineEngine(t)
 	for _, spec := range offline {
 		t.Run(spec.ID, func(t *testing.T) {
 			spec.Dir = filepath.Join(base, spec.Dir)

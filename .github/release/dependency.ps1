@@ -1,5 +1,4 @@
-# Return only files belonging to the pinned archive. bin/dependence may also
-# contain browser sessions' drivers, GPU runtimes and other local installations.
+# Extract only the required entries of each pinned distribution.
 function Install-PostpockDependency {
     param(
         [string]$ProgramDir, [string]$Archive, [string]$Url, [string]$SHA256,
@@ -40,7 +39,6 @@ function Install-PostpockDependency {
             if ($Archive -and (Get-FileHash -LiteralPath (Join-Path $target $file[0]) -Algorithm SHA256).Hash -ne $file[1]) {
                 throw "Unexpected contents in $($file[0])"
             }
-            [pscustomobject]@{ Path = $file[0]; SHA256 = $file[1] }
         }
     } finally {
         if ($download) { Remove-Item -LiteralPath $download }

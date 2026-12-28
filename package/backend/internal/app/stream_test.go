@@ -55,14 +55,8 @@ func TestDownloadWhileDeletingAuthor(t *testing.T) {
 }
 
 func TestVideoAndAttachments(t *testing.T) {
-	program, err := filepath.Abs("../../bin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := testProgramDir(t)
 	ffmpeg := filepath.Join(program, "dependence", "ffmpeg", "ffmpeg.exe")
-	if _, err := os.Stat(ffmpeg); os.IsNotExist(err) {
-		t.Skip("prepare FFmpeg before video integration tests")
-	}
 	c := client(t)
 	c.dbs.programDir = program
 	if err := c.dbs.Switch(t.Context(), filepath.Join(c.ProgramDir, "video")); err != nil {

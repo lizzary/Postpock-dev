@@ -1,6 +1,0 @@
-/data/
-*.exe
-*.sqlite*
-*.db*
-*.test
-/coverage.out

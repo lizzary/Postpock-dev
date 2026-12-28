@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$ProgramDir = (Join-Path $PSScriptRoot '..\bin'),
+    [Parameter(Mandatory)][string]$ProgramDir,
     [string]$Archive,
     [string]$License
 )
@@ -34,4 +34,3 @@ if ($License) {
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $path
     if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $hash) { throw 'Invalid VC++ license download' }
 }
-[pscustomobject]@{ Path = $name; SHA256 = $hash }

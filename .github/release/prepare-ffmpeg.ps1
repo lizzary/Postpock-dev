@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$ProgramDir = (Join-Path $PSScriptRoot '..\bin'),
+    [Parameter(Mandatory)][string]$ProgramDir,
     [string]$Archive
 )
 

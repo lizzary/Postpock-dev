@@ -26,6 +26,15 @@ import (
 
 const testOrigin = "http://127.0.0.1:6180"
 
+func testProgramDir(t *testing.T) string {
+	t.Helper()
+	dir := os.Getenv("POSTPOCK_TEST_PROGRAM_DIR")
+	if dir == "" {
+		t.Skip("set POSTPOCK_TEST_PROGRAM_DIR to a prepared PostPock directory")
+	}
+	return dir
+}
+
 func TestMain(m *testing.M) {
 	if gpu.IsWorker() {
 		os.Exit(gpu.RunWorker())
