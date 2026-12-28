@@ -79,7 +79,7 @@ function show() {
   const available = models.map(modelView);
   const selected = (kind) => available.find((m) => m.kind === kind && m.inUse && m.state === 'ready')?.name ?? null;
   state.set({
-    unindexed, lastIndexedAt, coverage: { posts: { total, indexed, none: unindexed } },
+    unindexed, lastIndexedAt, schedule: overview.schedule, coverage: { posts: { total, indexed, none: unindexed } },
     ready: { text: selected('text'), image: selected('image') }, models: available, gpu: gpuSettings(),
     settings: {
       onCreate: arrival(s.onCreate), onSync: arrival(s.onSync), remindersOff: !s.reminders,

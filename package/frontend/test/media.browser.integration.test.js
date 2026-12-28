@@ -3,13 +3,53 @@ import { cp, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { withBackend } from '../test-support/backend.js';
+import { watchPage, withBackend } from '../test-support/backend.js';
 import { request } from '../src/data/api/http.js';
 import { media, multimediaView } from '../src/data/api/media.js';
 import { readTasks, waitTask } from '../src/data/api/tasks.js';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 const post = (path, body) => request(path, { method: 'POST', body });
+
+test('Long author names and titles fit touch screens, and failed large previews use a small thumbnail', {
+  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 45_000,
+}, (t) => withBackend(t, async ({ base, dir }) => {
+  await cp('dist', join(dir, 'frontend'), { recursive: true });
+  await post('/setup', {});
+  await request('/settings', { method: 'PATCH', body: { language: 'en' } });
+  const article = await createArticle('fanbox', 'Chapter'.repeat(16), ['art.png']);
+  const url = '/media/' + article.files[0].id;
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const errors = [], images = [];
+  try {
+    const page = await browser.newPage({
+      locale: 'en', reducedMotion: 'reduce', hasTouch: true, isMobile: true,
+      viewport: { width: 768, height: 1024 },
+    });
+    page.setDefaultTimeout(8000);
+    watchPage(page, base, errors);
+    await page.route('**' + url + '**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      images.push(path);
+      return path.endsWith('/small') ? route.continue() : route.abort();
+    });
+    for (const width of [768, 390]) {
+      await page.setViewportSize({ width, height: 960 });
+      for (const route of ['author/' + article.authorId, 'post/' + article.id]) {
+        await page.goto(base + '/#/' + route);
+        const title = route.startsWith('post/') ? article.title : article.title + ' author';
+        await page.getByRole('heading', { name: title, exact: true, level: 1 }).waitFor();
+        await page.locator('main img[src="' + url + '/small"]').first().evaluate((img) => img.decode());
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        assert.ok(overflow <= 0, `${route} overflows by ${overflow} px at ${width}px`);
+      }
+    }
+    assert.ok(images.some((path) => /\/(medium|large)$/.test(path)));
+    assert.ok(!images.includes(url), 'cards never fetch an original as a fallback');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+}));
 
 async function createArticle(platformId, title, names) {
   const { id } = await post('/authors', { platformId, name: title + ' author' });
@@ -43,14 +83,15 @@ test('multimedia, lightbox notes, index requests and downloads use the Go librar
   const { chromium } = createRequire(import.meta.url)('playwright');
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   const errors = [];
+  const queries = [];
   async function openPage(mobile, route) {
     const page = await browser.newPage({
       locale: 'zh-CN', reducedMotion: 'reduce', hasTouch: mobile, isMobile: mobile,
       viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 960 },
     });
     page.setDefaultTimeout(8500);
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('request', (r) => { if (/\/mock\/|remaining-/.test(r.url())) errors.push(r.url()); });
+    watchPage(page, base, errors);
+    page.on('request', (req) => { if (req.url() === base + '/api/media/query') queries.push(req.postDataJSON()); });
     await page.goto(base + '/#/' + route);
     return page;
   }
@@ -67,6 +108,8 @@ test('multimedia, lightbox notes, index requests and downloads use the Go librar
   };
   try {
     const desktop = await openPage(false, 'multimedia');
+    await tile(desktop, lily).waitFor();
+    assert.equal(queries.length, 1, 'the unfiltered wall already contains room totals');
     const viewer = desktop.getByRole('dialog');
     const saved = desktop.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/api/views/media'));
     await desktop.getByRole('radio', { name: '裁切为方形' }).click();

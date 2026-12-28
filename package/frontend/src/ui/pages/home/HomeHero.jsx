@@ -82,7 +82,7 @@ function LastViewed({ item }) {
       <span className={s.lastBody}>
         <span className={s.kicker}><Icon name="history" size={14} />{t('home.lastViewed')}{item.viewedAt && ` · ${fmt.relative(item.viewedAt)}`}</span>
         <span className={s.lastTitle}>{post.title}</span>
-        <span className={s.lastAuthor}><Avatar src={author.avatar} name={author.name} size={18} />{author.name}</span>
+        <span className={s.lastAuthor}><Avatar src={author.avatar} name={author.name} size={18} /><span>{author.name}</span></span>
       </span>
       <span className={s.lastGo}><Icon name="arrow-right" size={18} /></span>
     </Link>

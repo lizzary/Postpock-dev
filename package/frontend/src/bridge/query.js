@@ -8,6 +8,14 @@ const cache = new Map();        // key → last data
 const active = new Map();       // key → Set(refetch)
 const ahead = new Map();        // key → what was asked for before anybody needed it, while it is on its way
 
+// Filters, searches and calendar days generate distinct keys. Keep recent
+// results for back navigation without retaining every result of a long visit.
+function remember(key, data) {
+  cache.delete(key);
+  cache.set(key, data);
+  if (cache.size > 64) cache.delete(cache.keys().next().value);
+}
+
 events.subscribe((topic) => {
   if (topic === 'reset') {
     generation++;
@@ -44,7 +52,7 @@ export function useQuery(key, fetcher, topics = [], { retain = true } = {}) {
       setState((s) => ({ ...(cache.has(full) ? { data: cache.get(full), of: full } : { data: s.data, of: s.of }), loading: true, error: null }));
       const settle = (done) => { if (!alive || started !== generation) return; busy = false; done(); if (changed) run(); };
       request.then(
-        (data) => settle(() => { if (retain) cache.set(full, data); setState({ data, of: full, loading: false, error: null }); }),
+        (data) => settle(() => { if (retain) remember(full, data); setState({ data, of: full, loading: false, error: null }); }),
         (error) => settle(() => setState((s) => ({ ...s, loading: false, error }))),
       );
     };
@@ -69,7 +77,7 @@ export async function preloadQuery(key, fetcher, topics = []) {
   if (!ahead.has(full)) {
     const started = generation;
     const pending = fetcher().then((data) => {
-      if (started === generation && !cache.has(full)) cache.set(full, data);
+      if (started === generation && !cache.has(full)) remember(full, data);
       return data;
     }).finally(() => { if (pending === ahead.get(full)) ahead.delete(full); });
     ahead.set(full, pending);
@@ -127,6 +135,13 @@ function suspenseEntry(full, fetcher) {
     });
     e.promise = p;
     suspended.set(full, e);
+    if (suspended.size > 32) {
+      for (const [key, entry] of suspended) {
+        if (entry.status !== 'done' || entry.listeners.size || entry.ahead) continue;
+        suspended.delete(key);
+        if (suspended.size <= 32) break;
+      }
+    }
   }
   e.fetcher = fetcher;
   return e;
@@ -168,7 +183,7 @@ export function useSuspenseQuery(key, fetcher, topics = []) {
       entry.listeners.delete(rerender);
       // View changes do not emit library events. Reload their saved state on
       // return and avoid retaining the entire ID list for every media filter.
-      if ((key === 'home' || key.startsWith('multimedia:')) && !entry.listeners.size && suspended.get(full) === entry) suspended.delete(full);
+      if ((key === 'home' || key === 'favorites' || key.startsWith('multimedia:')) && !entry.listeners.size && suspended.get(full) === entry) suspended.delete(full);
     };
   }, [full, e]);
   use(e.promise);
@@ -177,9 +192,12 @@ export function useSuspenseQuery(key, fetcher, topics = []) {
 
 /** The value as it was while a new one says the same, so that nothing is worked out again for data that was only read again. */
 export function useSteady(value) {
-  const kept = useRef(value);
-  if (kept.current !== value && JSON.stringify(kept.current) !== JSON.stringify(value)) kept.current = value;
-  return kept.current;
+  const kept = useRef({ input: value, result: value });
+  if (kept.current.input !== value) {
+    const { result } = kept.current;
+    kept.current = { input: value, result: JSON.stringify(result) === JSON.stringify(value) ? result : value };
+  }
+  return kept.current.result;
 }
 
 /** Debounce a changing value (for search-as-you-type and live previews). */

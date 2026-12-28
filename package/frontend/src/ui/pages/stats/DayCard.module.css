@@ -7,6 +7,7 @@
 .nothing { margin-top: 6px; font-size: 13.5px; color: var(--ink-3); }
 .snapshot { display: flex; align-items: center; gap: 8px; width: calc(100% + 16px); margin: 12px -8px -6px; padding: 7px 8px; border-radius: var(--r-2); font-size: 13.5px; text-align: left; transition: background-color var(--dur-1); }
 .snapshot:hover { background: var(--hover); }
+.snapshot span { overflow-wrap: anywhere; }
 .snapshot svg:first-child { flex-shrink: 0; color: var(--star-ink); }
 .snapshot svg:last-child { flex-shrink: 0; margin-left: auto; color: var(--ink-3); }
 .covers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 16px; }

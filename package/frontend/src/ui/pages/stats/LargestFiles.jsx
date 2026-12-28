@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useLargestFiles } from '../../../bridge/index.js';
 import { Link, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { Button, Chip } from '../../components/controls.jsx';
+import { Spinner } from '../../components/feedback.jsx';
 import { Picture } from '../../components/media.jsx';
 import { kindColour } from './kinds.js';
 import { useAmount } from './amounts.js';
@@ -20,19 +21,21 @@ export function LargestFiles({ scope, kind }) {
   const [size, setSize] = useState(null);
   const [ext, setExt] = useState(null);
   const [limit, setLimit] = useState(FIRST);
-  const where = JSON.stringify({ ...scope, kind });
-  useEffect(() => { setSize(null); setExt(null); }, [where]);
-  useEffect(() => { setLimit(FIRST); }, [where, size, ext]);
-  const { data, loading } = useLargestFiles({ ...scope, ...(kind ? { kind } : {}), ...(ext != null ? { ext } : {}), ...(size ? { size } : {}), limit });
-  if (!data) return <section className={s.files} />;
+  const { data, loading, error, settled, refetch } = useLargestFiles({ ...scope, kind, ext, size, limit });
+  if (!data || (error && !settled)) return (
+    <section className={s.files} aria-busy={loading}>
+      <h3>{t('stats.files.sizes')}</h3>
+      {loading ? <Spinner size={20} /> : <Button onClick={refetch}>{t('common.retry')}</Button>}
+    </section>
+  );
   const largest = Math.max(1, ...data.sizes.map((x) => x.bytes)), left = data.total - data.items.length;
   return (
-    <section className={s.files}>
+    <section className={s.files} aria-busy={loading}>
       <h3>{t('stats.files.sizes')}</h3>
       <ul className={`${s.sizes} num`} style={kind ? { '--of': kindColour(kind) } : undefined}>
         {data.sizes.map((x, i) => (
           <li key={x.id}>
-            <button type="button" aria-pressed={size === x.id} data-off={!!size && size !== x.id} disabled={!x.files && size !== x.id} onClick={() => setSize(size === x.id ? null : x.id)}>
+            <button type="button" aria-pressed={size === x.id} data-off={!!size && size !== x.id} disabled={!x.files && size !== x.id} onClick={() => { setLimit(FIRST); setSize(size === x.id ? null : x.id); }}>
               <span className={s.sizeName}>{sizeName(t, fmt, data.sizes, i)}</span>
               <span className={s.sizeBar} style={{ '--share': x.bytes / largest }} aria-hidden="true">{x.files > 0 && <i />}</span>
               <span className={s.sizeAmount}>{amount('bytes', x.bytes)}</span>
@@ -42,8 +45,7 @@ export function LargestFiles({ scope, kind }) {
         ))}
       </ul>
       <h3>{t('stats.files.largest')}</h3>
-      {/* not those of the kind before, which are here until the next ones have been read */}
-      {kind && data.kind === kind && (data.exts.length > 1 || ext != null) && <div className={s.exts}>{data.exts.map((x) => <Chip key={x.ext} selected={ext === x.ext} count={fmt.number(x.files)} onClick={() => setExt(ext === x.ext ? null : x.ext)}>{x.ext || t('stats.files.noExt')}</Chip>)}</div>}
+      {kind && (data.exts.length > 1 || ext != null) && <div className={s.exts}>{data.exts.map((x) => <Chip key={x.ext} selected={ext === x.ext} count={fmt.number(x.files)} onClick={() => { setLimit(FIRST); setExt(ext === x.ext ? null : x.ext); }}>{x.ext || t('stats.files.noExt')}</Chip>)}</div>}
       <ol className={s.fileList}>
         {data.items.map((f) => (
           <li key={f.id}>

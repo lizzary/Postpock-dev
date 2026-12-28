@@ -135,8 +135,8 @@
 .name { grid-column: 2; grid-row: 1; margin-top: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16.5px; font-weight: 540; letter-spacing: -0.005em; }
 .foot { grid-column: 2; grid-row: 2; display: flex; gap: 10px; margin-top: 2px; font-size: 12.5px; color: var(--ink-3); }
 .foot > span + span::before { content: '·'; margin-right: 10px; color: var(--ink-4); }
-.unfollowed { color: var(--ink-2); white-space: nowrap; }
-.unfollowed svg { display: inline; margin: -2px 5px 0 0; vertical-align: middle; color: var(--warn); }
+.wingName { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bio { overflow-wrap: anywhere; }
 .bio { grid-column: 1 / -1; grid-row: 3; margin-top: 12px; font-size: 13.5px; line-height: 1.62; color: var(--ink-2); }
 
 .addTile {

@@ -9,14 +9,14 @@ import { useSmall } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
 import { Popover, Sheet } from '../../components/overlay.jsx';
-import { Empty, ProgressBar, StatusDot, toast } from '../../components/feedback.jsx';
+import { Empty, ProgressBar, Spinner, StatusDot, toast } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { ConnectBoard } from '../connections/ConnectBoard.jsx';
 import { ConnectionsPanel } from '../connections/ConnectionsPanel.jsx';
 import { isSigningIn } from '../connections/SignIn.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
 import { useTaskText } from '../tasks/TasksPanel.jsx';
-import { AuthorMark, RefreshAuthors, isMarked, useAuthorListNews } from './AuthorList.jsx';
+import { AuthorMark, RefreshAuthors, useAuthorListNews } from './AuthorList.jsx';
 import { Checklist } from './Checklist.jsx';
 import s from './SyncSheet.module.css';
 
@@ -98,12 +98,23 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
           {!scopeData && error ? <aside className={s.scope}><Retry error={error} onRetry={refetch} /></aside> :
             <ScopePane data={scopeData} chosen={chosen} setChosen={setChosen} onCheck={runCheck} checkable={checkable.length} checks={checks} onClose={onClose}
               busy={busy || running} pending={pending.length} onAdd={add} />}
-          <ChecklistPane selected={selected} nobody={scopeData?.authors.length === 0} onCheck={runCheck} checkable={checkable.length} platforms={platforms}
-            busy={busy || running} pending={pending.length} onAdd={add} completed={complete ? checks : null} />
+          {!scopeData ? (
+            <section className={s.listPane}>
+              {narrow && (error ? <Retry error={error} onRetry={refetch} /> : <Loading />)}
+            </section>
+          ) : (
+            <ChecklistPane selected={selected} nobody={scopeData.authors.length === 0} onCheck={runCheck} checkable={checkable.length} platforms={platforms}
+              busy={busy || running} pending={pending.length} onAdd={add} completed={complete ? checks : null} />
+          )}
         </div>
       </div>
     </Sheet>
   );
+}
+
+function Loading() {
+  const t = useT();
+  return <div className={s.center} role="status" aria-label={t('common.loading')}><Spinner size={22} /></div>;
 }
 
 function Retry({ error, onRetry }) {
@@ -123,7 +134,7 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checks, onClos
   const live = (pid) => platforms.find((p) => p.id === pid)?.connection === 'connected';
   // whose section is opened: that of a platform that has just been connected, and as long as nobody is chosen those of all that are
   const [reveal, setReveal] = useState(null);
-  const wasLive = useRef(null), liveIds = platforms.filter((p) => p.syncable && live(p.id)).map((p) => p.id);
+  const wasLive = useRef(null), liveIds = platforms.filter((p) => p.connection === 'connected').map((p) => p.id);
   useEffect(() => {
     if (!data) return;
     const fresh = liveIds.filter((id) => !(wasLive.current ?? (chosen.size || data.authors.some((a) => a.checkedAt) ? liveIds : [])).includes(id));
@@ -144,9 +155,8 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checks, onClos
     const id = setTimeout(() => { const first = pane.current?.querySelector('[data-mark="new"]'); if (first) { wanted.current = false; first.closest('button').scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' }); } }, 60);
     return () => clearTimeout(id);
   }, [data, reveal]);
-  if (!data) return <aside className={s.scope} />;
+  if (!data) return <aside className={s.scope}><Loading /></aside>;
 
-  const syncable = platforms.filter((p) => p.syncable);
   const connect = (platformId) => { connectAnchor.current = pane.current.querySelector(`[data-connect="${platformId}"]`); setConnectFor(platformId); };
   const check = { icon: 'refresh', label: t('sync.check') };
   const authorMenu = (a) => {
@@ -167,7 +177,7 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checks, onClos
     <aside ref={pane} className={s.scope} {...about(paneMenu)}>
       <div className={s.paneTitle}><span className={s.step}>1</span>{t('sync.scope')}</div>
       <AuthorSelector layout="stacked" className={s.scopeList} showEmpty reveal={reveal}
-        authors={data.authors} platforms={syncable} value={[...chosen]} onChange={(ids) => setChosen(new Set(ids))}
+        authors={data.authors} platforms={platforms} value={[...chosen]} onChange={(ids) => setChosen(new Set(ids))}
         apart={{ is: isNew, label: t('sync.notSaved') }}
         platformProps={(p) => about(() => platformMenu(p))} authorProps={(a) => about(() => authorMenu(a))}
         platformAside={(p) => (live(p.id) && !isSigningIn(p.status)
@@ -175,7 +185,7 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checks, onClos
           : <button type="button" className={s.connect} data-status={p.status} data-connect={p.id} onClick={(e) => { e.stopPropagation(); connect(p.id); }}>
               <StatusDot status={p.status} />{t(isSigningIn(p.status) ? 'connections.signingIn' : 'sync.connect')}
             </button>)}
-        authorMark={(a) => (isMarked(a) || recent[a.platformId]?.has(a.remoteId)) && <AuthorMark author={{ ...a, isNew: true }} platform={platforms.find((p) => p.id === a.platformId).name} />}
+        authorMark={(a) => recent[a.platformId]?.has(a.remoteId) && <AuthorMark />}
         authorMeta={(a) => (
           <span className={s.authorMeta}>
             {isNew(a) ? `${a.handle} · ${t('sync.notSaved')}` : a.checkedAt ? t('sync.checkedAt', { date: fmt.relative(a.checkedAt) }) : t('sync.neverChecked')}
@@ -239,7 +249,7 @@ function ChecklistPane({ selected, nobody, onCheck, checkable, platforms, busy, 
   if (nobody) return <section className={s.listPane}><div className={s.first}><h3>{t('sync.connectFirst')}</h3><ConnectBoard /></div></section>;
   if (!selected.length) return <section className={s.listPane}><div className={s.center}><Empty title={t('sync.pickHint')} /></div></section>;
   if (error) return <section className={s.listPane}><Retry error={error} onRetry={refetch} /></section>;
-  if (!settled && loading && !checked.length) return <section className={s.listPane} />;
+  if (authorIds.length && !settled && !checked.length) return <section className={s.listPane}><Loading /></section>;
   if (!checked.length && pending) return (
     <section className={s.listPane}><div className={s.center}>
       <Empty title={t('sync.notSaved')} action={<Button variant="primary" icon="user-plus" disabled={busy} onClick={() => onAdd()}>{t('sync.addAuthors', { n: pending })}</Button>} />

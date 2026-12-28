@@ -10,10 +10,12 @@ const platformPath = (id) => '/platforms/' + encodeURIComponent(id);
 const viewPath = (id) => '/views/author:' + encodeURIComponent(id);
 
 async function home() {
-  const { platforms, authors, view, lastPost, lastViewedAt, overview } = await request('/home');
+  const { platforms, authors, authorOrders, view, lastPost, lastViewedAt, overview } =
+    await readView('/views/home', () => readView('/platforms/order', () => request('/home')));
   const list = authors.map(toAuthor);
   return {
-    platforms: platforms.map(toPlatform), authors: list, view,
+    platforms: platforms.map(toPlatform), authors: list, authorOrders,
+    view: { sort: view?.authorOrder?.length ? 'custom' : 'recent', ...view },
     lastViewed: lastPost && {
       post: toPostSummary(lastPost), author: list.find((a) => a.id === lastPost.authorId), viewedAt: lastViewedAt,
     },
@@ -134,7 +136,7 @@ export function saveOrder(path, body) {
 
 export const views = {
   async get(id) {
-    const view = await optional(viewPath(id));
+    const view = await readView(viewPath(id), optional);
     if (!view) return null;
     const sort = Object.keys(orders).find((k) => orders[k].sort === view.sort && orders[k].order === view.order);
     return { columns: view.columns === 1 ? 1 : 2, sort: sort ?? 'published-desc' };

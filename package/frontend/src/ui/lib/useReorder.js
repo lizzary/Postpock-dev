@@ -164,6 +164,19 @@ export function useReorder({ listRef, scrollRef, mode = 'grid', axis = 'y', inse
   return { dragId, marker, handle };
 }
 
+/** Apply the server's IDs or a drag in progress. A concurrent deletion or addition must not lose or duplicate a card. */
+export function inOrder(items, ids) {
+  if (!ids?.length) return items;
+  const remaining = new Map(), ordered = [];
+  for (const item of items) remaining.set(item.id, item);
+  for (const id of ids) {
+    const item = remaining.get(id);
+    if (item) { ordered.push(item); remaining.delete(id); }
+  }
+  for (const item of remaining.values()) ordered.push(item);
+  return ordered;
+}
+
 /** Move `id` so it sits at `index` among the other ids. */
 export function moveTo(ids, id, index) {
   const others = ids.filter((x) => x !== id);

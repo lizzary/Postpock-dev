@@ -3,7 +3,7 @@ import { cp } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { withBackend } from '../test-support/backend.js';
+import { watchPage, withBackend } from '../test-support/backend.js';
 
 test('phone sign-in controls follow the host window, blocked handoff and verification', {
   skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 45_000,
@@ -21,8 +21,7 @@ test('phone sign-in controls follow the host window, blocked handoff and verific
     });
     page.setDefaultTimeout(7000);
     const errors = [], actions = [];
-    page.on('pageerror', (error) => errors.push(error.message));
-    page.on('request', (request) => { if (/\/mock\/|remaining-/.test(request.url())) errors.push(request.url()); });
+    watchPage(page, base, errors);
     // Let the service initialize the real connection store, then supply the
     // platform events that would require interactive sign-in on the host.
     await page.addInitScript(() => {

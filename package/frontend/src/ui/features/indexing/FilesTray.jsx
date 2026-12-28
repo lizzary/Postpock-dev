@@ -1,10 +1,12 @@
+import { useMemo } from 'react';
 import { useIndexFiles } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { errorText } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
 import { FILE_ICON, tintOf } from '../../lib/files.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { Tick } from '../../components/controls.jsx';
+import { Button, Tick } from '../../components/controls.jsx';
+import { Spinner } from '../../components/feedback.jsx';
 import { Picture } from '../../components/media.jsx';
 import s from './FilesTray.module.css';
 
@@ -15,14 +17,17 @@ import s from './FilesTray.module.css';
 export function FilesTray({ post, picked, onPick }) {
   const t = useT();
   const fmt = useFormat();
-  const { data } = useIndexFiles(post.id);
-  // until the details are here the sheet already has its size: the number and the statuses are known
-  const files = data ?? [...post.files.map((f) => ({ ...f, name: '\u00a0', ext: '' })), ...Array.from({ length: post.others }, (_, i) => ({ id: `other-${i}`, kind: null, name: '\u00a0', ext: '' }))];
+  const { data: files, settled, error, refetch } = useIndexFiles(post.id);
+  const statuses = useMemo(() => new Map(post.files.map((f) => [f.id, f.status])), [post.files]);
+  if (!settled) return <div className={s.none} role="status">
+    {error ? <>{errorText(t, error)} <Button size="sm" onClick={refetch}>{t('common.retry')}</Button></>
+      : <><Spinner />{t('common.loading')}</>}
+  </div>;
   if (!files.length) return <p className={s.none}>{t('indexing.noFiles')}</p>;
   return (
     <div className={s.tray}>
       {files.map((f) => {
-        const on = picked.has(f.id), status = f.kind && (post.files.find((x) => x.id === f.id)?.status ?? f.status);
+        const on = picked.has(f.id), status = f.kind && (statuses.get(f.id) ?? f.status);
         const reason = `indexing.errors.${f.error}`;
         const says = !f.kind ? t('indexing.unsupported') : status === 'failed' && f.error
           ? (t(reason) === reason ? errorText(t, { code: f.error }) : t(reason))

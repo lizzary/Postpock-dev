@@ -165,11 +165,6 @@ function update(patch) {
 const total = ({ added, modified, deleted }) => added + modified + deleted;
 export const settings = {
   ...preferences, update,
-  async storage() {
-    const name = info.databaseDir.slice(0, 2);
-    const { space: { total, ...storage }, freeBytes, averageDailyBytes } = await request('/stats/overview');
-    return { storage, disk: { name, free: freeBytes }, growth: averageDailyBytes };
-  },
   async backup() {
     const { snapshots, working } = await request('/snapshots');
     return {

@@ -101,7 +101,6 @@ function Profile({ author, onRemove }) {
         {author.bio && (
           <p className={`${s.bio} ${more ? '' : 'clamp-3'}`} onClick={() => setMore((m) => !m)}>{author.bio}</p>
         )}
-        {author.unfollowedAt && <p className={s.unfollowed}><Icon name="user-minus" size={16} />{t('author.unfollowedOn', { platform: p.name, date: fmt.relative(author.unfollowedAt) })}</p>}
         {(author.stats.checkedAt || author.stats.unsynced > 0 || unindexed > 0) && (
           <div className={s.syncLine}>
             {author.stats.checkedAt && <span><Icon name="clock" size={14} />{t('author.checkedAt', { date: fmt.relative(author.stats.checkedAt) })}</span>}

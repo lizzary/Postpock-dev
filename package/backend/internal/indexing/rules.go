@@ -53,6 +53,32 @@ type Overview struct {
 	Stats
 	Settings Settings  `json:"settings"`
 	Reminder *Reminder `json:"reminder"`
+	Schedule Schedule  `json:"schedule"`
+}
+
+// Schedule describes the thresholds shown beside the two rule editors.
+// A library with no previous index uses the time the rule started tracking.
+type Schedule struct {
+	CountStep int        `json:"countStep"`
+	NextCount int        `json:"nextCount"`
+	TimeDueAt *time.Time `json:"timeDueAt"`
+}
+
+func (c Settings) countStep() int { return max(5, c.Count.Every) }
+
+func (p progress) timeDue(c Settings, stats Stats) *time.Time {
+	since := p.Since
+	if stats.LastIndexedAt != nil {
+		since = *stats.LastIndexedAt
+	}
+	if since.IsZero() || stats.Pending == 0 {
+		return nil
+	}
+	due := since.Add(time.Duration(c.Time.Every) * time.Hour)
+	if repeat := p.Fired.Add(24 * time.Hour); repeat.After(due) {
+		due = repeat
+	}
+	return &due
 }
 
 // Bucket follows the count down as well as up. A bulk change crossing several
@@ -122,7 +148,10 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	if s.models.Current("text").ID == "" || stats.Pending == 0 {
 		p.Reminder = nil
 	}
-	return Overview{stats, cfg, p.Reminder}, err
+	step := cfg.countStep()
+	return Overview{stats, cfg, p.Reminder, Schedule{
+		CountStep: step, NextCount: (stats.Unindexed/step + 1) * step, TimeDueAt: p.timeDue(cfg, stats),
+	}}, err
 }
 
 func (r *Rule) apply(in *RulePatch, field string) error {
@@ -231,20 +260,16 @@ func (s *Service) editRules(ctx context.Context, edit func(*Settings, *progress)
 func (p *progress) evaluate(c Settings, stats Stats, now time.Time) bool {
 	var count, elapsed bool
 	if c.Count.Enabled {
-		bucket := stats.Unindexed / max(5, c.Count.Every)
+		bucket := stats.Unindexed / c.countStep()
 		count = bucket > p.Bucket
 		p.Bucket = bucket
 	}
 	if c.Time.Enabled {
-		since := p.Since
-		if stats.LastIndexedAt != nil {
-			since = *stats.LastIndexedAt
-		}
-		if since.IsZero() {
-			since = now
+		if stats.LastIndexedAt == nil && p.Since.IsZero() {
 			p.Since = now
 		}
-		elapsed = stats.Pending > 0 && now.Sub(since) >= time.Duration(c.Time.Every)*time.Hour && now.Sub(p.Fired) >= 24*time.Hour
+		due := p.timeDue(c, stats)
+		elapsed = due != nil && !now.Before(*due)
 		if elapsed {
 			p.Fired = now
 		}
@@ -287,7 +312,7 @@ func (s *Service) CheckRules(ctx context.Context, now time.Time) error {
 	if err := s.db.Write(ctx, func(tx *sql.Tx) error { return saveProgress(ctx, tx, p) }); err != nil {
 		return err
 	}
-	if p.Reminder != previous.Reminder {
+	if p.Reminder != previous.Reminder || p.Since != previous.Since || p.Fired != previous.Fired {
 		s.bus.Publish(events.Change{Topic: events.Index})
 	}
 	if background {

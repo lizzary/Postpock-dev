@@ -21,7 +21,7 @@ let round = 0;
  * The room at the entrance: a few pictures of the scope on a painted wall, others every day, and what there is to see.
  * scope: { platforms, authors } · author, platform: whose files these are, if not everyone's · onView(files, id) · search({ url, name }): look for pictures like it
  */
-export function Room({ ref, scope, author, platform, onView, search }) {
+export function Room({ ref, scope, totals, author, platform, onView, search }) {
   const t = useT();
   const fmt = useFormat();
   const [size, setSize] = useState(null);
@@ -42,7 +42,8 @@ export function Room({ ref, scope, author, platform, onView, search }) {
   }, [ref]);
 
   const { data: files } = useHungPictures(scope, turn);
-  const { data: counts } = useMediaCounts(scope);
+  const { data: scoped } = useMediaCounts(totals ? null : scope);
+  const counts = totals ?? scoped;
   const narrow = size && size.shown < 760;
   const area = useMemo(() => {
     if (!size) return null;
@@ -67,7 +68,7 @@ export function Room({ ref, scope, author, platform, onView, search }) {
       <div ref={words} className={s.words}>
         <div className={s.text}>
           <h1 className={`${s.title} kai`} data-ready={titleReady}>{title}</h1>
-          {whose && <p className={s.whose}>{whose.mark}{whose.name}</p>}
+          {whose && <p className={s.whose}>{whose.mark}<span>{whose.name}</span></p>}
           <p className={`${s.says} num`}>{says}</p>
           {files?.length > 1 && !narrow && <Button tone="art" size="sm" icon="shuffle" className={s.others} onClick={() => { round++; setTurn(round); }}>{t('multimedia.others')}</Button>}
         </div>

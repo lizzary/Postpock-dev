@@ -81,7 +81,7 @@ function encodeLink({ source, postId, href }) {
 }
 
 /** Convert the editor's blocks to the strict Go content.Body wire format.
- * Local preview addresses stay in a separate list until upload IDs are bound. */
+ * Bind upload IDs separately so preview URLs never enter the request body. */
 export function postInput(input) {
   const uploads = [];
   function encode(b) {

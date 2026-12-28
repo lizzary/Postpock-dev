@@ -1,8 +1,8 @@
 // How long PostPock is in use, for the statistics.
 import { useEffect } from 'react';
-import { events, IDLE_AFTER, stats } from '../data/api/index.js';
+import { events, stats } from '../data/api/index.js';
 
-const LOOK = 5_000, REPORT = 60_000;
+const LOOK = 5_000, REPORT = 60_000, IDLE_AFTER = 5 * 60_000;
 /** Signs that somebody is there. A video or a piece of music that is playing counts as well (timeupdate). */
 const SIGNS = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'scroll', 'timeupdate'];
 

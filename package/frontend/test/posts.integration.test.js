@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { withBackend } from '../test-support/backend.js';
 import { request } from '../src/data/api/http.js';
@@ -36,6 +38,27 @@ async function finish({ taskId }) {
   }
 }
 
+test('Go service: preview access follows the current library and ends on discard or reopen', {
+  skip: !process.env.POSTPOCK_TEST_EXE, timeout: 30_000,
+}, (t) => withBackend(t, async ({ dir }) => {
+  const other = join(dir, 'other');
+  await mkdir(other);
+  const upload = async () => {
+    const data = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    const response = await fetch('/api/uploads?name=image.png', { method: 'POST', body: data });
+    return '/api/uploads/' + (await response.json()).id;
+  };
+  const discarded = await upload();
+  assert.equal((await fetch(discarded, { method: 'DELETE' })).status, 200);
+  assert.equal((await fetch(discarded + '/preview')).status, 404);
+  const url = await upload() + '/preview';
+  assert.equal((await fetch(url, { method: 'HEAD' })).status, 200);
+  for (const path of [other, join(dir, 'data')]) {
+    await request('/database', { method: 'PUT', body: { path } });
+    assert.equal((await fetch(url)).status, 404);
+  }
+}));
+
 test('Go service: article files, view data, conflict recovery and file edits', {
   skip: !process.env.POSTPOCK_TEST_EXE, timeout: 30_000,
 }, async (t) => withBackend(t, async () => {
@@ -45,8 +68,13 @@ test('Go service: article files, view data, conflict recovery and file edits', {
   const picture = await importFile(new File([png], '画 #1.png', { type: 'image/png' }));
   assert.equal(picture.kind, 'image');
   assert.equal(picture.width, 1);
+  assert.equal(picture.url, `/api/uploads/${picture.id}/preview`);
+  const preview = await fetch(picture.url);
+  assert.equal(preview.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Buffer.from(await preview.arrayBuffer()), png);
   const attachment = await importFile(new File(['sample'], '文档 & notes.txt', { type: 'text/plain' }));
   assert.equal(attachment.kind, 'attachment');
+  assert.equal((await fetch(attachment.url)).status, 404);
   const { id: authorId } = await request('/authors', { method: 'POST', body: { platformId: 'fanbox', name: 'Writer' } });
   const accepted = await library.createPost(authorId, {
     title: 'Blue garden', subtitle: 'Library test', publishedAt: '2026-12-01T12:00',
@@ -60,6 +88,7 @@ test('Go service: article files, view data, conflict recovery and file edits', {
   releaseImage(picture.url);
   releaseImage(attachment.url);
   await finish(accepted);
+  assert.equal((await fetch(picture.url)).status, 404);
   const id = accepted.postId;
   const original = await library.post(id);
   assert.equal(original.author.name, 'Writer');
@@ -84,7 +113,7 @@ test('Go service: article files, view data, conflict recovery and file edits', {
   assert.equal(kept.notes[0].marks[0].pen, 'red');
   assert.deepEqual(kept.notes[0].marks[0].points, [0, 0.4, 1, 0.5]);
   assert.deepEqual((await media.find({ authors: [authorId], noted: true })).ids, lightbox.ids);
-  assert.equal((await media.pick({}, { count: 1, seed: 'today' }))[0].id, item.id);
+  assert.equal((await media.pick({}, { count: 1, seed: 37 }))[0].id, item.id);
   assert.deepEqual((await media.saveNotes(item.id, [])).notes, []);
   await multimediaView.save('author:' + authorId, { columns: 6 });
   assert.equal((await multimediaView.get('author:' + authorId)).columns, 6);

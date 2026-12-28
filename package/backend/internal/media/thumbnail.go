@@ -1,11 +1,13 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,6 +60,36 @@ func (s *Service) Thumbnail(ctx context.Context, root *os.Root, f *os.File, id s
 
 type preview struct {
 	path, mime string
+}
+
+// Uploads can be discarded while decoding. Only buffer the bounded result,
+// never add unclaimed images to the permanent library's thumbnail cache.
+func (s *Service) UploadImage(ctx context.Context, src *os.File, info Info) (io.ReadSeeker, string, error) {
+	edge := sizes["large"]
+	if Inline(info.MIME) && max(info.Width, info.Height) <= edge && !animated(src, info.MIME) {
+		return src, info.MIME, nil
+	}
+	p, err := s.picture(ctx, src, info)
+	if err != nil {
+		return nil, "", err
+	}
+	img := p.resize(edge)
+	var out bytes.Buffer
+	mime := "image/png"
+	if img.Opaque() {
+		mime = "image/jpeg"
+	}
+	if err := encodePreview(&out, img, mime); err != nil {
+		return nil, "", err
+	}
+	return bytes.NewReader(out.Bytes()), mime, ctx.Err()
+}
+
+func encodePreview(dst io.Writer, img image.Image, mime string) error {
+	if mime == "image/png" {
+		return png.Encode(dst, img)
+	}
+	return jpeg.Encode(dst, img, &jpeg.Options{Quality: 88})
 }
 
 func (s *Service) thumbnail(ctx context.Context, root *os.Root, f *os.File, id string, info Info, size string, load func() (picture, error)) (string, string, error) {
@@ -125,11 +157,7 @@ func (p preview) save(root *os.Root, img image.Image) error {
 		return err
 	}
 	defer root.Remove(name)
-	if p.mime == "image/png" {
-		err = png.Encode(f, img)
-	} else {
-		err = jpeg.Encode(f, img, &jpeg.Options{Quality: 88})
-	}
+	err = encodePreview(f, img, p.mime)
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}

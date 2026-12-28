@@ -15,6 +15,7 @@ import s from './Lists.module.css';
 
 const FIRST = 10, MORE = 20;
 const COLUMNS = ['posts', 'files', 'bytes'];
+const byName = new Intl.Collator(undefined, { numeric: true });
 
 /**
  * How the scope is built up: platforms, their authors, their posts, and the files of those. Every level unfolds in
@@ -49,9 +50,15 @@ export function Outline({ space, measure }) {
 /** Parts of the same whole, the first few of them; the rest on request. Their bars are compared with each other only. */
 function Rows({ parts, depth, sort, columns }) {
   const t = useT();
-  const largest = Math.max(1, ...parts.map((p) => p.bytes));
+  // Both the hierarchy and each post's files arrive in descending size order.
+  const largest = parts[0]?.bytes || 1;
   const [shown, setShown] = useState(FIRST);
-  const sorted = useMemo(() => [...parts].sort((a, b) => (sort.by === 'name' ? a.name.localeCompare(b.name, undefined, { numeric: true }) : b[sort.by] - a[sort.by] || b.bytes - a.bytes) * (sort.up === (sort.by === 'name') ? 1 : -1)), [parts, sort.by, sort.up]);
+  const sorted = useMemo(() => {
+    if (sort.by === 'bytes' && !sort.up) return parts;
+    const compare = sort.by === 'name' ? (a, b) => byName.compare(a.name, b.name)
+      : (a, b) => a[sort.by] - b[sort.by] || a.bytes - b.bytes;
+    return [...parts].sort((a, b) => sort.up ? compare(a, b) : compare(b, a));
+  }, [parts, sort.by, sort.up]);
   const left = sorted.length - shown;
   return (
     <>
@@ -117,16 +124,19 @@ function Contents({ kinds }) {
 
 /** The posts of an author, which are only read when they are asked for. */
 function PostsOf({ author, ...rest }) {
-  const { data, error } = useSpace({ authorId: author.id });
-  return <Details parts={data?.parts} error={error || data === null} {...rest} />;
+  const { data, error, refetch } = useSpace({ authorId: author.id });
+  return <Details parts={data?.parts} retry={error || data === null ? refetch : null} {...rest} />;
 }
 
 function FilesOf({ id, ...rest }) {
-  const { data, error } = usePostFiles(id);
-  return <Details parts={data} error={error} {...rest} />;
+  const { data, error, refetch } = usePostFiles(id);
+  return <Details parts={data} retry={error ? refetch : null} {...rest} />;
 }
 
-function Details({ parts, error, ...rest }) {
-  if (error) return null;
-  return parts ? <Rows parts={parts} {...rest} /> : <tr className={s.moreRow}><td colSpan={rest.columns.length + 1} className={s.waiting}><Spinner size={16} /></td></tr>;
+function Details({ parts, retry, ...rest }) {
+  const t = useT();
+  if (parts) return <Rows parts={parts} {...rest} />;
+  return <tr className={s.moreRow}><td colSpan={rest.columns.length + 1} className={s.waiting} style={{ '--depth': rest.depth }}>
+    {retry ? <button type="button" onClick={retry}>{t('common.retry')}</button> : <Spinner size={16} />}
+  </td></tr>;
 }

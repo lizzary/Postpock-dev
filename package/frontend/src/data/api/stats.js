@@ -1,4 +1,3 @@
-import { runningDays } from '../domain/stats.js';
 import { settings } from './access.js';
 import { optional } from './catalog.js';
 import { fileUrl } from './files.js';
@@ -9,8 +8,8 @@ async function overview() {
   const name = settings.getSnapshot().dbPath?.slice(0, 2) ?? '';
   const { days, snapshots, space: { total, ...storage }, freeBytes, averageDailyBytes } = await request('/stats/overview');
   return {
-    days: runningDays(days.map((d) => ({ ...d, posts: d.postCount, files: d.fileCount }))),
-    snapshots, storage, disk: { name, free: freeBytes }, growth: averageDailyBytes,
+    days: days.map(({ postCount, fileCount, ...d }) => ({ ...d, posts: postCount, files: fileCount })),
+    snapshots, storage, totalBytes: total, disk: { name, free: freeBytes }, growth: averageDailyBytes,
   };
 }
 
@@ -76,7 +75,7 @@ async function files(query = {}) {
   if (!data) return null;
   const { total, bytes, sizes, extensions, files } = data;
   return {
-    kind: query.kind ?? null, total, bytes,
+    total, bytes,
     sizes: sizes.reverse().map((x) => ({ id: x.size, from: x.minBytes, files: x.fileCount, bytes: x.bytes })),
     exts: extensions.map((x) => ({ ext: x.extension, files: x.fileCount, bytes: x.bytes })),
     items: files.map((f) => ({

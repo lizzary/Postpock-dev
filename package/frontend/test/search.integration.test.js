@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { cp } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { withBackend } from '../test-support/backend.js';
+import { watchPage, withBackend } from '../test-support/backend.js';
 import { request } from '../src/data/api/http.js';
 import { readTasks, waitTask } from '../src/data/api/tasks.js';
 import { favoriteSearch, search } from '../src/data/api/search.js';
@@ -110,8 +110,7 @@ test('Chrome production build: global and favorite search, MCP key creation, edi
   const page = await browser.newPage({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1440, height: 960 } });
   const errors = [];
   page.setDefaultTimeout(8000);
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('request', (r) => { if (/\/mock\/|remaining-/.test(r.url())) errors.push(r.url()); });
+  watchPage(page, base, errors);
   const click = (name, scope = page) => scope.getByRole('button', { name, exact: true }).first().click();
   try {
     await page.goto(base);

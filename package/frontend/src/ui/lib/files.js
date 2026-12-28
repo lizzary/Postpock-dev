@@ -11,10 +11,14 @@ const ACCEPT = { image: 'image/*', video: 'video/*', audio: 'audio/*' };
 let asking = null;      // referenced while the dialog is open, or the browser may drop it
 /** Ask for files. kind: 'image' | 'video' | 'audio' | 'file'. Resolves with none when the dialog is dismissed. */
 export const chooseFiles = (kind, { multiple } = {}) => new Promise((resolve) => {
-  asking = Object.assign(document.createElement('input'), { type: 'file', accept: ACCEPT[kind] ?? '', multiple: !!multiple });
-  asking.addEventListener('change', (e) => resolve([...e.target.files]));
-  asking.addEventListener('cancel', () => resolve([]));
-  asking.click();
+  const input = asking = Object.assign(document.createElement('input'), { type: 'file', accept: ACCEPT[kind] ?? '', multiple: !!multiple });
+  const finish = (files) => {
+    if (asking === input) asking = null;
+    resolve(files);
+  };
+  input.addEventListener('change', () => finish([...input.files]));
+  input.addEventListener('cancel', () => finish([]));
+  input.click();
 });
 
 /** Have the browser save what can be fetched at an address. */

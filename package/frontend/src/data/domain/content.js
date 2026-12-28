@@ -8,7 +8,7 @@
 // children is inline text: [{ text, bold, italic, underline, strike, code, size, href | postId }]. A "\n" in it is a
 // line break, size is in px, and what does not apply is left out. Quotes and list items hold text blocks only.
 
-/** The text of a body as it reads, for search and summaries. */
+/** Readable text for the article summary when the subtitle is blank. */
 export function plainText(blocks) {
   return blocks.map((b) => {
     switch (b.type) {
@@ -22,6 +22,3 @@ export function plainText(blocks) {
     }
   }).filter(Boolean).join('\n');
 }
-
-/** The language a text is set in ('ja' | 'zh' | 'en'), which decides its line height and tracking. */
-export const languageOf = (text) => (/[\u3040-\u30ff]/.test(text) ? 'ja' : /[\u4e00-\u9fff]/.test(text) ? 'zh' : 'en');

@@ -98,7 +98,7 @@ async function scope() {
     const list = byPlatform.get(id) ?? [];
     const platform = {
       ...toPlatform({ ...c, id, name, builtin: true }), connection: c?.state ?? 'disconnected',
-      syncable: true, refreshing: c?.progress?.kind === 'refresh', accountIds: list.map((a) => a.id),
+      refreshing: c?.progress?.kind === 'refresh', accountIds: list.map((a) => a.id),
     };
     platforms.push(platform);
     for (const a of saved) {

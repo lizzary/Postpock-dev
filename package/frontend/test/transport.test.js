@@ -143,5 +143,5 @@ test('preview size thresholds preserve editor previews and original file URLs', 
   assert.equal(fileUrl('file_1'), '/media/file_1');
   assert.deepEqual([400, 401, 800, 801, 2200].map((px) => previewUrl(fileUrl('file_1'), px).split('/').pop()),
     ['small', 'medium', 'medium', 'large', 'large']);
-  for (const url of ['default:tide', 'blob:preview', '/media/file_1/medium', null]) assert.equal(previewUrl(url, 64), url);
+  for (const url of ['default:tide', '/api/uploads/upload_1/preview', '/media/file_1/medium', null]) assert.equal(previewUrl(url, 64), url);
 });

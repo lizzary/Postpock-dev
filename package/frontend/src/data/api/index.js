@@ -19,10 +19,7 @@ export { backup } from './backup.js';
 export { stats } from './stats.js';
 export { search } from './search.js';
 export { FILE_KINDS, kindOfExt } from '../domain/fileKinds.js';
-export { reminderStep } from '../domain/indexing.js';
-export { IDLE_AFTER } from '../domain/stats.js';
-export { NOTE_LIMITS, mediaKindOf } from '../domain/media.js';
-export { sortAuthors, sortFavorites } from '../domain/order.js';
+export { NOTE_LIMITS } from '../domain/media.js';
 export { FAVORITE_KINDS, favoriteKind, nameOf } from '../domain/favorites.js';
 
 export const mcp = {

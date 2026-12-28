@@ -16,6 +16,7 @@ import (
 
 func (a *API) fileRoutes() {
 	a.mux.HandleFunc("POST /api/uploads", a.endpoint(a.upload))
+	a.mux.HandleFunc("GET /api/uploads/{uploadId}/preview", a.serveFile)
 	noBody(a, "DELETE /api/uploads/{id}", func(o operation) (any, error) { return nil, o.Files.Discard(o.id) })
 	a.mux.HandleFunc("GET /media/{fileId}", a.serveFile)
 	a.mux.HandleFunc("GET /media/{fileId}/{size}", a.serveFile)
@@ -69,10 +70,11 @@ func (a *API) serveFile(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *API) openFile(r *http.Request, id, size string) (*os.File, string, string, error) {
-	if size != "" {
+func (a *API) openFile(r *http.Request, id, size string) (io.ReadSeeker, string, string, error) {
+	preview := r.PathValue("uploadId")
+	if size != "" || preview != "" {
 		switch size {
-		case "small", "medium", "large":
+		case "", "small", "medium", "large":
 		default:
 			return nil, "", "", invalid("size")
 		}
@@ -87,6 +89,9 @@ func (a *API) openFile(r *http.Request, id, size string) (*os.File, string, stri
 		return nil, "", "", err
 	}
 	defer release()
+	if preview != "" {
+		return services.Files.OpenPreview(r.Context(), preview)
+	}
 	return services.Files.Open(r.Context(), id, size)
 }
 
@@ -96,7 +101,7 @@ func (a *API) streamFile(w http.ResponseWriter, r *http.Request) error {
 	}
 	size := r.PathValue("size")
 	id := r.PathValue("fileId")
-	download := id == ""
+	download := r.PathValue("id") != ""
 	if download {
 		id = r.PathValue("id")
 	}
@@ -109,17 +114,24 @@ func (a *API) streamFile(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return err
+	var modified time.Time
+	if file, ok := f.(*os.File); ok {
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		modified = info.ModTime()
 	}
-	visibility := "public"
-	if a.Access.State(sessionID(r)).PasswordEnabled {
-		visibility = "private"
+	// Upload previews retain the middleware's no-store policy.
+	if r.PathValue("uploadId") == "" {
+		visibility := "public"
+		if a.Access.State(sessionID(r)).PasswordEnabled {
+			visibility = "private"
+		}
+		w.Header().Set("Cache-Control", visibility+", max-age=31536000, immutable")
+		w.Header().Set("ETag", strconv.Quote(id+"-"+size))
 	}
-	w.Header().Set("Cache-Control", visibility+", max-age=31536000, immutable")
-	w.Header().Set("ETag", strconv.Quote(id+"-"+size))
 	if download || !media.Inline(typ) {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
@@ -129,6 +141,6 @@ func (a *API) streamFile(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; base-uri 'none'")
 	}
 	w.Header().Set("Content-Type", typ)
-	http.ServeContent(w, r, name, info.ModTime(), f)
+	http.ServeContent(w, r, name, modified, f)
 	return nil
 }

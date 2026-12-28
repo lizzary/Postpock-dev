@@ -37,6 +37,7 @@ type Service struct {
 	mu          sync.Mutex
 	receiving   map[*os.File]string
 	available   map[string]upload
+	conflicts   map[string]stagedPreview
 }
 
 type upload struct {
@@ -134,7 +135,7 @@ func (s *Service) Upload(ctx context.Context, name string, src io.Reader) (Uploa
 	if err := f.Close(); err != nil {
 		return Uploaded{}, err
 	}
-	id := "upload_" + strings.TrimPrefix(file.ID, "file_")
+	id := uploadID(file)
 	s.mu.Lock()
 	delete(s.receiving, f)
 	s.available[id] = upload{file, time.Now().Add(24 * time.Hour)}
@@ -171,6 +172,11 @@ func (s *Service) Expire(now time.Time) {
 		if !now.Before(u.expires) {
 			s.remove(u.file.Temporary())
 			delete(s.available, id)
+		}
+	}
+	for id, u := range s.conflicts {
+		if !now.Before(u.expires) {
+			delete(s.conflicts, id)
 		}
 	}
 }

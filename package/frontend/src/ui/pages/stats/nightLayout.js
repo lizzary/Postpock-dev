@@ -6,6 +6,21 @@ import { swell } from '../../art/land/night.js';
 export const RANGES = { half: 26, year: 53, all: Infinity };        // weeks
 export const METRICS = ['posts', 'files', 'bytes', 'seconds', 'views'];
 
+// The service supplies consecutive days in the library's time zone. Only the
+// two chart curves need these rolling and cumulative values for each point.
+export function chartDays(days) {
+  const points = [];
+  for (const day of days) {
+    const week = {}, total = {}, previous = points.at(-1), leaving = points.at(-7);
+    for (const metric of METRICS) {
+      total[metric] = (previous?.total[metric] ?? 0) + day[metric];
+      week[metric] = total[metric] - (leaving?.total[metric] ?? 0);
+    }
+    points.push({ ...day, week, total });
+  }
+  return points;
+}
+
 // px. The same for every range, so that nothing under them moves; Panorama.module.css leaves the room for all of it.
 const ROW = 23, WIND = 48, HILL = 128, FADE = 96;
 const NARROW = { ROW: 18, FADE: 124 };                                // on a phone, where the land carries the latest numbers

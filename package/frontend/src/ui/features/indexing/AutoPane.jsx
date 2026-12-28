@@ -1,4 +1,4 @@
-import { indexActions, reminderStep, useIndexing } from '../../../bridge/index.js';
+import { indexActions, useIndexing } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { useHoursSince } from './hoursAgo.js';
@@ -89,8 +89,7 @@ function Fact({ name, text, value, note }) {
 function CountNow({ x, on }) {
   const t = useT();
   const fmt = useFormat();
-  const { unindexed } = useIndexing();
-  const step = reminderStep(x), next = (Math.floor(unindexed / step) + 1) * step;
+  const { unindexed, schedule: { countStep: step, nextCount: next } } = useIndexing();
   return (
     <dl className={s.now}>
       <Fact name={t('indexing.auto.now')} text={t('indexing.auto.count.now', { n: unindexed })} value={fmt.number(unindexed)} />
@@ -100,17 +99,18 @@ function CountNow({ x, on }) {
 }
 
 /** Hours since the last index, and how long until the rule acts. */
-function AgeNow({ x, on }) {
+function AgeNow({ on }) {
   const t = useT();
   const fmt = useFormat();
-  const { lastIndexedAt } = useIndexing();
-  const h = useHoursSince(lastIndexedAt), over = h > x, left = Math.max(1, Math.ceil(x - h));
+  const { lastIndexedAt, schedule: { timeDueAt } } = useIndexing();
+  const h = useHoursSince(lastIndexedAt);
+  const left = Math.ceil((Date.parse(timeDueAt) - Date.now()) / 3_600_000);
   return (
     <dl className={s.now}>
       {h === Infinity ? <Fact name={t('indexing.auto.age.last')} text={t('indexing.never')} />
         : h < 1 ? <Fact name={t('indexing.auto.age.last')} text={t('indexing.underAnHour')} />
           : <Fact name={t('indexing.auto.age.last')} text={t('indexing.auto.age.now', { n: Math.floor(h) })} value={fmt.number(Math.floor(h))} />}
-      {on && (over
+      {on && timeDueAt && (left <= 0
         ? <Fact name={t('indexing.auto.age.repeats')} text={t('indexing.auto.age.every')} value={24} note={t('indexing.auto.age.until')} />
         : <Fact name={t('indexing.auto.next')} text={t('indexing.auto.age.next', { n: left })} value={fmt.number(left)} note={t('indexing.auto.age.note')} />)}
     </dl>

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFormat } from '../lib/format.js';
 import { Portal } from './overlay.jsx';
 import s from './PostStrip.module.css';
@@ -15,7 +15,25 @@ export function PostStrip({ items, isOn, onRange, label }) {
   const ref = useRef(null);
   const [drag, setDrag] = useState(null);
   const [hover, setHover] = useState(null);          // { i, x, y }: the post pointed at, and where its label goes
-  const sorted = useMemo(() => [...items].sort((a, b) => published(a) - published(b)), [items]);
+  // One mark needs at least a pixel and a gap. On a dense timeline the
+  // visible marks share that space, but picking still uses every post.
+  const [capacity, setCapacity] = useState(0);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setCapacity(Math.floor((entry.contentRect.width + 1) / 2)));
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  const visible = capacity > 0;
+  const sorted = useMemo(() => visible ? [...items].sort((a, b) => published(a) - published(b)) : [], [items, visible]);
+  const marks = useMemo(() => {
+    const count = Math.min(capacity, sorted.length);
+    return Array.from({ length: count }, (_, k) => {
+      const from = Math.floor(k * sorted.length / count), to = Math.floor((k + 1) * sorted.length / count);
+      let on = false;
+      for (let j = from; j < to && !on; j++) on = isOn(sorted[j].key);
+      return { from, to, on, item: sorted[Math.floor((from + to) / 2)] };
+    });
+  }, [sorted, capacity, isOn]);
   const at = (e) => {
     const r = ref.current.getBoundingClientRect();
     const i = Math.max(0, Math.min(sorted.length - 1, Math.floor(((e.clientX - r.left) / r.width) * sorted.length)));
@@ -25,11 +43,11 @@ export function PostStrip({ items, isOn, onRange, label }) {
   const tip = hover && sorted[hover.i];
   return (
     <div ref={ref} className={s.strip} role="presentation" onClick={(e) => e.stopPropagation()}
-      onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const { i } = at(e); setDrag({ a: i, b: i, off: e.altKey }); }}
-      onPointerMove={(e) => { const to = at(e); setHover(to); if (drag) setDrag((d) => ({ ...d, b: to.i })); }}
+      onPointerDown={(e) => { if (e.button !== 0 || !sorted.length) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const { i } = at(e); setDrag({ a: i, b: i, off: e.altKey }); }}
+      onPointerMove={(e) => { if (!sorted.length) return; const to = at(e); setHover(to); if (drag) setDrag((d) => ({ ...d, b: to.i })); }}
       onPointerLeave={() => setHover(null)} onPointerCancel={() => { setDrag(null); setHover(null); }}
       onPointerUp={() => { if (drag) onRange(sorted.slice(lo, hi + 1).map((i) => i.key), !drag.off); setDrag(null); }}>
-      {sorted.map((i, k) => <span key={i.key} data-status={i.status} data-modified={!!i.modified} data-on={isOn(i.key)} data-range={k >= lo && k <= hi} />)}
+      {marks.map(({ item, on, from, to }) => <span key={item.key} data-status={item.status} data-modified={!!item.modified} data-on={on} data-range={to > lo && from <= hi} />)}
       {tip && (
         <Portal>
           <div className={s.tip} style={{ '--x': `${hover.x}px`, top: hover.y }} aria-hidden="true">

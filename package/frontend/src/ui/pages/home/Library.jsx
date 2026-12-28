@@ -1,6 +1,6 @@
 import { ViewTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useOverlays } from '../../../app/shell.jsx';
-import { libraryActions, sortAuthors } from '../../../bridge/index.js';
+import { libraryActions, usePageOrder } from '../../../bridge/index.js';
 import { Link, cameBack, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
@@ -12,7 +12,7 @@ import { Popover, Portal } from '../../components/overlay.jsx';
 import { Empty, StatusDot, toast } from '../../components/feedback.jsx';
 import { stickTop } from '../../lib/stick.js';
 import { isTouch, useNarrow } from '../../lib/useNarrow.js';
-import { moveAmong, moveTo, useReorder } from '../../lib/useReorder.js';
+import { inOrder, moveAmong, moveTo, useReorder } from '../../lib/useReorder.js';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { FirstSteps } from './FirstSteps.jsx';
@@ -55,8 +55,7 @@ export function Library({ home, onPlatform }) {
   const [tab, setTabState] = useState(remembered.get);
   const [query, setQuery] = useState('');
   // sort + custom author order, and the platform order: both change at once and save in the background
-  const [viewLocal, setViewLocal] = useState(null);
-  const view = viewLocal ?? home.view ?? { sort: 'recent', authorOrder: [] };
+  const [view, setViewLocal] = usePageOrder(home.orderVersion, home.view);
   const setView = (patch) => {
     const active = new Set(home.authors.map((a) => a.id));
     const next = { ...view, ...patch };
@@ -64,26 +63,31 @@ export function Library({ home, onPlatform }) {
     setViewLocal(next);
     libraryActions.saveHomeView(next);
   };
-  const [orderLocal, setOrderLocal] = useState(null);
-  const platforms = useMemo(() => {
-    if (!orderLocal) return home.platforms;
-    const at = new Map(orderLocal.map((id, i) => [id, i]));
-    return home.platforms.map((p, i) => [p, at.get(p.id) ?? orderLocal.length + i]).sort((a, b) => a[1] - b[1]).map(([p]) => p);
-  }, [home.platforms, orderLocal]);
+  const [orderLocal, setOrderLocal] = usePageOrder(home.orderVersion);
+  const platforms = useMemo(() => inOrder(home.platforms, orderLocal), [home.platforms, orderLocal]);
   const narrow = useNarrow();
   const covered = () => stickTop() + TABS;          // at the top of the window, by the bars
   const top = useRef(null);
   const body = useRef(null);
   const cols = useColumns(body, home.authors.length > 0 || home.platforms.some((p) => p.kind === 'custom'));
 
+  const byPlatform = useMemo(() => {
+    const ids = view.sort === 'custom' ? [...(view.authorOrder ?? []), ...home.authorOrders.recent] : home.authorOrders[view.sort];
+    const groups = new Map();
+    for (const author of inOrder(home.authors, ids)) {
+      if (!groups.has(author.platformId)) groups.set(author.platformId, []);
+      groups.get(author.platformId).push(author);
+    }
+    return groups;
+  }, [home.authors, home.authorOrders, view.sort, view.authorOrder]);
   const groups = useMemo(() => {
     const q = norm(query.trim());
     return platforms.map((p) => {
-      const all = sortAuthors(home.authors.filter((a) => a.platformId === p.id), view.sort, view.authorOrder);
+      const all = byPlatform.get(p.id) ?? [];
       const shown = q && !norm(p.name).includes(q) ? all.filter((a) => norm(a.name).includes(q) || norm(a.handle).includes(q)) : all;
       return { platform: p, all, shown };
     }).filter((g) => g.all.length || g.platform.kind === 'custom');
-  }, [home.authors, platforms, query, view.sort, view.authorOrder]);
+  }, [byPlatform, platforms, query]);
 
   const reorderPlatforms = (id, index) => {
     const ids = moveTo(groups.map((g) => g.platform.id), id, index);
@@ -339,8 +343,7 @@ function AuthorCard({ author, platform, index, compact, drag }) {
         <h3 className={s.name}>{author.name}</h3>
         <div className={s.foot}>
           <span className="num">{t('home.posts', { n: author.postCount })}</span>
-          {/* nothing new comes from somebody who is not followed any more: that is what there is to know then */}
-          {author.unfollowedAt ? <span className={s.unfollowed} title={t('author.unfollowedOn', { platform: platform.name, date: fmt.relative(author.unfollowedAt) })}><Icon name="user-minus" size={14} />{t('author.unfollowed')}</span> : author.lastPostAt && <span>{narrow ? fmt.relative(author.lastPostAt) : t('home.updated', { date: fmt.relative(author.lastPostAt) })}</span>}
+          {author.lastPostAt && <span>{narrow ? fmt.relative(author.lastPostAt) : t('home.updated', { date: fmt.relative(author.lastPostAt) })}</span>}
         </div>
         {!compact && <p className={`${s.bio} clamp-2`}>{author.bio}</p>}
       </div>

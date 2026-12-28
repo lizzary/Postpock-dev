@@ -10,6 +10,7 @@ import (
 type Home struct {
 	Platforms    []Platform      `json:"platforms"`
 	Authors      []Author        `json:"authors"`
+	AuthorOrders json.RawMessage `json:"authorOrders"`
 	View         json.RawMessage `json:"view"`
 	LastPost     *PostSummary    `json:"lastPost"`
 	LastViewedAt *time.Time      `json:"lastViewedAt"`
@@ -34,6 +35,17 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 		if home.Authors, err = authors(ctx, tx, "", ""); err != nil {
 			return err
 		}
+		// Switching order is immediate, even offline. Keep the manual order
+		// in the view separate from each complete list of author IDs.
+		var orders []byte
+		if err = tx.QueryRowContext(ctx, `SELECT json_object(
+			'recent',json_group_array(a.id ORDER BY p.position,`+AuthorLatestSQL+` DESC,`+AuthorPositionSQL+`),
+			'posts',json_group_array(a.id ORDER BY p.position,`+AuthorPostCountSQL+` DESC,`+AuthorPositionSQL+`),
+			'name',json_group_array(a.id ORDER BY p.position,a.name COLLATE NOCASE,`+AuthorPositionSQL+`))
+			FROM authors a JOIN platforms p ON a.platform_id=p.pk`).Scan(&orders); err != nil {
+			return err
+		}
+		home.AuthorOrders = orders
 		if home.View, err = view(ctx, tx, "home"); err != nil {
 			return err
 		}

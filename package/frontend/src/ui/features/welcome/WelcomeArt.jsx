@@ -1,4 +1,4 @@
-// The night window on the left of the first-run dialog: a slice of sky in the painting's palette, a line drawing
+// The night window on the left of the setup dialog: a slice of sky in the painting's palette, a line drawing
 // for each step (drawn in when the step opens), and the setup's progress as a small constellation.
 import s from './Welcome.module.css';
 

@@ -13,7 +13,8 @@
 .title { font-size: clamp(44px, 4.4vw, 64px); font-weight: 400; line-height: 1.12; letter-spacing: 0.04em; text-shadow: 0 2px 26px rgba(6, 10, 30, 0.75), 0 1px 3px rgba(6, 10, 30, 0.6); opacity: 0; transition: opacity 800ms var(--ease-out); }
 .title:lang(en) { letter-spacing: 0; }
 .title[data-ready='true'] { opacity: 1; }
-.whose { display: inline-flex; align-items: center; gap: 9px; margin-top: 10px; font-size: 17px; font-weight: 540; text-shadow: 0 1px 10px rgba(6, 10, 30, 0.9); }
+.whose { display: inline-flex; max-width: 100%; align-items: center; gap: 9px; margin-top: 10px; font-size: 17px; font-weight: 540; text-shadow: 0 1px 10px rgba(6, 10, 30, 0.9); }
+.whose > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .says { margin-top: 8px; font-size: 14.5px; line-height: 1.6; color: rgba(246, 240, 222, 0.92); text-shadow: 0 1px 10px rgba(6, 10, 30, 0.95), 0 0 3px rgba(6, 10, 30, 0.7); text-wrap: balance; }
 .others { margin-top: 14px; pointer-events: auto; }
 

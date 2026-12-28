@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -184,6 +185,39 @@ func TestCatalogSummaries(t *testing.T) {
 	first := page.Posts[0]
 	if first.ID != p.ID || first.ImageCount != 1 || first.VideoCount != 1 || first.AudioCount != 1 || first.AttachmentCount != 2 {
 		t.Fatalf("summary: %+v", first)
+	}
+}
+
+func TestHomeAuthorOrders(t *testing.T) {
+	ctx := t.Context()
+	s := testLibrary(t)
+	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO authors(id,platform_id,name) VALUES
+				('a',1,'雪'),('b',1,'a'),('c',1,'A'),('d',1,'B'),('e',1,'桜'),('f',1,'É'),('g',2,'aa');
+			INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language) VALUES
+				('p1',1,'A','a',10,1,'[]','en'),('p2',2,'B','b',20,2,'[]','en'),
+				('p3',1,'C','c',11,3,'[]','en'),('p4',7,'D','d',30,4,'[]','en');`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	home, err := s.Home(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string][]string
+	if err := json.Unmarshal(home.AuthorOrders, &got); err != nil {
+		t.Fatal(err)
+	}
+	for mode, want := range map[string][]string{
+		"recent": {"b", "a", "c", "d", "e", "f", "g"},
+		"posts":  {"a", "b", "c", "d", "e", "f", "g"},
+		"name":   {"b", "c", "d", "f", "e", "a", "g"},
+	} {
+		if !slices.Equal(got[mode], want) {
+			t.Errorf("%s: got %v, want %v", mode, got[mode], want)
+		}
 	}
 }
 

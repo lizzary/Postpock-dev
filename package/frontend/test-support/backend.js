@@ -5,6 +5,18 @@ import { copyFile, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// A production page should only use the built app, bundled fonts, API and
+// library media. Check every request, including the ones made by lazy panels.
+export function watchPage(page, base, errors) {
+  page.on('pageerror', (error) => errors.push(error.stack));
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.origin !== base || !/^\/(?:$|index\.html$|favicon\.svg$|(?:assets|fonts|api|media)\/)/.test(url.pathname)) {
+      errors.push(url.href);
+    }
+  });
+}
+
 export async function withBackend(t, run) {
   const exe = process.env.POSTPOCK_TEST_EXE;
   await using temp = await mkdtempDisposable(join(tmpdir(), 'postpock-test-'));

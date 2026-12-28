@@ -127,7 +127,7 @@ test('folder requests preserve special characters, extension lists and database 
   assert.deepEqual(calls[2], ['POST', '/api/host/folders', { parent: path, name: '库' }]);
 });
 
-test('the first-run key carries the selected grants and author scope, without retaining the secret in key metadata', async (t) => {
+test('the setup key carries the selected grants and author scope, without retaining the secret in key metadata', async (t) => {
   const issued = { id: 'key_1', name: 'Demo', authorIds: ['a'], includeFutureAuthors: true, permissions: ['platform.read', 'post.editInfo'], secret: 'demo' };
   const calls = responses(t, issued);
   const result = await keyActions.create({

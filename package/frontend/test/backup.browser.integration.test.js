@@ -3,7 +3,7 @@ import { cp } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { withBackend } from '../test-support/backend.js';
+import { watchPage, withBackend } from '../test-support/backend.js';
 import { request } from '../src/data/api/http.js';
 import { readTasks, waitTask } from '../src/data/api/tasks.js';
 
@@ -19,8 +19,7 @@ test('Chrome snapshots: timeline, undo, confirmed clear, export, inspect, import
     const page = await browser.newPage({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1380, height: 900 } });
     page.setDefaultTimeout(8500);
     const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
-    page.on('request', (r) => { if (/\/mock\/|remaining-/.test(r.url())) errors.push(r.url()); });
+    watchPage(page, base, errors);
     const dialog = (name) => page.getByRole('dialog', { name, exact: true });
     const click = (container, name) => container.getByRole('button', { name, exact: true }).click();
     const sheet = dialog('数据备份');

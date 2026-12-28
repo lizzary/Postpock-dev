@@ -3,7 +3,7 @@ import { cp } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { withBackend } from '../test-support/backend.js';
+import { watchPage, withBackend } from '../test-support/backend.js';
 import { initializeAccess, settings } from '../src/data/api/access.js';
 import { emit } from '../src/data/api/events.js';
 import { request } from '../src/data/api/http.js';
@@ -47,7 +47,8 @@ test('Go service: storage, daily saves, usage, views, drill-down and scoped file
   assert.equal(result.storage.files, png.length + 6);
   assert.ok(result.storage.other >= 0);
   const today = result.days.at(-1);
-  assert.deepEqual(today.total, { posts: 1, files: 2, bytes: png.length + 6, views: 1, seconds: 65 });
+  assert.deepEqual(today, { day: today.day, posts: 1, files: 2, bytes: png.length + 6, views: 1, seconds: 65 });
+  assert.equal(result.totalBytes, Object.values(result.storage).reduce((a, b) => a + b, 0));
   const [saved] = await stats.day(today.day);
   assert.equal(saved.id, postId);
   assert.equal(saved.author.name, author.name);
@@ -84,8 +85,7 @@ test('statistics landscape, nested table, usage and phone filters read the runni
       viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 960 },
     });
     page.setDefaultTimeout(10_000);
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('request', (r) => { if (/\/mock\/|remaining-/.test(r.url())) errors.push(r.url()); });
+    watchPage(page, base, errors);
     return page;
   }
   try {
@@ -120,6 +120,29 @@ test('statistics landscape, nested table, usage and phone filters read the runni
     await scope.getByRole('button', { name: /小于 1 MB/ }).tap();
     await scope.locator('ol a').first().tap();
     await phone.waitForURL('**/#/post/' + postId);
+    await phone.close();
+
+    // An author with only text still has an outline, but no file areas on the map.
+    const writer = await post('/authors', { platformId: 'fanbox', name: 'Writer' });
+    const { taskId } = await post('/authors/' + writer.id + '/posts', {
+      title: 'Text only', body: [{ type: 'paragraph', runs: [{ text: 'No files' }] }],
+    });
+    const done = waitTask(taskId);
+    await readTasks();
+    await done;
+    assert.ok((await settings.update({ language: 'en' })).ok);
+    const tablet = await pageFor(true);
+    await tablet.setViewportSize({ width: 768, height: 1024 });
+    await tablet.route('**/api/stats/space?*', (route) => route.abort());
+    await tablet.goto(base + '/#/stats/author/' + writer.id);
+    const panel = tablet.locator('[data-explorer]');
+    const retry = panel.getByRole('button', { name: 'Retry' });
+    await retry.waitFor();
+    await tablet.unroute('**/api/stats/space?*');
+    await retry.tap();
+    await panel.getByRole('link', { name: 'Text only' }).waitFor();
+    await panel.getByText('There are no files like that here.').nth(1).waitFor();
+    assert.ok(await tablet.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

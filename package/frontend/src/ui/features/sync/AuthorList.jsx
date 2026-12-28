@@ -46,20 +46,15 @@ export function useAuthorListNews(platforms, onRead) {
       }
       const then = new Set(old.accountIds), now = new Set(p.accountIds);
       const added = p.accountIds.filter((id) => !then.has(id));
-      const unfollowed = old.accountIds.filter((id) => !now.has(id)).length;
-      const what = [added.length && t('sync.listAdded', { n: fmt.number(added.length) }), unfollowed && t('sync.listUnfollowed', { n: fmt.number(unfollowed) })].filter(Boolean);
+      const removed = old.accountIds.filter((id) => !now.has(id)).length;
+      const what = [added.length && t('sync.listAdded', { n: fmt.number(added.length) }), removed && t('sync.listRemoved', { n: fmt.number(removed) })].filter(Boolean);
       toast(what.length ? t('sync.refreshed', { platform, what: what.join(t('stats.comma')) }) : t('sync.refreshedSame', { platform }), { tone: 'ok', icon: 'users' });
       onRead(p.id, new Set(added));
     }
   }, [platforms]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/** What there is to say about an author beside the name: that the account does not follow them any more, or that they have just turned up on its list. */
-export function AuthorMark({ author, platform }) {
+export function AuthorMark() {
   const t = useT();
-  const fmt = useFormat();
-  if (author.unfollowedAt) return <Tooltip label={t('author.unfollowedOn', { platform, date: fmt.relative(author.unfollowedAt) })}><span className={s.mark} data-mark="left">{t('author.unfollowed')}</span></Tooltip>;
-  return author.isNew ? <span className={s.mark} data-mark="new">{t('sync.newAuthor')}</span> : null;
+  return <span className={s.mark} data-mark="new">{t('sync.newAuthor')}</span>;
 }
-/** Is there anything to say? */
-export const isMarked = (author) => !!author.unfollowedAt || author.isNew;

@@ -47,11 +47,17 @@ type AuthorInput struct {
 // pictures, link previews and video posters only contribute to disk usage.
 const ArticleFileSQL = `f.post_id IS NOT NULL AND f.role IN ('cover','image','video','audio','attachment')`
 
+// The home page and the media query use the same author sort keys.
+const (
+	AuthorPostCountSQL = "(SELECT count(*) FROM posts WHERE author_id=a.pk)"
+	AuthorLatestSQL    = "(SELECT max(published_at) FROM posts WHERE author_id=a.pk)"
+	AuthorPositionSQL  = "coalesce(a.position,a.pk)"
+)
+
 func authors(ctx context.Context, tx *sql.Tx, id, keyID string) ([]Author, error) {
 	q := `SELECT a.id,p.id,NULLIF(a.handle,''),a.name,NULLIF(a.bio,''),NULLIF(a.url,''),p.author_url,
         NULLIF(a.avatar,''),NULLIF(a.header,''),NULLIF(a.cover,''),a.crop,
-        (SELECT count(*) FROM posts WHERE author_id=a.pk),
-        (SELECT max(published_at) FROM posts WHERE author_id=a.pk),
+        ` + AuthorPostCountSQL + `,` + AuthorLatestSQL + `,
         (SELECT count(*) FROM files f WHERE f.author_id=a.pk AND ` + MediaFileSQL + `),
         (SELECT count(*) FROM files f WHERE f.author_id=a.pk AND ` + ArticleFileSQL + `),
         (SELECT coalesce(sum(size),0) FROM files f WHERE f.author_id=a.pk AND ` + ArticleFileSQL + `)
@@ -64,7 +70,7 @@ func authors(ctx context.Context, tx *sql.Tx, id, keyID string) ([]Author, error
 		q += " WHERE a.pk IN (" + KeyAuthorsSQL + ")"
 		args = append(args, keyID)
 	}
-	rows, err := tx.QueryContext(ctx, q+" ORDER BY p.position,coalesce(a.position,a.pk)", args...)
+	rows, err := tx.QueryContext(ctx, q+" ORDER BY p.position,"+AuthorPositionSQL, args...)
 	if err != nil {
 		return nil, err
 	}

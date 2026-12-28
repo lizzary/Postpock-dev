@@ -16,13 +16,48 @@ import { Popover, Tooltip } from '../../components/overlay.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
 import { PostStrip } from '../../components/PostStrip.jsx';
 import { AddOptionsButton } from '../indexing/AddOptions.jsx';
-import { AuthorMark } from './AuthorList.jsx';
 import { OverwriteDialog } from './OverwriteDialog.jsx';
 import { NOW_AND_THEN, STATUSES, belongsTo, canIgnore, canSync, canUpdate, modifiedOf, useChanged, useIgnoring, useStatusCounts, useStatusName, useSyncSubmit } from './syncHooks.js';
 import s from './SyncSheet.module.css';
 
 const tickState = (n, total) => (n === 0 ? 'off' : n === total ? 'on' : 'mixed');
 const FEW = 400;                 // rows that can still be measured one by one when the others close a gap
+const BATCH = 32;
+
+// The scrolling ancestor changes between desktop, tablet and phone. Observe
+// through all of them, keeping a little extra room for drag selection.
+function watchBatches() {
+  const listeners = new Map();
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) listeners.get(entry.target)?.(entry.isIntersecting);
+  }, { scrollMargin: '600px 0px' });
+  return (box, setNear) => {
+    listeners.set(box, setNear);
+    observer.observe(box);
+    return () => { observer.unobserve(box); listeners.delete(box); };
+  };
+}
+
+function Batch({ watch, items, start, children }) {
+  const box = useRef(null);
+  const [near, setNear] = useState(false);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => watch(box.current, setNear), [watch]);
+  const end = Math.min(items.length, start + BATCH);
+  return (
+    <div ref={box} className={s.batch} style={{ '--count': end - start }}
+      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
+      {(near || focused) && items.slice(start, end).map(children)}
+    </div>
+  );
+}
+
+function Rows({ watch, items, children }) {
+  if (!watch) return items.map(children);
+  return Array.from({ length: Math.ceil(items.length / BATCH) }, (_, i) => (
+    <Batch key={i} watch={watch} items={items} start={i * BATCH}>{children}</Batch>
+  ));
+}
 
 /**
  * The checklist of a status check: pick posts to sync, to check for updates, or to ignore.
@@ -60,22 +95,29 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
 
   const byKey = useMemo(() => new Map(lists.flatMap((l) => l.items.map((i) => [i.key, i]))), [lists]);
   const q = query.trim().toLowerCase();
-  const narrowed = q || focus.length > 0;
-  const groups = lists
-    .filter((l) => !focus.length || focus.includes(l.author.id))
-    .map((l) => ({ ...l, shown: l.items.filter((i) => belongsTo(filter)(i) && (!q || i.title.toLowerCase().includes(q))) }))
-    .filter((g) => g.shown.length || (filter === 'all' && !q));
-  const isOpen = (id) => open.has(id) || (narrowed && groups.length <= 6);
+  const narrowed = !!q || focus.length > 0;
+  const groups = useMemo(() => {
+    const matches = belongsTo(filter);
+    return lists.filter((l) => !focus.length || focus.includes(l.author.id)).map((l) => {
+      const shown = l.items.filter((i) => matches(i) && (!q || i.title.toLowerCase().includes(q)));
+      return { ...l, shown, keys: shown.map((i) => i.key), unsynced: l.items.filter((i) => i.status === 'unsynced') };
+    }).filter((g) => g.shown.length || (filter === 'all' && !q));
+  }, [lists, focus, filter, q]);
+  const reveal = narrowed && groups.length <= 6;
+  const isOpen = (id) => open.has(id) || reveal;
   const allOpen = groups.length > 0 && groups.every((g) => isOpen(g.author.id));
   const unfoldAll = () => setOpen(allOpen ? new Set() : new Set(groups.map((g) => g.author.id)));
 
   const toggleOpen = (id) => setOpen((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const order = groups.filter((g) => isOpen(g.author.id)).flatMap((g) => g.shown.map((i) => i.key));
+  // Selection and range gestures always use the complete order, including offscreen rows.
+  const order = useMemo(() => groups.flatMap((g) => reveal || open.has(g.author.id) ? g.keys : []), [groups, reveal, open]);
+  const long = order.length > FEW;
+  const watch = useMemo(() => long ? watchBatches() : null, [long]);
   const row = useRowPicking({ order, isOn: (key) => selected.has(key), set: setMany });
   // what is ignored leaves this list, unless everything is listed
-  const holdPlaces = useGlide(body, '[data-pick]', order.join());
+  const holdPlaces = useGlide(body, '[data-pick]', order);
   leaving.current = (items, on) => {
-    if (!body.current || order.length > FEW) return;      // it can be undone after the window was closed, too
+    if (!body.current || long || items.length > FEW) return;      // a batch can include folded groups
     if (filter !== 'all' && on !== (filter === 'ignored')) for (const { key } of items) fadeAway(body.current.querySelector(`[data-pick="${CSS.escape(key)}"]`), body.current.closest('[role="dialog"]'));
     holdPlaces();
   };
@@ -97,7 +139,7 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
   const syncOver = async (keys) => {
     if (await run('sync', asked.filter((i) => !i.modified || keys.has(i.key)), keys)) setAsking(null);
   };
-  const unsyncedIn = (some) => some.flatMap((g) => g.items.filter((i) => i.status === 'unsynced'));
+  const unsyncedIn = (some) => some.flatMap((g) => g.unsynced);
   const listAuthors = lists.map((l) => ({ ...l.author, postCount: l.items.length }));
   const authorOf = (i) => lists.find((l) => l.author.id === i.authorId)?.author;
   const platformOf = (author) => platforms.find((p) => p.id === author.platformId);
@@ -218,12 +260,12 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
       <div ref={(el) => { body.current = el; return scrollsUnlessHeld(el); }} className={s.listBody}>
         {/* a finger can't point at a status to be told what it means */}
         {isTouch() && filter !== 'all' && <p className={s.meaning}>{t(filter.endsWith('+') ? `sync.substatuses.${filter.slice(0, -1)}` : `sync.means.${filter}`)}</p>}
-        {!groups.length && <div className={s.noneHere}>{t('sync.noneInFilter')}</div>}
+        {counts.all > 0 && !groups.length && <div className={s.noneHere}>{t('sync.noneInFilter')}</div>}
         {groups.map((g) => {
-          const keys = g.shown.map((i) => i.key);
-          const n = keys.filter((k) => selected.has(k)).length;
+          const { keys } = g;
+          const n = selected.size ? keys.reduce((count, k) => count + Number(selected.has(k)), 0) : 0;
           const opened = isOpen(g.author.id);
-          const un = unsyncedIn([g]).length;
+          const un = g.unsynced.length;
           return (
             <section key={g.author.id} className={s.group} data-open={opened}>
               <header className={s.groupHead} onClick={() => toggleOpen(g.author.id)} {...about(() => authorMenu(g))}>
@@ -233,7 +275,7 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
                 </button>
                 <Avatar src={g.author.avatar} name={g.author.name} size={24} />
                 <div className={s.groupName}>
-                  <span className={s.groupTitle}><span>{g.author.name}</span><AuthorMark author={g.author} platform={platformOf(g.author).name} /></span>
+                  <span className={s.groupTitle}><span>{g.author.name}</span></span>
                   <span className={s.groupMeta}>{t('sync.checkedAt', { date: fmt.relative(g.checkedAt) })}</span>
                 </div>
                 <span className={`${s.groupCounts} num`}>
@@ -245,7 +287,7 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
               </header>
               {opened && (
                 <div className={s.rows}>
-                  {g.shown.map((i) => {
+                  <Rows watch={watch} items={g.shown}>{(i) => {
                     const { onKeyDown, ...pointer } = row(i.key);
                     return (
                       <div key={i.key} className={s.row} data-on={selected.has(i.key)} data-status={i.status} {...pointer} {...about(() => postMenu(i))}>
@@ -262,16 +304,17 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
                           {/* with a finger they are picked first, and the bar below has it */}
                           {(canIgnore(i) || i.ignored) && <button type="button" className={s.ignore} aria-label={`${t(i.ignored ? 'sync.heed' : 'sync.ignore')}: ${i.title}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ignore([i], !i.ignored); }}>{t(i.ignored ? 'sync.heed' : 'sync.ignore')}</button>}
                         </span>
-                        {i.plan && <span className={s.plan}>{i.plan}</span>}
+                        {i.plan && <span className={s.plan} title={i.plan}>{i.plan}</span>}
                         <time className={`${s.rowDate} num`}>{fmt.dateNum(i.publishedAt)}</time>
                       </div>
                     );
-                  })}
+                  }}</Rows>
                 </div>
               )}
             </section>
           );
         })}
+        {!counts.all && <div className={s.noneHere}>{t('sync.noPosts')}</div>}
       </div>
 
       <footer ref={bar} className={s.actions} data-active={chosen.length > 0}>

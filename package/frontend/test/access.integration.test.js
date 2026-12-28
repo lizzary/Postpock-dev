@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { access, folders, getDatabaseGeneration, initializeAccess, settings } from '../src/data/api/access.js';
 import { emit, events } from '../src/data/api/events.js';
 import { keyActions } from '../src/data/api/keys.js';
+import { stats } from '../src/data/api/stats.js';
 
 test('Go service: first launch, locking, key issuance, preferences and switching libraries', {
   skip: !process.env.POSTPOCK_TEST_EXE, timeout: 30_000,
@@ -64,6 +65,6 @@ test('Go service: first launch, locking, key issuance, preferences and switching
   assert.equal(settings.getSnapshot().syncThreads, 8);
   assert.equal(settings.getSnapshot().language, 'en');
   assert.equal(settings.getSnapshot().theme, 'dark');
-  assert.ok((await settings.storage()).disk.free > 0);
+  assert.ok((await stats.overview()).disk.free > 0);
   assert.equal((await settings.backup()).snapshots.length, 0);
 }));

@@ -222,7 +222,7 @@ export function LinkCard({ block, bare }) {
   }
   const inner = (
     <>
-      {block.image && <span className={s.cardImg}><img src={previewUrl(resolveArt(block.image), 400)} alt="" draggable={false} /></span>}
+      {block.image && <span className={s.cardImg}><img src={previewUrl(resolveArt(block.image), 400)} alt="" loading="lazy" decoding="async" draggable={false} /></span>}
       <span className={s.cardText}>
         <span className={s.cardTitle}>{block.title}</span>
         {block.description && <span className={`${s.cardDesc} clamp-2`}>{block.description}</span>}

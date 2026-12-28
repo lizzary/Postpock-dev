@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { cp } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { withBackend } from '../test-support/backend.js';
+import { watchPage, withBackend } from '../test-support/backend.js';
 import { homeView, library, views } from '../src/data/api/library.js';
 import { request } from '../src/data/api/http.js';
 import { readTasks, waitTask } from '../src/data/api/tasks.js';
-import { sortAuthors } from '../src/data/domain/order.js';
+import { stars } from '../src/data/api/favorites.js';
 
 async function addPost(author, title, publishedAt) {
   const { taskId, postId } = await library.createPost(author.id, { title, publishedAt, blocks: [] });
@@ -66,8 +69,16 @@ test('Go service: catalog, preferences, browsing, deletion, undo and snapshot be
   assert.equal(home.stats.posts, 2);
   assert.equal(home.lastViewed.post.id, newer);
   assert.ok(home.lastViewed.viewedAt);
-  assert.equal(sortAuthors(home.authors, home.view.sort, home.view.authorOrder)[0].id, b.id);
-  assert.equal(sortAuthors(home.authors, 'recent')[0].id, a.id);
+  assert.deepEqual(home.view.authorOrder, [b.id, a.id]);
+  assert.deepEqual(home.authorOrders.recent, [a.id, b.id]);
+  assert.deepEqual(home.authorOrders.posts, [a.id, b.id]);
+  assert.deepEqual(home.authorOrders.name, [a.id, b.id]);
+  await request('/favorites', { method: 'PATCH', body: { add: [older, newer] } });
+  await stars.saveView({ sort: 'custom' }, [older, newer]);
+  assert.deepEqual((await stars.all()).items.map((x) => x.id), [older, newer]);
+  await stars.saveView({ sort: 'name' });
+  assert.deepEqual((await stars.all()).items.map((x) => x.id), [newer, older]);
+  assert.deepEqual(await stars.order('custom'), [older, newer]);
   assert.deepEqual(await library.sampleCovers(8), []);
   assert.ok([older, newer].includes((await library.randomPost()).id));
   const deletion = await library.deletePosts([newer, older]);
@@ -87,4 +98,57 @@ test('Go service: catalog, preferences, browsing, deletion, undo and snapshot be
   await library.deletePlatform(platform.id, { snapshot: false });
   assert.equal((await library.authors()).length, 0);
   assert.equal((await library.platforms()).length, start.platforms.length);
+}));
+
+test('Chrome: a second client can reorder platforms, authors and favorites after local changes', {
+  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 60_000,
+}, (t) => withBackend(t, async ({ dir, base }) => {
+  await cp('dist', join(dir, 'frontend'), { recursive: true });
+  await request('/setup', { method: 'POST', body: {} });
+  const z = await library.createAuthor({ platformId: 'fanbox', name: 'Zebra' });
+  const a = await library.createAuthor({ platformId: 'fanbox', name: 'Ant' });
+  await library.createAuthor({ platformId: 'x', name: 'Tiger' });
+  const newer = await addPost(z, 'Zebra', '2026-04-01T00:00:00Z');
+  const older = await addPost(a, 'Ant', '2026-03-01T00:00:00Z');
+  await request('/favorites', { method: 'PATCH', body: { add: [newer, older] } });
+  const platforms = (await library.platforms()).map((p) => p.id);
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1440, height: 960 } });
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    watchPage(page, base, errors);
+    const written = (path) => page.waitForResponse((r) => r.url() === base + '/api/' + path && r.request().method() === 'PUT' && r.ok());
+    const first = (list, id) => page.locator(list + ' [data-reorder-id="' + id + '"]:first-child').waitFor();
+    await page.goto(base);
+    const authors = '[data-wing="fanbox"]';
+    await first(authors, z.id);
+    await page.getByRole('button', { name: '排序', exact: true }).click();
+    const sorted = written('views/home');
+    await page.getByRole('option', { name: '按名字' }).click();
+    await sorted;
+    await first(authors, a.id);
+    const tabs = '[role=tablist]';
+    const tab = (id) => page.locator(tabs + ' [data-reorder-id="' + id + '"]');
+    const moved = written('platforms/order');
+    await tab('x').dragTo(tab('fanbox'), { targetPosition: { x: 8, y: 15 } });
+    await moved;
+    await first(tabs, 'x');
+    await homeView.save({ sort: 'custom', authorOrder: [z.id, a.id] });
+    await library.setPlatformOrder(platforms);
+    await first(tabs, 'fanbox');
+    await first(authors, z.id);
+
+    await page.goto(base + '/#/favorites');
+    const card = (id) => page.locator('[data-favorite="' + id + '"]');
+    await card(older).click({ button: 'right' });
+    const arranged = written('favorites/order');
+    await page.getByRole('menuitem', { name: '移到最前' }).click();
+    await arranged;
+    await page.locator('[data-favorite="' + older + '"]:first-child').waitFor();
+    await request('/favorites/order', { method: 'PUT', body: { ids: [newer, older] } });
+    await page.locator('[data-favorite="' + newer + '"]:first-child').waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
 }));

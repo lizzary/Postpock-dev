@@ -167,6 +167,8 @@ func (s *Service) enqueue(b *submission, e *library.Edit, author library.Author,
 			if err != nil {
 				if errors.Is(err, library.ErrNotFound) {
 					s.discard(b)
+				} else if !recovering && errors.Is(err, library.ErrConflict) {
+					s.keepPreviews(b)
 				} else {
 					cancel(context.Cause(ctx))
 				}

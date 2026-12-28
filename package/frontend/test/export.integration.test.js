@@ -3,7 +3,7 @@ import { cp, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { withBackend } from '../test-support/backend.js';
+import { watchPage, withBackend } from '../test-support/backend.js';
 import { request } from '../src/data/api/http.js';
 import { exporter } from '../src/data/api/exporter.js';
 import { readTasks, tasks, waitTask } from '../src/data/api/tasks.js';
@@ -84,8 +84,7 @@ test('desktop and mobile export use the selected article and real server plan an
         viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 960 },
       });
       page.setDefaultTimeout(7000);
-      page.on('pageerror', (e) => errors.push(e.message));
-      page.on('request', (r) => { if (/\/mock\/|remaining-/.test(r.url())) errors.push(r.url()); });
+      watchPage(page, base, errors);
       const btn = (name) => page.getByRole('button', { name, exact: true }).first();
       await page.goto(base + '/#/post/' + first.id);
       await page.getByText('First', { exact: true }).first().waitFor();

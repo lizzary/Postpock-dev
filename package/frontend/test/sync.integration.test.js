@@ -3,7 +3,7 @@ import { cp, mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { withBackend } from '../test-support/backend.js';
+import { watchPage, withBackend } from '../test-support/backend.js';
 import { readConnections } from '../src/data/api/connections.js';
 import { request } from '../src/data/api/http.js';
 import { library } from '../src/data/api/library.js';
@@ -12,7 +12,7 @@ import { waitTask } from '../src/data/api/tasks.js';
 
 // The service creates both libraries. Seed the closed, disposable one with a
 // previous check and an expired account. No browser profile or platform login.
-async function previousCheck(dir) {
+async function previousCheck(dir, { large = false } = {}) {
   const { DatabaseSync } = await import('node:sqlite');
   await request('/setup', { method: 'POST', body: {} });
   const original = join(dir, 'data'), other = join(dir, 'other');
@@ -40,6 +40,12 @@ async function previousCheck(dir) {
         SELECT 'post_'||a.id||'_'||i.remote_id,a.pk,i.remote_id,'Edited '||a.id,'edited',1000,2000,
                '[]','en','{}','hash',1,i.remote_id='42',5000
         FROM checklist_items i JOIN authors a ON a.pk=i.author_id WHERE i.status IN ('synced','updated');
+    `);
+    if (large) db.exec(`
+      WITH RECURSIVE seq(n) AS (VALUES (1) UNION ALL SELECT n+1 FROM seq WHERE n<10000)
+      INSERT INTO checklist_items(author_id,remote_id,status,title,published_at,plan)
+        SELECT a.pk,'long-'||n,'unsynced','Long list '||n,5000+n,printf('%080d',n)
+        FROM seq CROSS JOIN authors a WHERE a.id='author_x';
     `);
   }
   await change(original);
@@ -137,7 +143,7 @@ test('browser: failed ignore rolls back, other tabs update and undo remains avai
     const open = async () => {
       const page = await browser.newPage({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1320, height: 900 } });
       page.setDefaultTimeout(7000);
-      page.on('pageerror', (error) => errors.push(error.message));
+      watchPage(page, base, errors);
       await page.goto(base);
       await page.getByRole('button', { name: '同步', exact: true }).click();
       const sheet = page.getByRole('dialog', { name: '同步', exact: true });
@@ -176,6 +182,66 @@ test('browser: failed ignore rolls back, other tabs update and undo remains avai
   }
 }));
 
+test('browser: loading, retry and range selection across a 10,000-post checklist', {
+  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 50_000,
+}, (t) => withBackend(t, async ({ base, dir }) => {
+  await previousCheck(dir, { large: true });
+  await cp('dist', join(dir, 'frontend'), { recursive: true });
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1320, height: 900 } });
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    watchPage(page, base, errors);
+    const release = Promise.withResolvers();
+    await page.route('**/api/sync/checklists?*', async (route) => {
+      await release.promise;
+      await route.fulfill({ status: 409, json: { code: 'busy' } });
+    }, { times: 1 });
+    await page.goto(base);
+    const sheet = page.getByRole('dialog', { name: '同步', exact: true });
+    try {
+      await Promise.all([
+        page.waitForRequest('**/api/sync/checklists?*'),
+        page.getByRole('button', { name: '同步', exact: true }).click(),
+      ]);
+      await sheet.getByRole('status', { name: '正在载入' }).waitFor();
+    } finally { release.resolve(); }
+    await sheet.getByRole('button', { name: '重试', exact: true }).click();
+    const row = (name) => sheet.getByRole('checkbox', { name, exact: true });
+    const top = row('Long list 10000'), end = row('author_x 44');
+    await top.click();
+    assert.ok(await sheet.locator('[data-pick]').count() < 200);
+    assert.ok(await sheet.locator('[role=presentation] [data-status]').count() < 600);
+    const scroll = (locator, bottom) => locator.evaluate((el, down) => {
+      while (el && getComputedStyle(el).overflowY !== 'auto') el = el.parentElement;
+      if (el.scrollWidth > el.clientWidth) throw new Error('checklist overflows at ' + innerWidth);
+      el.scrollTop = down ? el.scrollHeight : 0;
+    }, bottom);
+    await scroll(top, true);
+    await end.click({ modifiers: ['Shift'] });
+    await sheet.locator('footer').getByText('已选 10001 篇', { exact: true }).waitFor();
+    await top.waitFor({ state: 'detached' });
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await top.waitFor();
+    assert.equal(await top.isChecked(), true);
+    await scroll(top, true);
+    await end.waitFor();
+    assert.equal(await end.isChecked(), true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await sheet.getByRole('button', { name: /同步清单/ }).click();
+    await top.waitFor();
+    await scroll(top, true);
+    await end.waitFor();
+    assert.equal(await end.isChecked(), true);
+    assert.ok(await sheet.locator('[data-pick]').count() < 200);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+}));
+
 test('phone: add from a directory, monitor both checks and only overwrite confirmed posts', {
   skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 50_000,
 }, (t) => withBackend(t, async ({ base, dir }) => {
@@ -190,8 +256,7 @@ test('phone: add from a directory, monitor both checks and only overwrite confir
     });
     page.setDefaultTimeout(6500);
     const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
-    page.on('request', (req) => { if (/\/mock\/|remaining-/.test(req.url())) errors.push(req.url()); });
+    watchPage(page, base, errors);
     // Substitute only the sign-in and successful check events. Directory
     // membership, checklist data and sync/update submissions use Go and SQLite.
     await page.addInitScript(() => {

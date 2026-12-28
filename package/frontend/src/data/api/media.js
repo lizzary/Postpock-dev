@@ -1,5 +1,4 @@
 import { PENS } from '../domain/media.js';
-import { hashString } from '../domain/random.js';
 import { optional } from './catalog.js';
 import { events } from './events.js';
 import { fileUrl, previewUrl } from './files.js';
@@ -129,7 +128,7 @@ async function find(input) {
   const result = await request('/media/query', { method: 'POST', body });
   const starts = Object.values(result.postStarts).concat(result.continuedAt ?? []).sort((a, b) => a - b);
   const found = {
-    ids: result.ids, counts: result.counts, starts, groups: [], parts: [],
+    ids: result.ids, counts: { ...result.counts, authors: result.authors?.length ?? 0 }, starts, groups: [], parts: [],
     similar: result.similarCount, searched: result.hasIndexedPictures,
   };
   if (body.postId || !result.ids.length) return found;
@@ -156,12 +155,11 @@ async function find(input) {
 }
 
 async function pick(scope, { count, seed }) {
-  const n = hashString(String(seed));
   if (!scope.platforms?.length && !scope.authors?.length) {
-    const picks = await request(`/media/picks?limit=${count}&seed=${n}`);
+    const picks = await request(`/media/picks?limit=${count}&seed=${seed}`);
     return items(picks.map((p) => p.id));
   }
-  const body = query({ ...scope, sort: 'random', seed: n, kind: 'image' });
+  const body = query({ ...scope, sort: 'random', seed, kind: 'image' });
   const { ids, postStarts } = await request('/media/query', { method: 'POST', body });
   return items(Object.values(postStarts).sort((a, b) => a - b).slice(0, count).map((i) => ids[i]));
 }

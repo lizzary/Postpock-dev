@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { withBackend } from '../test-support/backend.js';
+import { watchPage, withBackend } from '../test-support/backend.js';
 
 test('Browser enters a fresh Go library, saves a file post and switches directories', {
   skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 100_000,
@@ -15,11 +15,10 @@ test('Browser enters a fresh Go library, saves a file post and switches director
   const context = await browser.newContext({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1440, height: 960 } });
   const page = await context.newPage();
   page.setDefaultTimeout(6500);
-  const errors = [], demos = [], requests = [];
-  page.on('pageerror', (err) => errors.push(err.stack));
+  const errors = [], requests = [];
+  watchPage(page, base, errors);
   page.on('request', (req) => {
     const path = new URL(req.url()).pathname;
-    if (/\/mock\/|remaining-/.test(path)) demos.push(path);
     if (path.startsWith('/api/') || path.startsWith('/media/')) requests.push(req.method() + ' ' + path);
   });
   page.on('console', (message) => {
@@ -65,6 +64,7 @@ test('Browser enters a fresh Go library, saves a file post and switches director
     await click('重试');
     assert.equal((await (await uploaded).json()).kind, 'image');
     await button('更换封面').waitFor();
+    await page.locator('img[src^="/api/uploads/"]').first().evaluate((img) => img.decode());
     const doc = page.waitForEvent('filechooser');
     await click('文件');
     const attached = page.waitForResponse((res) => res.url().includes('/api/uploads?'));
@@ -121,10 +121,12 @@ test('Browser enters a fresh Go library, saves a file post and switches director
     await spectator.getByRole('button', { name: '新增作者', exact: true }).first().waitFor();
     assert.equal(await spectator.getByText('Edited UI article', { exact: true }).count(), 0);
     await spectator.close();
-    assert.deepEqual(demos, []);
+    const preferences = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]);
+    assert.ok(preferences.includes('postpock.ui.theme'));
+    assert.deepEqual(preferences.filter((key) => !key.startsWith('postpock.ui.')), []);
     assert.deepEqual(errors, []);
   } catch (error) {
-    console.error(page.url(), await page.locator('body').innerText({ timeout: 1000 }), requests.slice(-24), errors.slice(-3), demos);
+    console.error(page.url(), await page.locator('body').innerText({ timeout: 1000 }), requests.slice(-24), errors.slice(-3));
     throw error;
   } finally {
     await browser.close();

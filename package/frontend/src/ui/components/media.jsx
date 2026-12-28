@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { hasPreview, onDataEvent, previewUrl } from '../../bridge/index.js';
+import { useT } from '../../i18n/index.jsx';
 import { resolveArt } from '../art/banners/banners.js';
 import { Icon } from '../icons/Icon.jsx';
 import { useNarrow } from '../lib/useNarrow.js';
@@ -10,24 +11,38 @@ const cx = (...a) => a.filter(Boolean).join(' ');
 /** Images already shown in this session: they appear at once, without the fade. */
 const shown = new Set();
 onDataEvent((topic) => { if (topic === 'reset') shown.clear(); });
+function remember(url) {
+  shown.delete(url);
+  shown.add(url);
+  if (shown.size > 4096) shown.delete(shown.values().next().value);
+}
+
+// A single observer covers the wall and all expanded lists. React only
+// needs an update when a resize crosses a thumbnail size boundary.
+const frames = new WeakMap();
+let observer;
 
 // Measure the actual frame after layout, including its height for portrait cards.
 // Keeping src unset until then avoids an extra request for the full-size original.
 function usePreview(src, frame) {
   const original = resolveArt(src);
-  const [pixels, setPixels] = useState(0);
+  const [measured, setMeasured] = useState(null);
   const managed = hasPreview(original);
   useLayoutEffect(() => {
     if (!managed) return;
     const el = frame.current;
-    const update = () => setPixels(Math.ceil(Math.max(el.clientWidth, el.clientHeight, 1) * window.devicePixelRatio));
-    update();
-    const observer = new ResizeObserver(update);
+    const update = (width, height) => {
+      setMeasured(width && height ? previewUrl(original, Math.max(width, height) * window.devicePixelRatio) : null);
+    };
+    update(el.clientWidth, el.clientHeight);
+    frames.set(el, update);
+    observer ??= new ResizeObserver((entries) => {
+      for (const { target, contentRect } of entries) frames.get(target)?.(contentRect.width, contentRect.height);
+    });
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [managed, frame]);
-  if (!managed) return original;
-  return pixels ? previewUrl(original, pixels) : null;
+    return () => { observer.unobserve(el); frames.delete(el); };
+  }, [managed, frame, original]);
+  return managed ? measured : original;
 }
 
 /**
@@ -37,16 +52,22 @@ function usePreview(src, frame) {
  */
 export function Picture({ src, alt = '', ratio, fit = 'cover', focus, className, imgClassName, eager, style, children, onLoad }) {
   const frame = useRef(null);
-  const url = usePreview(src, frame);
+  const t = useT();
+  const preferred = usePreview(src, frame);
+  const [failed, setFailed] = useState(null);
+  const fallback = failed && failed.preferred === preferred;
+  const url = fallback && hasPreview(src) ? previewUrl(src, 400) : preferred;
+  const broken = fallback && failed.url === url;
   const [loadedUrl, setLoadedUrl] = useState(() => (shown.has(url) ? url : null));
   const img = useRef(null);
   useLayoutEffect(() => {
     const el = img.current;
-    if (shown.has(url) || (el?.complete && el.naturalWidth > 0)) { shown.add(url); setLoadedUrl(url); }
+    if (shown.has(url) || (el?.complete && el.naturalWidth > 0)) { remember(url); setLoadedUrl(url); }
   }, [url]);
   return (
-    <div ref={frame} className={cx(s.pic, loadedUrl === url && s.loaded, className)} style={{ aspectRatio: ratio, ...style }}>
-      {url && (
+    <div ref={frame} className={cx(s.pic, loadedUrl === url && s.loaded, className)} style={{ aspectRatio: ratio, ...style }}
+      title={broken ? t('lightbox.broken') : undefined}>
+      {url && !broken && (
         <img
           key={url}
           ref={img}
@@ -56,7 +77,8 @@ export function Picture({ src, alt = '', ratio, fit = 'cover', focus, className,
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
           draggable={false}
-          onLoad={(e) => { shown.add(url); setLoadedUrl(url); onLoad?.(e); }}
+          onLoad={(e) => { remember(url); setLoadedUrl(url); onLoad?.(e); }}
+          onError={() => { shown.delete(url); setFailed({ preferred, url }); }}
           style={{ objectFit: fit, objectPosition: focus ? `${(focus.x * 100).toFixed(1)}% ${(focus.y * 100).toFixed(1)}%` : undefined }}
         />
       )}
@@ -74,7 +96,7 @@ export function Avatar({ src, name, size = 40, className, ring }) {
   return (
     <span className={cx(s.avatar, ring && s.ring, className)} style={{ width: size, height: size, '--tint': tintOf(name) }}>
       {url && failed !== url
-        ? <img src={url} alt="" draggable={false} onError={() => setFailed(url)} />
+        ? <img src={url} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(url)} />
         : <span className={s.initial} style={{ fontSize: size * 0.42 }}>{(name || '?').trim().slice(0, 1).toUpperCase()}</span>}
     </span>
   );

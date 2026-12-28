@@ -134,9 +134,9 @@ func mediaOrderByAuthor(ctx context.Context, tx *sql.Tx) (map[int64]*mediaOrder,
         LEFT JOIN view_prefs v ON v.scope='author:'||a.id
         ORDER BY l.position,o.key NULLS LAST,
             CASE WHEN h.sort='name' THEN a.name END COLLATE NOCASE,
-            CASE h.sort WHEN 'posts' THEN (SELECT count(*) FROM posts WHERE author_id=a.pk)
-                WHEN 'name' THEN NULL ELSE (SELECT max(published_at) FROM posts WHERE author_id=a.pk) END DESC,
-            coalesce(a.position,a.pk)`)
+            CASE h.sort WHEN 'posts' THEN `+library.AuthorPostCountSQL+`
+                WHEN 'name' THEN NULL ELSE `+library.AuthorLatestSQL+` END DESC,
+            `+library.AuthorPositionSQL)
 	if err != nil {
 		return nil, err
 	}

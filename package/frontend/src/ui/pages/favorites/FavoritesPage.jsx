@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { favoriteActions, favoriteKind, sortFavorites, useAuthorList, useFavoriteIds, useFavorites, useFavoritesSearch, useIndexing, usePlatforms } from '../../../bridge/index.js';
+import { favoriteActions, favoriteKind, useAuthorList, useFavoriteIds, useFavoriteOrder, useFavorites, useFavoritesSearch, useIndexing, usePageOrder, usePlatforms } from '../../../bridge/index.js';
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
 import { cameBack, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -10,7 +10,7 @@ import { fadeAway } from '../../lib/motion.js';
 import { stickTop } from '../../lib/stick.js';
 import { isTouch, useNarrow } from '../../lib/useNarrow.js';
 import { usePinch } from '../../lib/usePinch.js';
-import { moveAmong } from '../../lib/useReorder.js';
+import { inOrder, moveAmong } from '../../lib/useReorder.js';
 import { useRowPicking } from '../../lib/useRowPicking.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
@@ -40,14 +40,22 @@ export function FavoritesPage() {
   const fmt = useFormat();
   const { open } = useOverlays();
   const narrow = useNarrow();
-  const { items, view: saved } = useFavorites();
+  const { items, view: saved, orderVersion } = useFavorites();
   const kept = useFavoriteIds();
   const { ready } = useIndexing(), can = { text: !!ready.text, image: !!ready.image };
   // the page settings change at once and are saved in the background, as on the home page
-  const [own, setOwn] = useState(null), view = own ?? saved;
-  const setView = (patch) => { const next = { ...view, ...patch }; setOwn(next); favoriteActions.saveView(next); };
+  const [view, setOwn] = usePageOrder(orderVersion, saved);
+  const [manual, setManual] = usePageOrder(orderVersion);
+  const setView = ({ order, ...patch }) => {
+    const next = { ...view, ...patch };
+    if (order) setManual(order);
+    setOwn(next);
+    favoriteActions.saveView(next, order);
+  };
+  const dragged = view.sort === 'custom' && manual;
+  const ordered = useFavoriteOrder(!dragged && view.sort !== saved.sort ? view.sort : null);
   // what is taken out is gone from here before it is written down
-  const all = useMemo(() => sortFavorites(items.filter((x) => kept[x.id]), view.sort, view.order), [items, kept, view.sort, view.order]);
+  const all = useMemo(() => inOrder(items.filter((x) => kept[x.id]), dragged || ordered), [items, kept, dragged, ordered]);
 
   // ---------------------------------------------------------------- what is looked for
   const [state, setState] = useState(arrive);
@@ -64,8 +72,10 @@ export function FavoritesPage() {
     const shown = kind ? matching.filter((x) => favoriteKind(x) === kind) : matching;
     if (!hits) return [{ way: 'words', items: shown }];
     // those with the words stay in the order of the favorites; what a model has found comes the closest first
-    const rank = new Map(found.hits.map((h, i) => [h.id, i]));
-    return WAYS.map(([way, heading]) => { const those = shown.filter((x) => hits.get(x.id).way === way); return { way, heading, items: way === 'words' ? those : those.sort((a, b) => rank.get(a.id) - rank.get(b.id)) }; }).filter((x) => x.items.length);
+    const ranked = inOrder(shown, found.hits.map((h) => h.id));
+    return WAYS.map(([way, heading]) => ({
+      way, heading, items: (way === 'words' ? shown : ranked).filter((x) => hits.get(x.id).way === way),
+    })).filter((x) => x.items.length);
   }, [matching, hits, kind, found.hits]);
   const shown = useMemo(() => sections.flatMap((x) => x.items), [sections]);
   // those there are something of, to narrow it down by

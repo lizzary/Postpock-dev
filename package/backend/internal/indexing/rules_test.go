@@ -22,6 +22,10 @@ func TestRuleStepsAndReminderRestart(t *testing.T) {
 		check(t, s.CheckRules(ctx, now))
 		got, err := s.Overview(ctx)
 		check(t, err)
+		step := max(5, got.Settings.Count.Every)
+		if got.Schedule.CountStep != step || got.Schedule.NextCount != (got.Unindexed/step+1)*step {
+			t.Fatal(got.Schedule)
+		}
 		if want != (got.Reminder != nil) || want && (!got.Reminder.Count || got.Reminder.Time) {
 			t.Fatalf("want reminder %t, got %+v", want, got)
 		}
@@ -79,6 +83,11 @@ func TestTimeRulePersistsAndRequiresWork(t *testing.T) {
 	start := p.Since
 	if start.IsZero() {
 		t.Fatal("missing start time")
+	}
+	overview, err := s.Overview(ctx)
+	check(t, err)
+	if due := overview.Schedule.TimeDueAt; due == nil || !due.Equal(start.Add(3*time.Hour)) {
+		t.Fatal("wrong first deadline", due)
 	}
 	examine := func(after time.Duration, want bool) {
 		t.Helper()

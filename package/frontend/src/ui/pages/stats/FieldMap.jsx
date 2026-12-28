@@ -107,7 +107,7 @@ export function FieldMap({ space: latest, measure, look, isolated, onRest }) {
     <div ref={box} className={s.map} style={{ height: h }}>
       <canvas ref={canvas} className={s.canvas} aria-hidden="true" />
       {plan && <Names key={`${space.platform?.id}:${space.author?.id}`} plan={plan} measure={measure} point={point} leave={leave} onRest={onRest} />}
-      {plan && !plan.blocks.length && <p className={s.none}>{t('stats.nothingOfThat')}</p>}
+      {plan && !plan.blocks.some((block) => block.fields.length) && <p className={s.none}>{t('stats.nothingOfThat')}</p>}
       {tip && <Portal><Tip ref={card} tip={tip} space={space} measure={measure} /></Portal>}
     </div>
   );

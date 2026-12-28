@@ -3,13 +3,42 @@ import { test } from 'node:test';
 import { authorInput, platformInput, toAuthor, toPlatform } from '../src/data/api/catalog.js';
 import { emit } from '../src/data/api/events.js';
 import { homeView, library } from '../src/data/api/library.js';
-import { sortAuthors } from '../src/data/domain/order.js';
+import { stars } from '../src/data/api/favorites.js';
+import { inOrder, moveAmong } from '../src/ui/lib/useReorder.js';
 
-test('catalog distinguishes built-ins without a connector and follows the same name order as the media query', () => {
+test('catalog distinguishes built-ins without a connector', () => {
   assert.equal(toPlatform({ id: 'fantia', builtin: true, connectable: false }).connection, 'unsupported');
   assert.equal(toPlatform({ id: 'x', builtin: true, connectable: true }).connection, 'disconnected');
-  const authors = ['雪', 'B', '桜', 'a', 'A', 'É'].map((name) => ({ name }));
-  assert.deepEqual(sortAuthors(authors, 'name').map((a) => a.name), ['a', 'A', 'B', 'É', '桜', '雪']);
+});
+
+test('ordered cards keep newcomers and a drag among visible cards preserves hidden items', () => {
+  const items = ['a', 'b', 'c', 'd'].map((id) => ({ id }));
+  const ids = inOrder(items, ['b', 'gone', 'a', 'c', 'b']).map((x) => x.id);
+  assert.deepEqual(ids, ['b', 'a', 'c', 'd']);
+  assert.deepEqual(moveAmong(ids, ['b', 'c'], 'b', 1), ['a', 'c', 'b', 'd']);
+});
+
+test('favorites use the service order and only send manual IDs for explicit moves', async (t) => {
+  const writes = [];
+  t.mock.method(globalThis, 'fetch', async (path, { method, body }) => {
+    if (method === 'PUT') {
+      writes.push([path, JSON.parse(body)]);
+      return Response.json(null);
+    }
+    if (path === '/api/favorites') return Response.json({ ids: ['a', 'b'], view: { sort: 'name' } });
+    if (path === '/api/favorites?sort=name') return Response.json({ ids: ['b', 'a'] });
+    assert.equal(path, '/api/favorites/items');
+    return Response.json(JSON.parse(body).ids.map((id) => ({ id, post: { id } })));
+  });
+  const { items } = await stars.all();
+  assert.deepEqual(items.map((x) => x.id), ['b', 'a']);
+  await stars.saveView({ sort: 'custom' }, ['a', 'b']);
+  await stars.saveView({ sort: 'custom', size: 2 });
+  assert.deepEqual(writes, [
+    ['/api/views/favorites', { sort: 'custom' }],
+    ['/api/favorites/order', { ids: ['a', 'b'] }],
+    ['/api/views/favorites', { sort: 'custom', size: 2 }],
+  ]);
 });
 
 test('a letter icon and platform ID placeholder can be edited and cleared', () => {
@@ -28,7 +57,7 @@ test('only changed profile fields are marked as local edits, including vertical 
   assert.equal(toAuthor({ ...raw }).banner, author.banner);
   assert.deepEqual(authorInput({ ...author, bio: '' }, author), {});
   assert.deepEqual(authorInput({
-    ...author, coverFocus: { x: 0.5, y: 0.2 }, banner: { id: 'upload_new', url: 'blob:local' }, cover: null,
+    ...author, coverFocus: { x: 0.5, y: 0.2 }, banner: { id: 'upload_new', url: '/api/uploads/upload_new/preview' }, cover: null,
   }, author), { crop: 0.2, header: 'upload_new', cover: '' });
 });
 

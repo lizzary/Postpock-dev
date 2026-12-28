@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStats } from '../../../bridge/index.js';
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -6,6 +6,7 @@ import { Button } from '../../components/controls.jsx';
 import { Empty } from '../../components/feedback.jsx';
 import { Explorer } from './Explorer.jsx';
 import { Panorama } from './Panorama.jsx';
+import { chartDays } from './nightLayout.js';
 import { Storage } from './Storage.jsx';
 import s from './StatsPage.module.css';
 
@@ -15,7 +16,8 @@ import s from './StatsPage.module.css';
  */
 export function StatsPage({ platformId, authorId }) {
   const t = useT();
-  const stats = useStats();
+  const overview = useStats();
+  const stats = useMemo(() => ({ ...overview, days: chartDays(overview.days) }), [overview]);
   const { open } = useOverlays();
   const art = useRef(null);
   const [artHeight, setArtHeight] = useState(700);

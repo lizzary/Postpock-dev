@@ -15,21 +15,28 @@ export const initialize = api.initialize;
 export { useFavoritesSearch, useSearch } from './search.js';
 export const FILE_KINDS = api.FILE_KINDS;
 export const kindOfExt = api.kindOfExt;
-export const mediaKindOf = api.mediaKindOf;
 export const NOTE_LIMITS = api.NOTE_LIMITS;
-export const sortAuthors = api.sortAuthors;
-export const { FAVORITE_KINDS, favoriteKind, nameOf, sortFavorites } = api;
+export const { FAVORITE_KINDS, favoriteKind, nameOf } = api;
 export { useUseClock } from './useClock.js';
 
 // ------------------------------------------------------------------ library
+// An in-flight refresh may still contain the order from before a drag.
+// Only reads started after the edit can supersede its optimistic result.
+let orderVersion = 0;
+const orderedPage = (load) => async () => ({ orderVersion, ...await load() });
+export function usePageOrder(version, saved = null) {
+  const [edit, setEdit] = useState(null);
+  return [edit?.version > version ? edit.value : saved, (value) => setEdit({ value, version: ++orderVersion })];
+}
+
 // Page data suspends (see useSuspenseQuery); smaller pieces load in place.
 const PAGE_DATA = {
-  home: () => ['home', api.library.home, ['library', 'connectionChange']],
+  home: () => ['home', orderedPage(api.library.home), ['library', 'connectionChange']],
   author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connectionChange', 'checklists']],
   posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library', 'checklists']],
   post: (id) => [`post:${id}`, () => api.library.post(id), ['library', 'checklists']],
   stats: () => ['stats', api.stats.overview, ['stats']],
-  favorites: () => ['favorites', api.favorites.all, ['favorites', 'library']],
+  favorites: () => ['favorites', orderedPage(api.favorites.all), ['favorites', 'library']],
   /** first(found, view): the files that are shown first; they are read along, so that the wall is there as a whole */
   multimedia: (query, scope, first) => [`multimedia:${scope}:${JSON.stringify(query)}`, async () => {
     const [found, view] = await Promise.all([api.media.find(query), api.multimediaView.get(scope), preloadQuery(...PLATFORMS), preloadQuery(...AUTHORS)]);
@@ -47,6 +54,11 @@ export const usePost = (id) => useSuspenseQuery(...PAGE_DATA.post(id));
 export const useStats = () => useSuspenseQuery(...PAGE_DATA.stats());
 /** { items, view }, see api.favorites.all */
 export const useFavorites = () => useSuspenseQuery(...PAGE_DATA.favorites());
+/** On a sort change only the IDs are needed. Keep the current wall while they load. */
+export function useFavoriteOrder(sort) {
+  const { data } = useQuery(sort ? 'favorite-order:' + sort : null, () => api.favorites.order(sort), ['favorites', 'library'], { retain: false });
+  return sort ? data : null;
+}
 /**
  * What the multimedia page finds for a query, and how it is set: { found (see api.media.find), view, … }. For what is close
  * in meaning a model takes its time, so what has the words is there before it. done: that was all · failed: the rest could
@@ -135,7 +147,7 @@ export function useAuthorView(authorId) {
 /** The media of a post, in its order: { ids, … }, for turning over in the lightbox. `data` is undefined until it is read. */
 export const usePostMedia = (postId) => useQuery(`post-media:${postId}`, () => api.media.find({ postId }), ['library']);
 /** How much there is in a scope ({ platforms, authors }): { image, video, audio, authors }. */
-export const useMediaCounts = (scope) => useQuery(`media-counts:${JSON.stringify(scope)}`, async () => { const { counts, groups } = await api.media.find(scope); return { ...counts, authors: groups.length }; }, ['library']);
+export const useMediaCounts = (scope) => useQuery(scope && `media-counts:${JSON.stringify(scope)}`, async () => (await api.media.find(scope)).counts, ['library']);
 /** A few pictures from a scope, others for every seed. */
 export const useMediaPicks = (scope, count, seed) => useQuery(`media-picks:${JSON.stringify(scope)}:${count}:${seed}`, () => api.media.pick(scope, { count, seed }), ['library']);
 export const mediaActions = {
@@ -201,12 +213,10 @@ export const indexActions = {
   deleteGpuComponents: api.indexing.deleteGpuComponents,
   setGpu: api.indexing.setGpu,
 };
-/** At which multiples the rule about posts without an index speaks up, for its x. */
-export const reminderStep = api.reminderStep;
 
 // ------------------------------------------------------------------ statistics
 const spaceQuery = (scope) => [`space:${scope.platformId ?? ''}:${scope.authorId ?? ''}`, () => api.stats.space(scope), ['stats']];
-export const useSettingsStorage = () => useQuery('settings-storage', api.settings.storage, ['stats']);
+export const useSettingsStorage = () => useQuery('settings-storage', api.stats.overview, ['stats']);
 export const useSettingsBackup = () => useQuery('settings-backup', api.settings.backup, ['snapshots']);
 /** What takes up the room in a scope. `data` stays that of the scope before until the new one is here. */
 export function useSpace(scope) { const query = useQuery(...spaceQuery(scope)); return { ...query, data: useSteady(query.data) }; }

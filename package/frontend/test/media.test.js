@@ -89,10 +89,10 @@ test('scoped picture picks sample distinct posts in shuffled order', async (t) =
     assert.equal(body.sort, 'random');
     assert.equal(body.kind, 'image');
     assert.deepEqual(body.authorIds, ['writer']);
-    assert.ok(Number.isInteger(body.seed));
+    assert.equal(body.seed, 37);
     return { ids: ['b', 'a', 'c'], postStarts: { first: 2, second: 0 } };
   });
-  const picks = await media.pick({ authors: ['writer'] }, { count: 3, seed: 'today' });
+  const picks = await media.pick({ authors: ['writer'] }, { count: 3, seed: 37 });
   assert.deepEqual(picks.map(({ id }) => id), ['b', 'c']);
 });
 

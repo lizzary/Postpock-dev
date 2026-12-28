@@ -1,7 +1,7 @@
 import { events, store } from './events.js';
 import { request } from './http.js';
 import { toPostSummary } from './catalog.js';
-import { saveOrder } from './library.js';
+import { readView, saveOrder } from './library.js';
 import { toMedia } from './media.js';
 
 // These stars also appear on individual posts and files in the library.
@@ -32,16 +32,25 @@ function favorite({ id, file, bytes, post, author, platform, addedAt, notes }) {
   return { ...media, type: 'file', id, kind: file.kind === 'attachment' ? null : file.kind };
 }
 
+async function order(sort) {
+  const path = '/favorites?sort=' + encodeURIComponent(sort);
+  const result = sort === 'custom' ? await readView('/favorites/order', () => request(path)) : await request(path);
+  return result.ids;
+}
+
 export const stars = {
   ...state,
+  order,
   async all() {
-    const { ids, view } = await request('/favorites?sort=custom');
+    const list = await readView('/views/favorites', () => request('/favorites'));
+    const view = { sort: 'added-desc', titles: true, ...list.view };
+    const ids = view.sort === 'added-desc' ? list.ids : await order(view.sort);
     const items = [];
     for (let i = 0; i < ids.length; i += 500) {
       const rows = await request('/favorites/items', { method: 'POST', body: { ids: ids.slice(i, i + 500) } });
       items.push(...rows.map(favorite));
     }
-    return { items, view: { sort: 'added-desc', titles: true, ...view, order: ids } };
+    return { items, view };
   },
   set(change) {
     pending.push(change);
@@ -59,8 +68,9 @@ export const stars = {
       if (!pending.length) return readFavorites().catch(() => {});
     });
   },
-  saveView({ order, ...view }) {
-    saveOrder('/views/favorites', view);
-    if (view.sort === 'custom') saveOrder('/favorites/order', { ids: order });
+  saveView(view, ids) {
+    // Only a drag or a move command changes the manual order. Resizing
+    // cards must never rewrite another tab's arrangement.
+    return Promise.all([saveOrder('/views/favorites', view), ids && saveOrder('/favorites/order', { ids })]);
   },
 };

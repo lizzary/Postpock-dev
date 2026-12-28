@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSpace } from '../../../bridge/index.js';
 import { Link, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { errorText } from '../../../i18n/errors.js';
 import { hash } from '../../art/starry/engine.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Segmented } from '../../components/controls.jsx';
@@ -29,7 +30,7 @@ const kept = { measure: 'bytes', kind: null, look: 'covers' };
 export function Explorer({ platformId, authorId }) {
   const t = useT();
   const scope = useMemo(() => (authorId ? { authorId } : platformId ? { platformId } : {}), [platformId, authorId]);
-  const { data: space } = useSpace(scope);
+  const { data: space, error, settled, refetch } = useSpace(scope);
   const [chosen, setMeasure] = useState(kept.measure);
   // every post of an author is one post: there is nothing to divide by
   const measures = authorId ? MEASURES.filter((m) => m !== 'posts') : MEASURES, measure = measures.includes(chosen) ? chosen : measures[0];
@@ -46,17 +47,20 @@ export function Explorer({ platformId, authorId }) {
   const has = !kind || !kinds || kinds.includes(kind);
   useEffect(() => { if (!has) setKind(null); }, [has]);
 
-  if (space === undefined) return <section className={s.wait}><Spinner size={20} /></section>;
+  if (error && !settled) return <section className={s.wait}><Empty compact title={errorText(t, error)} action={<Button onClick={refetch}>{t('common.retry')}</Button>} /></section>;
+  if (space === undefined) return <section className={s.wait} aria-busy="true"><Spinner size={20} /></section>;
   if (!space) return <section className={s.wait}><Empty compact title={t(authorId ? 'author.notFound' : 'stats.noPlatform')} action={<Button onClick={() => navigate(paths.stats())}>{t('stats.whole')}</Button>} /></section>;
+  const fileScope = space.author ? { authorId: space.author.id } : space.platform ? { platformId: space.platform.id } : {};
+  const fileKind = has ? kind : null;
   return (
-    <section aria-label={t('stats.storage.title')}>
+    <section aria-label={t('stats.storage.title')} aria-busy={!settled}>
       <ScopeBar space={space} measures={measures} measure={measure} setMeasure={setMeasure} />
       <Summary space={space} look={look} setLook={setLook} />
-      <FieldMap space={space} measure={measure} look={look} isolated={glance ?? (has ? kind : null)} onRest={toLists} />
+      <FieldMap space={space} measure={measure} look={look} isolated={glance ?? fileKind} onRest={toLists} />
       <Kinds kinds={kinds} sum={space.sum} measure={measure} picked={kind} onPick={pick} onGlance={setGlance} />
       <div ref={lists} className={s.lists}>
         <Outline space={space} measure={measure} />
-        <LargestFiles scope={space.author ? { authorId: space.author.id } : space.platform ? { platformId: space.platform.id } : {}} kind={has ? kind : null} />
+        <LargestFiles key={JSON.stringify([fileScope, fileKind])} scope={fileScope} kind={fileKind} />
       </div>
     </section>
   );

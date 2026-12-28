@@ -64,6 +64,41 @@ func decodePost(t *testing.T, raw string) library.Post {
 	return p
 }
 
+func TestUploadPreview(t *testing.T) {
+	c := client(t)
+	pic := uploadPNG(t)
+	id := c.upload(t, "draft.png", pic, "image")
+	path := "/api/uploads/" + id + "/preview"
+	preview := c.fetch(t, path, "bytes=0-7", 206)
+	if preview.Body.String() != pic[:8] || preview.Header().Get("Content-Type") != "image/png" ||
+		preview.Header().Get("Cache-Control") != "no-store" || preview.Header().Get("ETag") != "" {
+		t.Fatal("unexpected preview", preview.Header())
+	}
+	c.call(t, "DELETE uploads/"+id, "", 200)
+	c.fetch(t, path, "", 404)
+	doc := c.upload(t, "page.png", "<html><body>attachment</body></html>", "attachment")
+	c.fetch(t, "/api/uploads/"+doc+"/preview", "", 404)
+	c.call(t, "DELETE uploads/"+doc, "", 200)
+
+	img := image.NewRGBA(image.Rect(0, 0, 1800, 900))
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	id = c.upload(t, "large.png", b.String(), "image")
+	path = "/api/uploads/" + id + "/preview"
+	large := c.fetch(t, path, "", 200)
+	cfg, err := png.DecodeConfig(large.Body)
+	if err != nil || cfg.Width != 1600 || cfg.Height != 800 {
+		t.Fatal("unexpected preview size", cfg, err)
+	}
+	if files, err := os.ReadDir(filepath.Join(c.dbs.active.dir.Path, "cache", "thumbs")); err != nil || len(files) != 0 {
+		t.Fatal("unclaimed image written to library cache", files, err)
+	}
+	c.call(t, "DELETE uploads/"+id, "", 200)
+	c.fetch(t, path, "", 404)
+}
+
 func TestFilesAPI(t *testing.T) {
 	c := client(t)
 	c.call(t, "POST uploads", "x", 400)

@@ -53,6 +53,8 @@ function addTo(sum, part, sign) {
 /** What a whole has besides the parts that are listed, or null: only the largest may be. */
 function unlisted(whole, parts) {
   const type = parts[0].type, count = { author: 'authors', post: 'posts' }[type];
+  // Only platform previews can omit children. A full author may have thousands of posts.
+  if (!count || whole[count] <= parts.length) return null;
   const left = { ...whole, id: null, name: null, cover: null, parts: null, type, kinds: structuredClone(whole.kinds) };
   for (const p of parts) addTo(left, p, -1);
   return left[count] > 0 ? { ...left, rest: left[count] } : null;
@@ -101,7 +103,14 @@ const areaOf = ({ w, h }) => w * h;
 
 const MOST_COVERS = 48;
 /** What a part looks like: its cover, or the covers of what it consists of. */
-const coversOf = (part) => (part.cover ? [part.cover] : (part.of ?? part.parts ?? []).flatMap(coversOf).slice(0, MOST_COVERS));
+function coversOf(part, covers = []) {
+  if (part.cover) covers.push(part.cover);
+  else for (const child of part.of ?? part.parts ?? []) {
+    coversOf(child, covers);
+    if (covers.length === MOST_COVERS) break;
+  }
+  return covers;
+}
 
 /** A rectangle without the paths around it: what is left for the field, and the field itself. */
 const fieldArea = (r) => areaOf({ w: r.w - 2 * PATH, h: r.h - 2 * PATH });

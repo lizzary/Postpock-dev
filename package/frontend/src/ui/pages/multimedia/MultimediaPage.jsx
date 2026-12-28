@@ -195,6 +195,9 @@ function Multimedia({ part, address, state, setState, author }) {
   /** A picture from the room: within everything there is, if it is found here, else among those that hang there. */
   const viewHung = (files, id) => { if (found.ids.includes(id)) on.view(id); else open('lightbox', { ids: files.map((f) => f.id), starts: files.map((_, i) => i), at: files.findIndex((f) => f.id === id) }); };
   const whole = useMemo(() => ({ platforms: part.platformId ? [part.platformId] : [], authors: part.authorId ? [part.authorId] : [] }), [part.platformId, part.authorId]);
+  // An unfiltered wall already includes totals for the room. Avoid a second
+  // request for the entire ID list, which can contain hundreds of thousands of files.
+  const wholeWall = !isNarrowed(state) && state.platforms.join() === whole.platforms.join() && state.authors.join() === whole.authors.join();
 
   const [art, artHeight] = useHeight(460), [tools, toolsHeight] = useHeight(57);
   const platform = platforms?.find((p) => p.id === (author?.platformId ?? part.platformId));
@@ -214,7 +217,7 @@ function Multimedia({ part, address, state, setState, author }) {
   const menu = about(() => ({ type: 'page', also: empty ? [] : [[{ icon: 'select', label: t('multimedia.select'), onClick: () => setChoosing(true) }, { icon: 'slides', label: t('multimedia.slideshow'), onClick: on.play }]] }));
   return (
     <div className={s.page} style={{ '--tools-h': `${toolsHeight}px` }} {...intake.dropping} {...menu}>
-      <Room key={state.scope} ref={art} scope={whole} author={author} platform={author ? null : platform} onView={viewHung} search={(like) => set({ like, kind: null })} />
+      <Room key={state.scope} ref={art} scope={whole} totals={wholeWall ? newest.counts : null} author={author} platform={author ? null : platform} onView={viewHung} search={(like) => set({ like, kind: null })} />
       <div ref={top} />
       <Tools ref={tools} state={shown} ways={ways} set={set} setScope={setScope} view={view} setView={setView} columns={columns} most={most} can={can}
         onRefused={setRefused} onPicture={intake.choose} onPaste={intake.paste} selecting={selecting} onSelect={() => (selecting ? stopSelecting() : setChoosing(true))} onPlay={empty ? null : on.play} />

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { previewUrl } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { fuzzyHabit } from '../../lib/habit.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -82,7 +83,7 @@ export function SearchField({ label, fields, platforms, authors, state, ways, se
         <SearchMark ways={ways} size={17} className={s.lead} />
         {tokens.slice(0, MANY).map((x) => <button key={x.key} type="button" className={s.token} onClick={x.drop} title={t('common.remove')}>{x.mark}<span>{x.name}</span><Icon name="close" size={12} /></button>)}
         {tokens.length > MANY && <span className={`${s.others} num`}>+{tokens.length - MANY}</span>}
-        {like && can.image && <span className={s.like}><img src={like.url} alt={like.name} draggable={false} /><button type="button" onClick={() => set({ like: null })} aria-label={t('search.removeImage')}><Icon name="close" size={10} stroke={2.4} /></button></span>}
+        {like && can.image && <span className={s.like}><img src={previewUrl(like.url, 400)} alt={like.name} draggable={false} /><button type="button" onClick={() => set({ like: null })} aria-label={t('search.removeImage')}><Icon name="close" size={10} stroke={2.4} /></button></span>}
         <input ref={input} value={text} placeholder={like ? t('search.withImage') : label} aria-label={label} spellCheck={false} enterKeyHint="search"
           onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(e) => { setText(e.target.value); setOpen(true); }} onKeyDown={onKey} onPaste={onPaste}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={(e) => { setComposing(false); setText(e.target.value); }} />

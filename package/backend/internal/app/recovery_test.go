@@ -131,11 +131,12 @@ func TestIngestDoesNotOverwriteConcurrentEdit(t *testing.T) {
 	author := field(t, c.call(t, "POST authors", `{"platformId":"x","name":"A"}`, 200), "id")
 	post := field(t, c.saved(t, "POST authors/"+author+"/posts", `{"title":"Before"}`), "id")
 	upload := c.upload(t, "x.txt", "Never replace newer text", "attachment")
+	cover := c.upload(t, "cover.png", uploadPNG(t), "image")
 	release, err := c.Tasks.Document(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := c.call(t, "PATCH posts/"+post, fmt.Sprintf(`{"revision":1,"title":"Older","body":[{"type":"file","fileId":%q}]}`, upload), 202)
+	job := c.call(t, "PATCH posts/"+post, fmt.Sprintf(`{"revision":1,"title":"Older","coverId":%q,"body":[{"type":"file","fileId":%q}]}`, cover, upload), 202)
 	c.call(t, "PATCH posts/"+post, `{"revision":1,"title":"Latest"}`, 200)
 	release()
 	v := waitTask(t, c, field(t, job, "taskId"), tasks.Failed)
@@ -143,6 +144,9 @@ func TestIngestDoesNotOverwriteConcurrentEdit(t *testing.T) {
 		t.Fatalf("expected conflict: %+v", v)
 	}
 	c.call(t, "GET posts/"+post, "", 200, `"revision":2`, `"files":[]`, "Latest")
+	c.fetch(t, "/api/uploads/"+cover+"/preview", "", 200)
+	c.call(t, "DELETE uploads/"+cover, "", 404)
+	c.call(t, "PATCH posts/"+post, fmt.Sprintf(`{"revision":2,"coverId":%q}`, cover), 400)
 	entries, err := os.ReadDir(filepath.Join(c.dbs.active.dir.Path, "media", author, post))
 	if err != nil || len(entries) > 0 {
 		t.Fatal("installed conflicting file", entries, err)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { stats } from '../src/data/api/stats.js';
+import { chartDays } from '../src/ui/pages/stats/nightLayout.js';
 
 test('calendar curves use exact server day labels and seven-day windows', async (t) => {
   const days = Array.from({ length: 8 }, (_, i) => ({
@@ -14,10 +15,13 @@ test('calendar curves use exact server day labels and seven-day windows', async 
   const result = await stats.overview();
   assert.equal(result.days.length, 8);
   assert.equal(result.days.at(-1).day, '2024-03-08');
-  assert.deepEqual(result.days.at(-1).week, { posts: 28, files: 7, bytes: 700, seconds: 56, views: 7 });
-  assert.equal(result.days.at(-1).total.files, 8);
+  const chart = chartDays(result.days);
+  assert.deepEqual(chart.at(-1).week, { posts: 28, files: 7, bytes: 700, seconds: 56, views: 7 });
+  assert.equal(chart.at(-1).total.files, 8);
+  assert.equal(chart[0].total.files, 1);
   assert.deepEqual(result.snapshots, snapshots);
   assert.deepEqual(result.storage, storage);
+  assert.equal(result.totalBytes, 145);
   assert.equal(result.disk.free, 332);
   assert.equal(result.growth, 12.4);
 });

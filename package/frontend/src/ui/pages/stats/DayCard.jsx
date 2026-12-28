@@ -5,7 +5,7 @@ import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { IconButton } from '../../components/controls.jsx';
+import { Button, IconButton } from '../../components/controls.jsx';
 import { Popover } from '../../components/overlay.jsx';
 import { Picture } from '../../components/media.jsx';
 import { useAmount } from './amounts.js';
@@ -43,14 +43,14 @@ export function DayCard({ open, anchor, day, facts, snapshots, onClose, onStep, 
           </dl>
         ) : !made.length && <p className={s.nothing}>{t('stats.nothingThatDay')}</p>}
         {made.map((x) => <button key={x.id} type="button" className={s.snapshot} onClick={() => { onClose(); openOverlay('backup'); }}><Icon name="snapshot" size={16} /><span>{x.name ? t('stats.madeNamed', { name: x.name }) : t('stats.made')}</span><Icon name="arrow-right" size={14} /></button>)}
-        {shown.facts?.posts > 0 && (
-          <div className={s.covers}>
+        {shown.facts?.posts > 0 && (saved.error && !posts ? <Button size="sm" onClick={saved.refetch}>{t('common.retry')}</Button> : (
+          <div className={s.covers} aria-busy={saved.loading}>
             {(posts ?? Array.from({ length: Math.min(COVERS, shown.facts.posts) }, (_, i) => ({ id: i }))).slice(0, more > 0 ? COVERS - 1 : COVERS).map((p) => (p.title == null
               ? <span key={p.id} className={s.cover} />
               : <Link key={p.id} to={paths.post(p.id)} className={s.cover} aria-label={`${p.title} · ${p.author.name}`} title={`${p.title}\n${p.author.name}`}><Picture src={p.cover} className={s.picture} /></Link>))}
             {more > 0 && <span className={`${s.more} num`}>{t('stats.morePosts', { n: fmt.number(more + 1) })}</span>}
           </div>
-        )}
+        ))}
       </div>
     </Popover>
   );

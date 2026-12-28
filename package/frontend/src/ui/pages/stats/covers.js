@@ -23,7 +23,7 @@ function tidy() {
 async function next() {
   if (busy >= HANDS || !line.length) return;
   busy++;
-  const { src, size, entry } = line.shift();
+  const { key, src, size, entry } = line.shift();
   try {
     const img = new Image();
     img.src = previewUrl(resolveArt(src), size);
@@ -35,7 +35,10 @@ async function next() {
     c.drawImage(img, 0, 0, picture.width, picture.height);
     Object.assign(entry, { picture, since: performance.now() });
     tidy();
-  } catch { /* its place stays plain */ }
+  } catch {
+    // A failed thumbnail must be eligible for another try when the map is reopened.
+    if (shelf.get(key) === entry) shelf.delete(key);
+  }
   for (const tell of entry.waiting.splice(0)) tell();
   busy--;
   next();
@@ -44,8 +47,9 @@ async function next() {
 /** A cover, at most `size` pixels long: { picture: null until it is ready, since: when that was }. onReady is only called if it is not there yet. */
 export function cover(src, size, onReady) {
   const key = `${size}|${src}`, entry = shelf.get(key) ?? { picture: null, since: 0, waiting: [] };
-  if (!shelf.has(key)) { line.push({ src, size, entry }); next(); }
+  if (!shelf.has(key)) line.push({ key, src, size, entry });
   shelf.delete(key); shelf.set(key, entry);
   if (!entry.picture) entry.waiting.push(onReady);
+  next();
   return entry;
 }

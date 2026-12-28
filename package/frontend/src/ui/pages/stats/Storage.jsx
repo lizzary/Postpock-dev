@@ -10,18 +10,17 @@ import s from './Storage.module.css';
 
 /** The parts of the database, and where each of them is looked after. */
 const PARTS = [['files'], ['snapshots', 'backup'], ['index', 'index'], ['posts'], ['other']];
-const totalOf = (storage) => Object.values(storage).reduce((sum, n) => sum + n, 0);
 
 /** In words: `total`, what is `free` on the disk, and how long that `lasts`; `tight` when it is not for long. */
 export function useStorageWords() {
   const t = useT();
   const fmt = useFormat();
-  return ({ storage, disk, growth }) => {
+  return ({ totalBytes, disk, growth }) => {
     const months = growth > 0 ? disk.free / growth / 30.4 : Infinity;
     const time = months < 1 ? t('stats.storage.weeks', { n: Math.max(1, Math.floor(months * 4.3)) }) : months < 24 ? t('stats.storage.months', { n: Math.floor(months) }) : t('stats.storage.years', { n: Math.floor(months / 12) });
     const place = { disk: disk.name.replace(/:$/, ''), size: fmt.bytes(disk.free) }, free = t('stats.storage.free', place);
     // further away than a few years nobody can say
-    return { total: t('stats.storage.total', { size: fmt.bytes(totalOf(storage)) }), free, lasts: months < 60 ? t('stats.storage.lasts', { ...place, time }) : free, tight: months < 2 };
+    return { total: t('stats.storage.total', { size: fmt.bytes(totalBytes) }), free, lasts: months < 60 ? t('stats.storage.lasts', { ...place, time }) : free, tight: months < 2 };
   };
 }
 
