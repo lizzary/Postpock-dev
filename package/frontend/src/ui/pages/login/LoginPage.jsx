@@ -11,6 +11,7 @@ import { Icon } from '../../icons/Icon.jsx';
 import { LogoMark } from '../../icons/Logo.jsx';
 import { Spinner } from '../../components/feedback.jsx';
 import { greetingKey, useFontReady } from '../home/HomeHero.jsx';
+import { prepareMultimedia } from '../multimedia/MultimediaPage.jsx';
 import hero from '../home/HomeHero.module.css';
 import bar from '../../layout/TopBar.module.css';
 import s from './LoginPage.module.css';
@@ -34,12 +35,17 @@ export function LoginPage({ opening, onOpened }) {
 
   // signed in: the stars light up, the painting settles into the home page's frame, then the library takes over
   useEffect(() => {
-    if (!opening) return undefined;
+    if (!opening) {
+      setStage('closed');
+      setStatus((s) => s === 'ok' ? 'idle' : s);
+      return undefined;
+    }
     let alive = true;
     const route = currentRoute();
     const quick = reducedMotion();
     const settle = setTimeout(() => setStage(route.name === 'home' ? 'settle' : 'leave'), quick ? 0 : 280);
-    Promise.all([preloadPage(route), new Promise((r) => setTimeout(r, quick ? 0 : 1040))]).then(() => {
+    const page = route.name === 'multimedia' ? prepareMultimedia(route) : preloadPage(route);
+    Promise.all([page, new Promise((r) => setTimeout(r, quick ? 0 : 1040))]).then(() => {
       if (!alive) return;
       const root = document.documentElement;
       root.dataset.arrive = '';
@@ -62,6 +68,7 @@ export function LoginPage({ opening, onOpened }) {
     setStatus('checking');
     const res = await accessActions.login(value);
     if (res.ok) { setStatus('ok'); return; }
+    if (!res.retryIn && res.error !== 'wrong') { setStatus('idle'); return; }
     setValue('');
     setShake((n) => n + 1);
     if (res.retryIn) { setRetryAt(Date.now() + res.retryIn * 1000); setStatus('wait'); } else setStatus('wrong');

@@ -39,6 +39,7 @@ function makeRoom(n) {
 function read(ids) {
   const at = changes;
   const request = media.items(ids).then((files) => {
+    if (waiting.get(ids[0]) !== request) return;
     put(ids, files);
     for (const id of ids) if (at === changes) old.delete(id); else old.add(id);     // the library changed meanwhile
   }).finally(() => { for (const id of ids) if (waiting.get(id) === request) waiting.delete(id); });
@@ -63,10 +64,17 @@ export function loadMedia(ids) {
 }
 
 events.subscribe((topic) => {
-  if (!['library', 'index', 'settings'].includes(topic)) return;
+  if (topic === 'reset') {
+    shelf.clear();
+    old.clear();
+    waiting.clear();
+    users.clear();
+    version++;
+    return;
+  }
+  if (!['library', 'indexStatus', 'refresh'].includes(topic)) return;
   changes++;
-  // another language says it differently, so then only what is on show may stay until it is read again
-  const keep = topic === 'settings' && inUse();
+  const keep = topic === 'refresh' && inUse();
   for (const id of shelf.keys()) if (keep && !keep.has(id)) drop(id); else old.add(id);
   renew();
 });
@@ -84,6 +92,7 @@ export function useMediaItems(ids) {
 
 /** Saves the notes of a file; everything that shows it has them by the time this resolves. → the file, or null if it is gone */
 export async function saveNotes(id, notes) {
+  if (!shelf.has(id)) return null;
   const file = await media.saveNotes(id, notes);
   put([id], file ? [file] : []);
   return file;

@@ -1,14 +1,14 @@
 // What stands above the text of a post while it is written: cover, title, subtitle and dates. They sit in the post
 // page's own frame and type, so the post looks the same before and after.
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useT } from '../../../i18n/index.jsx';
-import { bringIn, chooseFiles } from '../../lib/files.js';
+import { chooseFiles } from '../../lib/files.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { DateField } from '../../components/calendar.jsx';
 import { TextArea } from '../../components/controls.jsx';
-import { toast } from '../../components/feedback.jsx';
 import { FileDrop } from '../../components/filedrop.jsx';
 import { Tooltip } from '../../components/overlay.jsx';
+import { BringFile } from './useUploads.js';
 import s from '../../pages/post/PostPage.module.css';
 
 /**
@@ -18,10 +18,11 @@ import s from '../../pages/post/PostPage.module.css';
 export function CoverFrame({ cover, picture, onChange }) {
   const t = useT();
   const [over, setOver] = useState(false);
+  const upload = useContext(BringFile);
   const bring = async (chosen) => {
     if (!chosen) return;
-    const { kind, file } = await bringIn(chosen, 'image');
-    if (kind === 'image') onChange(file); else toast(t('editor.notPicture'), { tone: 'warn' });
+    const file = await upload(chosen, 'image');
+    if (file) onChange(file);
   };
   if (!cover) return onChange ? <FileDrop kind="image" className={s.coverAdd} onFile={bring}><span><Icon name="image" size={19} />{t('editor.addCover')}</span></FileDrop> : null;
   const drop = onChange && {

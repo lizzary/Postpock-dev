@@ -5,7 +5,7 @@
 // Any other file is only ever found by its name. Keyword search needs neither index: it follows the library by itself.
 
 const DOCUMENTS = ['txt', 'pdf', 'docx', 'xlsx', 'pptx', 'odt', 'html', 'htm', 'epub'];
-const PICTURES = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'avif'];
+const PICTURES = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff'];
 const KIND = new Map([...DOCUMENTS.map((e) => [e, 'text']), ...PICTURES.map((e) => [e, 'image'])]);
 /** The index a file goes into: 'text' | 'image', or null when it cannot be indexed. */
 export const indexKindOf = (ext) => KIND.get(String(ext).toLowerCase()) ?? null;

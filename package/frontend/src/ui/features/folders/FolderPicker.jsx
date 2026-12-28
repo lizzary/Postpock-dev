@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { folderActions } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
-import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
 import { Dialog } from '../../components/overlay.jsx';
 import { Spinner } from '../../components/feedback.jsx';
 import s from './FolderPicker.module.css';
 
-const PLACE_ICON = { desktop: 'home', documents: 'file', downloads: 'download', pictures: 'image' };
+const PLACE_ICON = { home: 'user', desktop: 'home', documents: 'file', downloads: 'download', pictures: 'image', videos: 'video', music: 'music' };
 const crumbsOf = (path) => {
   const parts = path.split('\\').filter(Boolean);
   return parts.map((name, i) => ({ name, path: i === 0 ? `${parts[0]}\\` : parts.slice(0, i + 1).join('\\') }));
@@ -21,7 +20,6 @@ const crumbsOf = (path) => {
  */
 export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'export', accept }) {
   const t = useT();
-  const fmt = useFormat();
   const files = !!accept;
   const [roots, setRoots] = useState(null);
   const [dir, setDir] = useState(null);           // { path, parent, entries, files }
@@ -31,41 +29,59 @@ export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'expor
   const [missing, setMissing] = useState(false);
   const [naming, setNaming] = useState(null);
   const list = useRef(null);
+  const visit = useRef(0);
+  const [busy, setBusy] = useState(false);
 
   const go = async (path, select = null) => {
+    const ticket = ++visit.current;
+    setBusy(true);
     const res = await folderActions.list(path, files ? { accept } : undefined);
+    if (ticket !== visit.current) return true;
+    setBusy(false);
     if (!res.ok) { setMissing(true); return false; }
     setMissing(false); setEditing(false);
-    setDir(res); setSelected(select ?? (files ? res.files[0]?.path ?? null : res.path));
+    const target = res.entries.find((e) => e.path === select);
+    setDir(res); setSelected(files ? res.files[0]?.path ?? null : target?.path ?? res.path);
     list.current?.scrollTo(0, 0);
     return true;
   };
 
   useEffect(() => {
     if (!open) return;
-    folderActions.roots().then(setRoots);
+    const ticket = ++visit.current;
+    setDir(null); setRoots(null); setSelected(null); setMissing(false); setEditing(false); setNaming(null);
     // open where the current choice lives, with it selected (a file picker opens inside its folder)
     (async () => {
+      const places = await folderActions.roots().catch(() => null);
+      if (visit.current !== ticket) return;
+      setRoots(places);
       if (initialPath && files && await go(initialPath)) return;
       if (initialPath && !files) {
         const parent = initialPath.replace(/\\[^\\]+\\?$/, '') || initialPath;
         if (await go(parent.length === 2 ? `${parent}\\` : parent, initialPath)) return;
       }
-      go('C:\\');
+      const fallback = places?.drives[0]?.path ?? places?.places[0]?.path;
+      if (fallback) go(fallback);
+      else setMissing(true);
     })();
+    return () => { visit.current++; };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const createFolder = async () => {
     const name = naming?.trim();
     setNaming(null);
     if (!name) return;
+    const ticket = ++visit.current;
+    setBusy(true);
     const res = await folderActions.create(dir.path, name);
+    if (ticket !== visit.current) return;
+    setBusy(false);
     if (res.ok) go(dir.path, res.path);
   };
 
-  const sel = dir?.entries.find((e) => e.path === selected);
+  const sel = selected === dir?.path ? dir : dir?.entries.find((e) => e.path === selected);
   const selFile = dir?.files?.find((f) => f.path === selected);
-  const ready = files ? !!selFile : !!selected;
+  const ready = !busy && !missing && (files ? !!selFile : !!sel);
   const pick = (path) => { onPick(path); onClose(); };
   return (
     <Dialog open={open} onClose={onClose} size="lg" className={s.dialog} title={t(`folders.title.${kind}`)}
@@ -112,12 +128,12 @@ export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'expor
                 ))}
               </div>
             )}
-            <IconButton icon="plus" size="sm" label={t('folders.newFolder')} disabled={!dir} onClick={() => setNaming(t('folders.newFolderName'))} />
+            <IconButton icon="plus" size="sm" label={t('folders.newFolder')} disabled={!dir || busy} onClick={() => setNaming(t('folders.newFolderName'))} />
           </div>
           {missing && <div className={s.missing}><Icon name="alert" size={14} />{t('folders.notFound')}</div>}
 
           <ul ref={list} className={s.list} role="listbox" aria-label={t(`folders.title.${kind}`)}>
-            {!dir && <li className={s.state}><Spinner size={18} /></li>}
+            {!dir && !missing && <li className={s.state}><Spinner size={18} /></li>}
             {naming != null && (
               <li className={s.row} data-on="true">
                 <Icon name="folder" size={18} className={s.folderIcon} />
@@ -128,7 +144,7 @@ export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'expor
             )}
             {dir?.entries.map((e) => (
               <li key={e.path} role="option" aria-selected={selected === e.path} className={s.row} data-on={selected === e.path}
-                onClick={() => setSelected(e.path)} onDoubleClick={() => go(e.path)}>
+                onClick={() => { setSelected(e.path); setMissing(false); }} onDoubleClick={() => go(e.path)}>
                 <Icon name={e.library ? 'database' : 'folder'} size={18} className={e.library ? s.libIcon : s.folderIcon} />
                 <span className={s.name}>{e.name}</span>
                 {e.library && <span className={s.tag}>{t('folders.library')}</span>}
@@ -139,10 +155,9 @@ export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'expor
             ))}
             {dir?.files?.map((f) => (
               <li key={f.path} role="option" aria-selected={selected === f.path} className={`${s.row} ${s.fileRow}`} data-on={selected === f.path}
-                onClick={() => setSelected(f.path)} onDoubleClick={() => pick(f.path)}>
+                onClick={() => { setSelected(f.path); setMissing(false); }} onDoubleClick={() => pick(f.path)}>
                 <Icon name="snapshot" size={18} className={s.fileIcon} />
                 <span className={s.name}>{f.name}</span>
-                <span className={`${s.fileMeta} num`}>{fmt.dateSmart(f.modifiedAt)} · {fmt.bytes(f.size)}</span>
               </li>
             ))}
             {dir && !dir.entries.length && !dir.files?.length && naming == null && <li className={s.state}>{t('folders.empty')}</li>}

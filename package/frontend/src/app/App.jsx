@@ -1,15 +1,18 @@
 import { Suspense, ViewTransition, useEffect, useLayoutEffect, useState } from 'react';
-import { preloadPage, useAccess, useSettings, useUseClock } from '../bridge/index.js';
-import { I18nProvider } from '../i18n/index.jsx';
+import { initialize, preloadPage, settingsActions, useAccess, useDataEvent, useSettings, useStartup, useUseClock } from '../bridge/index.js';
+import { errorText } from '../i18n/errors.js';
+import { I18nProvider, useT } from '../i18n/index.jsx';
 import { OverlayProvider, PageMetaProvider, useOverlays } from './shell.jsx';
-import { currentRoute, useRoute } from './router.jsx';
+import { currentRoute, navigate, paths, useRoute } from './router.jsx';
 import { pointOut } from '../ui/lib/motion.js';
 import { stickTop } from '../ui/lib/stick.js';
 import { useNarrow } from '../ui/lib/useNarrow.js';
 import { BottomBar } from '../ui/layout/BottomBar.jsx';
 import { TopBar } from '../ui/layout/TopBar.jsx';
 import { PageErrorBoundary, PageFallback } from '../ui/layout/PageStates.jsx';
-import { Toaster } from '../ui/components/feedback.jsx';
+import { FolderPicker } from '../ui/features/folders/FolderPicker.jsx';
+import { Button } from '../ui/components/controls.jsx';
+import { clearToasts, Empty, toast, Toaster } from '../ui/components/feedback.jsx';
 import { Overlays } from '../ui/features/Overlays.jsx';
 import { ContextMenu } from '../ui/features/menu/ContextMenu.jsx';
 import { HomePage } from '../ui/pages/home/HomePage.jsx';
@@ -31,10 +34,30 @@ export function App() {
 
   return (
     <I18nProvider lang={settings.language}>
-      <Gate />
+      <Session />
       <Toaster />
     </I18nProvider>
   );
+}
+
+function Session() {
+  const t = useT();
+  const { ready, error } = useStartup();
+  const warn = (err) => toast(errorText(t, err), { tone: 'error' });
+  useDataEvent('error', warn);
+  useDataEvent('reset', clearToasts);
+  useDataEvent('ingestDone', ({ code, editing, postId, warning }) => {
+    if (code) {
+      if (!editing || code !== 'conflict') warn({ code });
+      return;
+    }
+    if (warning) warn({ code: warning });
+    toast(t('tasks.saved'), {
+      tone: 'ok', action: { label: t('common.open'), onClick: () => navigate(paths.post(postId)) },
+    });
+  });
+  if (error) return <Empty title={errorText(t, error)} action={<Button onClick={initialize}>{t('common.retry')}</Button>} />;
+  return ready ? <Gate /> : <PageFallback />;
 }
 
 /**
@@ -44,16 +67,28 @@ export function App() {
  * stays a moment longer to settle into the home page (`opening`), then hands over.
  */
 function Gate() {
-  const { locked } = useAccess();
+  const { locked, databaseProblem } = useAccess();
+  const settings = useSettings();
+  const [pick, setPick] = useState(true);
+  const t = useT();
   const [phase, setPhase] = useState(locked ? 'login' : 'loading');     // loading → loaded · login → entered
   if (locked && phase !== 'login') setPhase('login');
   useEffect(() => {
-    if (phase !== 'loading') return undefined;
+    if (databaseProblem || locked || phase !== 'loading') return undefined;
     let alive = true;
     const route = currentRoute();
     (route.name === 'multimedia' ? prepareMultimedia(route) : preloadPage(route)).then(() => { if (alive) setPhase('loaded'); });
     return () => { alive = false; };
-  }, [phase]);
+  }, [phase, databaseProblem, locked]);
+  if (!locked && databaseProblem) return (
+    <>
+      <Empty title={t('api.databaseUnavailable')} action={<Button onClick={() => setPick(true)}>{t('folders.title.database')}</Button>} />
+      <FolderPicker open={pick} onClose={() => setPick(false)} onPick={async (dbPath) => {
+        const result = await settingsActions.update({ dbPath });
+        if (!result.ok) setPick(true);
+      }} initialPath={settings.dbPath} kind="database" />
+    </>
+  );
   if (phase === 'loading') return <PageFallback />;
   if (phase === 'login') return <LoginPage opening={!locked} onOpened={() => setPhase('entered')} />;
   return <Library fadeIn={phase === 'loaded'} />;

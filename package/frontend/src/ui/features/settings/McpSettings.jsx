@@ -1,4 +1,4 @@
-import { accessActions, useAccess } from '../../../bridge/index.js';
+import { accessActions, useAccess, useMcpKeys } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -13,6 +13,8 @@ export function McpSetting({ onManage }) {
   const t = useT();
   const fmt = useFormat();
   const { mcp } = useAccess();
+  const { data: keys } = useMcpKeys();
+  const lastUsedAt = keys?.reduce((last, key) => key.lastUsedAt && (!last || Date.parse(key.lastUsedAt) > Date.parse(last)) ? key.lastUsedAt : last, null);
   const [enabled, setEnabled] = useOptimisticToggle(mcp.enabled, accessActions.setMcp);
   return (
     <>
@@ -31,8 +33,8 @@ export function McpSetting({ onManage }) {
         <span className={s.backupText}>
           <span className={s.backupTitle}>{t('mcp.sheet')}</span>
           <span className={s.backupMeta}>
-            {t('mcp.keyCount', { n: mcp.keys })}
-            {mcp.keys > 0 && ` · ${mcp.lastUsedAt ? t('mcp.lastUsed', { date: fmt.relative(mcp.lastUsedAt) }) : t('mcp.neverUsed')}`}
+            {keys && t('mcp.keyCount', { n: keys.length })}
+            {keys?.length > 0 && ` · ${lastUsedAt ? t('mcp.lastUsed', { date: fmt.relative(lastUsedAt) }) : t('mcp.neverUsed')}`}
           </span>
         </span>
         <span className={s.backupGo}>{t('mcp.manage')}<Icon name="arrow-right" size={15} /></span>

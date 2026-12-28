@@ -10,7 +10,7 @@ function sorted(BY, first, list, sort, order) {
 }
 
 const AUTHORS = {
-  recent: (a, b) => (b.lastPostAt ?? '').localeCompare(a.lastPostAt ?? ''),
+  recent: (a, b) => (b.lastPostAt ? Date.parse(b.lastPostAt) : -Infinity) - (a.lastPostAt ? Date.parse(a.lastPostAt) : -Infinity),
   name: (a, b) => a.name.localeCompare(b.name),
   posts: (a, b) => b.postCount - a.postCount,
 };

@@ -1,5 +1,5 @@
 // Files: how their types look wherever they are listed, asking for local ones, and handing those of the library to the browser.
-import { exportActions, kindOfExt, libraryActions, mediaActions } from '../../bridge/index.js';
+import { exportActions, kindOfExt, mediaActions } from '../../bridge/index.js';
 
 /** The icon of each kind of file (see FILE_KINDS). */
 export const FILE_ICON = { image: 'image', video: 'video', audio: 'audio', project: 'brush', document: 'file', archive: 'archive', other: 'file' };
@@ -31,17 +31,4 @@ export async function download(ids) {
 /** The same for the archive of an export, as soon as it is packed. → did it work; an export that was canceled is no failure */
 export async function downloadExport(taskId) {
   try { const got = await exportActions.archive(taskId); if (got) save(got); return true; } catch { return false; }
-}
-
-/**
- * Bring a local file into the library: { kind, file }. A picture the browser cannot show (a PSD, say) is kept as a
- * plain file, whatever it was asked for as.
- */
-export async function bringIn(file, kind = Object.keys(ACCEPT).find((k) => file.type.startsWith(`${k}/`)) ?? 'file') {
-  if (kind === 'image') {
-    const image = await libraryActions.importImage(file);
-    if (image.width) return { kind, file: image };
-    kind = 'file';
-  }
-  return { kind, file: await libraryActions.importFile(file) };
 }

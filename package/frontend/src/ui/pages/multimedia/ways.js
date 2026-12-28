@@ -1,9 +1,14 @@
 // The ways into the multimedia page, and what it was set to where somebody left it.
+import { onDataEvent } from '../../../bridge/index.js';
 import { cameBack, navigate, paths } from '../../../app/router.jsx';
 import { opened, scopeOf } from './plan.js';
 
 const kept = new Map();          // address → what the page was set to there: back and forward find it again
 let brought = null;              // what it is to start with, set by whoever leads there
+
+onDataEvent((topic) => {
+  if (topic === 'reset') { kept.clear(); brought = null; }
+});
 
 export const keep = (address, state) => { kept.set(address, state); };
 /** What the page is set to on arriving at an address. now: what it is set to so far, when it only goes on to another part */

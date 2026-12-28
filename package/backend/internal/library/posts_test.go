@@ -289,7 +289,9 @@ func TestPostListAndViews(t *testing.T) {
 		t.Fatalf("page: %+v %v", page, err)
 	}
 	p, err := s.Post(ctx, ids[1])
-	if err != nil || *p.PreviousID != ids[2] || *p.NextID != ids[0] {
+	if err != nil || *p.PreviousID != ids[2] || *p.NextID != ids[0] ||
+		p.Previous == nil || p.Previous.ID != ids[2] || p.Previous.Title != "第 11 话" ||
+		p.Next == nil || p.Next.ID != ids[0] || p.Next.Title != "第 10 话" {
 		t.Fatalf("neighbors: %+v %v", p, err)
 	}
 	random, err := s.RandomPost(ctx, "")

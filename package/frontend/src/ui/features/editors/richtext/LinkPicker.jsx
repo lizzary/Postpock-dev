@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useFoundPost, useSearch } from '../../../../bridge/index.js';
+import { findTitles, useFoundPost } from '../../../../bridge/index.js';
 import { useT } from '../../../../i18n/index.jsx';
 import { addressOf, linkTarget } from '../../../lib/address.js';
 import { useFormat } from '../../../lib/format.js';
@@ -7,7 +7,19 @@ import { Icon } from '../../../icons/Icon.jsx';
 import { Picture } from '../../../components/media.jsx';
 import s from './LinkPicker.module.css';
 
-const BY_TITLE = { platforms: [], authors: [], title: true, body: false, image: false, files: false };
+function useTitles(text) {
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    if (!text) { setResult(null); return; }
+    const request = new AbortController();
+    const timer = setTimeout(async () => {
+      const posts = await findTitles(text, request.signal).catch(() => []);
+      if (!request.signal.aborted) setResult({ text, posts });
+    }, 180);
+    return () => { clearTimeout(timer); request.abort(); };
+  }, [text]);
+  return result?.text === text ? result.posts : null;
+}
 
 /**
  * Where a link leads: an address, or a post of the library found by its title (or pasted as an address too).
@@ -21,12 +33,12 @@ export function LinkPicker({ initial = '', onPick, autoFocus }) {
   const [at, setAt] = useState(0);
   const list = useRef(null);
   const target = linkTarget(text);
-  const { data: pasted, loading: looking } = useFoundPost(target?.postId ?? null);
-  const { found, text: words } = useSearch(target ? '' : text, BY_TITLE);
-  const posts = target?.postId ? (pasted ? [pasted] : []) : found.posts.map((h) => ({ ...h.post, author: h.author }));
+  const { data: pasted, settled } = useFoundPost(target?.postId ?? null);
+  const matches = useTitles(target ? '' : text.trim());
+  const posts = target?.postId ? (settled && pasted ? [pasted] : []) : (matches ?? []);
   const rows = target?.href ? [{ href: target.href }] : posts;
   const pick = (row) => { if (row) onPick(row.href ? { href: row.href } : { postId: row.id }, row.href ? undefined : row); };
-  useEffect(() => { setAt(0); }, [words, text]);
+  useEffect(() => { setAt(0); }, [matches, text]);
   useEffect(() => { list.current?.querySelector('[data-on="true"]')?.scrollIntoView({ block: 'nearest' }); }, [at]);
 
   const onKeyDown = (e) => {
@@ -35,7 +47,7 @@ export function LinkPicker({ initial = '', onPick, autoFocus }) {
     else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(0, i - 1)); }
     else if (e.key === 'Enter') { e.preventDefault(); pick(rows[at]); }
   };
-  const none = text.trim() && !rows.length && !looking && found.done && (target || words === text.trim());
+  const none = text.trim() && !rows.length && (target ? settled : matches != null);
   return (
     <div className={s.picker} data-own="">
       <label className={s.field}>

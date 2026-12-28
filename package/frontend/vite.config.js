@@ -25,12 +25,24 @@ const pressForHover = {
   },
 };
 
+// During development keep cookies, uploads, EventSource and media same-origin.
+// Go accepts writes only from its own Origin. Never rewrite foreign origins.
+const backend = 'http://127.0.0.1:' + (process.env.POSTPOCK_PORT || '6180');
+const proxy = Object.fromEntries(['/api', '/media'].map((prefix) => [prefix, {
+  target: backend, changeOrigin: true,
+  configure(server) {
+    server.on('proxyReq', (out, req) => {
+      if (req.headers.origin === 'http://' + req.headers.host) out.setHeader('Origin', backend);
+    });
+  },
+}]));
+
 export default defineConfig({
   plugins: [react()],
   base: './',
   css: { postcss: { plugins: [pressForHover] } },
   optimizeDeps: { entries: ['index.html'] },
-  server: { port: 5190, watch: { ignored: IGNORED } },
+  server: { port: 5190, proxy, watch: { ignored: IGNORED } },
   worker: { format: 'es' },
   build: {
     outDir: 'dist',

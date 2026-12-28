@@ -82,9 +82,9 @@ const goOn = (id) => { const c = clocks.get(id); if (c?.left != null) run(id, c.
 const under = (t) => (t.undo ? toasts.filter((x) => x.undo && x.state === 'in' && x.id < t.id).reverse() : []);
 
 /** action: { label, onClick }: what can be done about it */
-export function toast(message, { tone = 'info', icon, action, duration = 3800 } = {}) {
+export function toast(message, { tone = 'info', icon, action, duration = 3800, onDismiss } = {}) {
   const id = ++seq;
-  set([...toasts, { id, message, tone, icon, action, state: 'in' }]);
+  set([...toasts, { id, message, tone, icon, action, onDismiss, state: 'in' }]);
   run(id, duration);
   return id;
 }
@@ -92,20 +92,29 @@ export function toast(message, { tone = 'info', icon, action, duration = 3800 } 
  * Something was done without asking first, and for a while it can be undone; a line shows how much of that is left. These lie
  * on a pile: only the last one is seen, and once it was undone, the one before.
  */
-export function undoToast(message, { icon, label, onUndo, lasts = 10_000 }) {
+export function undoToast(message, { icon, label, onUndo, onDismiss, lasts = 10_000 }) {
   const id = ++seq;
   for (const x of toasts) if (x.undo) clearTimeout(clocks.get(x.id)?.timer);
-  set([...toasts, { id, message, tone: 'info', icon, action: { label, onClick: onUndo }, undo: lasts, state: 'in' }]);
+  set([...toasts, { id, message, tone: 'info', icon, action: { label, onClick: onUndo }, onDismiss, undo: lasts, state: 'in' }]);
   run(id, lasts);
 }
+export function clearToasts() {
+  for (const c of clocks.values()) clearTimeout(c.timer);
+  clocks.clear();
+  const previous = toasts;
+  set([]);
+  for (const item of previous) if (item.state === 'in') item.onDismiss?.();
+}
+
 /** acted: its button was pressed, so what is under it has its turn; otherwise that goes as well */
-function dismiss(id, acted) {
+export function dismiss(id, acted) {
   const it = toasts.find((t) => t.id === id);
   if (it?.state !== 'in') return;
   const [next, ...rest] = under(it), gone = new Set([id, ...(acted ? [] : [next, ...rest].filter(Boolean).map((t) => t.id))]);
   for (const x of gone) { clearTimeout(clocks.get(x)?.timer); clocks.delete(x); }
   if (acted && next) run(next.id, next.undo);
   set(toasts.map((t) => (gone.has(t.id) ? { ...t, state: 'out' } : t)));
+  if (!acted) for (const entry of toasts) if (gone.has(entry.id)) entry.onDismiss?.();
   setTimeout(() => set(toasts.filter((t) => !gone.has(t.id))), 260);
 }
 /** For a window with a bar of buttons at its lower edge: messages stand over it, not on it, for as long as it is there. bar: a ref to it */

@@ -13,12 +13,13 @@ import { Button } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
-import { Portal } from '../../components/overlay.jsx';
+import { Dialog, Portal } from '../../components/overlay.jsx';
 import { useDeletePosts } from '../../features/deletion/useDeletePosts.js';
 import { StarButton } from '../../features/favorites/Star.jsx';
 import { usePostLightbox } from '../../features/lightbox/usePostLightbox.js';
 import { CoverFrame, PostFields, useSaveKey } from '../../features/editors/PostFields.jsx';
-import { draftKey, isChanged, useDraft } from '../../features/editors/useDraft.js';
+import { draftKey, isChanged, releaseDraft, useDraft } from '../../features/editors/useDraft.js';
+import { BringFile, useUploads } from '../../features/editors/useUploads.js';
 import { NotFound } from '../../layout/PageStates.jsx';
 import { PostBody } from './PostBody.jsx';
 import s from './PostPage.module.css';
@@ -34,7 +35,13 @@ export function PostPage({ id }) {
     ? { scope: 'author', authorId: post.authorId, platformId: post.platformId, postId: id, postDay: post.publishedAt.slice(0, 10), overArt: under, artHeight: under ? 250 : 0,
         crumbs: [{ label: post.platform.name }, { label: post.author.name, to: paths.author(post.authorId) }] }
     : { scope: 'home', overArt: false, artHeight: 0 });
-  useEffect(() => { if (post) libraryActions.recordView(id); }, [id, post]);
+  const viewed = useRef(null);
+  useEffect(() => {
+    if (post?.id && viewed.current !== id) {
+      viewed.current = id;
+      libraryActions.recordView(id);
+    }
+  }, [id, post?.id]);
   if (!post) return <NotFound title={t('post.notFound')} />;
   return <PostView key={id} post={post} deleting={deleting} onDeleting={setDeleting} />;
 }
@@ -48,6 +55,9 @@ function PostView({ post, deleting, onDeleting }) {
   const editor = useDeferred(richText, !!draft);
   const editing = !!(draft && editor);
   const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [resending, setResending] = useState(null);
+  const { bring, busy, progress } = useUploads(editing, draft);
   const page = useRef(null);
   const title = useRef(null);
   const text = useRef(null);
@@ -57,10 +67,11 @@ function PostView({ post, deleting, onDeleting }) {
   // ---------------------------------------------------------------- between reading and editing
   // the two modes are not equally tall: what was at the top of the view is put back there after the switch
   const place = useRef(null);
-  const keepPlace = () => { place.current = placeOf(page.current); };
-  const startEdit = () => {
+  const keepPlace = () => { if (page.current) place.current = placeOf(page.current); };
+  const startEdit = (source = post) => {
     keepPlace();
-    begin({ title: post.title, subtitle: post.subtitle, publishedAt: post.publishedAt, archivedAt: post.archivedAt, cover: undefined, body: post.blocks });
+    const { title, subtitle, publishedAt, archivedAt, revision, blocks } = source;
+    begin({ title, subtitle, publishedAt, archivedAt, revision, cover: undefined, body: blocks });
   };
   const was = useRef(editing);
   useLayoutEffect(() => {
@@ -85,29 +96,45 @@ function PostView({ post, deleting, onDeleting }) {
 
   const cancel = () => {
     keepPlace();
-    if (isChanged(draft)) toast(t('editor.changesDiscarded'), { icon: 'undo', action: { label: t('common.undo'), onClick: () => {
+    if (isChanged(draft)) toast(t('editor.changesDiscarded'), { icon: 'undo', onDismiss: () => releaseDraft(draft), action: { label: t('common.undo'), onClick: () => {
       if (page.current) keepPlace(); else navigate(paths.post(post.id));      // still here, or gone on in the meantime
       restore(draft);
     } } });
+    else releaseDraft(draft);
     drop(); close();
   };
-  const save = async () => {
-    if (saving || !draft.title.trim()) return;
-    if (isChanged(draft)) {
-      setSaving(true);
-      let saved = null;
-      try {
-        saved = await libraryActions.updatePost(post.id, {
-          title: draft.title.trim(), subtitle: draft.subtitle.trim(), publishedAt: draft.publishedAt, archivedAt: draft.archivedAt, cover: draft.cover,
-          ...(draft.body === draft.saved.body ? {} : { blocks: editor.toBlocks(draft.body) }),
-        });
-      } finally { setSaving(false); }
-      if (!saved) { toast(t('post.notFound'), { tone: 'warn' }); return; }       // the draft stays
-      toast(t('post.saved'), { tone: 'ok' });
-    }
-    keepPlace(); drop(); close();
+  const save = async (choice) => {
+    if (saving || busy || !draft.title.trim()) return;
+    if (!isChanged(draft)) { keepPlace(); releaseDraft(draft); drop(); close(); return; }
+    setSaving(true);
+    try {
+      let revision = draft.saved.revision;
+      if (choice) {
+        const latest = await libraryActions.findPost(post.id);
+        if (!latest) { toast(t('post.notFound'), { tone: 'warn' }); return; }
+        setConflict(false);
+        if (choice === 'reload') { releaseDraft(draft); drop(); startEdit(latest); return; }
+        revision = latest.revision;
+      }
+      const saved = await libraryActions.updatePost(post.id, {
+        revision, title: draft.title.trim(), subtitle: draft.subtitle.trim(), publishedAt: draft.publishedAt, archivedAt: draft.archivedAt, cover: draft.cover,
+        ...(draft.body === draft.saved.body ? {} : { blocks: editor.toBlocks(draft.body) }),
+        onProgress: (value) => setResending(`${Math.round(value * 100)}%`),
+      });
+      if (!saved) { toast(t('post.notFound'), { tone: 'warn' }); return; }
+      keepPlace(); drop(); close();
+      if (!saved.taskId) { releaseDraft(draft); toast(t('post.saved'), { tone: 'ok' }); return; }
+      const code = await saved.done;
+      if (code !== 'conflict') { releaseDraft(draft); return; }
+      // The server checks the revision again after preparing newly uploaded files.
+      if (!isKept()) restore(draft);
+      if (page.current) setConflict(true);
+      else toast(t('editor.conflict'), { tone: 'warn', action: { label: t('editor.resume'), onClick: () => navigate(paths.post(post.id)) } });
+    } catch (err) {
+      if (err.code === 'conflict') setConflict(true);
+    } finally { setSaving(false); setResending(null); }
   };
-  useSaveKey(editing ? save : null);
+  useSaveKey(editing && !conflict ? save : null);
   useLayoutEffect(() => {
     document.documentElement.toggleAttribute('data-editing', editing);
     return () => document.documentElement.removeAttribute('data-editing');
@@ -132,12 +159,13 @@ function PostView({ post, deleting, onDeleting }) {
   const view = usePostLightbox(post.id);
   const cover = editing && draft.cover !== undefined ? draft.cover : post.cover;
   const c = post.counts;
-  const menu = editing ? null : about({
+  const menu = editing || saving ? null : about({
     type: 'post', here: true, post: { id: post.id, title: post.title, cover: post.cover?.url ?? null, publishedAt: post.publishedAt }, author: post.author,
-    also: [[{ icon: 'edit', label: t('post.edit'), onClick: startEdit }], [{ icon: 'trash', label: t('deletion.post'), danger: true, onClick: remove }]],
+    also: [[{ icon: 'edit', label: t('post.edit'), onClick: () => startEdit() }], [{ icon: 'trash', label: t('deletion.post'), danger: true, onClick: remove }]],
   });
   return (
-    <div ref={page} className={`${s.page} ${editing ? s.editing : ''}`} data-covered={!!cover} inert={saving || deleting} {...menu}>
+    <BringFile value={bring}>
+    <div ref={page} className={`${s.page} ${editing ? s.editing : ''}`} data-covered={!!cover} inert={(saving && editing) || deleting} {...menu}>
       <header className={s.head}>
         <CoverFrame cover={cover} onChange={editing ? (next) => change({ cover: next }) : undefined} picture={cover && (
           <ViewTransition name={`post-art-${post.id}`} share="morph">
@@ -176,10 +204,10 @@ function PostView({ post, deleting, onDeleting }) {
                 </div>
               )}
               <div ref={actions} className={s.actions}>
-                <Button icon="edit" onClick={startEdit} loading={!!draft}>{t('post.edit')}</Button>
+                <Button icon="edit" onClick={() => startEdit()} disabled={saving} loading={!!draft || saving}>{t('post.edit')}</Button>
                 <Button icon="export" onClick={() => open('export', { scope: 'author', authorId: post.authorId, postId: post.id, postDay: post.publishedAt.slice(0, 10) })}>{t('bar.export')}</Button>
                 {post.index && <Button variant="ghost" icon="index" className={s.index} data-state={post.index} onClick={() => open('index', { authorId: post.authorId, postId: post.id })}>{t(`indexing.states.${post.index}`)}</Button>}
-                <Button variant="ghost" icon="trash" className={s.delete} loading={deleting} onClick={remove}>{t('common.delete')}</Button>
+                <Button variant="ghost" icon="trash" className={s.delete} loading={deleting} disabled={saving} onClick={remove}>{t('common.delete')}</Button>
               </div>
             </>
           )}
@@ -210,14 +238,22 @@ function PostView({ post, deleting, onDeleting }) {
           <div className={s.saveBar}>
             <span className={s.saveLabel}><Icon name="edit" size={15} />{t('post.edit')}</span>
             <Button variant="ghost" onClick={cancel} disabled={saving}>{t('common.cancel')}</Button>
-            <Button variant="primary" icon="check" loading={saving} disabled={!draft.title.trim()} onClick={save}>{t('common.save')}</Button>
+            <Button variant="primary" icon="check" loading={saving || busy} disabled={saving || busy || !draft.title.trim()} onClick={() => save()}>{progress ?? resending ?? t('common.save')}</Button>
           </div>
         </Portal>
       ) : actionsAway && (
         // further down a long post the edit button comes along, and starts at the place that is being read
-        <Portal><Button className={s.editHere} icon="edit" onClick={startEdit} loading={!!draft}>{t('post.edit')}</Button></Portal>
+        <Portal><Button className={s.editHere} icon="edit" onClick={() => startEdit()} disabled={saving} loading={!!draft || saving}>{t('post.edit')}</Button></Portal>
       )}
     </div>
+    <Dialog open={conflict && editing} onClose={() => setConflict(false)} dismissible={!saving} title={t('editor.conflict')}
+      footer={<>
+        <Button variant="ghost" disabled={saving} onClick={() => save('reload')}>{t('editor.reload')}</Button>
+        <Button variant="danger" disabled={saving} onClick={() => save('overwrite')}>{t('editor.overwrite')}</Button>
+      </>}>
+      <p>{t('editor.conflictHint')}</p>
+    </Dialog>
+    </BringFile>
   );
 }
 

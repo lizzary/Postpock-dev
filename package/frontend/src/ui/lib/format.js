@@ -2,6 +2,8 @@
 import { useI18n } from '../../i18n/index.jsx';
 
 const parse = (iso) => (iso ? new Date(iso.length <= 10 ? `${iso}T00:00` : iso) : null);
+// Calendar dates belong to the library's time zone. Durations still use instants.
+const calendarDate = (iso) => parse(typeof iso === 'string' ? iso.slice(0, 10) : iso);
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
 export function makeFormat(lang, t) {
@@ -18,17 +20,21 @@ export function makeFormat(lang, t) {
   const share = [0, 1].map((digits) => new Intl.NumberFormat(loc, { style: 'percent', maximumFractionDigits: digits }));
   const rel = new Intl.RelativeTimeFormat(loc, { numeric: 'auto' });
   const thisYear = new Date().getFullYear();
+  const dateSmart = (iso) => {
+    const d = calendarDate(iso);
+    return d ? (d.getFullYear() === thisYear ? dShort.format(d) : dLong.format(d)) : '';
+  };
   return {
-    date: (iso) => (iso ? dLong.format(parse(iso)) : ''),
+    date: (iso) => (iso ? dLong.format(calendarDate(iso)) : ''),
     /** Short when it is this year. */
-    dateSmart: (iso) => { const d = parse(iso); return d ? (d.getFullYear() === thisYear ? dShort.format(d) : dLong.format(d)) : ''; },
+    dateSmart,
     month: (d) => dMonth.format(d),
     monthShort: (d) => dMonthShort.format(d),
     year: (d) => dYear.format(d),
     /** With the day of the week. */
-    dayName: (iso) => (iso ? dDay.format(parse(iso)) : ''),
+    dayName: (iso) => (iso ? dDay.format(calendarDate(iso)) : ''),
     time: (iso) => (iso ? dTime.format(parse(iso)) : ''),
-    dateNum: (iso) => (iso ? dNum.format(parse(iso)) : ''),
+    dateNum: (iso) => (iso ? dNum.format(calendarDate(iso)) : ''),
     dateTime: (iso) => (iso ? `${dLong.format(parse(iso))} ${dTime.format(parse(iso))}` : ''),
     relative: (iso) => {
       const d = parse(iso);
@@ -38,7 +44,7 @@ export function makeFormat(lang, t) {
       if (a < 3600) return rel.format(Math.round(s / 60), 'minute');
       if (a < 86400) return rel.format(Math.round(s / 3600), 'hour');
       if (a < 86400 * 7) return rel.format(Math.round(s / 86400), 'day');
-      return d.getFullYear() === thisYear ? dShort.format(d) : dLong.format(d);
+      return dateSmart(iso);
     },
     bytes: (n) => {
       if (!n) return '0 B';

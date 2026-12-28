@@ -1,5 +1,5 @@
 import { ViewTransition, useEffect, useRef, useState } from 'react';
-import { libraryActions, useSettings } from '../../../bridge/index.js';
+import { libraryActions, previewUrl, useSettings } from '../../../bridge/index.js';
 import { Link, navigate, paths } from '../../../app/router.jsx';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -80,7 +80,7 @@ function LastViewed({ item }) {
         <Picture src={post.cover?.url} className={s.lastCover} eager />
       </ViewTransition>
       <span className={s.lastBody}>
-        <span className={s.kicker}><Icon name="history" size={14} />{t('home.lastViewed')} · {fmt.relative(item.viewedAt)}</span>
+        <span className={s.kicker}><Icon name="history" size={14} />{t('home.lastViewed')}{item.viewedAt && ` · ${fmt.relative(item.viewedAt)}`}</span>
         <span className={s.lastTitle}>{post.title}</span>
         <span className={s.lastAuthor}><Avatar src={author.avatar} name={author.name} size={18} />{author.name}</span>
       </span>
@@ -99,20 +99,21 @@ function RandomDeck({ excludeId }) {
   useEffect(() => {
     let alive = true;
     const pending = timers.current;
-    libraryActions.sampleCovers(8).then((c) => { if (alive) setCovers(c); });
+    libraryActions.sampleCovers(8).then((c) => { if (alive) setCovers(c); }, () => {});
     return () => { alive = false; pending.forEach(clearTimeout); };
   }, []);
 
   const draw = async () => {
-    if (drawing || !covers.length) return;
+    if (drawing) return;
     setDrawing(true);
-    const pick = libraryActions.randomPost(excludeId);
+    const pick = libraryActions.randomPost(excludeId).catch(() => null);
+    const count = Math.max(1, covers.length);
     // riffle: quick at first, slowing down
     let at = 0;
-    for (let i = 0; i < 9; i++) { at += 55 + i * i * 7; timers.current.push(setTimeout(() => setFace((f) => (f + 1) % covers.length), at)); }
-    const [post] = await Promise.all([pick, new Promise((r) => setTimeout(r, at + 60))]);
+    for (let i = 0; i < 9; i++) { at += 55 + i * i * 7; timers.current.push(setTimeout(() => setFace((f) => (f + 1) % count), at)); }
+    const [post] = await Promise.all([pick, new Promise((r) => timers.current.push(setTimeout(r, at + 60)))]);
     if (!post) { setDrawing(false); return; }
-    setCovers((c) => { const next = [...c]; next[(face + 9) % c.length] = post.cover?.url; return next; });
+    setCovers((c) => { const next = [...c]; next[(face + 9) % count] = previewUrl(post.cover?.url, 400); return next; });
     timers.current.push(setTimeout(() => navigate(paths.post(post.id)), 260));
   };
 

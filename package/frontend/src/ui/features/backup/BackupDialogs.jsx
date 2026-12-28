@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { backupActions, useAuthorDirectory } from '../../../bridge/index.js';
+import { backupActions, useAuthorDirectory, useSettings } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { useKept } from '../../lib/useKept.js';
@@ -11,8 +11,6 @@ import { FolderPicker } from '../folders/FolderPicker.jsx';
 import { snapshotTitle } from './Timeline.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
 import s from './BackupSheet.module.css';
-
-const BACKUP_DIR = 'D:\\PostPock\\backup';
 
 /** A tiny framed collage of a snapshot, for dialogs and lists. */
 export function Thumb({ snap, size = 'md' }) {
@@ -191,7 +189,8 @@ export function ExportDialog({ open, onClose, snapshots, initial, onStarted }) {
   const t = useT();
   const fmt = useFormat();
   const [ids, setIds] = useState([]);
-  const [dir, setDir] = useState(BACKUP_DIR);
+  const { backupDir } = useSettings();
+  const [dir, setDir] = useState(backupDir);
   const [browsing, setBrowsing] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) { setIds(initial ? [initial] : snapshots.map((x) => x.id)); setBusy(false); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -254,12 +253,13 @@ export function ImportFlow({ open, onClose, onStarted }) {
   const [info, setInfo] = useState(null);
   const [bad, setBad] = useState(false);
   const [busy, setBusy] = useState(false);
-  const last = useRef(BACKUP_DIR);
+  const { backupDir } = useSettings();
+  const last = useRef(backupDir);
   const picked = useRef(false);
   useEffect(() => { if (open) { setInfo(null); setBad(false); setPicking(true); picked.current = false; } }, [open]);
   const pick = async (path) => {
     picked.current = true;
-    last.current = path.slice(0, path.lastIndexOf('\\')) || BACKUP_DIR;
+    last.current = path.slice(0, path.lastIndexOf('\\') + 1) || backupDir;
     const res = await backupActions.inspect(path);
     if (res.ok) { setInfo(res); setBad(false); } else { setInfo(null); setBad(true); }
   };

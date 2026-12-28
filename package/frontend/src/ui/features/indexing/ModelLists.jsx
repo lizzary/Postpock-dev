@@ -11,7 +11,7 @@ import s from './ModelLists.module.css';
 export const KINDS = [['text', 'fuzzy'], ['image', 'image-search']];
 
 /** "1.2 GB · Light": what to know about a model before choosing it. */
-export const aboutModel = (t, fmt, m) => [fmt.bytes(m.size), t(`indexing.models.pace.${m.pace}`), m.gpu && t('indexing.models.gpu')].filter(Boolean).join(' · ');
+export const aboutModel = (t, fmt, m) => [fmt.bytes(m.size), m.pace && t(`indexing.models.pace.${m.pace}`), m.gpu && t('indexing.models.gpu')].filter(Boolean).join(' · ');
 
 /** Changing to a model, and asking before one is cleared: { use(m), ask('again' | 'delete', m), dialog }. Says when one has arrived. */
 export function useModelActions() {

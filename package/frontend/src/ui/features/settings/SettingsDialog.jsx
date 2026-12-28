@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { settingsActions, useAccess, useBackup, useSettings, useStorage } from '../../../bridge/index.js';
+import { settingsActions, useAccess, useSettingsBackup, useSettings, useSettingsStorage } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
@@ -28,6 +28,7 @@ const SECTIONS = [
 export default function SettingsDialog({ open, onClose, section = 'general', focus, nonce }) {
   const t = useT();
   const access = useAccess();
+  const { version } = useSettings();
   const { open: openOverlay } = useOverlays();
   const [current, setCurrent] = useState(section);
   const [spot, setSpot] = useState(null);          // { id, n }: a setting to bring forward
@@ -61,7 +62,7 @@ export default function SettingsDialog({ open, onClose, section = 'general', foc
               </li>
             ))}
           </ul>
-          <div className={s.about}>{t('settings.about', { version: '0.1.0' })}</div>
+          <div className={s.about}>{t('settings.about', { version })}</div>
         </nav>
         <div className={s.pane}>
           <header className={s.paneHead}>
@@ -114,18 +115,17 @@ function Data({ onOpenBackup, onOpenStats }) {
   const settings = useSettings();
   const [picking, setPicking] = useState(false);
   const [browsing, setBrowsing] = useState(false);
-  const [threads, setThreads] = useState(settings.syncThreads);
-  useEffect(() => setThreads(settings.syncThreads), [settings.syncThreads]);
+  const threads = settings.syncThreads;
   // switching databases re-reads everything; start again from the home page of the new library
   const applyDb = async (path) => {
-    if (!path || path === settings.dbPath) return;
+    if (picking || !path || path === settings.dbPath) return;
     setPicking(true);
-    await settingsActions.update({ dbPath: path });
+    const result = await settingsActions.update({ dbPath: path });
     setPicking(false);
-    navigate(paths.home());
+    if (!result.ok) return;
     toast(t('settings.dbSwitched'), { tone: 'ok', icon: 'database' });
   };
-  const setLanes = (n) => { setThreads(n); settingsActions.update({ syncThreads: n }); };
+  const setLanes = (syncThreads) => settingsActions.update({ syncThreads });
 
   return (
     <section className={s.group}>
@@ -164,7 +164,7 @@ function Data({ onOpenBackup, onOpenStats }) {
 /** What the database takes up, and the way to the statistics. */
 function StorageCard({ onOpen }) {
   const t = useT();
-  const { data } = useStorage();
+  const { data } = useSettingsStorage();
   const words = useStorageWords();
   const says = data && words(data);
   return (
@@ -187,7 +187,7 @@ function StorageCard({ onOpen }) {
 function BackupCard({ onOpen }) {
   const t = useT();
   const fmt = useFormat();
-  const { data } = useBackup();
+  const { data } = useSettingsBackup();
   const snaps = data?.snapshots ?? [];
   const last = snaps.at(-1);
   const pending = data?.pending.total ?? 0;

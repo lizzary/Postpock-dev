@@ -1,5 +1,5 @@
 import { ViewTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
-import { POSTS_QUERY, libraryActions, useAuthor, useAuthorView, usePosts, useTasks } from '../../../bridge/index.js';
+import { POSTS_QUERY, libraryActions, onDataEvent, useAuthor, useAuthorView, usePosts, useTasks } from '../../../bridge/index.js';
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
 import { Link, cameBack, leave, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -30,6 +30,7 @@ const HEADINGS = 52;             // px of the posts' toolbar that are scrolled a
 
 /** The page of posts each author was left on; back / forward reopens it (a fresh visit starts at page 1). */
 const lastPage = new Map();
+onDataEvent((topic) => { if (topic === 'reset') lastPage.clear(); });
 const TASK_ICON = { export: 'export', snapshot: 'snapshot', index: 'index' };
 
 export function AuthorPage({ id }) {
@@ -174,6 +175,9 @@ function Posts({ author, deleting }) {
   const sort = view?.sort ?? POSTS_QUERY.sort;
   const columns = view?.columns ?? 2;
   const data = useKept(usePosts(author.id, { ...POSTS_QUERY, page, sort }), deleting);
+  useEffect(() => {
+    if (page > data.pageCount) { lastPage.set(author.id, data.pageCount); setPageState(data.pageCount); }
+  }, [page, data.pageCount, author.id]);
 
   // ---------------------------------------------------------------- choosing posts, and deleting them
   const [picked, setPicked] = useState(NONE);
@@ -236,7 +240,7 @@ function Posts({ author, deleting }) {
           </div>
         )}
       <SelectionBar count={picked.size} says={(n) => t('sync.selected', { n: fmt.number(n) })} label={t('author.select')} onDone={stopSelecting}
-        all={picked.size < data.total && { label: t('author.selectAll', { n: fmt.number(data.total) }), onClick: async () => setMany(await libraryActions.postIds(author.id), true) }}>
+        all={picked.size < data.total && { label: t('author.selectAll', { n: fmt.number(data.total) }), onClick: () => libraryActions.postIds(author.id).then((ids) => setMany(ids, true), () => {}) }}>
         <KeepButton ids={picked} onDone={stopSelecting} />
         <Button variant="ghost" size="sm" icon="trash" className={s.deleteChosen} onClick={() => remove(picked)}>{t('common.delete')}</Button>
       </SelectionBar>
@@ -273,7 +277,7 @@ function PostCard({ post, index, single, picked, going, selecting, pick, subject
         </div>
         <div className={s.cardBody}>
           <span className={s.dates}>
-            <time className={s.date} dateTime={post.publishedAt}>{fmt.date(post.publishedAt)}</time>
+            <time className={s.date} dateTime={post.publishedAt}>{fmt.date(post.publishedAt.slice(0, 10))}</time>
             {post.removedAt && <span className={s.only}><Icon name="cloud-off" size={14} />{t('post.only')}</span>}
           </span>
           <h3 className={s.title}>{post.title}</h3>

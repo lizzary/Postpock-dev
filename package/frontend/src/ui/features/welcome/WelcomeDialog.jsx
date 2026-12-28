@@ -25,38 +25,50 @@ export default function WelcomeDialog({ open, onClose }) {
   const { data: directory } = useAuthorDirectory();
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
-  const [choice, setChoice] = useState({ password: false, server: false, mcp: false });
+  const [choice, setChoice] = useState({ password: access.password.enabled, server: access.server.enabled, mcp: access.mcp.enabled });
   const [pw, setPw] = useState({ next: '', confirm: '' });
   const [tried, setTried] = useState(false);
   const [key, setKey] = useState({ state: 'ask', name: null, permissions: PRESETS.read(), secret: null, busy: false });
   const [finishing, setFinishing] = useState(false);
   const pwRef = useRef(null);
 
-  useEffect(() => { if (STEPS[step] === 'password' && choice.password && !isTouch()) requestAnimationFrame(() => pwRef.current?.focus()); }, [step, choice.password]);
+  const hasPassword = access.password.enabled;
+  const settingPassword = !hasPassword && choice.password;
+  useEffect(() => { if (STEPS[step] === 'password' && settingPassword && !isTouch()) requestAnimationFrame(() => pwRef.current?.focus()); }, [step, settingPassword]);
+  useEffect(() => {
+    if (open && !access.firstRun) {
+      setPw({ next: '', confirm: '' });
+      setKey((k) => ({ ...k, secret: null }));
+      onClose();
+    }
+  }, [open, access.firstRun, onClose]);
 
-  const min = access.password.minLength;
+  const { minLength: min, maxLength: max } = access.password;
+  const length = [...pw.next].length;
   const pwErrors = {
-    next: tried && pw.next.length < min ? t('password.tooShort', { n: min }) : null,
-    confirm: tried && pw.next.length >= min && pw.confirm !== pw.next ? t('password.mismatch') : null,
+    next: tried && (length < min ? t('password.tooShort', { n: min }) : length > max ? t('password.tooLong', { n: max }) : null),
+    confirm: tried && length >= min && pw.confirm !== pw.next ? t('password.mismatch') : null,
   };
   const go = (to) => { setDir(to > step ? 1 : -1); setStep(to); setTried(false); };
   const next = () => {
-    if (STEPS[step] === 'password' && choice.password) {
+    if (STEPS[step] === 'password' && settingPassword) {
       setTried(true);
-      if (pw.next.length < min || pw.confirm !== pw.next) return;
+      if (length < min || length > max || pw.confirm !== pw.next) return;
     }
     go(step + 1);
   };
   const finish = async (skip = false) => {
+    if (finishing) return;
     setFinishing(true);
-    await accessActions.completeSetup(skip ? { server: false, mcp: false } : { password: choice.password ? pw.next : null, server: choice.server, mcp: choice.mcp });
+    const result = await accessActions.completeSetup(skip ? { server: false, mcp: false } : { password: settingPassword ? pw.next : null, server: choice.server, mcp: choice.mcp });
     setFinishing(false);
-    onClose();
+    if (!result.ok) return;
     if (!skip && choice.server) toast(t('server.restartOn'), { icon: 'broadcast' });
   };
   const createKey = async () => {
+    if (!directory || key.busy) return;
     setKey((k) => ({ ...k, busy: true }));
-    const res = await mcpActions.create({ name: key.name?.trim() || t('welcome.keyName'), scope: { authorIds: (directory?.authors ?? []).map((a) => a.id), future: true }, permissions: key.permissions });
+    const res = await mcpActions.create({ name: key.name?.trim() || t('welcome.keyName'), scope: { authorIds: directory.authors.map((a) => a.id), future: true }, permissions: key.permissions });
     setKey((k) => ({ ...k, busy: false, ...(res.ok ? { state: 'made', secret: res.secret } : {}) }));
   };
 
@@ -91,8 +103,8 @@ export default function WelcomeDialog({ open, onClose }) {
               <>
                 <h2 className={s.heading}>{t('password.title')}</h2>
                 <p className={s.lead}>{t('password.desc')}</p>
-                <Toggle icon="lock" label={t('welcome.enablePassword')} on={choice.password} onChange={(v) => setChoice((c) => ({ ...c, password: v }))} />
-                {choice.password && (
+                <Toggle icon="lock" label={t('welcome.enablePassword')} on={hasPassword || choice.password} disabled={hasPassword} onChange={(v) => setChoice((c) => ({ ...c, password: v }))} />
+                {settingPassword && (
                   <form className={s.reveal} onSubmit={(e) => { e.preventDefault(); next(); }}>
                     <Field label={t('password.next')} error={pwErrors.next}>
                       <PasswordInput ref={pwRef} value={pw.next} invalid={!!pwErrors.next} placeholder={t('password.placeholder', { n: min })} onChange={(e) => setPw((p) => ({ ...p, next: e.target.value }))} />
@@ -116,7 +128,7 @@ export default function WelcomeDialog({ open, onClose }) {
                     <p className={s.small}>{t('welcome.serverPreview')}</p>
                     <ServerAddresses addresses={access.server.addresses} compact />
                     <p className={s.notice} data-tone="warn"><Icon name="refresh" size={15} />{t('server.restartOn')}</p>
-                    {!choice.password && (
+                    {!hasPassword && !choice.password && (
                       <p className={s.notice} data-tone="info">
                         <Icon name="info" size={15} /><span>{t('server.suggestPassword')}</span>
                         <button type="button" onClick={() => { setChoice((c) => ({ ...c, password: true })); go(1); }}>{t('server.enablePassword')}</button>
@@ -147,7 +159,7 @@ export default function WelcomeDialog({ open, onClose }) {
                         </div>
                         <div className={s.keyActions}>
                           <Button variant="ghost" size="sm" onClick={() => setKey((k) => ({ ...k, state: 'skipped' }))}>{t('welcome.skipKey')}</Button>
-                          <Button size="sm" icon="key" loading={key.busy} onClick={createKey}>{t('welcome.createKey')}</Button>
+                          <Button size="sm" icon="key" loading={key.busy} disabled={!directory} onClick={createKey}>{t('welcome.createKey')}</Button>
                         </div>
                       </div>
                     )}
@@ -168,7 +180,7 @@ export default function WelcomeDialog({ open, onClose }) {
                 <h2 className={s.heading}>{t('welcome.doneTitle')}</h2>
                 <p className={s.lead}>{t('welcome.doneBody')}</p>
                 <ul className={s.summary}>
-                  <Summary icon="lock" label={t('password.title')} on={choice.password} state={choice.password ? t('welcome.state.on') : t('welcome.state.off')} onEdit={() => go(1)} />
+                  <Summary icon="lock" label={t('password.title')} on={hasPassword || choice.password} state={hasPassword || choice.password ? t('welcome.state.on') : t('welcome.state.off')} onEdit={() => go(1)} />
                   <Summary icon="broadcast" label={t('server.title')} on={choice.server} state={choice.server ? t('welcome.state.restart') : t('welcome.state.off')} onEdit={() => go(2)} />
                   <Summary icon="mcp" label={t('mcp.title')} on={choice.mcp} onEdit={() => go(3)}
                     state={choice.mcp ? (key.state === 'made' ? t('welcome.state.keys', { n: 1 }) : t('welcome.state.on')) : t('welcome.state.off')} />
@@ -179,12 +191,12 @@ export default function WelcomeDialog({ open, onClose }) {
 
           <footer className={s.foot}>
             {step === 0
-              ? <Button variant="quiet" onClick={() => finish(true)} disabled={finishing}>{t('welcome.skipAll')}</Button>
-              : <Button variant="ghost" icon="arrow-left" onClick={() => go(step - 1)} disabled={finishing}>{t('common.stepBack')}</Button>}
+              ? <Button variant="quiet" onClick={() => finish(true)} disabled={finishing || key.busy}>{t('welcome.skipAll')}</Button>
+              : <Button variant="ghost" icon="arrow-left" onClick={() => go(step - 1)} disabled={finishing || key.busy}>{t('common.stepBack')}</Button>}
             <span className={s.progress} aria-label={`${step + 1} / ${STEPS.length}`}>{STEPS.map((x, i) => <i key={x} data-on={i <= step} />)}</span>
             {name === 'done'
               ? <Button variant="primary" icon="check" loading={finishing} onClick={() => finish(false)} data-autofocus>{t('welcome.finish')}</Button>
-              : <Button variant="primary" iconRight="arrow-right" onClick={next} data-autofocus>{step === 0 ? t('welcome.start') : t('common.stepNext')}</Button>}
+              : <Button variant="primary" iconRight="arrow-right" onClick={next} disabled={finishing || key.busy} data-autofocus>{step === 0 ? t('welcome.start') : t('common.stepNext')}</Button>}
           </footer>
         </div>
       </div>
@@ -192,12 +204,12 @@ export default function WelcomeDialog({ open, onClose }) {
   );
 }
 
-function Toggle({ icon, label, on, onChange }) {
+function Toggle({ icon, label, on, onChange, disabled }) {
   return (
     <label className={s.toggle} data-on={on}>
       <span className={s.toggleIcon}><Icon name={icon} size={18} /></span>
       <span className={s.toggleLabel}>{label}</span>
-      <Switch checked={on} label={label} onChange={onChange} />
+      <Switch checked={on} disabled={disabled} label={label} onChange={onChange} />
     </label>
   );
 }

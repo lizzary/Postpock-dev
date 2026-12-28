@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useAccess, useConnections, useSettings, useTasks } from '../../bridge/index.js';
+import { useAccess, useConnections, useSettings, useTasks, useDataEvent } from '../../bridge/index.js';
 import { useOverlays, usePageMetaValue } from '../../app/shell.jsx';
 import { Link, leave, paths } from '../../app/router.jsx';
 import { useT } from '../../i18n/index.jsx';
@@ -187,6 +187,7 @@ function TasksButton({ art, onlyActive }) {
   const tasks = useTasks();
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  useDataEvent('ingest', () => setOpen(true));
   const running = tasks.filter((x) => x.state === 'running');
   const active = running.length + tasks.filter((x) => x.state === 'queued').length;
   const cur = running[0];

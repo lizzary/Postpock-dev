@@ -4,8 +4,7 @@ import { calm } from './motion.js';
 
 /** Change the theme ('light' | 'dark'), with a circle that grows from where it was asked for: an element, or { x, y }. */
 export function switchTheme(theme, from) {
-  settingsActions.update({ theme });
-  const apply = () => { document.documentElement.dataset.theme = theme; };
+  const apply = () => { settingsActions.update({ theme }); };
   if (!document.startViewTransition || calm()) { apply(); return; }
   const r = from?.getBoundingClientRect?.();
   const { x, y } = r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : from ?? { x: innerWidth / 2, y: 0 };

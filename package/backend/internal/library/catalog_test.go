@@ -144,6 +144,49 @@ func TestCatalog(t *testing.T) {
 	testAuthor(t, s)
 }
 
+func TestCatalogSummaries(t *testing.T) {
+	ctx := t.Context()
+	s := testLibrary(t)
+	a := testAuthor(t, s)
+	now := time.Date(2026, 12, 28, 8, 0, 0, 0, time.Local) // Monday
+	s.now = func() time.Time { return now }
+	p, err := s.CreatePost(ctx, a.ID, NewPost{Title: "Today", PublishedAt: &now, ArchivedAt: &now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := now.Add(-9 * time.Hour)
+	if _, err := s.CreatePost(ctx, a.ID, NewPost{Title: "Sunday", PublishedAt: &before, ArchivedAt: &before}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO files(id,author_id,post_id,role,kind,size) VALUES
+            ('cover',1,1,'cover','image',1),('img',1,1,'image','image',1),('vid',1,1,'video','video',1),
+            ('sound',1,1,'audio','audio',1),('mp3',1,1,'attachment','audio',1),('zip',1,1,'attachment','attachment',1)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordView(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.Home(ctx)
+	if err != nil || h.LastViewedAt == nil || !h.LastViewedAt.Equal(now) || h.Overview.WeekPostCount != 1 {
+		t.Fatalf("home: %+v, %v", h, err)
+	}
+	author := h.Authors[0]
+	if author.LastPostAt == nil || !author.LastPostAt.Equal(now) || author.MediaCount != 4 {
+		t.Fatalf("author: %+v", author)
+	}
+	page, err := s.Posts(ctx, a.ID, PostQuery{})
+	if err != nil || len(page.Posts) != 2 {
+		t.Fatalf("posts: %+v, %v", page, err)
+	}
+	first := page.Posts[0]
+	if first.ID != p.ID || first.ImageCount != 1 || first.VideoCount != 1 || first.AudioCount != 1 || first.AttachmentCount != 2 {
+		t.Fatalf("summary: %+v", first)
+	}
+}
+
 func TestHomeAndPostsWithTwentyThousandPosts(t *testing.T) {
 	s := testLibrary(t)
 	ctx := t.Context()

@@ -38,6 +38,7 @@ export default function McpSheet({ open, onClose, nonce }) {
   const inited = useRef(null);
 
   useEffect(() => {
+    if (!open) setReveal(null);
     if (!open || !keys || inited.current === nonce) return;
     inited.current = nonce;
     setSelected(keys[0]?.id ?? null); setDrafts(new Map()); setQuery(''); setReveal(null); setInside(false);
@@ -57,7 +58,8 @@ export default function McpSheet({ open, onClose, nonce }) {
   const startNew = () => { setSelected(NEW); setReveal(null); setInside(true); };
 
   const removeKey = async (k) => {
-    await mcpActions.remove(k.id);
+    const result = await mcpActions.remove(k.id);
+    if (!result.ok) return;
     dropDraft(k.id);
     const rest = (keys ?? []).filter((x) => x.id !== k.id);
     setSelected(rest[0]?.id ?? null);
@@ -166,7 +168,7 @@ function KeyItem({ k, on, unsaved, total, onClick }) {
         <span className={s.keyName}>{k.name}{unsaved && <i className={s.unsaved} />}</span>
         <span className={s.keyMeta}>{permissionLabel(t, k.permissions)} · {scopeText(t, k.scope, total)}</span>
         <span className={s.keyUsed}>
-          <span className="num">pp_••••{k.last4}</span>
+          <span className="num">ppk_••••{k.last4}</span>
           <span>{k.lastUsedAt ? t('mcp.lastUsed', { date: fmt.relative(k.lastUsedAt) }) : t('mcp.neverUsed')}</span>
         </span>
       </span>
@@ -190,7 +192,7 @@ function KeyEditor({ isNew, k, draft, base, directory, total, endpoint, reveal, 
 
   const save = async () => {
     setTried(true);
-    if (problems.length) return;
+    if (saving || problems.length) return;
     setSaving(true);
     const res = isNew ? await mcpActions.create(draft) : await mcpActions.update(k.id, draft);
     setSaving(false);
@@ -208,7 +210,7 @@ function KeyEditor({ isNew, k, draft, base, directory, total, endpoint, reveal, 
             data-invalid={tried && !draft.name.trim()} onChange={(e) => onChange({ ...draft, name: e.target.value })} />
           {!isNew && k && (
             <div className={s.fingerprint}>
-              <span className={`${s.keyCode} num`}><Icon name="key" size={13} />pp_••••••••{k.last4}</span>
+              <span className={`${s.keyCode} num`}><Icon name="key" size={13} />ppk_••••••••{k.last4}</span>
               <span>{t('mcp.created', { date: fmt.date(k.createdAt) })}</span>
               <span>{k.lastUsedAt ? t('mcp.lastUsed', { date: fmt.relative(k.lastUsedAt) }) : t('mcp.neverUsed')}</span>
               <button type="button" className={s.regen} onClick={onRegenerate}><Icon name="refresh" size={13} />{t('mcp.regenerate')}</button>

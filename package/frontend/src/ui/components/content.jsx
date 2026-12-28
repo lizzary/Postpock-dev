@@ -2,6 +2,7 @@
 // a post looks the same while it is written.
 import { useMemo, useRef } from 'react';
 import { Link, paths } from '../../app/router.jsx';
+import { previewUrl } from '../../bridge/index.js';
 import { useT } from '../../i18n/index.jsx';
 import { useFormat } from '../lib/format.js';
 import { hostOf } from '../lib/address.js';
@@ -43,6 +44,7 @@ function Inline({ runs }) {
   }
   return groups.map((g, i) => {
     const text = g.runs.map((run, k) => <Run key={k} run={run} />);
+    if (g.runs[0].missing) return <span key={i}>{text}</span>;
     if (g.postId) return <Link key={i} to={paths.post(g.postId)} className={s.inLink}>{text}</Link>;
     if (g.href) return <a key={i} href={g.href} target="_blank" rel="noreferrer" className={s.exLink}>{text}<Icon name="arrow-up-right" size={13} /></a>;
     return <span key={i}>{text}</span>;
@@ -127,7 +129,7 @@ export function VideoPlayer({ file, onOpen, star, menu }) {
   const enlarge = onOpen ? () => { pause(); onOpen({ time }); } : null;
   return (
     <div ref={box} className={s.video} data-playing={playing} data-held={held} data-started={started} data-media={onOpen ? file.id : undefined} data-file={file.id} data-keeps="" {...menu}>
-      <video {...bind} src={file.url} poster={resolveArt(file.poster)} preload="metadata" playsInline onClick={enlarge ?? toggle} />
+      <video {...bind} src={file.url} poster={previewUrl(resolveArt(file.poster), 800)} preload="metadata" playsInline onClick={enlarge ?? toggle} />
       {!started && (
         <button type="button" className={s.bigPlay} onClick={enlarge ?? toggle} aria-label={t('post.play')}>
           <Icon name="play" size={28} />
@@ -162,7 +164,7 @@ export function AudioPlayer({ file, title, onOpen, star, menu }) {
     <div className={s.audio} data-playing={playing} data-file={file.id} {...menu}>
       <audio {...bind} src={file.url} preload="metadata" />
       <div className={s.audioArt} data-media={onOpen ? file.id : undefined}>
-        {file.cover && <img src={resolveArt(file.cover)} alt="" />}
+        {file.cover && <img src={previewUrl(resolveArt(file.cover), 400)} alt="" />}
         <button type="button" className={s.audioPlay} onClick={toggle} aria-label={playing ? t('post.pause') : t('post.play')}>
           <Icon name={playing ? 'pause' : 'play'} size={20} />
         </button>
@@ -178,7 +180,7 @@ export function AudioPlayer({ file, title, onOpen, star, menu }) {
           {bars.map((b, i) => <span key={i} style={{ height: `${b * 100}%` }} data-on={i / bars.length < p} />)}
           <i className={s.waveKnob} style={{ left: `${p * 100}%` }} />
         </Scrubber>
-        <div className={s.audioFile}>{file.name}.{file.ext} · {fmt.bytes(file.size)}</div>
+        <div className={s.audioFile}>{file.name}{file.ext && `.${file.ext}`} · {fmt.bytes(file.size)}</div>
       </div>
     </div>
   );
@@ -198,7 +200,7 @@ export function Attachment({ file, bare, onOpen, star, menu }) {
         <b>{file.ext}</b>
       </span>
       <div className={s.fileInfo}>
-        <div className={s.fileName}>{file.name}.{file.ext}</div>
+        <div className={s.fileName}>{file.name}{file.ext && `.${file.ext}`}</div>
         <div className={`${s.fileSize} num`}>{fmt.bytes(file.size)}</div>
       </div>
       {!bare && (
@@ -220,7 +222,7 @@ export function LinkCard({ block, bare }) {
   }
   const inner = (
     <>
-      {block.image && <span className={s.cardImg}><img src={resolveArt(block.image)} alt="" draggable={false} /></span>}
+      {block.image && <span className={s.cardImg}><img src={previewUrl(resolveArt(block.image), 400)} alt="" draggable={false} /></span>}
       <span className={s.cardText}>
         <span className={s.cardTitle}>{block.title}</span>
         {block.description && <span className={`${s.cardDesc} clamp-2`}>{block.description}</span>}

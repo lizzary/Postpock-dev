@@ -60,7 +60,8 @@ func indexPolicy(html []byte) string {
 		hash := sha256.Sum256(bytes.ReplaceAll(match[1], []byte("\r\n"), []byte("\n")))
 		csp += " 'sha256-" + base64.StdEncoding.EncodeToString(hash[:]) + "'"
 	}
-	return csp
+	// Built-in SVG banners and local previews exist only in the browser.
+	return csp + "; img-src 'self' data: blob:; media-src 'self' blob:"
 }
 
 func (a *API) static(w http.ResponseWriter, r *http.Request) {

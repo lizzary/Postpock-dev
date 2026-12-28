@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { hasPreview, onDataEvent, previewUrl } from '../../bridge/index.js';
 import { resolveArt } from '../art/banners/banners.js';
 import { Icon } from '../icons/Icon.jsx';
 import { useNarrow } from '../lib/useNarrow.js';
@@ -8,6 +9,26 @@ const cx = (...a) => a.filter(Boolean).join(' ');
 
 /** Images already shown in this session: they appear at once, without the fade. */
 const shown = new Set();
+onDataEvent((topic) => { if (topic === 'reset') shown.clear(); });
+
+// Measure the actual frame after layout, including its height for portrait cards.
+// Keeping src unset until then avoids an extra request for the full-size original.
+function usePreview(src, frame) {
+  const original = resolveArt(src);
+  const [pixels, setPixels] = useState(0);
+  const managed = hasPreview(original);
+  useLayoutEffect(() => {
+    if (!managed) return;
+    const el = frame.current;
+    const update = () => setPixels(Math.ceil(Math.max(el.clientWidth, el.clientHeight, 1) * window.devicePixelRatio));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [managed, frame]);
+  if (!managed) return original;
+  return pixels ? previewUrl(original, pixels) : null;
+}
 
 /**
  * An image that fades in once decoded. `focus` = { x, y } in 0–1 picks the crop.
@@ -15,7 +36,8 @@ const shown = new Set();
  * cover morphing between pages (home card ↔ author banner, post card ↔ post cover) finds its other end visible.
  */
 export function Picture({ src, alt = '', ratio, fit = 'cover', focus, className, imgClassName, eager, style, children, onLoad }) {
-  const url = resolveArt(src);
+  const frame = useRef(null);
+  const url = usePreview(src, frame);
   const [loadedUrl, setLoadedUrl] = useState(() => (shown.has(url) ? url : null));
   const img = useRef(null);
   useLayoutEffect(() => {
@@ -23,7 +45,7 @@ export function Picture({ src, alt = '', ratio, fit = 'cover', focus, className,
     if (shown.has(url) || (el?.complete && el.naturalWidth > 0)) { shown.add(url); setLoadedUrl(url); }
   }, [url]);
   return (
-    <div className={cx(s.pic, loadedUrl === url && s.loaded, className)} style={{ aspectRatio: ratio, ...style }}>
+    <div ref={frame} className={cx(s.pic, loadedUrl === url && s.loaded, className)} style={{ aspectRatio: ratio, ...style }}>
       {url && (
         <img
           key={url}
@@ -47,12 +69,12 @@ const TINTS = ['#c98b9a', '#7fa0b8', '#8fb39a', '#c9a46a', '#9a8cc0', '#c7866e']
 const tintOf = (name = '') => TINTS[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % TINTS.length];
 
 export function Avatar({ src, name, size = 40, className, ring }) {
-  const [failed, setFailed] = useState(false);
-  const url = resolveArt(src);
+  const [failed, setFailed] = useState(null);
+  const url = previewUrl(resolveArt(src), size * window.devicePixelRatio);
   return (
     <span className={cx(s.avatar, ring && s.ring, className)} style={{ width: size, height: size, '--tint': tintOf(name) }}>
-      {url && !failed
-        ? <img src={url} alt="" draggable={false} onError={() => setFailed(true)} />
+      {url && failed !== url
+        ? <img src={url} alt="" draggable={false} onError={() => setFailed(url)} />
         : <span className={s.initial} style={{ fontSize: size * 0.42 }}>{(name || '?').trim().slice(0, 1).toUpperCase()}</span>}
     </span>
   );

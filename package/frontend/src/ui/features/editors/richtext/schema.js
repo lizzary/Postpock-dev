@@ -40,26 +40,26 @@ export const schema = new Schema({
       parseDOM: [{ tag: 'ol', getAttrs: (dom) => ({ start: dom.start || 1 }) }],
       toDOM: (node) => ['ol', node.attrs.start > 1 ? { start: node.attrs.start } : {}, 0],
     },
-    list_item: { content: 'paragraph block*', defining: true, parseDOM: [{ tag: 'li' }], toDOM: () => ['li', 0] },
+    list_item: { content: 'block+', defining: true, parseDOM: [{ tag: 'li' }], toDOM: () => ['li', 0] },
     code_block: {
       group: 'block', content: 'text*', marks: '', code: true, defining: true, attrs: { language: { default: null } },
       parseDOM: [{ tag: 'pre', preserveWhitespace: 'full', getAttrs: (dom) => ({ language: dom.dataset.language ?? /language-([\w+#.-]+)/.exec(dom.querySelector('code')?.className)?.[1] ?? null }) }],
       toDOM: (node) => ['pre', node.attrs.language ? { 'data-language': node.attrs.language } : {}, ['code', 0]],
     },
     divider: { group: 'block', parseDOM: [{ tag: 'hr' }], toDOM: () => ['hr'] },
-    // file: a file of the post ({ id, … }) or one that was just brought in (without an id until the post is saved)
+    // An immutable file or an uploaded file whose token will be claimed on save.
     image: unit('image', { file: null, caption: '' }),
-    video: unit('video', { file: null }),
+    video: unit('video', { file: null, posterId: null, title: '' }),
     audio: unit('audio', { file: null, title: '' }),
-    file: unit('file', { file: null }),
+    file: unit('file', { file: null, title: '' }),
     // neither postId nor href: a card that is still to be pointed somewhere. For a post the rest is only for showing it.
-    link_card: unit('link_card', { postId: null, href: null, title: '', description: '', image: null, missing: false }),
+    link_card: unit('link_card', { postId: null, href: null, title: '', description: '', image: null, imageId: null, missing: false, source: null, original: null }),
     text: { group: 'inline' },
     hard_break: { group: 'inline', inline: true, selectable: false, linebreakReplacement: true, parseDOM: [{ tag: 'br' }], toDOM: () => ['br'] },
   },
   marks: {
     link: {
-      attrs: { href: { default: null }, postId: { default: null } }, inclusive: false,
+      attrs: { href: { default: null }, postId: { default: null }, source: { default: null } }, inclusive: false,
       parseDOM: [{ tag: 'a[href]', getAttrs: (dom) => linkTarget(dom.getAttribute('href')) ?? false }],
       toDOM: ({ attrs }) => ['a', { href: addressOf(attrs), class: attrs.postId ? s.inLink : s.exLink }, 0],
     },

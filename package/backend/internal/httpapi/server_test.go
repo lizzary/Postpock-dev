@@ -100,7 +100,9 @@ func TestInfoAndWebRoot(t *testing.T) {
 	put("index.html", page)
 	for _, name := range []string{"/", "/index.html", "/authors/1"} {
 		w := get(name, 200)
-		if w.Body.String() != page || !strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src 'self' 'sha256-") {
+		csp := w.Header().Get("Content-Security-Policy")
+		if w.Body.String() != page || !strings.Contains(csp, "script-src 'self' 'sha256-") ||
+			!strings.Contains(csp, "img-src 'self' data: blob:; media-src 'self' blob:") {
 			t.Errorf("index %s: %v", name, w.Header())
 		}
 	}

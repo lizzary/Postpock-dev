@@ -1,6 +1,6 @@
 // What is drawn on a picture: strokes as a soft pencil leaves them, thinner where the hand was quick and at both ends.
 
-export const PENS = { yellow: '#ffd766', red: '#ff7d6b', blue: '#74cdf4', white: '#fffaf0' };
+export { PENS } from '../../../bridge/index.js';
 export const PEN_WIDTH = 4.6;    // px on the screen, whatever the picture is zoomed to while it is drawn
 
 /** Cut the corners of a line, which rounds them. */

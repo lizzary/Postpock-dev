@@ -7,25 +7,28 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"postpock/internal/events"
 	"postpock/internal/filestore"
 )
 
 type Author struct {
-	ID         string  `json:"id"`
-	PlatformID string  `json:"platformId"`
-	Handle     *string `json:"handle"`
-	Name       string  `json:"name"`
-	Bio        *string `json:"bio"`
-	URL        *string `json:"url"`
-	Avatar     *string `json:"avatar"`
-	Header     *string `json:"header"`
-	Cover      *string `json:"cover"`
-	Crop       float64 `json:"crop"`
-	PostCount  int     `json:"postCount"`
-	FileCount  int     `json:"fileCount"`
-	Bytes      int64   `json:"bytes"`
+	ID         string     `json:"id"`
+	PlatformID string     `json:"platformId"`
+	Handle     *string    `json:"handle"`
+	Name       string     `json:"name"`
+	Bio        *string    `json:"bio"`
+	URL        *string    `json:"url"`
+	Avatar     *string    `json:"avatar"`
+	Header     *string    `json:"header"`
+	Cover      *string    `json:"cover"`
+	Crop       float64    `json:"crop"`
+	PostCount  int        `json:"postCount"`
+	LastPostAt *time.Time `json:"lastPostAt"`
+	MediaCount int        `json:"mediaCount"`
+	FileCount  int        `json:"fileCount"`
+	Bytes      int64      `json:"bytes"`
 }
 
 type AuthorInput struct {
@@ -48,6 +51,8 @@ func authors(ctx context.Context, tx *sql.Tx, id, keyID string) ([]Author, error
 	q := `SELECT a.id,p.id,NULLIF(a.handle,''),a.name,NULLIF(a.bio,''),NULLIF(a.url,''),p.author_url,
         NULLIF(a.avatar,''),NULLIF(a.header,''),NULLIF(a.cover,''),a.crop,
         (SELECT count(*) FROM posts WHERE author_id=a.pk),
+        (SELECT max(published_at) FROM posts WHERE author_id=a.pk),
+        (SELECT count(*) FROM files f WHERE f.author_id=a.pk AND ` + MediaFileSQL + `),
         (SELECT count(*) FROM files f WHERE f.author_id=a.pk AND ` + ArticleFileSQL + `),
         (SELECT coalesce(sum(size),0) FROM files f WHERE f.author_id=a.pk AND ` + ArticleFileSQL + `)
         FROM authors a JOIN platforms p ON a.platform_id=p.pk`
@@ -68,8 +73,13 @@ func authors(ctx context.Context, tx *sql.Tx, id, keyID string) ([]Author, error
 	for rows.Next() {
 		var a Author
 		var format string
-		if err := rows.Scan(&a.ID, &a.PlatformID, &a.Handle, &a.Name, &a.Bio, &a.URL, &format, &a.Avatar, &a.Header, &a.Cover, &a.Crop, &a.PostCount, &a.FileCount, &a.Bytes); err != nil {
+		var last sql.NullInt64
+		if err := rows.Scan(&a.ID, &a.PlatformID, &a.Handle, &a.Name, &a.Bio, &a.URL, &format, &a.Avatar, &a.Header, &a.Cover, &a.Crop, &a.PostCount, &last, &a.MediaCount, &a.FileCount, &a.Bytes); err != nil {
 			return nil, err
+		}
+		if last.Valid {
+			t := time.UnixMilli(last.Int64)
+			a.LastPostAt = &t
 		}
 		if a.URL == nil && a.Handle != nil && format != "" {
 			link := strings.Replace(format, "{id}", url.PathEscape(*a.Handle), 1)

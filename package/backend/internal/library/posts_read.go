@@ -12,18 +12,22 @@ import (
 )
 
 type PostSummary struct {
-	ID            string     `json:"id"`
-	AuthorID      string     `json:"authorId"`
-	Title         string     `json:"title"`
-	Subtitle      string     `json:"subtitle"`
-	PublishedAt   time.Time  `json:"publishedAt"`
-	ArchivedAt    time.Time  `json:"archivedAt"`
-	CoverID       *string    `json:"coverId"`
-	Language      string     `json:"language"`
-	Revision      int64      `json:"revision"`
-	TextRevision  int64      `json:"textRevision"`
-	LocalModified bool       `json:"localModified"`
-	EditedAt      *time.Time `json:"editedAt"`
+	ID              string     `json:"id"`
+	AuthorID        string     `json:"authorId"`
+	Title           string     `json:"title"`
+	Subtitle        string     `json:"subtitle"`
+	PublishedAt     time.Time  `json:"publishedAt"`
+	ArchivedAt      time.Time  `json:"archivedAt"`
+	CoverID         *string    `json:"coverId"`
+	ImageCount      int        `json:"imageCount"`
+	VideoCount      int        `json:"videoCount"`
+	AudioCount      int        `json:"audioCount"`
+	AttachmentCount int        `json:"attachmentCount"`
+	Language        string     `json:"language"`
+	Revision        int64      `json:"revision"`
+	TextRevision    int64      `json:"textRevision"`
+	LocalModified   bool       `json:"localModified"`
+	EditedAt        *time.Time `json:"editedAt"`
 }
 
 type Post struct {
@@ -36,6 +40,8 @@ type Post struct {
 	Links           []ResolvedLink `json:"links"`
 	PreviousID      *string        `json:"previousId"`
 	NextID          *string        `json:"nextId"`
+	Previous        *PostSummary   `json:"previous"`
+	Next            *PostSummary   `json:"next"`
 }
 
 type PostQuery struct {
@@ -55,6 +61,10 @@ type PostPage struct {
 const postCover = `COALESCE(p.cover_id, (SELECT f.id FROM files f WHERE f.post_id=p.pk AND f.role='image' ORDER BY f.position LIMIT 1))`
 
 const summaryColumns = `p.id,a.id,p.title,p.subtitle,p.published_at,p.archived_at,` + postCover + `,
+        (SELECT count(*) FROM files f WHERE f.post_id=p.pk AND f.role='image'),
+        (SELECT count(*) FROM files f WHERE f.post_id=p.pk AND f.role='video'),
+        (SELECT count(*) FROM files f WHERE f.post_id=p.pk AND f.role='audio'),
+        (SELECT count(*) FROM files f WHERE f.post_id=p.pk AND f.role='attachment'),
         p.language,p.revision,p.text_revision,p.local_modified,p.edited_at`
 
 const postFrom = ` FROM posts p JOIN authors a ON a.pk=p.author_id `
@@ -63,7 +73,8 @@ func (p *PostSummary) scan(row interface{ Scan(...any) error }, extra ...any) er
 	var published, archived int64
 	var edited sql.NullInt64
 	fields := []any{&p.ID, &p.AuthorID, &p.Title, &p.Subtitle, &published, &archived,
-		&p.CoverID, &p.Language, &p.Revision, &p.TextRevision, &p.LocalModified, &edited}
+		&p.CoverID, &p.ImageCount, &p.VideoCount, &p.AudioCount, &p.AttachmentCount,
+		&p.Language, &p.Revision, &p.TextRevision, &p.LocalModified, &edited}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -111,12 +122,32 @@ func ReadPost(ctx context.Context, tx *sql.Tx, id string) (Post, error) {
 
 func (p *postRow) neighbors(ctx context.Context, tx *sql.Tx) error {
 	// 同一天甚至同一毫秒入库的文章，也要有确定的前后顺序。
-	return tx.QueryRowContext(ctx, `SELECT
-        (SELECT id FROM posts WHERE author_id=p.author_id AND (published_at,id)>(p.published_at,p.id)
-          ORDER BY published_at,id LIMIT 1),
-        (SELECT id FROM posts WHERE author_id=p.author_id AND (published_at,id)<(p.published_at,p.id)
-          ORDER BY published_at DESC,id DESC LIMIT 1)
-        FROM posts p WHERE p.pk=?`, p.pk).Scan(&p.PreviousID, &p.NextID)
+	// 一并读取当前篇，保存后返回的文件计数也与列表一致。
+	items, err := postSummaries(ctx, tx, `WHERE p.pk IN (?1,
+        (SELECT pk FROM posts WHERE author_id=(SELECT author_id FROM posts WHERE pk=?1)
+         AND (published_at,id)>(?2,?3) ORDER BY published_at,id LIMIT 1),
+        (SELECT pk FROM posts WHERE author_id=(SELECT author_id FROM posts WHERE pk=?1)
+         AND (published_at,id)<(?2,?3) ORDER BY published_at DESC,id DESC LIMIT 1))
+        ORDER BY p.published_at DESC,p.id DESC`, p.pk, p.PublishedAt.UnixMilli(), p.ID)
+	if err != nil {
+		return err
+	}
+	for i, item := range items {
+		if item.ID != p.ID {
+			continue
+		}
+		p.PostSummary = item
+		if i > 0 {
+			p.Previous = &items[i-1]
+			p.PreviousID = &p.Previous.ID
+		}
+		if i+1 < len(items) {
+			p.Next = &items[i+1]
+			p.NextID = &p.Next.ID
+		}
+		return nil
+	}
+	return ErrNotFound
 }
 
 func (s *Service) Post(ctx context.Context, id string) (Post, error) {

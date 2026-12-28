@@ -1,4 +1,3 @@
-import { mediaKindOf } from '../../../bridge/index.js';
 import { about } from '../../lib/about.js';
 import { Attachment, AudioPlayer, Figure, LinkCard, TextBlock, VideoPlayer } from '../../components/content.jsx';
 import { Star, StarButton } from '../../features/favorites/Star.jsx';
@@ -9,7 +8,7 @@ export function PostBody({ post, onView }) {
   return (
     <article className={`${s.text} ${s.body}`} lang={post.lang === 'zh' ? 'zh-CN' : post.lang}>
       {post.blocks.map((b, i) => {
-        const { file } = b, view = (at) => onView(file.id, at), kind = file && file.url ? mediaKindOf(file.ext) : null;
+        const { file } = b, view = (at) => onView(file.id, at), kind = file?.kind === 'attachment' ? null : file?.kind;
         const menu = file && about({ type: 'file', at: 'post', file: { ...file, kind, preview: kind === 'image' ? file.url : file.poster ?? file.cover ?? null }, post: { id: post.id, title: post.title }, author: post.author, view: kind ? view : undefined });
         switch (b.type) {
           case 'image': return file && <Figure key={i} block={b} onOpen={() => view()} star={<Star id={file.id} />} menu={menu} />;

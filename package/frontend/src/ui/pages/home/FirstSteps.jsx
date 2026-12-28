@@ -1,4 +1,3 @@
-import { useSyncScope } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { Icon } from '../../icons/Icon.jsx';
@@ -16,8 +15,7 @@ const THREAD = 'M0 12C22 1 34 1 50 9S78 23 100 12 128 1 150 9 178 23 200 12';
 export function FirstSteps({ home }) {
   const t = useT();
   const { open } = useOverlays();
-  const { data: scope } = useSyncScope();
-  const at = !home.platforms.some((p) => p.connection === 'connected') ? 0 : scope?.authors.some((a) => a.checkedAt) ? 2 : 1;
+  const at = !home.platforms.some((p) => p.connection === 'connected') ? 0 : home.authors.length ? 2 : 1;
   return (
     <div className={s.first}>
       <h2>{t('home.first.title')}</h2>

@@ -3,15 +3,23 @@
 import { use, useEffect, useReducer, useRef, useState } from 'react';
 import { events } from '../data/api/index.js';
 
+let generation = 0;
 const cache = new Map();        // key → last data
 const active = new Map();       // key → Set(refetch)
 const ahead = new Map();        // key → what was asked for before anybody needed it, while it is on its way
 
 events.subscribe((topic) => {
+  if (topic === 'reset') {
+    generation++;
+    cache.clear();
+    ahead.clear();
+    active.clear();
+    suspended.clear();
+    return;
+  }
   for (const [key, set] of active) {
     const topics = key.split('|')[0].split(',');
-    // a language change relabels data, so settings refreshes every live query
-    if (topic === 'settings' || topics.includes(topic)) for (const fn of set) fn();
+    if (topic === 'refresh' || topics.includes(topic)) for (const fn of set) fn();
   }
 });
 
@@ -28,12 +36,13 @@ export function useQuery(key, fetcher, topics = []) {
 
   useEffect(() => {
     if (full == null) { setState({ data: undefined, of: null, loading: false, error: null }); return undefined; }
+    const started = generation;
     let alive = true, busy = false, changed = false;
     const ask = (request) => {
       busy = true;
       changed = false;
       setState((s) => ({ ...(cache.has(full) ? { data: cache.get(full), of: full } : { data: s.data, of: s.of }), loading: true, error: null }));
-      const settle = (done) => { if (!alive) return; busy = false; done(); if (changed) run(); };
+      const settle = (done) => { if (!alive || started !== generation) return; busy = false; done(); if (changed) run(); };
       request.then(
         (data) => settle(() => { cache.set(full, data); setState({ data, of: full, loading: false, error: null }); }),
         (error) => settle(() => setState((s) => ({ ...s, loading: false, error }))),
@@ -57,7 +66,14 @@ export function useQuery(key, fetcher, topics = []) {
 export async function preloadQuery(key, fetcher, topics = []) {
   const full = `${topics.join(',')}|${key}`;
   if (cache.has(full)) return;
-  if (!ahead.has(full)) ahead.set(full, fetcher().then((data) => { if (!cache.has(full)) cache.set(full, data); return data; }).finally(() => ahead.delete(full)));
+  if (!ahead.has(full)) {
+    const started = generation;
+    const pending = fetcher().then((data) => {
+      if (started === generation && !cache.has(full)) cache.set(full, data);
+      return data;
+    }).finally(() => { if (pending === ahead.get(full)) ahead.delete(full); });
+    ahead.set(full, pending);
+  }
   await ahead.get(full).catch(() => {});
 }
 
@@ -69,26 +85,56 @@ const suspended = new Map();      // key → { status, data, error, promise, fet
 events.subscribe((topic) => {
   for (const [key, e] of suspended) {
     const topics = key.split('|')[0].split(',');
-    if (topic !== 'settings' && !topics.includes(topic)) continue;
-    // what no page shows is read again when one does; what was loaded ahead for a page about to open is kept fresh
+    if (topic !== 'refresh' && !topics.includes(topic)) continue;
+    // Keep the initial promise stable across a Suspense retry.
+    if (e.status === 'pending') { e.changed = true; continue; }
     if (!e.listeners.size && !e.ahead) { suspended.delete(key); continue; }
-    e.fetcher().then((data) => { e.data = data; e.status = 'done'; for (const fn of e.listeners) fn(); }, () => {});
+    refreshPage(key, e);
   }
 });
+
+function refreshPage(full, entry) {
+  if (entry.refreshing) { entry.changed = true; return; }
+  const revision = entry.revision;
+  entry.refreshing = true;
+  entry.changed = false;
+  entry.fetcher().then((data) => {
+    if (entry.revision !== revision || suspended.get(full) !== entry) return;
+    entry.data = data;
+    for (const fn of entry.listeners) fn();
+  }, () => {}).finally(() => {
+    entry.refreshing = false;
+    if (entry.changed && suspended.get(full) === entry) refreshPage(full, entry);
+  });
+}
 
 function suspenseEntry(full, fetcher) {
   let e = suspended.get(full);
   if (!e) {
-    e = { status: 'pending', listeners: new Set(), fetcher };
+    e = { status: 'pending', generation, revision: 0, listeners: new Set(), fetcher };
     const p = fetcher();
     // React reads status/value on the thenable, so a settled promise never suspends again
-    p.then((d) => { p.status = 'fulfilled'; p.value = d; e.status = 'done'; e.data = d; },
-      (err) => { p.status = 'rejected'; p.reason = err; e.status = 'error'; e.error = err; suspended.delete(full); });
+    p.then((data) => {
+      p.status = 'fulfilled';
+      p.value = data;
+      e.status = 'done';
+      e.data = data;
+      if (e.changed && suspended.get(full) === e) refreshPage(full, e);
+    }, (error) => {
+      p.status = 'rejected';
+      p.reason = error;
+      e.status = 'error';
+    });
     e.promise = p;
     suspended.set(full, e);
   }
   e.fetcher = fetcher;
   return e;
+}
+
+// A rejected promise must stay in the cache until React commits its error boundary.
+export function clearFailedPages() {
+  for (const [key, entry] of suspended) if (entry.status === 'error') suspended.delete(key);
 }
 
 /** Start a page's data early; resolves once it is in the cache (a later useSuspenseQuery then renders at once). */
@@ -102,6 +148,7 @@ export function preloadSuspense(key, fetcher, topics = []) {
 export function replaceSuspense(key, topics, data) {
   const e = suspended.get(`${topics.join(',')}|${key}`);
   if (e?.status !== 'done') return;
+  e.revision++;
   e.data = data;
   for (const fn of e.listeners) fn();
 }
@@ -112,11 +159,16 @@ export function useSuspenseQuery(key, fetcher, topics = []) {
   const [, rerender] = useReducer((x) => x + 1, 0);
   const e = suspenseEntry(full, fetcher);
   useEffect(() => {
+    if (e.generation !== generation) return;
     const entry = suspended.get(full) ?? e;
     if (!suspended.has(full)) suspended.set(full, entry);
     entry.listeners.add(rerender);
     entry.ahead = false;
-    return () => entry.listeners.delete(rerender);
+    return () => {
+      entry.listeners.delete(rerender);
+      // Home ordering is saved optimistically with no library event.
+      if (key === 'home' && !entry.listeners.size && suspended.get(full) === entry) suspended.delete(full);
+    };
   }, [full, e]);
   use(e.promise);
   return e.data;

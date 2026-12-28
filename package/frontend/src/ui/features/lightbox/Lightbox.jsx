@@ -134,8 +134,10 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
     if (on && star) lightUp(star);
   };
   const save = async (notes, { quiet } = {}) => {
-    const kept = await mediaActions.saveNotes(id, notes);
-    if (!kept) toast(t('lightbox.gone'), { tone: 'warn' }); else if (!quiet) toast(t('notes.saved'), { tone: 'ok', icon: 'note' });
+    try {
+      const kept = await mediaActions.saveNotes(id, notes);
+      if (!kept) toast(t('lightbox.gone'), { tone: 'warn' }); else if (!quiet) toast(t('notes.saved'), { tone: 'ok', icon: 'note' });
+    } catch { /* the request already reported the error */ }
   };
 
   // ---------------------------------------------------------------- keys

@@ -73,7 +73,7 @@ function Platform({ connection: c, focus }) {
 
       {c.error ? <p className={`${s.note} ${s.failed}`} role="status"><Icon name="alert" size={15} />{t(`connections.errors.${c.error}`, { platform: c.name })}</p>
         : c.status === 'expired' && <p className={s.note}>{t('connections.expiredBody')}</p>}
-      {c.status === 'connected' && <p className={`${s.note} num`}>{c.authors ? t('connections.authors', { n: fmt.number(c.authors) }) : t('connections.noAuthors')}{t('stats.comma')}{t('connections.since', { date: fmt.date(c.since) })}</p>}
+      {c.status === 'connected' && <p className={`${s.note} num`}>{c.authors ? t('connections.authors', { n: fmt.number(c.authors) }) : t('connections.noAuthors')}</p>}
 
       {mounted && (
         <div className={s.fold} data-state={state} inert={!underWay} onTransitionEnd={(e) => { if (e.target === e.currentTarget && underWay) reveal(); }}>

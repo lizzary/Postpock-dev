@@ -8,6 +8,7 @@
 import { kindOfExt } from './fileKinds.js';
 
 export const MEDIA_KINDS = ['image', 'video', 'audio'];
+export const PENS = { yellow: '#ffd766', red: '#ff7d6b', blue: '#74cdf4', white: '#fffaf0' };
 /** 'image' | 'video' | 'audio', or null for any other file. */
 export const mediaKindOf = (ext) => { const kind = kindOfExt(ext); return MEDIA_KINDS.includes(kind) ? kind : null; };
 /** The same for a file of a post. Its cover only dresses the post and is none of its media. */

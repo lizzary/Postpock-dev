@@ -5,6 +5,13 @@ import { useQuery, useSuspenseQuery, useDebounced, useSteady, preloadQuery, prel
 import { loadMedia, saveNotes, useMediaItems } from './media.js';
 
 export { useMediaItems };
+export { clearFailedPages } from './query.js';
+export { findTitles } from '../data/api/posts.js';
+export { PENS } from '../data/api/media.js';
+export { hasPreview, previewUrl } from '../data/api/files.js';
+export const onDataEvent = api.events.subscribe;
+export const useStartup = () => useLive(api.startup);
+export const initialize = api.initialize;
 export { useFavoritesSearch, useSearch } from './search.js';
 export const FILE_KINDS = api.FILE_KINDS;
 export const kindOfExt = api.kindOfExt;
@@ -18,9 +25,9 @@ export { useUseClock } from './useClock.js';
 // Page data suspends (see useSuspenseQuery); smaller pieces load in place.
 const PAGE_DATA = {
   home: () => ['home', api.library.home, ['library', 'connections']],
-  author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connections', 'checklists', 'index']],
+  author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connections', 'checklists']],
   posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library']],
-  post: (id) => [`post:${id}`, () => api.library.post(id), ['library', 'index']],
+  post: (id) => [`post:${id}`, () => api.library.post(id), ['library']],
   stats: () => ['stats', api.stats.overview, ['stats']],
   favorites: () => ['favorites', api.favorites.all, ['favorites', 'library']],
   /** first(found, view): the files that are shown first; they are read along, so that the wall is there as a whole */
@@ -54,11 +61,19 @@ export function useMultimedia({ fuzzy, ...words }, scope, first) {
 }
 export const preloadMultimedia = (...asked) => preloadSuspense(...PAGE_DATA.multimedia(...asked));
 /** Load a page's data before it is shown, so that it opens whole (the first page of a visit, or after signing in). */
-export const preloadPage = ({ name, id, ...scope }) => Promise.all([
-  preloadSuspense(...PAGE_DATA[name](id)),
-  name === 'author' && preloadSuspense(...PAGE_DATA.posts(id, POSTS_QUERY)),
-  name === 'stats' && prepareSpace(scope),
-]);
+export const preloadPage = async ({ name, id, ...scope }) => {
+  await api.prepareSession();
+  if (api.access.getSnapshot().locked || api.access.getSnapshot().databaseProblem) return;
+  if (name === 'multimedia') {
+    await preloadQuery(...PLATFORMS);
+    return;
+  }
+  return Promise.all([
+    preloadSuspense(...PAGE_DATA[name](id)),
+    name === 'author' && preloadSuspense(...PAGE_DATA.posts(id, POSTS_QUERY)),
+    name === 'stats' && prepareSpace(scope),
+  ]);
+};
 export const usePlatforms = () => useQuery(...PLATFORMS);
 export const useAuthorList = () => useQuery(...AUTHORS);
 /** What goes when an author ({ authorId }) or a platform ({ platformId }) is deleted, see api.library.wouldDelete. */
@@ -77,11 +92,11 @@ export const libraryActions = {
   findPost: api.library.post,
   findAuthor: api.library.author,
   createPost: api.library.createPost,
-  /** Saves, and has the page show the saved post by the time this resolves. → the post, or null if it is gone */
+  /** A file edit is accepted as a task. For an immediate save, replace the visible revision. */
   updatePost: async (id, patch) => {
     const post = await api.library.updatePost(id, patch);
     const [key, , topics] = PAGE_DATA.post(id);
-    if (post) replaceSuspense(key, topics, post);
+    if (post && !post.taskId) replaceSuspense(key, topics, post);
     return post;
   },
   setPlatformOrder: api.library.setPlatformOrder,
@@ -109,6 +124,7 @@ export function useAuthorView(authorId) {
   current.current = view;
   const update = useCallback((patch) => {
     const next = { ...(current.current ?? {}), ...patch };
+    current.current = next;
     setLocal(next);
     api.views.save(authorId, next);
   }, [authorId]);
@@ -149,7 +165,7 @@ export const connectionActions = {
 };
 
 export const useTasks = () => useLive(api.tasks);
-export const taskActions = { clearHistory: api.tasks.clearHistory, cancel: api.tasks.cancel };
+export const taskActions = { archive: api.tasks.archive, clearHistory: api.tasks.clearHistory, cancel: api.tasks.cancel };
 
 export const useSettings = () => useLive(api.settings);
 export const settingsActions = { update: api.settings.update };
@@ -185,8 +201,8 @@ export const reminderStep = api.reminderStep;
 
 // ------------------------------------------------------------------ statistics
 const spaceQuery = (scope) => [`space:${scope.platformId ?? ''}:${scope.authorId ?? ''}`, () => api.stats.space(scope), ['stats']];
-/** The same as useStats, for a place where the page data cannot be waited for. */
-export const useStorage = () => useQuery(...PAGE_DATA.stats());
+export const useSettingsStorage = () => useQuery('settings-storage', api.settings.storage, ['stats']);
+export const useSettingsBackup = () => useQuery('settings-backup', api.settings.backup, ['snapshots']);
 /** What takes up the room in a scope. `data` stays that of the scope before until the new one is here. */
 export function useSpace(scope) { const query = useQuery(...spaceQuery(scope)); return { ...query, data: useSteady(query.data) }; }
 /** Read a scope ahead, when it looks as if it is going to be opened. */
@@ -208,7 +224,7 @@ export const accessActions = {
 
 // ------------------------------------------------------------------ MCP keys
 export const MCP_PERMISSIONS = api.mcp.PERMISSIONS;
-export const useMcpKeys = () => useQuery('mcp-keys', api.mcp.keys, ['mcp']);
+export const useMcpKeys = () => useQuery('mcp-keys', api.mcp.keys, ['mcpKeys', 'library']);
 export const useAuthorDirectory = () => useQuery('author-directory', api.mcp.directory, ['library']);
 export const mcpActions = { create: api.mcp.create, update: api.mcp.update, remove: api.mcp.remove, regenerate: api.mcp.regenerate };
 export const mcpClientConfig = api.mcp.clientConfig;
@@ -260,5 +276,5 @@ export const exportActions = {
 export function useDataEvent(topic, fn) {
   const ref = useRef(fn);
   ref.current = fn;
-  useEffect(() => api.events.subscribe((t) => { if (t === topic) ref.current(); }), [topic]);
+  useEffect(() => api.events.subscribe((t, data) => { if (t === topic) ref.current(data); }), [topic]);
 }

@@ -1,6 +1,7 @@
 // Hash routing: #/ · #/author/:id · #/post/:id · #/favorites · #/stats and #/multimedia, each also for a part: …/platform/:id, …/author/:id
 // Works from any folder the Go service serves the build from, and keeps back/forward native.
 import { startTransition, useEffect, useState } from 'react';
+import { onDataEvent } from '../bridge/index.js';
 import { atPage, back, isHeld } from '../ui/lib/back.js';
 
 /** The page an address stands for: { name, id? }, for the statistics and the multimedia page { name, platformId? | authorId? }. to: see navigate. */
@@ -28,6 +29,18 @@ let pushing = false;
 let current = location.hash || '#/';
 let returned = false;
 let target = null;
+
+onDataEvent((topic, data) => {
+  if (topic !== 'reset') return;
+  scrolls.clear();
+  returned = false;
+  pushing = false;
+  target = null;
+  if (!data?.lock) {
+    current = '#/';
+    history.replaceState(null, '', current);
+  }
+});
 
 /** Was the page now showing reached by back / forward? Pages that return should not replay their entrance. */
 export const cameBack = () => returned;

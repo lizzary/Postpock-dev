@@ -9,7 +9,7 @@ import { PlatformMark } from '../../components/platform.jsx';
 import s from './PlatformDialog.module.css';
 
 const COLORS = ['#d98a4e', '#de7a5c', '#d4697f', '#c46f9e', '#9a72c4', '#6f7fcf', '#4a8fd0', '#4f86b8', '#4f9a86', '#5aa38a', '#8aa65a', '#c9a24a', '#b0805a', '#6b7280', '#5d6676'];
-const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `letter:${c}`);
+const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `letter-${c}`);
 const SYMBOLS = [
   'globe', 'home', 'bag', 'gift', 'ticket', 'mail', 'chat', 'heart', 'star',
   'sparkle', 'crown', 'gem', 'bolt', 'moon', 'sun', 'cloud', 'leaf', 'flower',
@@ -17,7 +17,7 @@ const SYMBOLS = [
   'film', 'video', 'music', 'mic', 'gamepad',
 ];
 const blank = () => ({ name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], icon: null, site: '', authorUrl: '' });
-const tabOf = (icon) => (icon && !icon.startsWith('letter:') ? 'symbols' : 'letters');
+const tabOf = (icon) => SYMBOLS.includes(icon) ? 'symbols' : 'letters';
 
 /** New custom platform (no `platform`), or edit any platform's name, colour, icon and links. */
 export default function PlatformDialog({ open, onClose, platform, nonce }) {
@@ -38,26 +38,28 @@ export default function PlatformDialog({ open, onClose, platform, nonce }) {
 
   const submit = async () => {
     setTried(true);
-    if (missing) return;
+    if (missing || saving) return;
     setSaving(true);
-    if (editing) {
-      await libraryActions.updatePlatform(platform.id, form);
-      toast(t('editor.platformSaved'), { tone: 'ok', icon: 'check' });
-    } else {
-      const p = await libraryActions.createPlatform(form);
-      toast(t('editor.platformCreated', { name: p.name }), { tone: 'ok', icon: 'globe' });
-    }
-    setSaving(false);
-    onClose();
+    try {
+      if (editing) {
+        await libraryActions.updatePlatform(platform.id, form);
+        toast(t('editor.platformSaved'), { tone: 'ok', icon: 'check' });
+      } else {
+        const p = await libraryActions.createPlatform(form);
+        toast(t('editor.platformCreated', { name: p.name }), { tone: 'ok', icon: 'globe' });
+      }
+      onClose();
+    } catch { /* Keep the form open when the request fails. */ }
+    finally { setSaving(false); }
   };
 
   const mark = { name: form.name || t('fields.platformName'), color: form.color, icon: form.icon };
   const initial = (form.name.trim() || '?').slice(0, 1).toUpperCase();
   return (
-    <Dialog open={open} onClose={onClose} title={editing ? t('editor.editPlatform') : t('editor.newPlatform')} size="lg"
+    <Dialog open={open} onClose={onClose} dismissible={!saving} title={editing ? t('editor.editPlatform') : t('editor.newPlatform')} size="lg"
       footer={<>
-        <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" icon={editing ? 'check' : 'plus'} loading={saving} onClick={submit}>{editing ? t('common.save') : t('editor.createPlatform')}</Button>
+        <Button variant="ghost" disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
+        <Button variant="primary" icon={editing ? 'check' : 'plus'} disabled={saving} loading={saving} onClick={submit}>{editing ? t('common.save') : t('editor.createPlatform')}</Button>
       </>}>
       {/* how it will look: large, and as the tab it becomes on the home page */}
       <div className={s.preview} style={{ '--c': form.color }}>
@@ -107,8 +109,8 @@ export default function PlatformDialog({ open, onClose, platform, nonce }) {
                 )}
                 {(tab === 'letters' ? LETTERS : SYMBOLS).map((ic, i) => (
                   <button key={ic} type="button" role="radio" aria-checked={form.icon === ic} className={s.iconOpt} onClick={() => set({ icon: ic })}
-                    aria-label={ic.startsWith('letter:') ? ic.slice(7) : ic} style={{ '--k': i + 1 }}>
-                    {ic.startsWith('letter:') ? <span className={s.letter}>{ic.slice(7)}</span> : <Icon name={ic} size={18} />}
+                    aria-label={tab === 'letters' ? ic.slice(7) : ic} style={{ '--k': i + 1 }}>
+                    {tab === 'letters' ? <span className={s.letter}>{ic.slice(7)}</span> : <Icon name={ic} size={18} />}
                   </button>
                 ))}
               </div>

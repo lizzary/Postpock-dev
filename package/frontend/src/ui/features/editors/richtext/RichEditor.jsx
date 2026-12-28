@@ -1,11 +1,12 @@
 // The rich text editor for the body of a post: formatting, Markdown, and the app's own blocks (pictures, players, files,
 // link cards) in one continuous text that looks the way it will be read.
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { libraryActions } from '../../../../bridge/index.js';
 import { useT } from '../../../../i18n/index.jsx';
 import { addressOf } from '../../../lib/address.js';
-import { bringIn, chooseFiles } from '../../../lib/files.js';
+import { chooseFiles } from '../../../lib/files.js';
+import { BringFile } from '../useUploads.js';
 import { useNarrow } from '../../../lib/useNarrow.js';
 import { Button, IconButton } from '../../../components/controls.jsx';
 import { Popover } from '../../../components/overlay.jsx';
@@ -35,9 +36,16 @@ export function RichEditor({ ref, saved, body, onChange, label, lang }) {
   const [linking, setLinking] = useState(null);        // the link window: { target } (null for a new link)
 
   // ---------------------------------------------------------------- putting things in
+  const bring = useContext(BringFile);
   const addFiles = async (files, at, kind) => {
+    if (!session.view) return;
     const { doc } = session.view.state;
-    const units = (await Promise.all(files.map((f) => bringIn(f, kind)))).map((x) => schema.node(x.kind, { file: x.file }));
+    const units = [];
+    for (const chosen of files) {
+      const file = await bring(chosen);
+      if (!session.view) return;
+      if (file) units.push(schema.node(kind === 'file' || file.kind === 'attachment' ? 'file' : file.kind, { file }));
+    }
     if (!units.length || !session.view) return;
     // a position is only good for the text it was taken from
     session.run(insertBlocks(units, session.view.state.doc === doc ? at : undefined));
@@ -56,7 +64,9 @@ export function RichEditor({ ref, saved, body, onChange, label, lang }) {
   const toCard = async () => {
     const { target, from, to } = linkAt(session.view.state), text = session.view.state.doc.textBetween(from, to);
     setLinking(null);
-    const post = target.postId && await libraryActions.findPost(target.postId);
+    let post;
+    try { post = target.postId && await libraryActions.findPost(target.postId); }
+    catch { return; }
     if (session.view) session.run(linkToCard(target.postId
       ? { postId: target.postId, title: post?.title, description: post?.summary, image: post?.cover?.url, missing: !post }
       : { href: target.href, title: text === target.href ? '' : text }));

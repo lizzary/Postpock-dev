@@ -1,14 +1,15 @@
 // The pictures, players, files and link cards in the text: as the reader will see them, with what can be changed
 // about them in place. Each is rendered into its node view (views.js) through a portal.
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useRef, useState } from 'react';
+import { previewUrl } from '../../../../bridge/index.js';
 import { useT } from '../../../../i18n/index.jsx';
 import { hostOf } from '../../../lib/address.js';
-import { bringIn, chooseFiles } from '../../../lib/files.js';
+import { chooseFiles } from '../../../lib/files.js';
+import { BringFile } from '../useUploads.js';
 import { isTouch } from '../../../lib/useNarrow.js';
 import { Icon } from '../../../icons/Icon.jsx';
 import { IconButton } from '../../../components/controls.jsx';
 import { Attachment, AudioPlayer, LinkCard, VideoPlayer } from '../../../components/content.jsx';
-import { toast } from '../../../components/feedback.jsx';
 import { FileDrop } from '../../../components/filedrop.jsx';
 import { Picture } from '../../../components/media.jsx';
 import content from '../../../components/content.module.css';
@@ -51,11 +52,12 @@ const BODIES = {
 /** Reordering, replacing and removing a block; quiet until the block is hovered or selected. */
 function Tools({ unit, replace, onEdit }) {
   const t = useT();
+  const bring = useContext(BringFile);
   const swapFile = async () => {
     const [chosen] = await chooseFiles(replace);
     if (!chosen) return;
-    const { kind, file } = await bringIn(chosen, replace);
-    if (kind === replace) unit.set({ file }); else toast(t('editor.notPicture'), { tone: 'warn' });
+    const file = await bring(chosen, replace);
+    if (file) unit.set(replace === 'video' ? { file, posterId: null } : { file });
   };
   const move = (dir) => unit.session.run(moveBlock(dir, unit.getPos()));
   // with a finger: a text that is written in stays so
@@ -73,6 +75,7 @@ function Tools({ unit, replace, onEdit }) {
 /** A link card: first where it leads, then (for an address outside the library) what it says. */
 function CardUnit({ unit, postId, href, title, description, image, missing }) {
   const t = useT();
+  const bring = useContext(BringFile);
   const [choosing, setChoosing] = useState(false);
   const form = useRef(null);
   const asking = choosing || !(postId || href);
@@ -85,8 +88,8 @@ function CardUnit({ unit, postId, href, title, description, image, missing }) {
   }, [asking, unit, choosing]);
   const point = (target, post) => {
     unit.set(post
-      ? { postId: post.id, href: null, title: post.title, description: post.summary, image: post.cover?.url ?? null, missing: false }
-      : { href: target.href, postId: null, missing: false, ...(postId ? { title: '', description: '', image: null } : {}) });
+      ? { postId: post.id, href: null, source: null, original: null, imageId: null, title: post.title, description: post.summary, image: post.cover?.url ?? null, missing: false }
+      : { href: target.href, postId: null, source: null, original: null, missing: false, ...(postId ? { title: '', description: '', image: null, imageId: null } : {}) });
     setChoosing(false);
   };
   if (asking) {
@@ -111,8 +114,8 @@ function CardUnit({ unit, postId, href, title, description, image, missing }) {
       <div className={content.cardRow}>
         <div className={`${content.card} ${s.cardEdit}`}>
           <FileDrop kind="image" label={t('editor.cardImage')} className={s.cardImage}
-            onFile={async (f) => { const { kind, file } = await bringIn(f, 'image'); if (kind === 'image') unit.set({ image: file.url }); else toast(t('editor.notPicture'), { tone: 'warn' }); }}>
-            {image ? <img src={image} alt="" /> : <Icon name="image" size={20} />}
+            onFile={async (f) => { const file = await bring(f, 'image'); if (file) unit.set({ image: file.url, imageId: file.id }); }}>
+            {image ? <img src={previewUrl(image, 400)} alt="" /> : <Icon name="image" size={20} />}
           </FileDrop>
           <div className={content.cardText}>
             <input className={`${s.bare} ${s.cardTitle}`} value={title} onChange={(e) => unit.set({ title: e.target.value })} onKeyDown={goOn(unit)} placeholder={hostOf(href)} aria-label={t('editor.cardTitle')} />

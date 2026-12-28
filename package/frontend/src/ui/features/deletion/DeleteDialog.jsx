@@ -26,23 +26,29 @@ export default function DeleteDialog({ open, onClose, author, platform, onBusy, 
   const what = author ? 'author' : 'platform', subject = author ?? platform;
   const [snapshot, setSnapshot] = useState(false);    // create one first
   const [step, setStep] = useState('asking');         // asking → deleting → falling
+  const [progress, setProgress] = useState(null);
   const [refused, setRefused] = useState(false);
   const [loose, setLoose] = useState(false);          // the button is about to be pressed
   const { data: authors } = useAuthorList();
-  const { data } = useWouldDelete(open ? { [`${what}Id`]: subject.id } : null);
-  const asking = step === 'asking', goes = useKept(data, !open || !asking);
+  const { data, loading, error, settled } = useWouldDelete(open ? { [`${what}Id`]: subject.id } : null);
+  const asking = step === 'asking', goes = useKept(settled ? data : null, !open || !asking);
   useEffect(() => { if (open) { setSnapshot(false); setStep('asking'); setRefused(false); setLoose(false); } }, [open, nonce]);
 
   const run = async () => {
     setStep('deleting');
+    setProgress(null);
     setRefused(false);
     onBusy?.(true);
     const remove = author ? libraryActions.deleteAuthor : libraryActions.deletePlatform;
-    let done = false;
-    try { done = !(await remove(subject.id, snapshot ? { snapshot: t('deletion.snapshotName', { name: subject.name }) } : undefined)).error; }
-    finally { if (!done) { setStep('asking'); onBusy?.(false); } }
-    if (!done) { setRefused(true); return; }
-    putAway((author ? [author] : (authors ?? []).filter((a) => a.platformId === platform.id)).map((a) => draftKey(a.id, '')));
+    try {
+      await remove(subject.id, { snapshot, onProgress: ({ done, total }) => setProgress(total ? fmt.percent(done / total) : null) });
+    } catch (err) {
+      setStep('asking');
+      onBusy?.(false);
+      setRefused(err.code === 'busy');
+      return;
+    }
+    putAway((author ? [author] : (authors ?? []).filter((a) => a.platformId === platform.id)).map((a) => draftKey(a.id, ''))).discard();
     setStep('falling');
     if (goes.looks.length && !calm()) await new Promise((done) => { setTimeout(done, FALL); });
     onClose();
@@ -56,8 +62,10 @@ export default function DeleteDialog({ open, onClose, author, platform, onBusy, 
     <Dialog open={open} onClose={onClose} dismissible={asking} title={t(`deletion.${what}`)}
       footer={<>
         <Button variant="ghost" disabled={!asking} onClick={onClose} data-autofocus>{t('common.cancel')}</Button>
-        <Button variant="danger" icon="trash" loading={!asking} disabled={!goes} onClick={run}
-          onPointerEnter={() => setLoose(true)} onPointerLeave={() => setLoose(false)} onFocus={(e) => setLoose(e.currentTarget.matches(':focus-visible'))} onBlur={() => setLoose(false)}>{t(`deletion.${what}`)}</Button>
+        <Button variant="danger" icon="trash" loading={!asking} disabled={!asking || !goes || loading || !!error} onClick={run}
+          onPointerEnter={() => setLoose(true)} onPointerLeave={() => setLoose(false)} onFocus={(e) => setLoose(e.currentTarget.matches(':focus-visible'))} onBlur={() => setLoose(false)}>
+          {snapshot && step === 'deleting' ? [t('deletion.snapshotFirst'), progress].filter(Boolean).join(' · ') : t(`deletion.${what}`)}
+        </Button>
       </>}>
       <div className={s.body}>
         {goes?.looks.length > 0 && <Hung looks={goes.looks} loose={loose || !asking} falling={step === 'falling'} />}
@@ -84,11 +92,11 @@ export default function DeleteDialog({ open, onClose, author, platform, onBusy, 
 }
 
 /** Whether it could be brought back afterwards. */
-function WayBack({ goes: { authors, snapshot, unsaved } }) {
+function WayBack({ goes: { authors, snapshot, restorable, unsaved } }) {
   const t = useT();
   const fmt = useFormat();
   if (!authors) return null;                       // nothing but a name
-  const safe = !!snapshot && !unsaved;
+  const safe = !!snapshot && restorable;
   return (
     <p className={`${s.back} num`} data-safe={safe}>
       <Icon name={safe ? 'snapshot' : 'alert'} size={16} />

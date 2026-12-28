@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { libraryActions } from '../../../bridge/index.js';
 import { chooseFiles } from '../../lib/files.js';
 
@@ -12,16 +12,26 @@ const holdsFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
  */
 export function usePictureIntake({ allowed, onPicture, onRefused, onBad }) {
   const [over, setOver] = useState(false);
+  const current = useRef(null);
+  useEffect(() => () => current.current?.abort(), [allowed]);
   const admit = () => { if (!allowed) onRefused(); return allowed; };
   const bring = async (file) => {
     if (!file || !admit()) return;
-    const image = await libraryActions.importImage(file);
-    if (!image.width) { libraryActions.releaseImage(image.url); onBad(); return; }
+    current.current?.abort();
+    const job = new AbortController();
+    current.current = job;
+    const image = await libraryActions.importImage(file, undefined, job.signal).catch(() => null);
+    if (!image) return;
+    if (job.signal.aborted || image.kind !== 'image') {
+      libraryActions.releaseImage(image.url);
+      if (!job.signal.aborted) onBad();
+      return;
+    }
     onPicture({ url: image.url, name: file.name });
   };
   return {
     over,
-    settle: () => setOver(false),
+    settle: () => { current.current?.abort(); setOver(false); },
     choose: async () => { if (admit()) bring((await chooseFiles('image'))[0]); },
     paste: (e) => { const file = [...e.clipboardData.files].find((f) => f.type.startsWith('image/')); if (file) { e.preventDefault(); bring(file); } },
     dropping: {

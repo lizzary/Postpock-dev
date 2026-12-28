@@ -9,7 +9,7 @@ function inlineNodes(children) {
   return children.flatMap((run) => {
     const marks = PLAIN_MARKS.filter((name) => run[name]).map((name) => schema.mark(name));
     if (run.size) marks.push(schema.mark('size', { px: run.size }));
-    if (run.href || run.postId) marks.push(schema.mark('link', { href: run.href, postId: run.postId }));
+    if (run.href || run.postId) marks.push(schema.mark('link', { href: run.href, postId: run.postId, source: run.source }));
     return run.text.split('\n').flatMap((line, i) => [
       ...(i ? [schema.node('hard_break', null, null, marks)] : []),
       ...(line ? [schema.text(line, marks)] : []),
@@ -26,7 +26,7 @@ function nodeOf({ type, ...b }) {
     case 'code': return schema.node('code_block', { language: b.language }, b.text ? schema.text(b.text) : null);
     case 'divider': return schema.node('divider');
     case 'linkCard': return schema.node('link_card', b);
-    default: return b.file ? schema.node(type, { file: b.file, caption: b.caption ?? '', title: b.title ?? '' }) : null;
+    default: return b.file ? schema.node(type, { file: b.file, caption: b.caption ?? '', title: b.title ?? '', posterId: b.posterId }) : null;
   }
 }
 
@@ -47,7 +47,7 @@ function runsOf(node) {
     format = child.marks;
     const run = { text };
     for (const { type, attrs } of child.marks) {
-      if (type.name === 'link') Object.assign(run, attrs.postId ? { postId: attrs.postId } : { href: attrs.href });
+      if (type.name === 'link') Object.assign(run, attrs);
       else if (type.name === 'size') run.size = attrs.px;
       else run[type.name] = true;
     }
@@ -67,12 +67,13 @@ function blockOf(node) {
     case 'code_block': return { type: 'code', language: attrs.language, text: node.textContent };
     case 'divider': return { type: 'divider' };
     case 'link_card':
-      if (attrs.postId) return { type: 'linkCard', postId: attrs.postId };
-      return attrs.href ? { type: 'linkCard', href: attrs.href, title: attrs.title.trim() || hostOf(attrs.href), description: attrs.description.trim(), image: attrs.image } : null;
+      if (attrs.postId) return { type: 'linkCard', ...attrs };
+      return attrs.href ? { type: 'linkCard', ...attrs, title: attrs.title.trim() || hostOf(attrs.href), description: attrs.description.trim() } : null;
     default: {
-      const block = { type: name, ...(attrs.file.id ? { fileId: attrs.file.id } : { upload: attrs.file }) };
+      const block = { type: name, fileId: attrs.file.id, url: attrs.file.url };
       if (name === 'image') block.caption = attrs.caption.trim() || null;
-      if (name === 'audio') block.title = attrs.title.trim();
+      if (attrs.title) block.title = attrs.title.trim();
+      if (attrs.posterId) block.posterId = attrs.posterId;
       return block;
     }
   }

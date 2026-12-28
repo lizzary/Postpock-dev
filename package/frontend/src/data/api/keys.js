@@ -1,0 +1,49 @@
+import { request } from './http.js';
+import { emit } from './events.js';
+
+// The permission matrix labels differ slightly from the server's flat grant IDs.
+const groups = {
+  platform: ['query', 'create', 'edit', 'delete'],
+  author: ['query', 'create', 'edit', 'delete'],
+  post: ['view', 'create', 'editMeta', 'editContent', 'delete'],
+};
+const grant = (area, action) => `${area}.${({ query: 'read', view: 'read', editMeta: 'editInfo' })[action] ?? action}`;
+
+function input({ name, scope, permissions }) {
+  const grants = Object.entries(groups).flatMap(([area, actions]) =>
+    actions.filter((p) => permissions[area][p]).map((p) => grant(area, p)));
+  if (permissions.export) grants.push('export');
+  return { name, authorIds: scope.authorIds, includeFutureAuthors: scope.future, permissions: grants };
+}
+
+function key({ id, name, suffix, createdAt, lastUsedAt, authorIds, includeFutureAuthors, permissions }) {
+  const scopes = Object.entries(groups).map(([area, actions]) =>
+    [area, Object.fromEntries(actions.map((p) => [p, permissions.includes(grant(area, p))]))]);
+  return {
+    id, name, last4: suffix, createdAt, lastUsedAt,
+    scope: { authorIds, future: includeFutureAuthors },
+    permissions: { ...Object.fromEntries(scopes), export: permissions.includes('export') },
+  };
+}
+
+async function write(path, method, body) {
+  try {
+    const data = await request(`/mcp/keys${path}`, { method, body });
+    emit('mcpKeys');
+    return data ? { ok: true, key: key(data), secret: data.secret } : { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export const keyActions = {
+  PERMISSIONS: groups,
+  keys: async () => (await request('/mcp/keys')).map(key),
+  create: (draft) => write('', 'POST', input(draft)),
+  update: (id, draft) => write(`/${id}`, 'PATCH', input(draft)),
+  remove: (id) => write(`/${id}`, 'DELETE'),
+  regenerate: (id) => write(`/${id}/regenerate`, 'POST'),
+  clientConfig: (endpoint, secret) => JSON.stringify({
+    mcpServers: { postpock: { type: 'http', url: endpoint, headers: { Authorization: `Bearer ${secret}` } } },
+  }, null, 2),
+};

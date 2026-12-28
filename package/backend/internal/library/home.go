@@ -4,21 +4,24 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 )
 
 type Home struct {
-	Platforms []Platform      `json:"platforms"`
-	Authors   []Author        `json:"authors"`
-	View      json.RawMessage `json:"view"`
-	LastPost  *PostSummary    `json:"lastPost"`
-	Overview  Overview        `json:"overview"`
+	Platforms    []Platform      `json:"platforms"`
+	Authors      []Author        `json:"authors"`
+	View         json.RawMessage `json:"view"`
+	LastPost     *PostSummary    `json:"lastPost"`
+	LastViewedAt *time.Time      `json:"lastViewedAt"`
+	Overview     Overview        `json:"overview"`
 }
 
 type Overview struct {
-	AuthorCount int   `json:"authorCount"`
-	PostCount   int   `json:"postCount"`
-	FileCount   int   `json:"fileCount"`
-	Bytes       int64 `json:"bytes"`
+	AuthorCount   int   `json:"authorCount"`
+	PostCount     int   `json:"postCount"`
+	WeekPostCount int   `json:"weekPostCount"`
+	FileCount     int   `json:"fileCount"`
+	Bytes         int64 `json:"bytes"`
 }
 
 func (s *Service) Home(ctx context.Context) (Home, error) {
@@ -34,8 +37,13 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 		if home.View, err = view(ctx, tx, "home"); err != nil {
 			return err
 		}
-		home.LastPost, err = lastPost(ctx, tx)
-		return err
+		if home.LastPost, home.LastViewedAt, err = lastPost(ctx, tx); err != nil {
+			return err
+		}
+		now := s.now()
+		monday := time.Date(now.Year(), now.Month(), now.Day()-(int(now.Weekday())+6)%7, 0, 0, 0, 0, now.Location())
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM posts WHERE archived_at>=? AND archived_at<=?",
+			monday.UnixMilli(), now.UnixMilli()).Scan(&home.Overview.WeekPostCount)
 	})
 	home.Overview.AuthorCount = len(home.Authors)
 	for _, a := range home.Authors {

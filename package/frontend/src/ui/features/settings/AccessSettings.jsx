@@ -53,32 +53,33 @@ export function PasswordSetting({ highlight }) {
   }, [highlight]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (mode && !isTouch()) requestAnimationFrame(() => first.current?.focus()); }, [mode]);
   const set = (patch) => { setForm((f) => ({ ...f, ...patch })); if ('current' in patch) setWrong(false); };
-  const min = password.minLength;
+  const { minLength: min, maxLength: max } = password;
+  const length = [...form.next].length;
   const needsNew = mode === 'set' || mode === 'change';
   const errors = {
     current: mode !== 'set' && wrong ? t('password.wrong') : null,
-    next: needsNew && tried && form.next.length < min ? t('password.tooShort', { n: min }) : null,
-    confirm: needsNew && tried && form.next.length >= min && form.confirm !== form.next ? t('password.mismatch') : null,
+    next: needsNew && tried && (length < min ? t('password.tooShort', { n: min }) : length > max ? t('password.tooLong', { n: max }) : null),
+    confirm: needsNew && tried && length >= min && form.confirm !== form.next ? t('password.mismatch') : null,
   };
 
   const submit = async (e) => {
     e.preventDefault();
     setTried(true);
-    if (needsNew && (form.next.length < min || form.confirm !== form.next)) return;
+    if (saving || (needsNew && (length < min || length > max || form.confirm !== form.next))) return;
     if (mode !== 'set' && !form.current) { setWrong(true); return; }
     setSaving(true);
     const res = mode === 'off' ? await accessActions.disablePassword(form.current) : await accessActions.setPassword({ current: form.current, next: form.next });
     setSaving(false);
     if (!res.ok) { if (res.error === 'wrong') setWrong(true); return; }
     toast(t(mode === 'off' ? 'password.disabled' : mode === 'change' ? 'password.changed' : 'password.enabled'), { tone: 'ok', icon: mode === 'off' ? 'unlock' : 'lock' });
-    setMode(null);
+    begin(null);
   };
 
   const checked = mode === 'set' || (password.enabled && mode !== 'off');
   return (
     <div ref={ref}>
       <Block icon="lock" title={t('password.title')} desc={t('password.desc')} highlight={!!highlight}
-        control={<Switch checked={checked} label={t('password.title')}
+        control={<Switch checked={checked} label={t('password.title')} disabled={saving}
           onChange={(on) => { if (on) begin(password.enabled ? null : 'set'); else begin(password.enabled ? 'off' : null); }} />}>
         {mode ? (
           <form className={s.inlineForm} onSubmit={submit} data-mode={mode}>
@@ -98,7 +99,7 @@ export function PasswordSetting({ highlight }) {
               </div>
             )}
             <div className={s.formActions}>
-              <Button variant="ghost" size="sm" onClick={() => setMode(null)}>{t('common.cancel')}</Button>
+              <Button variant="ghost" size="sm" onClick={() => begin(null)} disabled={saving}>{t('common.cancel')}</Button>
               <Button type="submit" size="sm" variant={mode === 'off' ? 'danger' : 'primary'} loading={saving}>
                 {t(mode === 'off' ? 'password.turnOff' : mode === 'change' ? 'password.saveChange' : 'password.save')}
               </Button>
@@ -106,7 +107,7 @@ export function PasswordSetting({ highlight }) {
           </form>
         ) : password.enabled && (
           <div className={s.metaRow}>
-            <span className={s.metaText}><Icon name="check-circle" size={14} className={s.okIcon} />{t('password.since', { date: fmt.date(password.changedAt) })}</span>
+            <span className={s.metaText}><Icon name="check-circle" size={14} className={s.okIcon} />{password.changedAt ? t('password.since', { date: fmt.date(password.changedAt.slice(0, 10)) }) : t('password.enabled')}</span>
             <Button variant="ghost" size="sm" icon="key" onClick={() => begin('change')}>{t('password.change')}</Button>
             <Button variant="ghost" size="sm" icon="lock" onClick={() => accessActions.lock()}>{t('password.lockNow')}</Button>
           </div>

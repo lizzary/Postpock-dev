@@ -56,8 +56,14 @@ export function Library({ home, onPlatform }) {
   const [query, setQuery] = useState('');
   // sort + custom author order, and the platform order: both change at once and save in the background
   const [viewLocal, setViewLocal] = useState(null);
-  const view = viewLocal ?? home.view ?? { sort: 'recent', authorOrder: {} };
-  const setView = (patch) => { const next = { ...view, ...patch }; setViewLocal(next); libraryActions.saveHomeView(next); };
+  const view = viewLocal ?? home.view ?? { sort: 'recent', authorOrder: [] };
+  const setView = (patch) => {
+    const active = new Set(home.authors.map((a) => a.id));
+    const next = { ...view, ...patch };
+    next.authorOrder = (next.authorOrder ?? []).filter((id) => active.has(id));
+    setViewLocal(next);
+    libraryActions.saveHomeView(next);
+  };
   const [orderLocal, setOrderLocal] = useState(null);
   const platforms = useMemo(() => {
     if (!orderLocal) return home.platforms;
@@ -73,7 +79,7 @@ export function Library({ home, onPlatform }) {
   const groups = useMemo(() => {
     const q = norm(query.trim());
     return platforms.map((p) => {
-      const all = sortAuthors(home.authors.filter((a) => a.platformId === p.id), view.sort, view.authorOrder?.[p.id]);
+      const all = sortAuthors(home.authors.filter((a) => a.platformId === p.id), view.sort, view.authorOrder);
       const shown = q && !norm(p.name).includes(q) ? all.filter((a) => norm(a.name).includes(q) || norm(a.handle).includes(q)) : all;
       return { platform: p, all, shown };
     }).filter((g) => g.all.length || g.platform.kind === 'custom');
@@ -87,7 +93,7 @@ export function Library({ home, onPlatform }) {
   };
   const reorderAuthors = (platformId, ids) => {
     if (view.sort !== 'custom') toast(t('home.customOrder'), { icon: 'sort' });
-    setView({ sort: 'custom', authorOrder: { ...view.authorOrder, [platformId]: ids } });
+    setView({ sort: 'custom', authorOrder: groups.flatMap((g) => g.platform.id === platformId ? ids : g.all.map((a) => a.id)) });
   };
 
   const current = groups.find((g) => g.platform.id === tab);

@@ -7,17 +7,22 @@ import (
 	"time"
 )
 
-func lastPost(ctx context.Context, tx *sql.Tx) (*PostSummary, error) {
+func lastPost(ctx context.Context, tx *sql.Tx) (*PostSummary, *time.Time, error) {
 	var p PostSummary
-	row := tx.QueryRowContext(ctx, "SELECT "+summaryColumns+postFrom+`
+	var viewed sql.NullInt64
+	row := tx.QueryRowContext(ctx, "SELECT "+summaryColumns+",p.last_viewed_at"+postFrom+`
         WHERE p.id=(SELECT value FROM app_state WHERE key='lastPostId')`)
-	if err := p.scan(row); err != nil {
+	if err := p.scan(row, &viewed); err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
-	return &p, nil
+	if !viewed.Valid {
+		return &p, nil, nil
+	}
+	at := time.UnixMilli(viewed.Int64)
+	return &p, &at, nil
 }
 
 func (s *Service) RecordView(ctx context.Context, id string) error {

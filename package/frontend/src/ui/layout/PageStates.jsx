@@ -1,4 +1,6 @@
 import { Component, useEffect, useState } from 'react';
+import { clearFailedPages } from '../../bridge/index.js';
+import { errorText } from '../../i18n/errors.js';
 import { useT } from '../../i18n/index.jsx';
 import { Spinner, Empty } from '../components/feedback.jsx';
 import { Button } from '../components/controls.jsx';
@@ -15,6 +17,11 @@ export function PageFallback() {
   );
 }
 
+function Failed({ error, retry }) {
+  const t = useT();
+  return <Empty title={errorText(t, error)} action={<Button onClick={retry}>{t('common.retry')}</Button>} />;
+}
+
 export function NotFound({ title }) {
   const t = useT();
   return (
@@ -27,9 +34,10 @@ export function NotFound({ title }) {
 export class PageErrorBoundary extends Component {
   state = { error: null };
   static getDerivedStateFromError(error) { return { error }; }
+  componentDidCatch() { clearFailedPages(); }
   componentDidUpdate(prev) { if (prev.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: null }); }
   render() {
     if (!this.state.error) return this.props.children;
-    return <NotFound title={String(this.state.error?.message ?? this.state.error)} />;
+    return <Failed error={this.state.error} retry={() => this.setState({ error: null })} />;
   }
 }
