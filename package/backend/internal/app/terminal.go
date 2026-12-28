@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 
+	"postpock/internal/connect"
 	"postpock/internal/host"
 	"postpock/internal/httpapi"
 	"postpock/internal/store"
@@ -43,9 +44,13 @@ func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 		state.Posts = home.Overview.PostCount
 		state.Files = home.Overview.FileCount
 		state.Size = home.Overview.Bytes + m.size()
+		states := map[string]tui.Connection{connect.Connected: tui.Connected, connect.Expired: tui.Expired}
+		connections := services.Connections.List()
 		for _, p := range home.Platforms {
-			if p.ID == "fanbox" || p.ID == "x" {
-				platforms = append(platforms, tui.Platform{Name: p.Name})
+			for _, c := range connections {
+				if p.ID == c.PlatformID {
+					platforms = append(platforms, tui.Platform{Name: p.Name, State: states[c.State]})
+				}
 			}
 		}
 	}

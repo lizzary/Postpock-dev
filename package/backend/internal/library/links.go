@@ -4,10 +4,41 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
 
+	"postpock/internal/connector"
 	"postpock/internal/content"
 )
+
+// Record the remote identity before serializing and fingerprinting the body.
+// Keep the original URL, even if the destination is already in the library.
+func platformLink(link *content.Link) *content.Link {
+	if link == nil || link.PostID != "" || link.PlatformID != "" || link.RemoteID != "" {
+		return link
+	}
+	platform, id, ok := connector.IdentifyPost(link.URL)
+	if !ok {
+		return link
+	}
+	return &content.Link{URL: link.URL, PlatformID: platform, RemoteID: id}
+}
+
+func withPlatformLinks(src content.Body) content.Body {
+	body := slices.Clone(src)
+	for i := range body {
+		block := &body[i]
+		block.Link = platformLink(block.Link)
+		block.Runs = slices.Clone(block.Runs)
+		for j := range block.Runs {
+			block.Runs[j].Link = platformLink(block.Runs[j].Link)
+		}
+		if len(block.Children) > 0 {
+			block.Children = withPlatformLinks(block.Children)
+		}
+	}
+	return body
+}
 
 // Links 与正文中出现的链接一一对应。派生信息不写回正文，否则目标文章改名
 // 会使引用它的文章产生本地修改，编辑保存还会丢掉原始的远端标识。

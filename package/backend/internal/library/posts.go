@@ -126,7 +126,7 @@ func (p *postRow) apply(in PostPatch, files map[string]bool) error {
 		return invalid("archivedAt")
 	}
 	if in.Body != nil {
-		p.Body = *in.Body
+		p.Body = withPlatformLinks(*in.Body)
 		if p.Body == nil {
 			p.Body = content.Body{}
 		}

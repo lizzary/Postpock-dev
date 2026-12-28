@@ -56,7 +56,8 @@ func (s *Service) Deletion(ctx context.Context, kind, id string) (Impact, error)
                 (SELECT count(*) FROM objects WHERE kind='post'),
                 (SELECT count(*) FROM files WHERE author_id IN (SELECT pk FROM selected) AND `+articleFile+`),
                 (SELECT coalesce(sum(size),0) FROM files WHERE author_id IN (SELECT pk FROM selected)),
-                (SELECT account FROM connections WHERE ?1='platform' AND platform_id=?2 AND invalid=0),
+                (SELECT coalesce(nullif(account->>'name',''),account->>'id') FROM connections
+                    WHERE ?1='platform' AND platform_id=?2 AND invalid=0),
                 count(*)=count(b.id),count(*)-count(b.id)
             FROM objects o LEFT JOIN snapshot_baseline b USING(kind,id,revision)`, kind, pk).
 			Scan(&impact.AuthorCount, &impact.PostCount, &impact.FileCount, &impact.Bytes, &impact.Account, &impact.Restorable, &impact.Unsaved)

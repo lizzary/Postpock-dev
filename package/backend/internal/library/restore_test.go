@@ -38,7 +38,7 @@ func seedCatalogFiles(t *testing.T, s *Service) (Author, Post, string) {
             INSERT INTO checklist_items(author_id,remote_id,status) VALUES(1,'remote','updated');
             INSERT INTO mcp_keys(id,name,digest,suffix,permissions,created_at) VALUES('key','Key',x'01','001','[]',10);
             INSERT INTO mcp_key_authors VALUES(1,1);
-            INSERT INTO connections(platform_id,account) VALUES(1,'account');
+            INSERT INTO connections(platform_id,account) VALUES(1,'{"id":"1","name":"account","handle":"user"}');
             INSERT INTO account_authors(platform_id,remote_id,handle,name) VALUES(1,'r','user','Author');`)
 		return err
 	}); err != nil {

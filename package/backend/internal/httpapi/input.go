@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"postpock/internal/access"
+	"postpock/internal/connect"
 	"postpock/internal/exporting"
 	"postpock/internal/host"
 	"postpock/internal/ingest"
@@ -63,7 +64,13 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &issues):
 		p = invalid("template")
 		p.Data = map[string]any{"problems": issues}
-	case errors.Is(err, library.ErrNotFound):
+	case errors.Is(err, connect.ErrInvalidIDs):
+		p = invalid("ids")
+	case errors.Is(err, connect.ErrNotConnected):
+		p = &problem{status: 409, Code: "notConnected", Message: "Connect this platform first."}
+	case errors.Is(err, connect.ErrExpired):
+		p = &problem{status: 409, Code: "connectionExpired", Message: "Sign in to this platform again."}
+	case errors.Is(err, library.ErrNotFound), errors.Is(err, connect.ErrPlatform):
 		p = notFound
 	case host.DiskFull(err), store.DiskFull(err):
 		p = &problem{status: 507, Code: "diskFull", Message: "Not enough free disk space."}
@@ -75,7 +82,7 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 503, Code: "databaseUnavailable", Message: "Select a usable database directory."}
 	case errors.Is(err, workspace.ErrBusy):
 		p = &problem{status: 503, Code: "busy", Message: "Library is busy."}
-	case errors.Is(err, access.ErrConflict), errors.Is(err, library.ErrConflict):
+	case errors.Is(err, access.ErrConflict), errors.Is(err, library.ErrConflict), errors.Is(err, connect.ErrConflict):
 		p = &problem{status: 409, Code: "conflict", Message: "Operation is not available in the current state."}
 	default:
 		w.(*response).cause = err
@@ -96,7 +103,7 @@ func (a *API) endpoint(f endpoint) http.HandlerFunc {
 		}
 		status := http.StatusOK
 		switch result.(type) {
-		case ingest.Accepted, exporting.Accepted:
+		case ingest.Accepted, exporting.Accepted, connect.Accepted:
 			status = http.StatusAccepted
 		}
 		writeJSON(w, r, status, result)

@@ -32,7 +32,7 @@ func paragraph(text string) content.Body {
 	return content.Body{{Type: "paragraph", Runs: []content.Run{{Text: text}}}}
 }
 
-// 第二阶段没有连接器。以真实数据库写入本地原版，验证编辑行为不依赖网络。
+// 以真实数据库写入本地原版，验证编辑行为不依赖网络。
 func archiveOriginal(t *testing.T, s *Service, p Post, remoteID string) string {
 	t.Helper()
 	body, err := p.Body.Encode(nil)
@@ -214,6 +214,47 @@ func TestLinkResolution(t *testing.T) {
 	current, err = s.UpdatePost(ctx, a.ID, PostPatch{Revision: a.Revision, Title: new("A2"), Body: &self})
 	if err != nil || len(current.Links) != 1 || *current.Links[0].Title != "A2" || *current.Links[0].Description != "Current" {
 		t.Fatalf("self reference: %+v %v", current.Links, err)
+	}
+}
+
+func TestPlatformURLsAreIdentifiedBeforeSaving(t *testing.T) {
+	ctx := t.Context()
+	s := testLibrary(t)
+	a := testAuthor(t, s)
+	fanbox := content.Link{URL: "https://artist.fanbox.cc/posts/123"}
+	x := content.Link{URL: "https://x.com/artist/status/456?s=20"}
+	body := content.Body{
+		{Type: "quote", Children: content.Body{{Type: "paragraph", Runs: []content.Run{{Text: "post", Link: &fanbox}}}}},
+		{Type: "linkCard", Link: &x},
+	}
+	p, err := s.CreatePost(ctx, a.ID, NewPost{Title: "Links", Body: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fanbox.RemoteID != "" || x.RemoteID != "" {
+		t.Fatal("modified caller's links")
+	}
+	archiveOriginal(t, s, p, "999")
+	p, err = s.UpdatePost(ctx, p.ID, PostPatch{Revision: p.Revision, Body: &body})
+	if err != nil || p.LocalModified || p.TextRevision != 1 {
+		t.Fatalf("identical URLs changed the article: %+v, %v", p, err)
+	}
+	b, err := s.CreatePost(ctx, a.ID, NewPost{Title: "Destination"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveOriginal(t, s, b, "123")
+	p, err = s.Post(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []content.Link{
+		{URL: fanbox.URL, PlatformID: "fanbox", RemoteID: "123"},
+		{URL: x.URL, PlatformID: "x", RemoteID: "456"},
+	}
+	if !slices.Equal(p.Body.Links(), want) || len(p.Links) != 2 || p.Links[0].Kind != "internal" ||
+		p.Links[0].PostID == nil || *p.Links[0].PostID != b.ID || p.Links[1].Kind != "external" {
+		t.Fatalf("body links %+v, resolved %+v", p.Body.Links(), p.Links)
 	}
 }
 

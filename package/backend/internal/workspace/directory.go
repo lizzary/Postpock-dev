@@ -310,6 +310,11 @@ func (d *Directory) Prepare() error {
 				}
 			}
 			if err := dir.RemoveAll(name); err != nil {
+				// A dedicated sign-in window may still own its profile after
+				// a crash. Never reuse it or block opening the rest of the library.
+				if dir == temp && strings.EqualFold(name, "sign-in") {
+					continue
+				}
 				return err
 			}
 		}

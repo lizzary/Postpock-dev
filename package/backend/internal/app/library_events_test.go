@@ -42,6 +42,7 @@ func TestLibraryStream(t *testing.T) {
 	}
 	check("access", "loginRequired")
 	check("settings", `"theme":"light"`)
+	check("connections", `"platformId":"x"`)
 	check("tasks", "[]")
 	c.call(t, "PATCH settings", `{"theme":"dark"}`, 200)
 	check("settings", `"theme":"dark"`)
@@ -51,6 +52,7 @@ func TestLibraryStream(t *testing.T) {
 	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, filepath.Join(c.ProgramDir, "other")), 200)
 	check("reset", "{}")
 	check("settings", `"theme":"dark"`)
+	check("connections", `"platformId":"fanbox"`)
 	check("tasks", "[]")
 }
 

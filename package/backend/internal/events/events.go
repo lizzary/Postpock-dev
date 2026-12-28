@@ -9,11 +9,12 @@ import (
 )
 
 const (
-	Access   = "access"
-	Library  = "library"
-	Settings = "settings"
-	Tasks    = "tasks"
-	Reset    = "reset"
+	Access      = "access"
+	Library     = "library"
+	Settings    = "settings"
+	Connections = "connections"
+	Tasks       = "tasks"
+	Reset       = "reset"
 )
 
 // Change is immutable once published. Empty ID lists together mean that
@@ -22,7 +23,7 @@ type Change struct {
 	Topic     string
 	AuthorIDs []string
 	PostIDs   []string
-	Progress  bool // task progress can wait, a stage change cannot
+	Progress  bool // byte and item counts can wait, a stage change cannot
 }
 
 // The zero value is ready to use.
@@ -99,7 +100,7 @@ func (s *Subscription) enqueue(c Change) {
 	if c.Topic == Reset {
 		// IDs from the old library must never be delivered after the reset.
 		s.pending = slices.DeleteFunc(s.pending, func(p *batch) bool {
-			if p.Topic == Library || p.Topic == Settings || p.Topic == Tasks {
+			if p.Topic == Library || p.Topic == Settings || p.Topic == Tasks || p.Topic == Connections {
 				p.cancelDelay()
 				return true
 			}
@@ -107,6 +108,7 @@ func (s *Subscription) enqueue(c Change) {
 		})
 		delete(s.last, Library)
 		delete(s.last, Tasks)
+		delete(s.last, Connections)
 	}
 	for _, p := range s.pending {
 		if p.Topic == c.Topic {
@@ -157,7 +159,7 @@ func (c Change) interval() time.Duration {
 		return 300 * time.Millisecond
 	case "stats":
 		return 5 * time.Second
-	case Tasks:
+	case Tasks, Connections:
 		if c.Progress {
 			return 500 * time.Millisecond
 		}

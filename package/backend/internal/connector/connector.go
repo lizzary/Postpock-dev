@@ -1,0 +1,57 @@
+// Package connector 注册所有能在已登录浏览器中使用的平台。
+package connector
+
+import (
+	"context"
+
+	pw "github.com/mxschmitt/playwright-go"
+
+	"postpock/internal/connector/fanbox"
+	"postpock/internal/connector/internal/site"
+	"postpock/internal/connector/x"
+)
+
+type (
+	Info    = site.Info
+	Account = site.Account
+	Author  = site.Author
+	Profile = site.Profile
+)
+
+var (
+	ErrSignedOut   = site.ErrSignedOut
+	ErrChallenge   = site.ErrChallenge
+	ErrRateLimited = site.ErrRateLimited
+	ErrIncomplete  = site.ErrIncomplete
+	ErrNetwork     = site.ErrNetwork
+)
+
+// Account 和 Authors 在同一页顺序执行。部分站点在首页只提供当前用户名，
+// Authors 验证名单归属后会补齐稳定账号 ID。失败时不返回部分名单。
+type Platform interface {
+	Info() Info
+	Account(context.Context, pw.Page) (Account, error)
+	Authors(context.Context, pw.Page, *Account, func(int)) ([]Author, error)
+	Profile(context.Context, pw.Page, string) (Profile, error)
+	PostID(rawURL string) (string, bool)
+}
+
+func All() []Platform { return []Platform{fanbox.Platform{}, x.Platform{}} }
+
+func Lookup(id string) (Platform, bool) {
+	for _, p := range All() {
+		if p.Info().ID == id {
+			return p, true
+		}
+	}
+	return nil, false
+}
+
+func IdentifyPost(rawURL string) (platformID, remoteID string, ok bool) {
+	for _, p := range All() {
+		if id, found := p.PostID(rawURL); found {
+			return p.Info().ID, id, true
+		}
+	}
+	return "", "", false
+}

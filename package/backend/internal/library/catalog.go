@@ -6,17 +6,20 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"postpock/internal/connector"
 )
 
 type Platform struct {
-	ID        string  `json:"id"`
-	Name      string  `json:"name"`
-	Color     string  `json:"color"`
-	Icon      *string `json:"icon"`
-	URL       *string `json:"url"`
-	AuthorURL *string `json:"authorUrl"`
-	Position  int     `json:"position"`
-	Builtin   bool    `json:"builtin"`
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Color       string  `json:"color"`
+	Icon        *string `json:"icon"`
+	URL         *string `json:"url"`
+	AuthorURL   *string `json:"authorUrl"`
+	Position    int     `json:"position"`
+	Builtin     bool    `json:"builtin"`
+	Connectable bool    `json:"connectable"`
 }
 
 type PlatformInput struct {
@@ -96,6 +99,7 @@ func platforms(ctx context.Context, tx *sql.Tx) ([]Platform, error) {
 		if err := rows.Scan(&p.ID, &p.Name, &p.Color, &p.Icon, &p.URL, &p.AuthorURL, &p.Position, &p.Builtin); err != nil {
 			return nil, err
 		}
+		_, p.Connectable = connector.Lookup(p.ID)
 		list = append(list, p)
 	}
 	return list, rows.Err()

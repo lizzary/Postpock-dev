@@ -118,6 +118,7 @@ func TestResetDropsOldLibraryChanges(t *testing.T) {
 		take(t, sub, old)
 		b.Publish(old)
 		b.Publish(Change{Topic: Settings})
+		b.Publish(Change{Topic: Connections})
 		b.Publish(Change{Topic: Access})
 		b.Publish(Change{Topic: Reset})
 		fresh := Change{Topic: Library, PostIDs: []string{"new"}}

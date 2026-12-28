@@ -86,7 +86,13 @@ func (a *API) databaseRoutes() {
 	for _, kind := range []string{"author", "platform"} {
 		path := "/api/" + kind + "s/{id}"
 		noBody(a, "GET "+path+"/deletion", func(o operation) (any, error) { return o.Library.Deletion(o, kind, o.id) })
-		noBody(a, "DELETE "+path, func(o operation) (any, error) { return nil, o.Library.Delete(o, kind, o.id) })
+		noBody(a, "DELETE "+path, func(o operation) (any, error) {
+			remove := func() error { return o.Library.Delete(o, kind, o.id) }
+			if kind == "platform" {
+				return nil, o.Connections.Reset(o.id, remove)
+			}
+			return nil, remove()
+		})
 	}
 
 	noBody(a, "GET /api/authors/{id}/posts", postList, "page", "pageSize", "sort", "order", "idsOnly")

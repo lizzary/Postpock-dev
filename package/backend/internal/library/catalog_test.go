@@ -65,8 +65,13 @@ func TestCatalog(t *testing.T) {
 	if err != nil || len(platforms) != 4 || platforms[0].ID != "fanbox" || !platforms[3].Builtin {
 		t.Fatalf("platforms: %+v %v", platforms, err)
 	}
+	for _, p := range platforms {
+		if p.Connectable != (p.ID == "fanbox" || p.ID == "x") {
+			t.Fatalf("wrong connection capability: %+v", p)
+		}
+	}
 	p, err := s.CreatePlatform(ctx, PlatformInput{Name: new(" Custom "), AuthorURL: new("https://host.test/author/{id}")})
-	if err != nil || p.Position != 4 || p.Builtin || p.Name != "Custom" {
+	if err != nil || p.Position != 4 || p.Builtin || p.Connectable || p.Name != "Custom" {
 		t.Fatalf("custom: %+v %v", p, err)
 	}
 	if _, err := s.UpdatePlatform(ctx, p.ID, PlatformInput{URL: new("javascript:alert(1)")}); err == nil {

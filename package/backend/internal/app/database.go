@@ -10,7 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"postpock/internal/browser"
 	"postpock/internal/config"
+	"postpock/internal/connect"
 	"postpock/internal/events"
 	"postpock/internal/exporting"
 	"postpock/internal/httpapi"
@@ -42,12 +44,13 @@ type databases struct {
 }
 
 type database struct {
-	dir      *workspace.Directory
-	db       *store.DB
-	library  *library.Service
-	settings *settings.Service
-	ingest   *ingest.Service
-	exports  *exporting.Service
+	dir         *workspace.Directory
+	db          *store.DB
+	library     *library.Service
+	settings    *settings.Service
+	ingest      *ingest.Service
+	exports     *exporting.Service
+	connections *connect.Service
 }
 
 func (m *databases) Status() (string, uint64, error) {
@@ -72,7 +75,7 @@ func (m *databases) Acquire(ctx context.Context) (httpapi.Services, func(), erro
 		return httpapi.Services{}, nil, workspace.ErrUnavailable
 	}
 	d := m.active
-	return httpapi.Services{Library: d.library, Prefs: d.settings, Files: d.ingest, Exports: d.exports}, release, nil
+	return httpapi.Services{Library: d.library, Prefs: d.settings, Files: d.ingest, Exports: d.exports, Connections: d.connections}, release, nil
 }
 
 func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit *settings.Values) (*database, error) {
@@ -84,9 +87,13 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
+	connections, err := connect.New(ctx, db, dir.Root, m.gate, m.bus, browser.New(m.programDir, m.config.Snapshot()), m.log)
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	lib := library.New(db, dir.Root, m.bus, m.log)
 	files := ingest.New(dir.Root, lib, media.New(m.programDir), m.tasks, m.gate, m.log)
-	return &database{dir, db, lib, s, files, exporting.New(lib, m.tasks, m.gate)}, nil
+	return &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, m.tasks, m.gate), connections: connections}, nil
 }
 
 func (d *database) prepare(ctx context.Context) error {
@@ -97,6 +104,7 @@ func (d *database) prepare(ctx context.Context) error {
 }
 
 func (d *database) disconnect() error {
+	d.connections.Close()
 	d.ingest.Close()
 	d.library.Wait()
 	return d.db.Close()

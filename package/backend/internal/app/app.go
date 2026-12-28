@@ -73,7 +73,10 @@ func Run(dir, version string, noTUI bool) (err error) {
 	refreshLibrary := make(chan struct{}, 1)
 	a.bus.OnChange(func(c events.Change) {
 		switch c.Topic {
-		case events.Library, events.Settings, events.Reset:
+		case events.Library, events.Settings, events.Reset, events.Connections:
+			if c.Progress {
+				return
+			}
 			select {
 			case refreshLibrary <- struct{}{}:
 			default:

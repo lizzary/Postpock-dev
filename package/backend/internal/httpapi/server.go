@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"postpock/internal/access"
+	"postpock/internal/browser"
 	"postpock/internal/events"
 	"postpock/internal/host"
 	"postpock/internal/tasks"
@@ -73,6 +74,7 @@ func New(opts Options) *API {
 	a.mux.HandleFunc("GET /api/host/folders", a.endpoint(folders))
 	a.mux.HandleFunc("POST /api/host/folders", a.endpoint(createFolder))
 	a.databaseRoutes()
+	a.connectionRoutes()
 	a.fileRoutes()
 	a.mediaRoutes()
 	a.mux.HandleFunc("POST /api/search", a.search)
@@ -164,6 +166,7 @@ func (a *API) info(w http.ResponseWriter, r *http.Request) (any, error) {
 		"databaseGeneration": generation, "databaseProblem": databaseReason(problem),
 		"freeBytes": free, "web": a.Web(),
 		"dependencies": map[string]bool{
+			"playwright":  browser.DriverInstalled(a.ProgramDir),
 			"onnxRuntime": exists("onnxruntime.dll"),
 			"ffmpeg":      exists("ffmpeg/ffmpeg.exe"), "ffprobe": exists("ffmpeg/ffprobe.exe"),
 		},

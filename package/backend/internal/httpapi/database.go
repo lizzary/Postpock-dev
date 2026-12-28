@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 
+	"postpock/internal/connect"
 	"postpock/internal/exporting"
 	"postpock/internal/host"
 	"postpock/internal/ingest"
@@ -20,10 +21,11 @@ import (
 
 // Services belong to one library generation and share a single gate lease.
 type Services struct {
-	Library *library.Service
-	Prefs   *settings.Service
-	Files   *ingest.Service
-	Exports *exporting.Service
+	Library     *library.Service
+	Prefs       *settings.Service
+	Files       *ingest.Service
+	Exports     *exporting.Service
+	Connections *connect.Service
 }
 
 type Databases interface {

@@ -114,8 +114,13 @@ func TestInfoAndWebRoot(t *testing.T) {
 		FreeBytes           uint64
 		Dependencies        map[string]bool
 	}
-	if err := json.Unmarshal(get("/api/info", 200).Body.Bytes(), &info); err != nil || !info.Web.Served || info.Version != a.Version || info.ProgramDir != dir || info.FreeBytes == 0 || len(info.Dependencies) != 3 {
+	if err := json.Unmarshal(get("/api/info", 200).Body.Bytes(), &info); err != nil || !info.Web.Served || info.Version != a.Version || info.ProgramDir != dir || info.FreeBytes == 0 {
 		t.Fatalf("info=%+v err=%v", info, err)
+	}
+	for _, name := range []string{"ffmpeg", "ffprobe", "onnxRuntime", "playwright"} {
+		if installed, ok := info.Dependencies[name]; !ok || installed {
+			t.Fatalf("expected missing %s in empty program directory: %v", name, info.Dependencies)
+		}
 	}
 	request(t, a, httptest.NewRequest("GET", origin+"/api/info", strings.NewReader("{}")), 400)
 	client := accessClient{api: a, addr: "127.0.0.1:4312"}

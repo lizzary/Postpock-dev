@@ -68,16 +68,24 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 		}
 		return send("event: " + topic + "\ndata: " + string(data) + "\n\n")
 	}
-	pushSettings := func() bool {
+	pushLibraryValue := func(topic string) bool {
 		services, release, err := a.Databases.Acquire(r.Context())
 		if err != nil {
 			return true
 		}
-		value := services.Prefs.Snapshot()
+		var value any
+		if topic == events.Connections {
+			value = services.Connections.List()
+		} else {
+			value = services.Prefs.Snapshot()
+		}
 		release()
-		return emit(events.Settings, value)
+		return emit(topic, value)
 	}
-	if !pushSettings() || !emit(events.Tasks, a.Tasks.List()) {
+	initial := func() bool {
+		return pushLibraryValue(events.Settings) && pushLibraryValue(events.Connections) && emit(events.Tasks, a.Tasks.List())
+	}
+	if !initial() {
 		return
 	}
 	heartbeat := time.NewTicker(25 * time.Second)
@@ -102,8 +110,8 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 					if !push() {
 						return
 					}
-				case events.Settings:
-					if !pushSettings() {
+				case events.Settings, events.Connections:
+					if !pushLibraryValue(c.Topic) {
 						return
 					}
 				case events.Tasks:
@@ -118,7 +126,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 				case events.Reset:
-					if !emit(c.Topic, struct{}{}) || !pushSettings() || !emit(events.Tasks, a.Tasks.List()) {
+					if !emit(c.Topic, struct{}{}) || !initial() {
 						return
 					}
 				}
