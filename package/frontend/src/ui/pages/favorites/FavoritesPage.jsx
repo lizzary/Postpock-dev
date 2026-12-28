@@ -6,7 +6,7 @@ import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { scrollsUnlessHeld } from '../../lib/hold.js';
-import { calm } from '../../lib/motion.js';
+import { fadeAway } from '../../lib/motion.js';
 import { stickTop } from '../../lib/stick.js';
 import { isTouch, useNarrow } from '../../lib/useNarrow.js';
 import { usePinch } from '../../lib/usePinch.js';
@@ -110,7 +110,7 @@ export function FavoritesPage() {
   };
   const on = useMemo(() => {
     const ids = () => now.current.all.map((x) => x.id);
-    const take = (some) => { for (const id of some) fade(wall.current.querySelector(`[data-favorite="${CSS.escape(id)}"]`)); now.current.keeping(some, false); };
+    const take = (some) => { for (const id of some) fadeAway(wall.current.querySelector(`[data-favorite="${CSS.escape(id)}"]`), wall.current.closest('main')); now.current.keeping(some, false); };
     const reveal = (id) => { for (const w of walls.current.values()) if (w?.reveal(id)) return; };
     /** The lightbox goes through all that is shown here; what only looks out of the pocket, through all favorites. */
     const view = (id) => {
@@ -183,18 +183,6 @@ function Nothing() {
 }
 /** A mouse, with its right button lit. */
 const Mouse = () => <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12.6 3.2a5.4 5.4 0 0 1 4.8 5.4v1.8h-4.8Z" fill="var(--star)" stroke="none" /><rect x="6.4" y="3.2" width="11.2" height="17.6" rx="5.6" /><path d="M6.4 10.4h11.2M12 3.2v7.2" /></svg>;
-
-/** Something is taken out: a likeness of it fades where it was, while the others close the gap. */
-function fade(el) {
-  if (!el || calm()) return;
-  const r = el.getBoundingClientRect(), ghost = el.cloneNode(true);
-  if (r.bottom < 0 || r.top > innerHeight) return;
-  for (const name of ['data-favorite', 'data-pick', 'data-reorder-id', 'data-asked']) ghost.removeAttribute(name);
-  ghost.querySelector('[data-media]')?.removeAttribute('data-media');
-  Object.assign(ghost.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, translate: 'none', animation: 'none', pointerEvents: 'none' });
-  el.closest('main').append(ghost);
-  ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.9)' }], { duration: 260, easing: 'ease-out', fill: 'forwards' }).finished.finally(() => ghost.remove());
-}
 
 /** → [ref, width] of an element, kept up to date. */
 function useWidth() {

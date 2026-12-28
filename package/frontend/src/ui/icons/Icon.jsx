@@ -77,6 +77,7 @@ const I = {
   hash: '<path d="M9.5 4.5 8 19.5"/><path d="m16 4.5-1.5 15"/><path d="M5 9h14.5"/><path d="M4.5 15H19"/>',
   user: '<circle cx="12" cy="8.6" r="3.6"/><path d="M5 19.6a7 7 0 0 1 14 0"/>',
   'user-plus': '<circle cx="10" cy="8.6" r="3.6"/><path d="M3.5 19.6a6.5 6.5 0 0 1 11.7-3.9"/><path d="M18 13.5v6"/><path d="M15 16.5h6"/>',
+  'user-minus': '<circle cx="10" cy="8.6" r="3.6"/><path d="M3.5 19.6a6.5 6.5 0 0 1 11.7-3.9"/><path d="M15 16.5h6"/>',
   users: '<circle cx="9" cy="8.8" r="3.3"/><path d="M3 19.4a6 6 0 0 1 12 0"/><path d="M15.3 5.7a3.3 3.3 0 0 1 0 6.3"/><path d="M17.4 14.2a6 6 0 0 1 3.6 5.2"/>',
   'cols-1': '<rect x="4.5" y="4.5" width="15" height="6.4" rx="1.6"/><rect x="4.5" y="13.1" width="15" height="6.4" rx="1.6"/>',
   'cols-2': '<rect x="4.5" y="4.5" width="6.4" height="15" rx="1.6"/><rect x="13.1" y="4.5" width="6.4" height="15" rx="1.6"/>',
@@ -107,6 +108,8 @@ const I = {
   music: '<path d="M9 17.5V6.2l10-2v11"/><circle cx="6.8" cy="17.5" r="2.3"/><circle cx="16.8" cy="15.2" r="2.3"/>',
   camera: '<path d="M4 8.6a2 2 0 0 1 2-2h1.8l1.4-2h5.6l1.4 2H18a2 2 0 0 1 2 2v8.8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><circle cx="12" cy="12.8" r="3.3"/>',
   cloud: '<path d="M7.2 18.5a4 4 0 0 1-.4-8 5.6 5.6 0 0 1 10.8 1.4 3.4 3.4 0 0 1-.6 6.6Z"/>',
+  /* gone from the platform: what is here is all there is */
+  'cloud-off': '<path d="M9.6 6.2a5.6 5.6 0 0 1 8 5.7 3.4 3.4 0 0 1 2.3 4.6"/><path d="M6.9 8.7a5.6 5.6 0 0 0-.1 1.8 4 4 0 0 0 .4 8h9.6"/><path d="m4.5 4.5 15 15"/>',
   palette: '<path d="M12 3.8a8.2 8.2 0 1 0 0 16.4c1.2 0 1.8-.8 1.6-1.8-.3-1.4.3-2.4 1.8-2.4h1.6a3.3 3.3 0 0 0 3.2-3.3C20.2 7.6 16.6 3.8 12 3.8Z"/><circle cx="7.8" cy="11.5" r="1.1" fill="currentColor"/><circle cx="10.4" cy="7.7" r="1.1" fill="currentColor"/><circle cx="15" cy="7.9" r="1.1" fill="currentColor"/>',
   key: '<circle cx="8" cy="15.5" r="3.6"/><path d="m10.6 13 8.4-8.4"/><path d="m16.5 7.1 2.4 2.4"/><path d="m14.2 9.4 1.8 1.8"/>',
   undo: '<path d="M9 14.5 4.5 10 9 5.5"/><path d="M4.5 10h10a5 5 0 0 1 0 10H11"/>',

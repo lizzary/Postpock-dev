@@ -1,10 +1,10 @@
 // The mock backend: everything the Go service will provide, simulated in memory.
 // Methods return plain data (the API layer copies it and adds latency); changes are announced through onChange().
 import { kindOfExt } from '../domain/fileKinds.js';
-import { seedLibrary, additionsTo, buildPost, BUILTIN_PLATFORMS, daysAgo, isoOf } from './seed.js';
+import { seedLibrary, seedPlatforms, additionsTo, buildPost, BUILTIN_PLATFORMS, daysAgo, isoOf } from './seed.js';
 import { documentText, entryOf } from './files.js';
 import { packZip } from './zip.js';
-import { loadConfig, saveConfig, loadDbPrefs, saveDbPrefs, DEFAULT_DB_PATH } from './persist.js';
+import { asked, loadConfig, saveConfig, loadDbPrefs, saveDbPrefs, DEFAULT_DB_PATH } from './persist.js';
 import { customKeys, AGG_GROUPS, DATA_GROUPS, DATE_FORMAT_LABEL, pickLang } from '../domain/keys.js';
 import { archiveName, pathsIn, planTree, selectFiles } from '../domain/exportPlan.js';
 import { searchLibrary, norm } from '../domain/search.js';
@@ -32,7 +32,7 @@ export function patchConfig(patch) { config = { ...config, ...patch }; saveConfi
 
 function emptyLibrary() {
   let p = 5000, f = 50000;
-  return { platforms: [], authors: [], posts: [], files: [], remote: {}, checklists: {}, specs: {}, nextPostId: () => `p_${++p}`, nextFileId: () => `f_${++f}` };
+  return { platforms: [], authors: [], posts: [], files: [], checklists: {}, lists: {}, ...seedPlatforms(), nextPostId: () => `p_${++p}`, nextFileId: () => `f_${++f}` };
 }
 function initialConnections(seededLib) {
   if (!seededLib) return Object.fromEntries(BUILTIN_PLATFORMS.map((p) => [p.id, { status: 'disconnected' }]));
@@ -56,16 +56,17 @@ function indexLibrary(L) {
   L.docs = null;
 }
 
+/** The one at the default path is the sample library; with `?empty` in the address that is empty as well, as it is after the installation. */
 function openLibrary(path) {
   let L = libraries.get(path);
   if (!L) {
-    const seededLib = path === DEFAULT_DB_PATH;
-    L = { path, seeded: seededLib, ...(seededLib ? seedLibrary(config.language) : emptyLibrary()), prefs: loadDbPrefs(path), connections: initialConnections(seededLib), edits: newEdits(), trash: new Map() };
+    const seededLib = path === DEFAULT_DB_PATH && !asked('empty'), prefs = loadDbPrefs(path);
+    L = { path, seeded: seededLib, ...(seededLib ? seedLibrary(config.language) : emptyLibrary()), prefs, connections: initialConnections(seededLib), edits: newEdits(), trash: new Map(), ignored: asSets(prefs.ignored) };
     indexLibrary(L);
     // the sample library remembers a post you were reading earlier today
     if (seededLib && !L.prefs.lastViewed) L.prefs.lastViewed = { postId: L.postsByAuthor.get('a_kotori')?.[1]?.id, at: daysAgo(0, Math.max(0, new Date().getHours() - 2), 14) };
     libraries.set(path, L);
-    for (const [id, c] of Object.entries(L.connections)) if (c.account) c.authors = L.authors.filter((a) => a.platformId === id).length;
+    for (const [id, c] of Object.entries(L.connections)) if (c.account) c.authors = L.lists[id].ids.length;
     if (seededLib) seedTasks(L);
   }
   return L;
@@ -73,6 +74,7 @@ function openLibrary(path) {
 const lib = () => openLibrary(config.dbPath);
 const savePrefs = (L) => { L.edits.prefs = true; saveDbPrefs(L.path, L.prefs); };
 export { lib as currentLibrary, indexLibrary as reindex, authorView, notePostEdit, revise, savePrefs };
+function asSets(lists) { return new Map(Object.entries(lists ?? {}).map(([id, list]) => [id, new Set(list)])); }
 
 /**
  * What changed since the library last matched a snapshot: the earlier values of edited posts (with their files) and
@@ -123,7 +125,7 @@ function authorView(L, a) {
   return {
     id: a.id, platformId: a.platformId, name: a.name, handle: a.handle, url: authorUrl(L, a), bio: a.bio,
     avatar: a.avatar, banner: a.banner, cover: a.cover, coverFocus: a.coverFocus ?? null,
-    postCount: posts.length, lastPostAt: posts[0]?.publishedAt ?? null,
+    postCount: posts.length, lastPostAt: posts[0]?.publishedAt ?? null, unfollowedAt: a.unfollowedAt ?? null,
   };
 }
 function postView(L, p) {
@@ -133,13 +135,15 @@ function postView(L, p) {
   return {
     id: p.id, authorId: p.authorId, platformId: p.platformId, remoteId: p.remoteId,
     title: p.title, subtitle: p.subtitle, summary: p.subtitle || plainText(p.blocks).slice(0, 80), publishedAt: p.publishedAt, archivedAt: p.archivedAt,
-    cover: cover ? { id: cover.id, url: cover.url, width: cover.width, height: cover.height } : null,
+    cover: cover ? { id: cover.id, url: cover.url, width: cover.width, height: cover.height } : null, removedAt: removedAt(L, p),
     counts: { images: count('image'), videos: count('video'), audio: count('audio'), files: count('attachment') },
   };
 }
 /** How many of the files are pictures, video or audio: what the multimedia page shows. */
 const countMedia = (files) => files.reduce((n, f) => n + (mediaKindOfFile(f) ? 1 : 0), 0);
-const authorChip = (L, id) => { const a = L.authorsById.get(id); return a ? { id: a.id, name: a.name, avatar: a.avatar, platformId: a.platformId } : null; };
+/** An author of the library, or somebody who is only on the list of an account (see `takeList`). */
+const knownAuthor = (L, id) => L.authorsById.get(id) ?? L.people.get(id);
+const authorChip = (L, id) => { const a = knownAuthor(L, id); return a ? { id: a.id, name: a.name, avatar: a.avatar, platformId: a.platformId } : null; };
 
 function resolveBlocks(L, post) {
   return post.blocks.map((b) => {
@@ -182,11 +186,11 @@ export function getAuthor(id) {
   const a = L.authorsById.get(id);
   if (!a) return null;
   const files = (L.postsByAuthor.get(id) ?? []).flatMap((p) => L.filesByPost.get(p.id) ?? []);
-  const cl = L.checklists[id];
+  const checkedAt = L.checklists[id]?.checkedAt ?? null;
   return {
     ...authorView(L, a),
     platform: platformView(L, platformById(L, a.platformId)),
-    stats: { files: files.length, media: countMedia(files), bytes: files.reduce((s, f) => s + f.size, 0), checkedAt: cl?.checkedAt ?? null, unsynced: cl ? cl.items.filter((m) => standing(L, m) === 'unsynced').length : null },
+    stats: { files: files.length, media: countMedia(files), bytes: files.reduce((s, f) => s + f.size, 0), checkedAt, unsynced: checkedAt && countUp(L, [id]).unsynced },
   };
 }
 
@@ -475,12 +479,13 @@ function check(c, platformId) {
   later(c, 1300, () => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { giveUp(c, 'network'); return; }
     if (WARY.has(platformId) && !c.seen) { c.seen = true; giveUp(c, 'challenge'); return; }
-    const authors = L.authors.filter((a) => a.platformId === platformId).length;
+    const authors = L.followed[platformId].length;
     const read = (found) => {
       show(c, { step: 'authors', found });
       later(c, 420, () => {
         if (found < authors) { read(Math.min(authors, found + PAGE)); return; }
-        settle(c, { status: 'connected', account: c.account || 'mio_collects', authors, since: nowIso() });
+        takeList(L, platformId);
+        settle(c, { status: 'connected', account: c.account || 'mio_collects', since: nowIso() });
         emit('library');
       });
     };
@@ -488,8 +493,32 @@ function check(c, platformId) {
   });
 }
 export function disconnect(platformId) {
+  delete lib().lists[platformId];                      // whoever is not in the library was only known by it
   settle(connectionOf(platformId), { status: 'disconnected', account: null, authors: null, since: null, error: null });
   emit('library');
+}
+
+/**
+ * The list of the authors an account follows and supports was read to its end, and takes the place of the one before. Authors of the
+ * library who were on it and are not any more stay, with everything that was saved of them; it is only noted that they are missing.
+ * → { authors (how many are on it), added (that were not on the one before), unfollowed (of the library, and missing for the first time) }
+ */
+function takeList(L, platformId) {
+  const before = L.lists[platformId], ids = L.followed[platformId], on = new Set(ids), readAt = nowIso();
+  let unfollowed = 0;
+  for (const a of L.authors) {
+    if (a.platformId !== platformId || !L.people.has(a.id)) continue;           // added by hand, they never were on a list
+    if (on.has(a.id)) a.unfollowedAt = null;
+    else if (!a.unfollowedAt) { a.unfollowedAt = readAt; unfollowed++; }
+  }
+  L.lists[platformId] = { readAt, ids: [...ids], added: before ? ids.filter((id) => !before.ids.includes(id)) : [] };
+  L.connections[platformId].authors = ids.length;
+  return { authors: ids.length, added: L.lists[platformId].added.length, unfollowed };
+}
+/** Reads the list again, with the session there is: nobody has to sign in for it. One reading at a time for a platform. */
+export function refreshAuthors(platformId) {
+  const L = lib(), under = tasks.find((t) => t.type === 'author-list' && t.platformId === platformId && t.lib === L && ['queued', 'running'].includes(t.state));
+  return { taskId: (under ?? newTask(L, { type: 'author-list', platformId, label: platformById(L, platformId).name, unit: 'authors' })).id };
 }
 
 // ------------------------------------------------------------------ tasks
@@ -518,9 +547,9 @@ export function finish(t, state, extra = {}) {
 const RUNNERS = {};
 export function registerTaskType(type, runner) { RUNNERS[type] = runner; }
 
-// One task at a time in each lane, so that quick work never waits behind a long sync: library work (sync, checks),
-// exports, which somebody is waiting for, snapshots, indexing, downloads.
-const LANES = ['library', 'export', 'snapshot', 'index', 'download'];
+// One task at a time in each lane, so that quick work never waits behind a long sync: library work (sync, checks), lists of
+// authors and exports, which somebody is waiting for, snapshots, indexing, downloads.
+const LANES = ['library', 'authors', 'export', 'snapshot', 'index', 'download'];
 function tick() {
   for (const lane of LANES) {
     const inLane = (x) => (RUNNERS[x.type]?.lane ?? 'library') === lane;
@@ -538,21 +567,23 @@ function tick() {
   if (!tasks.some((x) => x.state === 'running' || x.state === 'queued')) { clearInterval(ticker); ticker = null; }
 }
 
+/** Why a platform can't be asked for anything right now. */
+const noWayTo = (L, platformId) => ({ code: L.connections[platformId]?.status === 'expired' ? 'expired' : 'notConnected', platformId });
+
 function advance(t) {
   if (RUNNERS[t.type]) { RUNNERS[t.type].step(t); return; }
   const L = t.lib;
   if (t.stage === 'connecting') {
-    const bad = [...new Set(t.authorIds.map((id) => L.authorsById.get(id)?.platformId))].find((pid) => L.connections[pid]?.status !== 'connected');
-    if (bad) return finish(t, 'failed', { error: { code: L.connections[bad]?.status === 'expired' ? 'expired' : 'notConnected', platformId: bad } });
+    const bad = [...new Set(t.authorIds.map((id) => knownAuthor(L, id)?.platformId))].find((pid) => L.connections[pid]?.status !== 'connected');
+    if (bad) return finish(t, 'failed', { error: noWayTo(L, bad) });
     t.stage = t.type === 'status-check' ? 'listing' : 'downloading';
     t.nextAt = Date.now() + 300; emit('tasks'); return;
   }
 
   if (t.type === 'status-check') {
     if (t.stage === 'comparing') {
-      for (const id of t.authorIds) refreshChecklist(L, id);
-      const all = t.authorIds.flatMap((id) => L.checklists[id].items), n = (status) => all.filter((m) => standing(L, m) === status).length;
-      return finish(t, 'done', { result: { synced: n('synced'), unsynced: n('unsynced'), expired: n('expired') } });
+      const removed = t.authorIds.reduce((n, id) => n + refreshChecklist(L, id), 0), { synced, unsynced, expired, only } = countUp(L, t.authorIds);
+      return finish(t, 'done', { result: { synced, unsynced, expired, only, removed } });
     }
     t.processed = Math.min(t.total, t.processed + 1);
     if (t.processed >= t.total) t.stage = 'comparing';
@@ -564,7 +595,7 @@ function advance(t) {
     const r = t.count, it = t.items[t.processed];
     if (it) {                                                                   // the last ones can have been deleted meanwhile
       const meta = remoteOf(L, it), post = meta && L.postsById.get(meta.postId);
-      if (!meta || (!post && meta.gone)) r.failed++;
+      if (!meta || meta.gone) { r.failed++; if (meta) meta.goneAt ??= nowIso(); }
       else if (post && !it.overwrite && modificationOf(L, post)) r.kept++;     // somebody has changed it while it was waiting here
       else { savePost(L, it.authorId, meta); r.saved++; }
       t.processed++;
@@ -576,10 +607,11 @@ function advance(t) {
 
   if (t.type === 'update-check') {
     if (t.stage === 'hashing') {
-      const r = { updated: 0, unchanged: 0, missing: 0 };
+      const r = { updated: 0, unchanged: 0, only: 0, missing: 0 };
       for (const it of t.items) {
         const meta = remoteOf(L, it);
         if (!L.postsById.has(meta?.postId)) { r.missing++; continue; }
+        if (meta.gone) { meta.goneAt ??= nowIso(); r.only++; continue; }
         // some authors have changed something on the platform in the meantime
         if (standing(L, meta) === 'synced' && hashString(`${it.remoteId}|${t.id}`) % 100 < 9) meta.revision++;
         meta.seen = meta.revision;
@@ -598,9 +630,21 @@ const remoteOf = (L, { authorId, remoteId }) => L.remote[authorId]?.find((m) => 
 /** How a post of the platform stands. For one that is here the version it was synced as counts, not what it looks like now; the Go service compares the hashes of the two originals. */
 function standing(L, meta) {
   const post = L.postsById.get(meta.postId);
-  if (!post) return meta.gone ? 'expired' : 'unsynced';
-  return meta.seen === post.revision ? 'synced' : 'updated';
+  if (!post) return meta.goneAt ? 'expired' : 'unsynced';
+  return meta.goneAt ? 'only' : meta.seen === post.revision ? 'synced' : 'updated';
 }
+/** Somebody does not want this one. That says nothing any more once it is here. */
+const isIgnored = (L, authorId, meta) => !!L.ignored.get(authorId)?.has(meta.remoteId) && !L.postsById.has(meta.postId);
+/** How many posts of these authors stand how, by the last status check. Those that are ignored count as that and as nothing else. */
+function countUp(L, authorIds) {
+  const c = { synced: 0, unsynced: 0, updated: 0, only: 0, expired: 0, ignored: 0 };
+  for (const id of authorIds) for (const m of L.checklists[id]?.items ?? []) c[isIgnored(L, id, m) ? 'ignored' : standing(L, m)]++;
+  return c;
+}
+/** When it was noticed that a synced post is gone from the platform, or null while it is there. Nothing happens to the post for that. */
+const removedAt = (L, post) => remoteOf(L, post)?.goneAt ?? null;
+/** How many posts of these authors are nowhere else any more. */
+export const countOnly = (authorIds) => { const L = lib(); return authorIds.flatMap((id) => L.postsByAuthor.get(id) ?? []).filter((p) => removedAt(L, p)).length; };
 const originalOf = (L, post) => ({ ...pick(post, ORIGINAL_FIELDS), files: L.filesByPost.get(post.id) ?? [] });
 /** What somebody has changed in a post since it was synced, or null. */
 function modificationOf(L, post) {
@@ -608,13 +652,14 @@ function modificationOf(L, post) {
   return parts.length ? { at: post.modifiedAt, parts, title: post.title, cover: L.filesById.get(post.coverFileId)?.url ?? null } : null;
 }
 
-/** Save a post as the platform has it now: as a new one, or over the one that is here, whatever was changed in that. */
+/** Save a post as the platform has it now: as a new one, or over the one that is here, whatever was changed in that. The first one brings its author into the library. */
 function savePost(L, authorId, meta) {
   let post = L.postsById.get(meta.postId);
   if (post) replacePost(L, post, meta);
   else {
+    if (!L.authorsById.has(authorId)) L.authors.push({ ...L.people.get(authorId), createdAt: nowIso() });
     meta.postId = L.nextPostId();
-    const built = buildPost(L.specs[authorId], L.authorsById.get(authorId), meta, meta.postId, L.nextFileId);
+    const built = buildPost(L.specs[authorId], knownAuthor(L, authorId), meta, meta.postId, L.nextFileId);
     post = built.post;
     post.archivedAt = nowIso();
     L.posts.push(post); L.files.push(...built.files);
@@ -631,14 +676,29 @@ function replacePost(L, post, meta) {
   L.files = L.files.filter((f) => f.postId !== post.id).concat(files.map((f) => (now.has(f.id) ? { ...f, notes: now.get(f.id).notes } : f)));
   revise(post);
 }
-function refreshChecklist(L, authorId) { L.checklists[authorId] = { checkedAt: nowIso(), items: [...(L.remote[authorId] ?? [])] }; }
+/**
+ * What there is of an author on the platform now. A post that is gone from there stays on the list if it was on it before, and always if it is
+ * here: it is not touched. → how many posts that are here turned out to be gone
+ */
+function refreshChecklist(L, authorId) {
+  const before = new Set(L.checklists[authorId]?.items), now = nowIso();
+  let removed = 0;
+  const items = (L.remote[authorId] ?? []).filter((m) => {
+    const here = L.postsById.has(m.postId), known = here || before.has(m);
+    if (m.gone && here && !m.goneAt) removed++;
+    m.goneAt = m.gone && known ? m.goneAt ?? now : null;
+    return !m.gone || known;
+  });
+  L.checklists[authorId] = { checkedAt: now, items };
+  return removed;
+}
 
 function taskView(t) {
   const L = t.lib;
   return {
     id: t.id, type: t.type, state: t.state, stage: t.stage, processed: t.processed, total: t.total,
     createdAt: t.createdAt, startedAt: t.startedAt ?? null, finishedAt: t.finishedAt ?? null,
-    label: t.label ?? null, unit: t.unit ?? null,
+    label: t.label ?? null, unit: t.unit ?? null, platformId: t.platformId ?? null,
     authors: (t.authorIds ?? []).map((id) => authorChip(L, id)).filter(Boolean),
     result: t.result ?? null, error: t.error ?? null, archive: t.archive?.name ?? null,
   };
@@ -669,7 +729,7 @@ function seedTasks(L) {
   past('sync', ['a_akari'], 1, 22, { state: 'done', stage: 'done', total: 12, result: { saved: 12, failed: 0 } });
   past('status-check', fantia, 1, 23, { state: 'failed', stage: 'failed', total: fantia.length, processed: 0, error: { code: 'expired', platformId: 'fantia' } });
   // in flight: Noa's new posts are downloading; Kotori's update check waits behind it
-  const those = (authorId, status) => (L.checklists[authorId]?.items ?? []).filter((m) => standing(L, m) === status).map(({ remoteId }) => ({ authorId, remoteId }));
+  const those = (authorId, status) => (L.checklists[authorId]?.items ?? []).filter((m) => standing(L, m) === status && !isIgnored(L, authorId, m)).map(({ remoteId }) => ({ authorId, remoteId }));
   const noa = those('a_noa', 'unsynced'), kotori = those('a_kotori', 'synced');
   const run = newTask(L, { type: 'sync', authorIds: ['a_noa'], items: noa, total: noa.length });
   Object.assign(run, { state: 'running', stage: 'downloading', startedAt: nowIso(), nextAt: Date.now() + 900 });
@@ -678,29 +738,45 @@ function seedTasks(L) {
 }
 
 // ------------------------------------------------------------------ sync
+/** What there is to know about somebody who can be synced. */
+function syncedAuthor(L, a) {
+  const { id, handle, platformId } = a, inLibrary = L.authorsById.has(id), checkedAt = L.checklists[id]?.checkedAt ?? null;
+  return { ...authorChip(L, id), handle, url: authorUrl(L, a), inLibrary, unfollowedAt: a.unfollowedAt ?? null, isNew: !inLibrary && !checkedAt && !!L.lists[platformId]?.added.includes(id), checkedAt };
+}
 export function getSyncScope() {
   const L = lib();
+  // the library as it is, then whoever else is on the lists, those that came last first
+  const others = Object.values(L.lists).flatMap(({ ids, added }) => [...added, ...ids.filter((id) => !added.includes(id))]).filter((id) => !L.authorsById.has(id)).map((id) => L.people.get(id));
   return {
-    platforms: platformsOf(L).map((p) => ({ ...platformView(L, p), syncable: p.kind === 'builtin' })),
-    authors: L.authors.map((a) => {
-      const cl = L.checklists[a.id];
-      const n = (status) => cl?.items.filter((m) => standing(L, m) === status).length ?? 0;
-      return { ...authorChip(L, a.id), postCount: L.postsByAuthor.get(a.id)?.length ?? 0, checkedAt: cl?.checkedAt ?? null,
-        counts: cl ? { synced: n('synced'), unsynced: n('unsynced'), expired: n('expired'), updated: n('updated') } : null };
-    }),
+    platforms: platformsOf(L).map((p) => ({ ...platformView(L, p), syncable: p.kind === 'builtin', list: L.lists[p.id] ? { readAt: L.lists[p.id].readAt, authors: L.lists[p.id].ids.length } : null })),
+    authors: [...L.authors, ...others].map((a) => ({ ...syncedAuthor(L, a), postCount: L.postsByAuthor.get(a.id)?.length ?? 0, counts: L.checklists[a.id] ? countUp(L, [a.id]) : null })),
   };
 }
+registerTaskType('author-list', {
+  lane: 'authors', firstStage: 'connecting',
+  step(t) {
+    const L = t.lib, all = L.followed[t.platformId].length;
+    if (L.connections[t.platformId].status !== 'connected') { finish(t, 'failed', { error: noWayTo(L, t.platformId) }); return; }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { finish(t, 'failed', { error: { code: 'offline' } }); return; }
+    if (t.processed >= all) { finish(t, 'done', { result: takeList(L, t.platformId) }); emit('connections'); return; }
+    // how long the list is shows only at its end
+    if (t.stage === 'connecting') t.stage = 'reading-authors'; else t.processed = Math.min(all, t.processed + PAGE);
+    t.nextAt = Date.now() + 260;
+    emit('tasks');
+  },
+});
 export function getChecklists(authorIds) {
   const L = lib(), lang = config.language;
-  return authorIds.map((id) => L.authorsById.get(id)).filter(Boolean).map(({ id, platformId }) => {
-    const cl = L.checklists[id], i18n = platformById(L, platformId).i18n ?? {}, planKey = Object.keys(i18n).find((k) => !k.includes('='));
+  return authorIds.map((id) => knownAuthor(L, id)).filter(Boolean).map((a) => {
+    const { id, handle, platformId } = a, { postUrl, i18n = {} } = platformById(L, platformId), planKey = Object.keys(i18n).find((k) => !k.includes('='));
     return {
-      author: authorChip(L, id),
-      checkedAt: cl?.checkedAt ?? null,
-      items: (cl?.items ?? []).map((m) => {
+      author: syncedAuthor(L, a),
+      checkedAt: L.checklists[id]?.checkedAt ?? null,
+      items: (L.checklists[id]?.items ?? []).map((m) => {
         const post = L.postsById.get(m.postId);
         return {
-          key: `${id}:${m.remoteId}`, authorId: id, remoteId: m.remoteId, title: m.title, publishedAt: m.publishedAt, status: standing(L, m), modified: post ? modificationOf(L, post) : null,
+          key: `${id}:${m.remoteId}`, authorId: id, remoteId: m.remoteId, title: m.title, publishedAt: m.publishedAt, url: m.goneAt || !postUrl ? null : postUrl.replace('{handle}', handle).replace('{id}', m.remoteId),
+          status: standing(L, m), ignored: isIgnored(L, id, m), modified: post ? modificationOf(L, post) : null,
           plan: m.plan ? pickLang(i18n[`${planKey}=${m.plan}`], lang, m.plan) : null, postId: post?.id ?? null,
         };
       }),
@@ -712,16 +788,34 @@ export function checkStatus(authorIds) {
   const t = newTask(L, { type: 'status-check', authorIds, total: authorIds.length });
   return { taskId: t.id };
 }
+/** on: these are left alone from now on, whatever is checked and synced; otherwise that is over. What is here already can't be ignored. → how many it made a difference for */
+export function ignorePosts(items, on) {
+  const L = lib(), changed = items.filter((it) => { const meta = remoteOf(L, it); return meta && !L.postsById.has(meta.postId) && isIgnored(L, it.authorId, meta) !== on; });
+  if (!changed.length) return { changed: 0 };
+  for (const { authorId, remoteId } of changed) {
+    if (!L.ignored.has(authorId)) L.ignored.set(authorId, new Set());
+    if (on) L.ignored.get(authorId).add(remoteId); else L.ignored.get(authorId).delete(remoteId);
+  }
+  keepIgnored(L);
+  if (on) dropFromTasks(L, { posts: changed, authors: [] });
+  emit('checklists');
+  return { changed: changed.length };
+}
+/** They are the user's own decision and outlive every checklist, so they are kept with the page settings. */
+function keepIgnored(L) { L.prefs.ignored = getIgnored(L); savePrefs(L); }
+export const getIgnored = (L) => Object.fromEntries([...L.ignored].filter(([, own]) => own.size).map(([id, own]) => [id, [...own]]));
+export function setIgnored(L, lists) { L.ignored = asSets(lists); keepIgnored(L); }
+
 /**
- * type: 'sync' takes what is not here, or not as the platform has it: modified posts only where `overwrite` says that this may
- * be lost. 'update-check' takes what is here.
+ * type: 'sync' takes what is not here, unless it is ignored, or not as the platform has it: modified posts only where `overwrite` says
+ * that this may be lost. 'update-check' takes what is here and on the platform.
  */
 export function submitSync(type, items) {
   const L = lib();
   const wanted = ({ overwrite, ...it }) => {
     const meta = remoteOf(L, it), status = meta && standing(L, meta), here = status === 'synced' || status === 'updated';
     if (type === 'update-check') return here;
-    return here && modificationOf(L, L.postsById.get(meta.postId)) ? !!overwrite : status === 'unsynced' || status === 'updated';
+    return here && modificationOf(L, L.postsById.get(meta.postId)) ? !!overwrite : status === 'updated' || (status === 'unsynced' && !isIgnored(L, it.authorId, meta));
   };
   const keep = items.filter(wanted);
   if (!keep.length) return { taskId: null, accepted: 0, skipped: items.length };
@@ -745,7 +839,7 @@ function takeOut(L, { posts, authors = [], platforms = [] }) {
   emit('library'); emit('checklists'); emit('stats');
   return { posts, files, back };
 }
-/** What has just been deleted is not checked or synced any more. A task that has nothing else to do is off. */
+/** What has just been deleted, or ignored, is not checked or synced any more. A task that has nothing else to do is off. */
 function dropFromTasks(L, { posts, authors }) {
   const keyOf = (x) => `${x.authorId}:${x.remoteId}`, out = new Set([...authors.map((a) => a.id), ...posts.map(keyOf)]);
   for (const t of tasks) {
@@ -760,11 +854,11 @@ function dropFromTasks(L, { posts, authors }) {
 
 export function deletePosts(ids) {
   const L = lib(), posts = ids.map((id) => L.postsById.get(id)).filter(Boolean);
-  if (!posts.length) return { deleted: 0, undo: null };
-  const undo = `d_${++trashSeq}`;
+  if (!posts.length) return { deleted: 0, only: 0, undo: null };
+  const undo = `d_${++trashSeq}`, only = posts.filter((p) => removedAt(L, p)).length;
   L.trash.set(undo, takeOut(L, { posts }));
   setTimeout(() => L.trash.delete(undo), RETURNABLE);
-  return { deleted: posts.length, undo };
+  return { deleted: posts.length, only, undo };
 }
 export function restorePosts(undo) {
   const L = lib(), kept = L.trash.get(undo);
@@ -781,10 +875,11 @@ export function restorePosts(undo) {
   return { ok: true };
 }
 
-/** Page settings of authors and platforms that are gone. */
+/** Page settings and checklists of authors and platforms that are gone. Who is still followed can be synced again, as somebody new. */
 function dropPrefs(L, authors, platformId) {
   const { views, multimedia, exports: setups, platformOrder } = L.prefs;
-  for (const { id } of authors) { delete views[id]; delete multimedia[`author:${id}`]; delete setups[`author:${id}`]; }
+  for (const { id } of authors) { delete views[id]; delete multimedia[`author:${id}`]; delete setups[`author:${id}`]; delete L.checklists[id]; L.ignored.delete(id); }
+  L.prefs.ignored = getIgnored(L);
   if (platformId) { delete multimedia[`platform:${platformId}`]; L.prefs.platformOrder = platformOrder?.filter((id) => id !== platformId); }
   const gone = new Set(authors.map((a) => a.id));
   for (const setup of Object.values(setups)) setup.authorIds = setup.authorIds.filter((id) => !gone.has(id));

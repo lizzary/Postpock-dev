@@ -180,6 +180,17 @@ export const SAMPLE_VERSIONS = [
   { author: 'hiyori', post: 2, modified: { days: 12, title: true } },
   { author: 'hiyori', post: 11, updated: true },
 ];
+/**
+ * Synced posts of the sample library that their authors have deleted on the platform since: the n-th newest of an author. noticed: the last
+ * status check has found that out already; of the others the next one will.
+ */
+export const SAMPLE_DELETED = [
+  { author: 'kotori', post: 4, noticed: true }, { author: 'kotori', post: 23, noticed: true }, { author: 'hiyori', post: 9, noticed: true },
+  { author: 'akari', post: 2 }, { author: 'mizuha', post: 6 },
+];
+/** Authors of the sample library that the account does not follow any more. noticed: their list was read since, so many days ago; the others are missed when it is read again. */
+export const SAMPLE_UNFOLLOWED = [{ author: 'sora', noticed: 6 }, { author: 'c4' }];
+
 /** Before a translation that was added to a text. */
 export const TRANSLATION = { 'zh-CN': '译文：', en: 'Translation: ' };
 

@@ -47,6 +47,10 @@
 
 .row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 14px; margin-top: clamp(28px, 4.4vh, 48px); }
 .row > * { pointer-events: auto; }
+/* while it is painted for the first time its thread runs below the board, not behind what is written there */
+.hero[data-first='true'] { --thread: 84%; }
+/* on the board itself, like on the cards: around it, the animation would keep its glass from seeing the painting */
+.connect { animation: rise 900ms var(--ease-out) 300ms both; }
 
 .glass {
   border-radius: 10px;
@@ -141,6 +145,8 @@
 
 @media (max-width: 700px) {
   .hero { height: clamp(540px, 84svh, 720px); }
+  /* signing in to a platform takes more room than the cards that are there otherwise */
+  .hero[data-first='true'] { height: auto; min-height: clamp(660px, 94svh, 780px); padding-bottom: calc(5svh + 20px); }
   .veil { background: radial-gradient(ellipse 96% 58% at 22% 44%, rgba(8, 13, 32, 0.5), rgba(8, 13, 32, 0) 74%), linear-gradient(180deg, rgba(8, 13, 32, 0.34), rgba(8, 13, 32, 0) 30%); }
   .content { padding-top: calc(var(--bar-h) + clamp(18px, 6svh, 64px)); }
   .hello { font-size: clamp(40px, 12.4vw, 54px); }

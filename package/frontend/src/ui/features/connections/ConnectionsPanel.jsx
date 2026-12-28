@@ -14,12 +14,14 @@ import s from './ConnectionsPanel.module.css';
 let shown = 0;
 /** Are the connections on the screen somewhere? Then everybody sees what becomes of them. */
 export const isPanelShown = () => shown > 0;
+/** For whatever has them on the screen. */
+export const useShown = () => useEffect(() => { shown++; return () => { shown--; }; }, []);
 
 /** Every supported platform with its connection, and signing in to it. focus: the platform it is about */
 export function ConnectionsPanel({ focus }) {
   const t = useT();
   const list = useConnections();
-  useEffect(() => { shown++; return () => { shown--; }; }, []);
+  useShown();
   return (
     <div className={s.panel}>
       <header className={s.head}>

@@ -6,7 +6,8 @@
 //
 // Whether there is an update is decided by the two originals alone: a post is 'synced' while they are the same, and
 // 'updated' once they are not. One that differs from its local original was modified here. That has no part in the
-// decision, it only divides both of these statuses further.
+// decision, it only divides both of these statuses further. When the remote original is gone from the platform there is nothing
+// left to compare with: the post is 'only' here then, and stays as it is.
 
 /** What a post and its original are compared by. The day it was saved and the notes on its files are no part of an original. */
 const PARTS = {

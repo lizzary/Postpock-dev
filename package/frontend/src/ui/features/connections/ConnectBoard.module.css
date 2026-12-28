@@ -1,0 +1,62 @@
+.board { width: 100%; max-width: 860px; overflow: hidden; border-radius: 12px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-2) inset, var(--shadow-2); color: var(--ink); outline: none; }
+.board:focus-visible { box-shadow: 0 0 0 1px var(--line-2) inset, var(--shadow-2); }
+/* a pane of night on the painting, the same in both themes. It reaches down to where the painting fades into the page, so it is not as clear as the other glass */
+.board[data-tone='art'] {
+  --ink: #f6f0de; --ink-2: rgba(246, 240, 222, 0.88); --ink-3: rgba(246, 240, 222, 0.68); --ink-4: rgba(246, 240, 222, 0.42);
+  --line: rgba(246, 240, 222, 0.14); --line-2: rgba(246, 240, 222, 0.26); --hover: rgba(246, 240, 222, 0.08); --press: rgba(246, 240, 222, 0.14);
+  --primary: #f3e7c6; --primary-hover: #fbf0d2; --on-primary: #1c2440; --accent: #a9bfe8; --star: #f1d35a; --star-ink: #f1d78a; --warn: #f0b35a; --ok: #93c7a2;
+  --focus-ring: 0 0 0 2px #141c38, 0 0 0 4px rgba(241, 211, 90, 0.62);
+  background: rgba(13, 20, 48, 0.8); box-shadow: 0 0 0 1px rgba(246, 240, 222, 0.16) inset, 0 24px 50px -24px rgba(0, 0, 0, 0.75); backdrop-filter: blur(14px) saturate(1.15);
+}
+
+/* the platforms, sewn to each other */
+.cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cell { position: relative; display: flex; align-items: center; gap: 13px; min-width: 0; padding: 18px 12px 18px 18px; text-align: left; transition: background-color var(--dur-2); }
+.cell + .cell::before { content: ''; position: absolute; top: 16px; bottom: 16px; left: 0; width: 1px; background: repeating-linear-gradient(0deg, var(--line-2) 0 5px, transparent 5px 9px); }
+.cell:hover:not(:disabled), .cell[data-on='true'] { background: var(--hover); }
+.cell:focus-visible { box-shadow: 0 0 0 2px var(--star) inset; border-radius: 12px; }
+.mark { position: relative; flex-shrink: 0; transition: transform 420ms var(--ease-back); }
+.cell:hover:not(:disabled) .mark { transform: translateY(-2px) rotate(-5deg); }
+.star { position: absolute; top: -8px; right: -8px; width: 18px; height: 18px; overflow: visible; animation: lit 720ms var(--ease-back) 380ms backwards; }
+.star path { fill: var(--star); stroke: #141c38; stroke-width: 1.2; paint-order: stroke; }
+.board:not([data-tone='art']) .star path { stroke: var(--bg-raised); }
+@keyframes lit { from { opacity: 0; transform: scale(0.2) rotate(-60deg); } }
+.names { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.4; }
+.names b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15.5px; font-weight: 600; }
+.names small { display: flex; align-items: center; gap: 9px; white-space: nowrap; font-size: 13px; color: var(--ink-3); transition: color var(--dur-2); }
+.cell:hover:not(:disabled) small { color: var(--ink-2); }
+.cell[data-status='connected'] small { color: var(--star-ink); }
+.cell[data-status='blocked'] small { color: var(--warn); }
+.go { flex-shrink: 0; color: var(--ink-3); opacity: 0; transform: translateX(-6px); transition: opacity var(--dur-2), transform var(--dur-3) var(--ease-out); }
+.cell:hover:not(:disabled) .go, .cell:focus-visible .go { opacity: 1; transform: none; }
+
+/* signing in unfolds under them */
+.fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 340ms var(--ease-out), opacity 260ms; }
+.fold > div { min-height: 0; overflow: hidden; }
+.fold:is([data-state='enter'], [data-state='exit']) { grid-template-rows: 0fr; opacity: 0; }
+.below { position: relative; padding: 18px; }
+.below::before { content: ''; position: absolute; top: 0; left: 18px; right: 18px; height: 1px; background: repeating-linear-gradient(90deg, var(--line-2) 0 5px, transparent 5px 9px); }
+.next { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; font-size: 15px; line-height: 1.6; }
+.next p { text-wrap: pretty; }
+.failed { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; font-size: 14px; line-height: 1.6; animation: come 340ms var(--ease-out); }
+.failed p { position: relative; padding-left: 27px; color: var(--ink-2); text-wrap: pretty; }
+.failed svg { position: absolute; top: 3px; left: 0; color: var(--warn); }
+@keyframes come { from { opacity: 0; transform: translateY(4px); } }
+
+/* two and two where four are too narrow */
+@media (max-width: 860px) {
+  .cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cell { padding: 14px 10px 14px 16px; }
+  .cell:nth-child(odd)::before { display: none; }
+  .cell:nth-child(n + 3)::after { content: ''; position: absolute; top: 0; left: 14px; right: 14px; height: 1px; background: repeating-linear-gradient(90deg, var(--line-2) 0 5px, transparent 5px 9px); }
+  .cell::before { top: 12px; bottom: 12px; }
+  .below { padding: 14px 16px 16px; }
+}
+@media (max-width: 700px) {
+  .cell { gap: 11px; min-height: 68px; padding: 12px 8px 12px 14px; }
+  .names small { font-size: 13px; line-height: 1.3; }
+  .go { display: none; }
+  .next > button, .failed > button { width: 100%; height: 46px; }
+  .next { padding-top: 10px; }
+  .failed { flex-direction: column; align-items: stretch; }
+}

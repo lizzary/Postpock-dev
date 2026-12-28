@@ -98,6 +98,7 @@ function Profile({ author, onRemove }) {
         {author.bio && (
           <p className={`${s.bio} ${more ? '' : 'clamp-3'}`} onClick={() => setMore((m) => !m)}>{author.bio}</p>
         )}
+        {author.unfollowedAt && <p className={s.unfollowed}><Icon name="user-minus" size={16} />{t('author.unfollowedOn', { platform: p.name, date: fmt.relative(author.unfollowedAt) })}</p>}
         {(author.stats.checkedAt || author.stats.unsynced > 0 || author.stats.unindexed > 0) && (
           <div className={s.syncLine}>
             {author.stats.checkedAt && <span><Icon name="clock" size={14} />{t('author.checkedAt', { date: fmt.relative(author.stats.checkedAt) })}</span>}
@@ -271,7 +272,10 @@ function PostCard({ post, index, single, picked, going, selecting, pick, subject
           </span>
         </div>
         <div className={s.cardBody}>
-          <time className={s.date} dateTime={post.publishedAt}>{fmt.date(post.publishedAt)}</time>
+          <span className={s.dates}>
+            <time className={s.date} dateTime={post.publishedAt}>{fmt.date(post.publishedAt)}</time>
+            {post.removedAt && <span className={s.only}><Icon name="cloud-off" size={14} />{t('post.only')}</span>}
+          </span>
           <h3 className={s.title}>{post.title}</h3>
           {post.subtitle && <p className={`${s.subtitle} ${single ? 'clamp-3' : 'clamp-2'}`}>{post.subtitle}</p>}
           {single && <span className={s.read}>{t('post.open')}<Icon name="arrow-right" size={15} /></span>}

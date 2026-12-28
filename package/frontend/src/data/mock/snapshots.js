@@ -6,7 +6,7 @@
 // A snapshot that is deleted is only hidden: it stays part of the history. What was saved in it and in none before it counts
 // as not saved again. With the last one on the timeline the whole history goes.
 import {
-  emit, currentLibrary, getTasks, reindex, registerTaskType, newTask, finish, fsAddFile, fsFile, getConfig, newEdits, onDeparture,
+  emit, currentLibrary, getIgnored, getTasks, reindex, registerTaskType, newTask, finish, fsAddFile, fsFile, getConfig, newEdits, onDeparture, setIgnored,
 } from './backend.js';
 import { favoritesOf, restoreFavorites } from './favorites.js';
 import { daysAgo, isoOf } from './seed.js';
@@ -35,7 +35,7 @@ const capture = (L) => ({
 });
 /** The library as it was at `iso`, judged by when each post was saved (authors and platforms are older than the history). */
 const asOf = (L, iso) => ({ ...capture(L), posts: new Set(L.posts.filter((p) => p.archivedAt <= iso).map((p) => p.id)), favorites: favoritesOf(L, iso) });
-const describe = (s) => ({ id: s.id, name: s.name, createdAt: s.createdAt, posts: [...s.posts], authors: [...s.authors], platforms: [...s.platforms], favorites: s.favorites });
+const describe = (s) => ({ id: s.id, name: s.name, createdAt: s.createdAt, posts: [...s.posts], authors: [...s.authors], platforms: [...s.platforms], favorites: s.favorites, ignored: s.ignored });
 
 // ------------------------------------------------------------------ the sample library's history
 const HISTORY = [
@@ -257,7 +257,7 @@ function commit(L, name, sel) {
   const at = nowIso();
   const s = {
     id: snapId(L, `${at}|${B.snapshots.length}|${Math.random()}`), name: name || null, createdAt: at, source: 'created', hidden: false,
-    posts, authors, platforms: cur.platforms, favorites: favoritesOf(L), authorScope: [...sel],
+    posts, authors, platforms: cur.platforms, favorites: favoritesOf(L), ignored: getIgnored(L), authorScope: [...sel],
     edited: { posts: editedPosts, authors: editedAuthors, prefs: L.edits.prefs },
   };
   B.snapshots.push(s);
@@ -362,6 +362,7 @@ function restore(L, s) {
   L.trash.clear();        // posts deleted before belong to what there was before
   reindex(L);
   restoreFavorites(L, s.favorites);
+  setIgnored(L, s.ignored);
   L.edits = newEdits();
 }
 
@@ -452,7 +453,7 @@ registerTaskType('snapshot-import', {
       added++;
       if (has) { has.hidden = false; continue; }
       const sets = d.posts
-        ? { posts: known(d.posts, (id) => !!postOf(L, id)), authors: known(d.authors, (id) => !!authorOf(L, id)), platforms: known(d.platforms, (id) => !!platformOf(L, id)), favorites: d.favorites }
+        ? { posts: known(d.posts, (id) => !!postOf(L, id)), authors: known(d.authors, (id) => !!authorOf(L, id)), platforms: known(d.platforms, (id) => !!platformOf(L, id)), favorites: d.favorites, ignored: d.ignored }
         : asOf(L, d.createdAt);
       B.snapshots.push({ id: d.id, name: d.name, createdAt: d.createdAt, source: 'imported', hidden: false, ...sets });
     }

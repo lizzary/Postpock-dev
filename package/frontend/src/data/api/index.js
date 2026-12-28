@@ -144,6 +144,7 @@ export const backup = {
 
 // ------------------------------------------------------------------ library
 export const library = {
+  /** Of an author, unfollowedAt: when it was noticed that the account does not follow or support them any more (see sync.scope). They stay all the same. null: it does, or never has */
   home: () => call('read', backend.getHome),
   platforms: () => call('read', backend.getPlatforms),
   authors: () => call('read', backend.listAuthors),
@@ -153,7 +154,11 @@ export const library = {
     return a && { ...a, stats: { ...a.stats, unindexed: indexBackend.countUnindexed(id) } };
   }),
   posts: (authorId, query) => call('read', () => backend.listPosts(authorId, query)),
-  /** index: how the post stands (see indexing.map), or null while nothing has ever been set up for indexing */
+  /**
+   * index: how the post stands (see indexing.map), or null while nothing has ever been set up for indexing
+   * removedAt (in lists of posts too): when it was noticed that a synced post is gone from its platform, so that there is no other copy of it left; it stays
+   *   here all the same. null as long as it is there, and for a post that was added by hand
+   */
   post: (id) => call('read', () => { const p = backend.getPost(id); return p && { ...p, index: indexBackend.getPostIndex(id) }; }),
   recordView: (postId) => call('write', () => { const before = backend.recordView(postId); if (before !== undefined) statsBackend.countView(postId, before); }),
   randomPost: (excludeId) => call('read', () => backend.randomPost(excludeId)),
@@ -176,15 +181,16 @@ export const library = {
   /** The ids of all posts of an author, for choosing every one of them. */
   postIds: (authorId) => call('read', () => backend.getPostIds(authorId)),
   /**
-   * → { deleted (how many), undo }. Posts go at once, with their files, notes and index entries. For ten minutes `undo` brings them
-   * back as they were. One that came from a platform is 'unsynced' in the checklists again, and can be synced anew.
+   * → { deleted (how many), only (how many of them are gone from their platform), undo }. Posts go at once, with their files, notes and index
+   * entries. For ten minutes `undo` brings them back as they were. One that came from a platform is 'unsynced' in the checklists again, and
+   * can be synced anew, unless the platform does not have it any more either.
    */
   deletePosts: (ids) => call('write', () => backend.deletePosts(ids)),
   /** → { ok }. Not ok: it is too late, or their author is gone by now */
   restorePosts: (undo) => call('write', () => backend.restorePosts(undo)),
   /**
    * What is deleted together with an author ({ authorId }) or a platform ({ platformId }), to be shown before it is:
-   *   { authors, posts, files, bytes, looks: [{ id, cover, avatar }] (a few of the posts, or of the authors on a platform; those have an avatar),
+   *   { authors, posts, files, bytes, only: how many of the posts are gone from their platform, looks: [{ id, cover, avatar }] (a few of the posts, or of the authors on a platform; those have an avatar),
    *     account: the one that is signed in to the platform, or null,
    *     snapshot: { id, name, createdAt } that it can be brought back from, or null, unsaved: how many changes of these authors are not in it }
    */
@@ -192,7 +198,7 @@ export const library = {
     const space = statsBackend.getSpace(part);
     if (!space) return null;
     const { authors, posts, files, bytes } = space.sum;
-    return { authors, posts, files, bytes, looks: space.parts.slice(0, 5).map(({ id, cover, avatar = null }) => ({ id, cover, avatar })), account: part.platformId ? backend.getAccount(part.platformId) : null, ...snapshotBackend.savedOf(authorIdsOf(part)) };
+    return { authors, posts, files, bytes, only: backend.countOnly(authorIdsOf(part)), looks: space.parts.slice(0, 5).map(({ id, cover, avatar = null }) => ({ id, cover, avatar })), account: part.platformId ? backend.getAccount(part.platformId) : null, ...snapshotBackend.savedOf(authorIdsOf(part)) };
   }),
   /**
    * An author goes with all posts, files, notes, index entries and page settings, and a platform with all its authors. This
@@ -350,7 +356,8 @@ export const multimediaView = {
  *                    state: 'none' | 'downloading' | 'failed' | 'ready', inUse, progress: { stage, done, total }, error,
  *                    indexed (entries made with it) }],
  *         gpu: { checkedAt, checking, steps: [{ id: 'card' | 'cuda' | 'cudnn' | 'components', state: 'todo' | 'waiting' |
- *                        'checking' | 'available' | 'downloading' | 'failed' | 'ok', need (version), size, progress, error }],
+ *                        'checking' | 'available' | 'downloading' | 'failed' | 'ok', need (version), size, installed (its files are
+ *                        on this computer, whether or not they can be used), progress, error }],
  *                cards: [{ id, name, memory, driver, cuda, cudnn, usable }], ready, enabled, devices: [card id] },
  *         settings: { onSync, onCreate: { enabled, text, image, files },
  *                     auto: { enabled, rules: { count, age: { on, x, remind, background } } }, remindersOff },
@@ -384,6 +391,10 @@ export const indexing = {
   deleteModel: (id) => call('write', () => indexBackend.deleteModel(id)),
   checkGpu: () => call('write', indexBackend.checkGpu),
   installGpuComponents: () => call('write', indexBackend.installGpuComponents),
+  /** Clears all that was downloaded for the graphics card, then downloads it again. Whether the card is used, and which one, is afterwards as it was before. */
+  reinstallGpuComponents: () => call('write', () => indexBackend.installGpuComponents({ again: true })),
+  /** Clears it, and switches the graphics card off. The driver, CUDA and cuDNN are none of it. Indexing that is under way goes on with the processor. */
+  deleteGpuComponents: () => call('write', indexBackend.deleteGpuComponents),
   cancelGpuComponents: () => call('write', indexBackend.cancelGpuComponents),
   /** change: any of { enabled, devices } */
   setGpu: (change) => call('write', () => indexBackend.setGpu(change)),
@@ -426,7 +437,8 @@ export const stats = {
  *               take minutes; found: so many by now
  *   'blocked'   the window could not be closed and somebody has to do it, then confirmLogin goes on. again: they said so,
  *               but it was still open. Ten minutes at most, too
- * The account, the list of its authors (which may be empty) and the session are saved together, once all of it was read.
+ * The account, the list of its authors (which may be empty) and the session are saved together, once all of it was read. The
+ * list can be read again later without signing in, see sync.refreshAuthors.
  * error: why the last attempt came to nothing; what there was before it is kept. Until the next one:
  *   'timeout' (nobody went on with it) | 'signedOut' | 'challenge' (the platform wants an extra check) | 'rateLimit' | 'network' |
  *   'incomplete' (the list could not be read to its end) | 'noBrowser' (neither Chrome nor Edge was found)
@@ -443,6 +455,10 @@ export const connections = {
 };
 
 // ------------------------------------------------------------------ tasks
+/**
+ * Live: [{ id, type, state: 'queued' | 'running' | 'done' | 'failed' | 'canceled', stage, processed, total (0: nobody knows before the end), unit (null: posts,
+ *          or what the type is about | 'bytes' | 'authors'), label, authors, platformId, createdAt, startedAt, finishedAt, result, error, archive }]
+ */
 export const tasks = {
   ...live('tasks', backend.getTasks),
   clearHistory: () => call('write', backend.clearTaskHistory),
@@ -454,20 +470,38 @@ export const tasks = {
  * There can be three versions of a post (see domain/versions.js): the remote original, which the platform has now; the local
  * original, which it had when the post was last synced; and the post in the library, which somebody may have changed since.
  *
- * checklists → [{ author, checkedAt, items: [{ key, authorId, remoteId, title (on the platform), publishedAt, plan, postId, status, modified }] }]
- *   status: 'unsynced' | 'synced' (both originals are the same) | 'updated' (they are not: there is an update) | 'expired'.
- *     An update check compares the two originals, and nothing else.
- *   modified: divides 'synced' and 'updated' further. null, or what somebody has changed since the post was synced:
+ * scope → { platforms: [{ …, syncable, list: { readAt, authors (how many) } | null (nobody is signed in) }], authors: [author] }
+ *   authors: those of the library, then everybody else on the lists of authors that the signed-in accounts follow and support.
+ *   author: { id, name, handle, avatar, platformId, url (their page there), postCount, checkedAt, counts: { [status]: n, ignored } | null,
+ *     inLibrary: false for somebody of whom nothing is saved yet. They can be checked and synced like all others, and come into the library
+ *       with the first post that is saved,
+ *     isNew: they were not on the list before the last reading, and nothing has been checked of them yet,
+ *     unfollowedAt: when a reading missed somebody of the library who had been on the list of this account before; null for all others. Nobody
+ *       leaves the library for that, and what was saved of them stays: only a user deletes. It is over once they are on the list again }
+ * refreshAuthors(platformId) → { taskId }. Reads the list of a platform again, with the session there is. A task ('author-list') that waits for no other;
+ *   result: { authors (on the list), added, unfollowed (of the library, missed for the first time) }. A reading that is not finished changes nothing.
+ *
+ * checklists → [{ author (as above), checkedAt, items: [{ key, authorId, remoteId, title (on the platform), publishedAt, url (there, or null), plan, postId, status, ignored, modified }] }]
+ *   items: every post the platform has, and those it does not have any more, if they are here or were on the list before.
+ *   status: 'unsynced' | 'synced' (both originals are the same) | 'updated' (they are not: there is an update) | 'only' (it is here, and gone from
+ *     the platform: there is no other copy left. The post is not touched for that) | 'expired' (it is not here, and can't be opened there any more).
+ *     An update check compares the two originals, and nothing else. A status check notices what is gone (`removed` in its result: saved posts
+ *     that are missed for the first time), and so do the other tasks when they come across it.
+ *   ignored: somebody does not want it. Only what is not here can be ignored. It has its status all the same, but counts nowhere as 'unsynced' and is never synced.
+ *   modified: divides 'synced', 'updated' and 'only' further. null, or what somebody has changed since the post was synced:
  *     { at, parts: any of 'title' | 'subtitle' | 'published' | 'cover' | 'body', title, cover (as they are in the library) }
  */
 export const sync = {
   scope: () => call('read', backend.getSyncScope),
+  refreshAuthors: (platformId) => call('write', () => backend.refreshAuthors(platformId)),
   checklists: (authorIds) => call('read', () => backend.getChecklists(authorIds)),
   checkStatus: (authorIds) => call('write', () => backend.checkStatus(authorIds)),
+  /** items: [{ authorId, remoteId }]. on: ignore them, until they are not any more; it outlasts every check. Those that are waiting to be synced are not. → { changed (how many) } */
+  ignore: (items, on) => call('write', () => backend.ignorePosts(items, on)),
   /**
    * type: 'sync' | 'update-check'; items: [{ authorId, remoteId, overwrite }] → { taskId, accepted, skipped }
-   * Syncing puts the remote original in the place of the post. What was changed in a modified post is lost with that, so it is
-   * only synced with `overwrite`: true, and skipped without. One that is modified while the task is already under way is kept
+   * Posts that are ignored are skipped. Syncing puts the remote original in the place of the post. What was changed in a modified post is lost with that,
+   * so it is only synced with `overwrite`: true, and skipped without. One that is modified while the task is already under way is kept
    * too (`kept` in the result of the task). Notes on files stay as long as the file is still in the post.
    */
   submit: (type, items) => call('write', () => backend.submitSync(type, items)),

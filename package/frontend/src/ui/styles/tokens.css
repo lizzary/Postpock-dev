@@ -62,6 +62,8 @@
   --warn-soft: rgba(189, 125, 43, 0.13);
   --danger: #b2564a;
   --danger-soft: rgba(178, 86, 74, 0.11);
+  --only: #b16ec0;                            /* a post that is only here any more. Beside the colours of the other statuses it differs for every kind of colour vision; a violet or plum does not */
+  --only-soft: rgba(177, 110, 192, 0.13);
 
   /* kinds of files. Light and dark ones take turns in the order they are always shown in (pages/stats/kinds.js), so that
      neighbours differ for every kind of colour vision */
@@ -161,6 +163,8 @@
   --warn-soft: rgba(221, 168, 93, 0.13);
   --danger: #dd8a7d;
   --danger-soft: rgba(221, 138, 125, 0.12);
+  --only: #b56ac6;
+  --only-soft: rgba(181, 106, 198, 0.18);
 
   --kind-archive: #be9738;
   --kind-video: #6e5cad;

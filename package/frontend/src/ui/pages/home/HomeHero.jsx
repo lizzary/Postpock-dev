@@ -1,12 +1,14 @@
 import { ViewTransition, useEffect, useRef, useState } from 'react';
 import { libraryActions, useSettings } from '../../../bridge/index.js';
 import { Link, navigate, paths } from '../../../app/router.jsx';
+import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { StarryNight } from '../../art/starry/StarryNight.jsx';
 import { Icon } from '../../icons/Icon.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
+import { ConnectBoard } from '../../features/connections/ConnectBoard.jsx';
 import s from './HomeHero.module.css';
 
 export function greetingKey(h) {
@@ -31,24 +33,28 @@ export function useFontReady(family, sample) {
   return ready;
 }
 
+/** While there is nobody in the library it asks where to begin, instead of what to look at. */
 export function HomeHero({ home, heroRef }) {
   const t = useT();
   const fmt = useFormat();
+  const { open } = useOverlays();
   const greeting = t(`home.greeting.${greetingKey(new Date().getHours())}`);
   const fontReady = useFontReady('PP WenKai', greeting);
   const { stats, lastViewed } = home;
   const { dbPath } = useSettings();
+  const first = !stats.authors, connected = home.platforms.some((p) => p.connection === 'connected');
 
   return (
-    <section ref={heroRef} className={s.hero}>
+    <section ref={heroRef} className={s.hero} data-first={first}>
       <div className={s.art}><StarryNight /></div>
       <div className={s.veil} aria-hidden="true" />
       <div className={s.content}>
         <div className={`${s.greeting} ${fontReady ? s.in : ''}`}>
           <h1 className={`${s.hello} kai`}>{greeting}</h1>
-          <p className={s.prompt}>{t('home.prompt')}</p>
+          <p className={s.prompt}>{t(!first ? 'home.prompt' : connected ? 'home.first.next' : 'home.first.prompt')}</p>
         </div>
         <div className={s.row}>
+          {first && <ConnectBoard tone="art" className={s.connect} onGo={() => open('sync', { scope: 'home' })} />}
           {lastViewed && <LastViewed item={lastViewed} />}
           {stats.posts > 0 && <RandomDeck key={dbPath} excludeId={lastViewed?.post.id} />}
         </div>

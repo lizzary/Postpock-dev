@@ -169,6 +169,12 @@ function PostView({ post, deleting, onDeleting }) {
                   <span className="num">{fmt.bytes(post.size)}</span>
                 </span>
               </div>
+              {post.removedAt && (
+                <div className={s.only}>
+                  <Icon name="cloud-off" size={20} />
+                  <p><b>{t('post.onlyTitle')}</b>{t('post.onlyBody', { platform: post.platform.name, date: fmt.relative(post.removedAt) })}</p>
+                </div>
+              )}
               <div ref={actions} className={s.actions}>
                 <Button icon="edit" onClick={startEdit} loading={!!draft}>{t('post.edit')}</Button>
                 <Button icon="export" onClick={() => open('export', { scope: 'author', authorId: post.authorId, postId: post.id, postDay: post.publishedAt.slice(0, 10) })}>{t('bar.export')}</Button>

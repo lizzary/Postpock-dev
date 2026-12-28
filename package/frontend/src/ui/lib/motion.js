@@ -28,5 +28,17 @@ export function sway(el, { far, ms }) {
   el.animate(SWINGS.map(([offset, k]) => ({ offset, rotate: `${far * k}deg`, easing: 'ease-in-out' })), { id: 'sway', duration: ms, composite: 'add' });
 }
 
+/** Something is taken out of a list: a likeness of it fades where it was, while the others close the gap (see useGlide). into: the element that is put in, which must not cut it off */
+export function fadeAway(el, into) {
+  if (!el || calm()) return;
+  const r = el.getBoundingClientRect(), ghost = el.cloneNode(true);
+  if (r.bottom < 0 || r.top > innerHeight) return;
+  for (const name of ['data-favorite', 'data-pick', 'data-reorder-id', 'data-asked']) ghost.removeAttribute(name);
+  ghost.querySelector('[data-media]')?.removeAttribute('data-media');
+  Object.assign(ghost.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: 0, translate: 'none', animation: 'none', pointerEvents: 'none' });
+  into.append(ghost);
+  ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.9)' }], { duration: 260, easing: 'ease-out', fill: 'forwards' }).finished.finally(() => ghost.remove());
+}
+
 /** "This one": a ring around something that was looked for, which stays for a moment. */
 export const pointOut = (el) => el.animate([{ outline: '3px solid var(--star)' }, { outline: '3px solid var(--star)', offset: 0.6 }, { outline: '3px solid transparent' }].map((k) => ({ ...k, outlineOffset: '3px' })), { duration: 2600, easing: 'ease-in' });

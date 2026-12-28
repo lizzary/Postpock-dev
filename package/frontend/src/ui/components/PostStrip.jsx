@@ -23,7 +23,7 @@ export function PostStrip({ items, isOn, onRange, label }) {
   const tip = hover && sorted[hover.i];
   return (
     <div ref={ref} className={s.strip} role="presentation" onClick={(e) => e.stopPropagation()}
-      onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const { i } = at(e); setDrag({ a: i, b: i, off: e.altKey }); }}
+      onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const { i } = at(e); setDrag({ a: i, b: i, off: e.altKey }); }}
       onPointerMove={(e) => { const to = at(e); setHover(to); if (drag) setDrag((d) => ({ ...d, b: to.i })); }}
       onPointerLeave={() => setHover(null)} onPointerCancel={() => { setDrag(null); setHover(null); }}
       onPointerUp={() => { if (drag) onRange(sorted.slice(lo, hi + 1).map((i) => i.key), !drag.off); setDrag(null); }}>

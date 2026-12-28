@@ -2,28 +2,28 @@
 import { seeded } from '../domain/random.js';
 import { mediaKindOf } from '../domain/media.js';
 import { artwork, avatar, toneOf } from './art.js';
-import { ADDITIONS, CAPTIONS, LINK_TEXT, PARAGRAPHS, SAMPLE_NOTES, SAMPLE_VERSIONS, SUBTITLES, TITLES, TRANSLATION } from './content.js';
+import { ADDITIONS, CAPTIONS, LINK_TEXT, PARAGRAPHS, SAMPLE_DELETED, SAMPLE_NOTES, SAMPLE_UNFOLLOWED, SAMPLE_VERSIONS, SUBTITLES, TITLES, TRANSLATION } from './content.js';
 
 const L = (zh, en) => ({ 'zh-CN': zh, en });
 
 export const BUILTIN_PLATFORMS = [
-  { id: 'fanbox', name: 'Fanbox', kind: 'builtin', color: '#4a8fd0', site: 'https://www.fanbox.cc', authorUrl: 'https://{handle}.fanbox.cc',
+  { id: 'fanbox', name: 'Fanbox', kind: 'builtin', color: '#4a8fd0', site: 'https://www.fanbox.cc', authorUrl: 'https://{handle}.fanbox.cc', postUrl: 'https://{handle}.fanbox.cc/posts/{id}',
     i18n: {
       'fanbox.plan': L('支援方案', 'Plan'), 'fanbox.plan=free': L('全体公开', 'Public'), 'fanbox.plan=300': L('300 日元方案', '¥300 plan'),
       'fanbox.plan=500': L('500 日元方案', '¥500 plan'), 'fanbox.plan=1000': L('1000 日元方案', '¥1000 plan'),
       'fanbox.type': L('投稿类型', 'Post type'), 'fanbox.type=image': L('图片', 'Image'), 'fanbox.type=article': L('文章', 'Article'), 'fanbox.type=file': L('文件', 'File'),
     } },
-  { id: 'fantia', name: 'Fantia', kind: 'builtin', color: '#d4697f', site: 'https://fantia.jp', authorUrl: 'https://fantia.jp/fanclubs/{handle}',
+  { id: 'fantia', name: 'Fantia', kind: 'builtin', color: '#d4697f', site: 'https://fantia.jp', authorUrl: 'https://fantia.jp/fanclubs/{handle}', postUrl: 'https://fantia.jp/posts/{id}',
     i18n: {
       'fantia.plan': L('粉丝团方案', 'Fan club plan'), 'fantia.plan=free': L('免费', 'Free'), 'fantia.plan=500': L('500 日元', '¥500'),
       'fantia.plan=1000': L('1000 日元', '¥1000'), 'fantia.plan=3000': L('3000 日元', '¥3000'),
     } },
-  { id: 'patreon', name: 'Patreon', kind: 'builtin', color: '#de7a5c', site: 'https://www.patreon.com', authorUrl: 'https://www.patreon.com/{handle}',
+  { id: 'patreon', name: 'Patreon', kind: 'builtin', color: '#de7a5c', site: 'https://www.patreon.com', authorUrl: 'https://www.patreon.com/{handle}', postUrl: 'https://www.patreon.com/posts/{id}',
     i18n: {
       'patreon.tier': L('赞助档位', 'Tier'), 'patreon.tier=public': L('公开', 'Public'),
       'patreon.tier=supporter': L('支持者', 'Supporter'), 'patreon.tier=collector': L('收藏家', 'Collector'),
     } },
-  { id: 'x', name: 'X', kind: 'builtin', color: '#5d6676', site: 'https://x.com', authorUrl: 'https://x.com/{handle}', i18n: {} },
+  { id: 'x', name: 'X', kind: 'builtin', color: '#5d6676', site: 'https://x.com', authorUrl: 'https://x.com/{handle}', postUrl: 'https://x.com/{handle}/status/{id}', i18n: {} },
 ];
 
 const PLAN = {
@@ -47,6 +47,20 @@ const AUTHORS = [
   { key: 'clem', platform: 'patreon', name: 'Clementine Ray', handle: 'clementineray', lang: 'en', bio: 'Character design, fashion studies and the occasional short story.', avatar: ['fox', 'peach'], banner: { art: ['hills', 'peach'] }, cover: ['botanic', 'peach'], palettes: ['peach', 'dawn', 'sakura'], styles: ['hills', 'botanic', 'sea'], count: 38, newest: 18, gap: [6, 14], unsynced: 0, expired: 0, checked: null },
   { key: 'kiri', platform: 'x', name: '霧島ゆう', handle: 'kiri_sketch', lang: 'ja', bio: '落書きと進捗。お仕事のご依頼はDMまで。', avatar: ['cat', 'slate'], banner: { default: 'dawnhills' }, palettes: ['slate', 'dawn'], styles: ['hills', 'moonlit'], count: 23, newest: 20, gap: [2, 9], unsynced: 0, expired: 0, checked: null },
   { key: 'papel', platform: 'booth', name: '紙月工房', handle: 'papel-moon', lang: 'zh', bio: '手作文具与插画周边。这里存档每一期的数字版图包。', avatar: ['penguin', 'amber'], banner: { art: ['bauhaus', 'amber'] }, palettes: ['amber', 'peach', 'sage'], styles: ['bauhaus', 'botanic'], count: 12, newest: 33, gap: [14, 40], unsynced: 0, expired: 0, checked: null },
+];
+
+/**
+ * Authors that the account follows as well, and of whom nothing is saved: they are on its list, but not in the sample library.
+ * posts: how many there are of them · later: followed only after the list was last read, so they turn up when it is read again
+ */
+const OTHERS = [
+  { key: 'minamo', platform: 'fanbox', name: '水面ゆら', handle: 'minamo-yura', lang: 'ja', bio: '水辺と透明感のあるイラスト。月末にまとめて更新します。', avatar: ['penguin', 'mint'], banner: { art: ['waves', 'mint'] }, palettes: ['mint', 'lagoon'], styles: ['waves', 'sea'], posts: 22, newest: 4, gap: [6, 15] },
+  { key: 'kohaku', platform: 'fanbox', name: '琥珀的厨房', handle: 'kohaku-kitchen', lang: 'zh', bio: '画食物、厨房和吃饭的人，每周一张。', avatar: ['bear', 'amber'], banner: { default: 'lanterns' }, palettes: ['amber', 'peach'], styles: ['bauhaus', 'town'], posts: 31, newest: 2, gap: [5, 9] },
+  { key: 'otoha', platform: 'fanbox', name: '音羽シロ', handle: 'otoha-shiro', lang: 'ja', bio: 'オリジナル曲とジャケットイラストを公開しています。', avatar: ['rabbit', 'lavender'], banner: { art: ['moonlit', 'lavender'] }, palettes: ['lavender', 'night'], styles: ['moonlit', 'waves'], posts: 12, newest: 3, gap: [8, 21], later: true },
+  { key: 'hinagiku', platform: 'fanbox', name: '雛菊まる', handle: 'hinagiku-maru', lang: 'ja', bio: 'ちいさな花と動物のデフォルメイラスト。', avatar: ['chick', 'sakura'], banner: { default: 'meadow' }, palettes: ['sakura', 'sage'], styles: ['botanic', 'hills'], posts: 17, newest: 1, gap: [4, 12], later: true },
+  { key: 'yuzu', platform: 'fantia', name: '柚子工房', handle: '63018', lang: 'ja', bio: 'アナログ画材のレビューと作例。', avatar: ['frog', 'amber'], banner: { art: ['bauhaus', 'sage'] }, palettes: ['sage', 'amber'], styles: ['bauhaus', 'botanic'], posts: 20, newest: 11, gap: [5, 13] },
+  { key: 'hollis', platform: 'patreon', name: 'Hollis Grey', handle: 'hollisgrey', lang: 'en', bio: 'Ink studies of old houses and the weather around them.', avatar: ['owl', 'slate'], banner: { art: ['town', 'slate'] }, palettes: ['slate', 'dawn'], styles: ['town', 'hills'], posts: 26, newest: 8, gap: [6, 14] },
+  { key: 'tobari', platform: 'x', name: '帳ひかり', handle: 'tobari_h', lang: 'ja', bio: '夜と灯りの絵。', avatar: ['fox', 'night'], banner: { default: 'swirl' }, palettes: ['night', 'deep'], styles: ['moonlit', 'town'], posts: 30, newest: 2, gap: [2, 8] },
 ];
 
 export const CUSTOM_PLATFORMS = [
@@ -137,12 +151,13 @@ const ATTACHMENTS = [
 
 /**
  * One author, and what there is of them on the platform.
+ * inLibrary: false for somebody of whom nothing is saved yet
  * → { author, remote: the metadata of every post there, saved: those of them that are in the library, checklist: the last
  *     status check, if there was one }
  * metadata: { remoteId, title, publishedAt, plan, …; revision: the version the platform has now, seen: the one it had when
- *   somebody last looked, gone: it can't be opened there any more, postId: the post in the library }
+ *   somebody last looked, gone: it can't be opened there any more, goneAt: when that was noticed, postId: the post in the library }
  */
-function buildAuthor(spec, index) {
+function buildAuthor(spec, index, inLibrary = true) {
   const r = seeded(`author|${spec.key}`);
   const id = `a_${spec.key}`;
   const art = (kind, w, h, seed) => artwork(seed, kind[0], kind[1], w, h);
@@ -156,7 +171,7 @@ function buildAuthor(spec, index) {
   };
 
   // every post on the platform, newest first
-  const total = spec.count + spec.unsynced + spec.expired;
+  const total = spec.posts ?? spec.count + spec.unsynced + spec.expired;
   const metas = [];
   let age = spec.newest;
   let rid = (REMOTE_START[spec.platform] ?? 5_400_000) - index * 1_037 - spec.newest * 900;
@@ -174,6 +189,7 @@ function buildAuthor(spec, index) {
     });
     age += r.int(spec.gap[0], spec.gap[1]);
   }
+  if (!inLibrary) return { author, remote: metas.map((m) => ({ ...m, revision: 1, seen: 1, gone: false, goneAt: null })), saved: [], checklist: null };
   // which ones are not saved locally: the newest few plus some scattered; expired ones are older
   const status = new Array(total).fill('synced');
   const newestUnsynced = Math.min(spec.unsynced, 3);
@@ -183,8 +199,8 @@ function buildAuthor(spec, index) {
   left = spec.expired;
   while (left > 0) { const k = r.int(Math.floor(total / 3), total - 1); if (status[k] === 'synced') { status[k] = 'expired'; left--; } }
 
-  const remote = metas.map((m, k) => ({ ...m, revision: 1, seen: 1, gone: status[k] === 'expired' }));
   const checkedAt = spec.checked == null ? null : daysAgo(spec.checked, 21, 40);
+  const remote = metas.map((m, k) => ({ ...m, revision: 1, seen: 1, gone: status[k] === 'expired', goneAt: status[k] === 'expired' ? checkedAt : null }));
   return {
     author, remote, saved: remote.filter((_, k) => status[k] === 'synced'),
     checklist: checkedAt && { checkedAt, items: remote.filter((m) => m.publishedAt <= checkedAt) },
@@ -339,6 +355,42 @@ function addSampleVersions({ posts, files, remote }, language) {
   }
 }
 
+/** See SAMPLE_DELETED. */
+function addSampleDeletions({ posts, remote, checklists }) {
+  for (const { author, post: k, noticed } of SAMPLE_DELETED) {
+    const id = `a_${author}`, post = posts.filter((p) => p.authorId === id)[k], meta = remote[id].find((m) => m.postId === post?.id);
+    if (meta) Object.assign(meta, { gone: true, goneAt: noticed ? checklists[id].checkedAt : null });
+  }
+}
+
+/**
+ * What there is on the platforms with a connector, whoever has saved it:
+ *   { people: Map(id → author, as the platform shows them), remote: { [author id]: metadata of their posts }, specs, followed: { [platform id]: the ids of
+ *     those the account follows or supports now } }
+ * inLibrary: the authors of the sample library, that need not be built again
+ */
+export function seedPlatforms(inLibrary) {
+  const people = new Map(), remote = {}, specs = {}, followed = {};
+  [...AUTHORS, ...OTHERS].forEach((spec, index) => {
+    const id = `a_${spec.key}`;
+    if (!SYNCABLE.has(spec.platform)) return;
+    const author = inLibrary?.find((a) => a.id === id);
+    if (author) people.set(id, { ...author });
+    else { const built = buildAuthor(spec, index, false); people.set(id, built.author); remote[id] = built.remote; specs[id] = spec; }
+    (followed[spec.platform] ??= []).push(id);
+  });
+  return { people, remote, specs, followed };
+}
+/** The lists of authors as they were last read, on days that suit the sample connections: { [platform id]: { readAt, ids, added (since the reading before it) } } */
+function sampleLists(followed, authors) {
+  const later = new Set(OTHERS.filter((x) => x.later).map((x) => `a_${x.key}`)), left = new Map(SAMPLE_UNFOLLOWED.map((x) => [`a_${x.author}`, x.noticed]));
+  const read = (platformId, readAt) => ({ readAt, added: [], ids: followed[platformId].filter((id) => !later.has(id) && !left.get(id)) });
+  const lists = { fanbox: read('fanbox', daysAgo(6, 20, 10)), fantia: read('fantia', daysAgo(64, 20, 31)) };
+  for (const a of authors) if (left.get(a.id)) a.unfollowedAt = daysAgo(left.get(a.id), 20, 10);
+  for (const [platformId, ids] of Object.entries(followed)) followed[platformId] = ids.filter((id) => !left.has(id));
+  return lists;
+}
+
 /** The whole seeded library. language: that of the notes in it, and of what was added to some posts */
 export function seedLibrary(language) {
   let postSeq = 1000, fileSeq = 1;
@@ -363,9 +415,11 @@ export function seedLibrary(language) {
   });
   addSampleNotes(posts, files, language);
   addSampleVersions({ posts, files, remote }, language);
+  addSampleDeletions({ posts, remote, checklists });
+  const others = seedPlatforms(authors), { people, followed } = others;
   return {
     platforms: [...CUSTOM_PLATFORMS],
-    authors, posts, files, remote, checklists, specs,
+    authors, posts, files, checklists, remote: { ...remote, ...others.remote }, specs: { ...specs, ...others.specs }, people, followed, lists: sampleLists(followed, authors),
     nextPostId, nextFileId,
   };
 }
