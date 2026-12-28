@@ -85,7 +85,8 @@ var zh = text{
 		"packing": "打包快照", "reading": "读取文件", "importing": "导入快照", "committing": "提交",
 	},
 	results: map[string]string{
-		"saved": "已保存 {n} 篇", "updated": "更新了 {n} 篇", "skipped": "跳过 {n} 篇", "kept": "{n} 篇因本地修改而保留",
+		"indexed": "已索引 {n} 项",
+		"saved":   "已保存 {n} 篇", "updated": "更新了 {n} 篇", "skipped": "跳过 {n} 篇", "kept": "{n} 篇因本地修改而保留",
 		"failed": "{n} 项失败", "synced": "{n} 篇已同步", "unsynced": "{n} 篇未同步", "unavailable": "{n} 篇无法获取",
 		"status-check.updated": "{n} 篇有更新",
 		"update-check.updated": "{n} 篇有更新", "unchanged": "{n} 篇无变化", "hidden": "{n} 篇平台上已不可见",
@@ -93,6 +94,7 @@ var zh = text{
 		"changes": "{n} 项更改", "snapshots": "{n} 个快照",
 	},
 	errors: map[string]string{
+		"modelRuntime": "ONNX Runtime 不可用",
 		"notConnected": "{platform} 未连接", "connectionExpired": "{platform} 连接已失效",
 		"network": "无法访问网络", "challenge": "{platform} 要求额外验证",
 		"incomplete": "无法识别平台数据", "accountChanged": "平台账号已更换",

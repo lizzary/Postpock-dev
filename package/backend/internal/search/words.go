@@ -19,6 +19,7 @@ type WordQuery struct {
 	PlatformIDs []string `json:"platformIds"`
 	AuthorIDs   []string `json:"authorIds"`
 	Fuzzy       bool     `json:"fuzzy"`
+	PictureID   string   `json:"pictureId"`
 }
 
 // Larger bits outrank any combination of the lower-priority fields.
@@ -39,11 +40,15 @@ type Words struct {
 	terms              []string
 	fields             fieldMask
 	authors, platforms map[string]bool
+	fuzzy              bool
 }
 
 func (in WordQuery) Prepare() (Words, error) {
-	q := Words{terms: splitTerms(in.Text), authors: make(map[string]bool), platforms: make(map[string]bool)}
-	if len(q.terms) == 0 || strings.ContainsRune(in.Text, 0) {
+	q := Words{terms: splitTerms(in.Text), authors: make(map[string]bool), platforms: make(map[string]bool), fuzzy: in.Fuzzy}
+	if in.PictureID != "" && strings.TrimSpace(in.PictureID) == "" {
+		return Words{}, library.InvalidField("pictureId")
+	}
+	if len(q.terms) == 0 && in.PictureID == "" || strings.ContainsRune(in.Text, 0) {
 		return Words{}, library.InvalidField("text")
 	}
 	for _, name := range in.Fields {
@@ -99,6 +104,8 @@ type WordResult struct {
 	Total   int         `json:"total"`
 	Posts   []PostHit   `json:"posts"`
 	Authors []AuthorHit `json:"authors"`
+	// Semantic results exclude all matches, even those past the first page.
+	matched map[int64]bool
 }
 
 type AuthorHit struct {
@@ -120,6 +127,12 @@ func (q Words) Run(ctx context.Context, lib *library.Service) (WordResult, error
 			return err
 		}
 		result.Total = len(hits)
+		if q.fuzzy {
+			result.matched = make(map[int64]bool, len(hits))
+			for _, hit := range hits {
+				result.matched[hit.pk] = true
+			}
+		}
 		for _, hit := range hits[:min(len(hits), 60)] {
 			post, err := q.details(ctx, tx, hit)
 			if err != nil {

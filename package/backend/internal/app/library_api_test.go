@@ -63,7 +63,7 @@ func openClient(t *testing.T, base, path string) *libraryClient {
 	if err := m.listen(6180); err != nil {
 		t.Fatal(err)
 	}
-	api := httpapi.New(httpapi.Options{ProgramDir: base, Port: 6180, Access: s, Events: &bus, Logger: logger, Databases: m, Tasks: m.tasks})
+	api := httpapi.New(httpapi.Options{ProgramDir: base, Port: 6180, Access: s, Events: &bus, Logger: logger, Databases: m, Tasks: m.tasks, Models: m.models})
 	return &libraryClient{api, m}
 }
 

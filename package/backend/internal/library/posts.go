@@ -50,10 +50,23 @@ type Edit struct {
 	bodyFiles   map[string]bool
 	textChanged bool
 	Documents   map[string]*filestore.Document
-	source      *Source
+	// WriteIndex publishes results prepared from staged files inside SavePost.
+	WriteIndex     func(context.Context, *sql.Tx) error
+	RetryTextIndex bool
+	source         *Source
 }
 
 func (e *Edit) AuthorID() string { return e.post.AuthorID }
+
+// IndexPost returns the proposed content and the text revision expected at
+// commit. Concurrent author and note changes can advance it independently.
+func (e *Edit) IndexPost() Post {
+	p := e.post.Post
+	if e.textChanged {
+		p.TextRevision++
+	}
+	return p
+}
 
 // PreparePost freezes a validated edit before a background worker starts.
 // The revision in this snapshot is checked again by the write transaction.
@@ -234,6 +247,11 @@ func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, 
                 VALUES(?,?,?,COALESCE((SELECT notes FROM fts_posts WHERE rowid=?),''))`,
 				p.pk, titleText, bodyText, p.pk)
 			if err != nil {
+				return err
+			}
+		}
+		if e.WriteIndex != nil {
+			if err := e.WriteIndex(ctx, tx); err != nil {
 				return err
 			}
 		}

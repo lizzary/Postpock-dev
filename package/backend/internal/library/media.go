@@ -17,6 +17,7 @@ type MediaItem struct {
 	URL          string  `json:"url"`
 	ThumbnailURL *string `json:"thumbnailUrl"`
 	IndexStatus  string  `json:"indexStatus"`
+	IndexModel   string  `json:"-"`
 	Notes        []Note  `json:"notes"`
 	Post         struct {
 		ID          string    `json:"id"`
@@ -51,7 +52,7 @@ func (s *Service) MediaItems(ctx context.Context, ids []string) ([]MediaItem, er
 	items := make([]MediaItem, 0, len(ids))
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, "SELECT "+fileColumns+`,
-            p.id,p.title,p.published_at,p.archived_at,a.id,a.name,l.id,l.name,coalesce(e.status,'none'),
+            p.id,p.title,p.published_at,p.archived_at,a.id,a.name,l.id,l.name,coalesce(e.status,'none'),coalesce(e.model,''),
             (SELECT json_group_array(json(data) ORDER BY position) FROM notes WHERE file_id=f.pk)
             FROM json_each(?) list JOIN files f ON f.id=list.value
             JOIN posts p ON p.pk=f.post_id JOIN authors a ON a.pk=p.author_id
@@ -67,7 +68,7 @@ func (s *Service) MediaItems(ctx context.Context, ids []string) ([]MediaItem, er
 			var published, archived int64
 			var notes []byte
 			if err := rows.Scan(append(item.columns(), &item.Post.ID, &item.Post.Title, &published, &archived,
-				&item.Author.ID, &item.Author.Name, &item.Platform.ID, &item.Platform.Name, &item.IndexStatus, &notes)...); err != nil {
+				&item.Author.ID, &item.Author.Name, &item.Platform.ID, &item.Platform.Name, &item.IndexStatus, &item.IndexModel, &notes)...); err != nil {
 				return err
 			}
 			if err := json.Unmarshal(notes, &item.Notes); err != nil {

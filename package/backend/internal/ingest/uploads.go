@@ -15,6 +15,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"postpock/internal/filestore"
+	"postpock/internal/indexing"
 	"postpock/internal/library"
 	"postpock/internal/media"
 	"postpock/internal/tasks"
@@ -22,6 +23,7 @@ import (
 )
 
 type Service struct {
+	Index       *indexing.Service
 	root        *os.Root
 	lib         *library.Service
 	processor   *filestore.Processor

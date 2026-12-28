@@ -341,5 +341,8 @@ func (j *run) save(ctx context.Context, item article, d connector.Draft, hash st
 		return err
 	}
 	stage.committed = true
+	j.mu.Lock()
+	j.saved = append(j.saved, id)
+	j.mu.Unlock()
 	return nil
 }

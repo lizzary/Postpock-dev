@@ -8,7 +8,6 @@ import (
 	_ "image/gif"
 	"io"
 	"math"
-	"os"
 
 	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
@@ -32,21 +31,21 @@ func (p picture) info() Info {
 
 type imageSource struct {
 	ctx context.Context
-	*os.File
+	io.ReaderAt
 }
 
 func (r imageSource) ReadAt(buf []byte, off int64) (int, error) {
 	if err := r.ctx.Err(); err != nil {
 		return 0, err
 	}
-	return r.File.ReadAt(buf, off)
+	return r.ReaderAt.ReadAt(buf, off)
 }
 
 func isTIFF(b []byte) bool {
 	return len(b) >= 4 && (string(b[:4]) == "II*\x00" || string(b[:4]) == "MM\x00*")
 }
 
-func decodeImage(ctx context.Context, f *os.File) (picture, error) {
+func decodeImage(ctx context.Context, f io.ReaderAt) (picture, error) {
 	r := imageSource{ctx, f}
 	reader := io.NewSectionReader(r, 0, math.MaxInt64)
 	var magic [4]byte
@@ -215,8 +214,29 @@ func firstWebPFrame(r io.ReaderAt, config image.Config, m imageMetadata) (image.
 	return canvas, nil
 }
 
-// Rotate after resizing, so even a large source needs just a thumbnail-sized
-// second buffer for EXIF reflection and rotation.
+// DecodeForModel uses the same first frame, EXIF orientation and decode limits
+// as previews, but stretches to a square and composites transparency on black.
+func DecodeForModel(ctx context.Context, src io.ReaderAt, edge int, scaler draw.Scaler) (*image.RGBA, error) {
+	p, err := decodeImage(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, edge, edge))
+	draw.Draw(dst, dst.Bounds(), image.Black, image.Point{}, draw.Src)
+	// draw's convolution kernels allocate one RGBA float64 row per source
+	// row plus the coefficient tables. Tall comic strips can have few pixels
+	// but require gigabytes of scratch space. Keep the full picture in view.
+	b := p.src.Bounds()
+	if 32*edge*b.Dy()+64*(b.Dx()+b.Dy()) > 512<<20 {
+		scaler = draw.ApproxBiLinear
+	}
+	scaler.Scale(dst, dst.Bounds(), p.src, p.src.Bounds(), draw.Over, nil)
+	return p.orient(dst), ctx.Err()
+}
+
 func (p picture) resize(edge int) *image.RGBA {
 	bounds := p.src.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
@@ -226,9 +246,16 @@ func (p picture) resize(edge int) *image.RGBA {
 	}
 	scaled := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.ApproxBiLinear.Scale(scaled, scaled.Bounds(), p.src, bounds, draw.Src, nil)
+	return p.orient(scaled)
+}
+
+// Rotate after resizing, so even a large source needs just a thumbnail-sized
+// second buffer for EXIF reflection and rotation.
+func (p picture) orient(scaled *image.RGBA) *image.RGBA {
 	if p.orientation < 2 {
 		return scaled
 	}
+	w, h := scaled.Bounds().Dx(), scaled.Bounds().Dy()
 	swapped := p.orientation >= 5
 	dim := image.Pt(w, h)
 	if swapped {

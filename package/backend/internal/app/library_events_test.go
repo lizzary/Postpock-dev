@@ -44,16 +44,22 @@ func TestLibraryStream(t *testing.T) {
 	check("settings", `"theme":"light"`)
 	check("connections", `"platformId":"x"`)
 	check("tasks", "[]")
+	check("models", "qwen3_06b_int8")
+	check("index", "unindexed")
 	c.call(t, "PATCH settings", `{"theme":"dark"}`, 200)
 	check("settings", `"theme":"dark"`)
 	c.call(t, "PUT views/home", `{"columns":1}`, 200)
 	author := field(t, c.call(t, "POST authors", `{"platformId":"x","name":"Test"}`, 200), "id")
 	check("library", author)
+	check("index", "unindexed")
+	check("indexStatus", author)
 	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, filepath.Join(c.ProgramDir, "other")), 200)
 	check("reset", "{}")
 	check("settings", `"theme":"dark"`)
 	check("connections", `"platformId":"fanbox"`)
 	check("tasks", "[]")
+	check("models", "siglip2_224")
+	check("index", "unindexed")
 }
 
 // A body can start in one library, take time to arrive, and finish in

@@ -157,7 +157,7 @@ func TestSearchUnionAndOrder(t *testing.T) {
 
 func TestSearchValidationAndCancellation(t *testing.T) {
 	c := client(t)
-	for _, body := range []string{`{}`, `{"text":" "}`, `{"text":"x","foo":1}`, `{"text":"a","fields":["bad"]}`, `{"text":"x","authorIds":[""]}`, `{"text":"\u0000"}`} {
+	for _, body := range []string{`{}`, `{"text":" "}`, `{"text":"x","foo":1}`, `{"text":"a","fields":["bad"]}`, `{"text":"x","authorIds":[""]}`, `{"text":"\u0000"}`, `{"pictureId":" "}`} {
 		c.call(t, "POST search", body, 400, `"code":"invalid"`)
 	}
 	c.call(t, "POST search?x=1", `{"text":"x"}`, 400)
@@ -174,6 +174,23 @@ func TestSearchValidationAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.call(t, "POST search", `{"text":"x"}`, 401, `"code":"unauthorized"`)
+}
+
+func TestPictureAndFuzzyWithoutModels(t *testing.T) {
+	c := client(t)
+	r := httptest.NewRequest("POST", testOrigin+"/api/search", strings.NewReader(`{"pictureId":"upload_query"}`))
+	r.Header.Set("Origin", testOrigin)
+	w := &wordRecorder{ResponseRecorder: httptest.NewRecorder()}
+	c.ServeHTTP(w, r)
+	if w.Code != 200 || w.flushed != 2 || !strings.Contains(w.Body.String(), `"running":[]`) ||
+		!strings.Contains(w.Body.String(), `"picture":"modelMissing"`) || !strings.Contains(w.Body.String(), `"words":"noText"`) ||
+		!strings.Contains(w.Body.String(), `"type":"end"`) {
+		t.Fatal(w.Body)
+	}
+	c.call(t, "POST media/query", `{"pictureId":"upload_query"}`, 409, `"code":"modelMissing"`)
+	c.call(t, "POST media/query", `{"pictureId":" "}`, 400, `"pictureId"`)
+	c.call(t, "POST media/query", `{"text":"kitten","fuzzy":true}`, 200, `"ids":[]`)
+	c.call(t, "POST media/query", `{"Meaning":{"Model":"qwen3_06b"}}`, 400)
 }
 
 func TestSearchFailureStillEndsStream(t *testing.T) {

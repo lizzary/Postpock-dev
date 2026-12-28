@@ -20,6 +20,8 @@ import (
 	"postpock/internal/browser"
 	"postpock/internal/events"
 	"postpock/internal/host"
+	"postpock/internal/models"
+	"postpock/internal/search"
 	"postpock/internal/tasks"
 )
 
@@ -47,11 +49,13 @@ type Options struct {
 	Access                        *access.Service
 	Events                        *events.Bus
 	Tasks                         *tasks.Scheduler
+	Models                        *models.Manager
 	Logger                        *slog.Logger
 }
 
 type API struct {
 	Options
+	vectors  search.Cache
 	mux      http.ServeMux
 	network  atomic.Pointer[network]
 	webDir   string
@@ -81,6 +85,7 @@ func New(opts Options) *API {
 	a.mux.HandleFunc("POST /api/search", a.search)
 	a.exportRoutes()
 	a.taskRoutes()
+	a.indexRoutes()
 	a.mux.HandleFunc("/", a.static)
 	return a
 }

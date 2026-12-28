@@ -40,6 +40,11 @@ func (s *Service) PrepareRemote(ctx context.Context, id, author string, in PostP
 		return nil, err
 	}
 	p := &edit.post
+	for _, f := range p.Files {
+		if f.Role == "attachment" && f.Name != source.Files[f.ID].Name {
+			edit.textChanged = true
+		}
+	}
 	source.fingerprint = content.Original{Title: p.Title, Subtitle: p.Subtitle, PublishedAt: p.PublishedAt.UnixMilli(), CoverID: p.explicitCover, Body: p.bodyJSON}.Fingerprint()
 	p.LocalModified, p.EditedAt = false, nil
 	edit.source = &source
@@ -112,6 +117,11 @@ func (e *Edit) writeSource(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		if f.Name != ref.Name {
+			// Document embeddings include the filename. Originals are immutable,
+			// so revision zero only marks a renamed document for reindexing.
+			if _, err = tx.ExecContext(ctx, "UPDATE index_entries SET text_revision=0 WHERE file_id IN (SELECT f.pk FROM files f JOIN file_texts d ON d.file_id=f.pk WHERE f.id=?)", f.ID); err != nil {
+				return err
+			}
 			f.Name = ref.Name
 			if _, err = tx.ExecContext(ctx, "UPDATE fts_files SET name=? WHERE rowid=(SELECT pk FROM files WHERE id=?)", f.indexName(), f.ID); err != nil {
 				return err

@@ -102,6 +102,13 @@ func readPost(ctx context.Context, tx *sql.Tx, id string) (postRow, error) {
 	return p, err
 }
 
+// ReadPost is the content snapshot used for indexing. Neighbor and link
+// resolution are only needed when presenting an article to a reader.
+func ReadPost(ctx context.Context, tx *sql.Tx, id string) (Post, error) {
+	p, err := readPost(ctx, tx, id)
+	return p.Post, err
+}
+
 func (p *postRow) neighbors(ctx context.Context, tx *sql.Tx) error {
 	// 同一天甚至同一毫秒入库的文章，也要有确定的前后顺序。
 	return tx.QueryRowContext(ctx, `SELECT

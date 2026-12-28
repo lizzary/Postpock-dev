@@ -74,16 +74,25 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 		var value any
-		if topic == events.Connections {
+		switch topic {
+		case events.Index:
+			value, err = services.Index.Overview(r.Context())
+			if err != nil {
+				release()
+				a.Logger.Error("Read index overview", "error", err)
+				return true
+			}
+		case events.Connections:
 			value = services.Connections.List()
-		} else {
+		default:
 			value = services.Prefs.Snapshot()
 		}
 		release()
 		return emit(topic, value)
 	}
 	initial := func() bool {
-		return pushLibraryValue(events.Settings) && pushLibraryValue(events.Connections) && emit(events.Tasks, a.Tasks.List())
+		return pushLibraryValue(events.Settings) && pushLibraryValue(events.Connections) && emit(events.Tasks, a.Tasks.List()) &&
+			(a.Models == nil || emit(events.Models, a.Models.List()) && pushLibraryValue(events.Index))
 	}
 	if !initial() {
 		return
@@ -118,12 +127,22 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 					if !emit(c.Topic, a.Tasks.List()) {
 						return
 					}
-				case events.Library, events.Checklists:
-					if !emit(c.Topic, struct {
+				case events.Models:
+					if !emit(c.Topic, a.Models.List()) {
+						return
+					}
+				case events.Library, events.Checklists, events.Index:
+					affected := struct {
 						AuthorIDs []string `json:"authorIds,omitempty"`
 						PostIDs   []string `json:"postIds,omitempty"`
-					}{c.AuthorIDs, c.PostIDs}) {
+					}{c.AuthorIDs, c.PostIDs}
+					if c.Topic != events.Index && !emit(c.Topic, affected) {
 						return
+					}
+					if c.Topic == events.Index || c.Topic == events.Library {
+						if !pushLibraryValue(events.Index) || !emit("indexStatus", affected) {
+							return
+						}
 					}
 				case events.Reset:
 					if !emit(c.Topic, struct{}{}) || !initial() {

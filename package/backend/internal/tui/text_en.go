@@ -84,7 +84,8 @@ var en = text{
 		"packing": "Packing", "reading": "Reading the file", "importing": "Importing", "committing": "Saving",
 	},
 	results: map[string]string{
-		"saved": "{n} saved", "updated": "{n} updated", "skipped": "{n} skipped", "kept": "{n} kept for local edits",
+		"indexed": "{n} indexed",
+		"saved":   "{n} saved", "updated": "{n} updated", "skipped": "{n} skipped", "kept": "{n} kept for local edits",
 		"failed": "{n} failed", "synced": "{n} synced", "unsynced": "{n} not synced", "unavailable": "{n} unavailable",
 		"status-check.updated": "{n} with updates",
 		"update-check.updated": "{n} with updates", "unchanged": "{n} unchanged", "hidden": "{n} no longer visible",
@@ -92,6 +93,7 @@ var en = text{
 		"changes": "{n} changes", "snapshots": "{n} snapshots",
 	},
 	errors: map[string]string{
+		"modelRuntime": "ONNX Runtime unavailable",
 		"notConnected": "{platform} is not connected", "connectionExpired": "{platform} connection expired",
 		"incomplete": "Unrecognized platform response", "accountChanged": "Platform account changed",
 		"browserWindow": "Could not start browser", "driverDownload": "Could not prepare browser driver", "browserMissing": "Browser not found",

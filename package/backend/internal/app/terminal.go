@@ -100,6 +100,17 @@ func (a *App) Snapshot() tui.Snapshot {
 		snap.Web.Reason = tui.WebUnreadable
 	}
 	if api != nil {
+		if api.Models != nil {
+			version, loaded := api.Models.Runtime()
+			snap.Runtime.Engine = version
+			for _, md := range loaded {
+				kind := tui.TextModel
+				if md.Kind == "image" {
+					kind = tui.ImageModel
+				}
+				snap.Runtime.Models = append(snap.Runtime.Models, tui.Model{Name: api.Models.Current(md.Kind).Name, Kind: kind, Device: md.Device, LastUsed: md.LastUsed})
+			}
+		}
 		for _, v := range api.Tasks.List() {
 			snap.Tasks = append(snap.Tasks, terminalTask(v))
 		}
@@ -116,7 +127,7 @@ var taskStates = map[string]tui.TaskState{
 }
 
 var taskUnits = map[string]tui.Unit{
-	"posts": tui.Posts, "files": tui.Files, "bytes": tui.Bytes, "authors": tui.Authors,
+	"posts": tui.Posts, "files": tui.Files, "bytes": tui.Bytes, "authors": tui.Authors, "items": tui.Items,
 }
 
 func terminalTask(v tasks.View) tui.Task {

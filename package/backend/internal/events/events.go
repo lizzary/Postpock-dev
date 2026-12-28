@@ -15,6 +15,8 @@ const (
 	Connections = "connections"
 	Checklists  = "checklists"
 	Tasks       = "tasks"
+	Models      = "models"
+	Index       = "index"
 	Reset       = "reset"
 )
 
@@ -102,7 +104,7 @@ func (s *Subscription) enqueue(c Change) {
 	if c.Topic == Reset {
 		// IDs from the old library must never be delivered after the reset.
 		s.pending = slices.DeleteFunc(s.pending, func(p *batch) bool {
-			if p.Topic == Library || p.Topic == Checklists || p.Topic == Settings || p.Topic == Tasks || p.Topic == Connections {
+			if p.Topic == Library || p.Topic == Checklists || p.Topic == Settings || p.Topic == Tasks || p.Topic == Connections || p.Topic == Index {
 				p.cancelDelay()
 				return true
 			}
@@ -112,6 +114,7 @@ func (s *Subscription) enqueue(c Change) {
 		delete(s.last, Checklists)
 		delete(s.last, Tasks)
 		delete(s.last, Connections)
+		delete(s.last, Index)
 	}
 	for _, p := range s.pending {
 		if p.Topic == c.Topic {
@@ -158,11 +161,11 @@ func (s *Subscription) Drain() []Change {
 
 func (c Change) interval() time.Duration {
 	switch c.Topic {
-	case Library, Checklists:
+	case Library, Checklists, Index:
 		return 300 * time.Millisecond
 	case "stats":
 		return 5 * time.Second
-	case Tasks, Connections:
+	case Tasks, Connections, Models:
 		if c.Progress {
 			return 500 * time.Millisecond
 		}

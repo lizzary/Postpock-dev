@@ -34,6 +34,18 @@ func DiskFull(err error) bool {
 var TextVectorTables = [...]string{"vec_qwen3_06b_int8", "vec_qwen3_06b", "vec_qwen3_4b_int8", "vec_qwen3_4b"}
 var ImageVectorTables = [...]string{"vec_siglip2_224", "vec_siglip2_base", "vec_siglip2_large"}
 
+// RemoveImageIndex also handles originals that remain attached but change
+// role, so the file deletion trigger would never run.
+func RemoveImageIndex(ctx context.Context, tx *sql.Tx, file int64) error {
+	for _, table := range ImageVectorTables {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE rowid=?", file); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM index_entries WHERE file_id=?", file)
+	return err
+}
+
 func init() {
 	sql.Register(driverName, &sqlite3.SQLiteDriver{ConnectHook: func(c *sqlite3.SQLiteConn) error {
 		// Avoid a Windows file read for every page during short-word scans.

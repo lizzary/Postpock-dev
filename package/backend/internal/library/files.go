@@ -9,6 +9,7 @@ import (
 
 	"postpock/internal/content"
 	"postpock/internal/filestore"
+	"postpock/internal/store"
 )
 
 // File is the public metadata of one immutable original. Text extracted
@@ -220,6 +221,15 @@ func (e *Edit) writeFiles(ctx context.Context, tx *sql.Tx) error {
 			continue
 		}
 		refreshNotes = refreshNotes || old.Position != f.Position
+		if old.ImagePosition != nil && f.ImagePosition == nil {
+			var pk int64
+			if err := tx.QueryRowContext(ctx, "SELECT pk FROM files WHERE id=?", f.ID).Scan(&pk); err != nil {
+				return err
+			}
+			if err := store.RemoveImageIndex(ctx, tx, pk); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE files SET role=?,position=?,image_position=?,alt=? WHERE id=?", f.Role, f.Position, f.ImagePosition, f.Alt, f.ID); err != nil {
 			return err
 		}

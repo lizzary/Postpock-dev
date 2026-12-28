@@ -12,6 +12,7 @@ import (
 	"postpock/internal/connect"
 	"postpock/internal/exporting"
 	"postpock/internal/host"
+	"postpock/internal/indexing"
 	"postpock/internal/ingest"
 	"postpock/internal/library"
 	"postpock/internal/settings"
@@ -28,6 +29,7 @@ type Services struct {
 	Exports     *exporting.Service
 	Connections *connect.Service
 	Sync        *syncing.Service
+	Index       *indexing.Service
 }
 
 type Databases interface {

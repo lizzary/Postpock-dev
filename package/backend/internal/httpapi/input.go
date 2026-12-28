@@ -14,8 +14,10 @@ import (
 	"postpock/internal/connect"
 	"postpock/internal/exporting"
 	"postpock/internal/host"
+	"postpock/internal/indexing"
 	"postpock/internal/ingest"
 	"postpock/internal/library"
+	"postpock/internal/models"
 	"postpock/internal/settings"
 	"postpock/internal/store"
 	"postpock/internal/syncing"
@@ -71,7 +73,13 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 409, Code: "notConnected", Message: "Connect this platform first."}
 	case errors.Is(err, connect.ErrExpired):
 		p = &problem{status: 409, Code: "connectionExpired", Message: "Sign in to this platform again."}
-	case errors.Is(err, library.ErrNotFound), errors.Is(err, connect.ErrPlatform):
+	case errors.Is(err, models.ErrGone):
+		p = &problem{status: 409, Code: "modelMissing", Message: "The selected model is unavailable."}
+	case errors.Is(err, models.ErrMemory):
+		p = &problem{status: 503, Code: "modelMemory", Message: "Not enough available memory to load the model."}
+	case errors.Is(err, models.ErrRuntime):
+		p = &problem{status: 503, Code: "modelRuntime", Message: "The CPU inference runtime is unavailable."}
+	case errors.Is(err, library.ErrNotFound), errors.Is(err, connect.ErrPlatform), errors.Is(err, models.ErrUnknown):
 		p = notFound
 	case host.DiskFull(err), store.DiskFull(err):
 		p = &problem{status: 507, Code: "diskFull", Message: "Not enough free disk space."}
@@ -83,7 +91,7 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 503, Code: "databaseUnavailable", Message: "Select a usable database directory."}
 	case errors.Is(err, workspace.ErrBusy):
 		p = &problem{status: 503, Code: "busy", Message: "Library is busy."}
-	case errors.Is(err, access.ErrConflict), errors.Is(err, library.ErrConflict), errors.Is(err, connect.ErrConflict):
+	case errors.Is(err, access.ErrConflict), errors.Is(err, library.ErrConflict), errors.Is(err, connect.ErrConflict), errors.Is(err, models.ErrBusy):
 		p = &problem{status: 409, Code: "conflict", Message: "Operation is not available in the current state."}
 	default:
 		w.(*response).cause = err
@@ -104,7 +112,7 @@ func (a *API) endpoint(f endpoint) http.HandlerFunc {
 		}
 		status := http.StatusOK
 		switch result.(type) {
-		case ingest.Accepted, exporting.Accepted, connect.Accepted, syncing.Accepted:
+		case ingest.Accepted, exporting.Accepted, connect.Accepted, syncing.Accepted, models.Accepted, indexing.Accepted:
 			status = http.StatusAccepted
 		}
 		writeJSON(w, r, status, result)

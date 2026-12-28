@@ -12,6 +12,7 @@ import (
 
 	"postpock/internal/content"
 	"postpock/internal/library"
+	"postpock/internal/store"
 )
 
 type MediaQuery struct {
@@ -22,10 +23,14 @@ type MediaQuery struct {
 	Noted       bool     `json:"noted"`
 	Unindexed   bool     `json:"unindexed"`
 	Text        string   `json:"text"`
+	Fuzzy       bool     `json:"fuzzy"`
+	PictureID   string   `json:"pictureId"`
 	Fields      []string `json:"fields"`
 	Sort        string   `json:"sort"`
 	Order       string   `json:"order"`
 	Seed        int64    `json:"seed"`
+
+	Meaning, Picture store.Vector `json:"-"`
 }
 
 type MediaGroup struct {
@@ -49,7 +54,7 @@ type MediaResult struct {
 	Authors    []MediaAuthor        `json:"authors"`
 }
 
-func (q MediaQuery) validate() error {
+func (q MediaQuery) Validate() error {
 	switch q.Sort {
 	case "", "library", "random", "publishedAt", "archivedAt", "size":
 	default:
@@ -82,6 +87,9 @@ func (q MediaQuery) validate() error {
 	}
 	if strings.ContainsRune(q.Text, 0) {
 		return library.InvalidField("text")
+	}
+	if q.PictureID != "" && strings.TrimSpace(q.PictureID) == "" {
+		return library.InvalidField("pictureId")
 	}
 	return nil
 }
@@ -128,6 +136,8 @@ type mediaRow struct {
 	position                  int
 	size, published, archived int64
 	owner                     *mediaOrder
+	score                     float32
+	fuzzyOnly                 bool
 }
 
 func (q MediaQuery) compare(a, b mediaRow) int {
@@ -167,14 +177,15 @@ func (q MediaQuery) compare(a, b mediaRow) int {
 }
 
 func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult, error) {
-	if err := q.validate(); err != nil {
-		return MediaResult{}, err
-	}
 	var files []mediaRow
 	result := MediaResult{Counts: map[string]int{"image": 0, "video": 0, "audio": 0}}
 	terms := splitTerms(q.Text)
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
 		owners, err := mediaOrderByAuthor(ctx, tx)
+		if err != nil {
+			return err
+		}
+		scores, err := q.mediaScores(ctx, tx, owners)
 		if err != nil {
 			return err
 		}
@@ -184,9 +195,13 @@ func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult,
 		}
 		defer rows.Close()
 		var row mediaRow
-		var author int64
+		var author, pk, postPK int64
+		var attachment bool
 		var kind, title, name, notes string
 		fields := []any{&row.id, &kind, &row.size, &row.position, &row.post, &row.published, &row.archived, &author, &row.titleKey}
+		if scores != nil {
+			fields = append(fields, &pk, &postPK, &attachment)
+		}
 		if len(terms) > 0 {
 			fields = append(fields, &title, &name, &notes)
 		}
@@ -195,8 +210,25 @@ func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult,
 				return err
 			}
 			row.owner = owners[author]
-			if len(terms) > 0 && !q.matches(terms, title, row.owner.author.Name, name, notes) {
-				continue
+			row.fuzzyOnly = len(terms) > 0 && !q.matches(terms, title, row.owner.author.Name, name, notes)
+			if row.fuzzyOnly {
+				if scores == nil {
+					continue
+				}
+				row.score = max(scores.posts[postPK], scores.notes[pk])
+				if attachment {
+					row.score = max(row.score, scores.names[postPK])
+				}
+				if row.score == 0 {
+					continue
+				}
+			}
+			if q.Picture.Model != "" {
+				var ok bool
+				row.score, ok = scores.pictures[pk]
+				if !ok || kind != "image" {
+					continue
+				}
 			}
 			result.Counts[kind]++
 			if q.Kind == "" || q.Kind == kind {
@@ -213,6 +245,25 @@ func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult,
 	} else {
 		slices.SortFunc(files, q.compare)
 	}
+	if q.Picture.Model != "" {
+		slices.SortStableFunc(files, func(a, b mediaRow) int { return cmp.Compare(b.score, a.score) })
+		files = files[:min(240, len(files))]
+		result.Counts["image"] = min(240, result.Counts["image"])
+	} else if q.Meaning.Model != "" {
+		// Preserve the chosen library order among literal matches and ties.
+		slices.SortStableFunc(files, func(a, b mediaRow) int {
+			if a.fuzzyOnly != b.fuzzyOnly {
+				if a.fuzzyOnly {
+					return 1
+				}
+				return -1
+			}
+			if a.fuzzyOnly {
+				return cmp.Compare(b.score, a.score)
+			}
+			return 0
+		})
+	}
 	if err := ctx.Err(); err != nil {
 		return MediaResult{}, err
 	}
@@ -222,6 +273,9 @@ func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult,
 
 func (q MediaQuery) rows(ctx context.Context, tx *sql.Tx, text bool) (*sql.Rows, error) {
 	query := `SELECT f.id,f.kind,f.size,coalesce(f.position,0),p.id,p.published_at,p.archived_at,p.author_id,p.title_key`
+	if q.Meaning.Model != "" || q.Picture.Model != "" {
+		query += ",f.pk,p.pk,f.role='attachment'"
+	}
 	if text {
 		query += `,p.title||' '||p.subtitle,f.name||CASE WHEN f.extension='' THEN '' ELSE '.'||f.extension END`
 		if len(q.Fields) == 0 || slices.Contains(q.Fields, "notes") {

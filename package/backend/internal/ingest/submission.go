@@ -12,6 +12,7 @@ import (
 	"postpock/internal/doctext"
 	"postpock/internal/filestore"
 	"postpock/internal/host"
+	"postpock/internal/indexing"
 	"postpock/internal/library"
 	"postpock/internal/media"
 	"postpock/internal/store"
@@ -78,7 +79,7 @@ func (s *Service) submit(ctx context.Context, b *submission) (library.Post, Acce
 		restore()
 		return library.Post{}, Accepted{}, err
 	}
-	job, err := s.enqueue(b, edit, author)
+	job, err := s.enqueue(b, edit, author, false)
 	if err != nil {
 		s.unstage(b, b.Files)
 		restore()
@@ -148,7 +149,7 @@ func (s *Service) discard(b *submission) {
 	}
 }
 
-func (s *Service) enqueue(b *submission, e *library.Edit, author library.Author) (string, error) {
+func (s *Service) enqueue(b *submission, e *library.Edit, author library.Author, recovering bool) (string, error) {
 	cancel := func(cause error) {
 		if errors.Is(cause, context.Canceled) {
 			s.discard(b)
@@ -157,7 +158,7 @@ func (s *Service) enqueue(b *submission, e *library.Edit, author library.Author)
 	return s.tasks.Submit(tasks.Job{
 		Type: "ingest", AuthorID: author.ID, Author: author.Name, PostID: b.PostID, Unit: "files", Total: int64(len(b.Files)), OnCancel: cancel,
 		Run: func(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
-			err := s.run(ctx, t, b, e)
+			err := s.run(ctx, t, b, e, recovering)
 			if err != nil {
 				if errors.Is(err, library.ErrNotFound) {
 					s.discard(b)
@@ -187,7 +188,7 @@ func taskError(err error) error {
 	return err
 }
 
-func (s *Service) run(ctx context.Context, t *tasks.Task, b *submission, e *library.Edit) error {
+func (s *Service) run(ctx context.Context, t *tasks.Task, b *submission, e *library.Edit, recovering bool) error {
 	select {
 	case <-s.ready:
 	case <-ctx.Done():
@@ -211,15 +212,21 @@ func (s *Service) run(ctx context.Context, t *tasks.Task, b *submission, e *libr
 		}
 		t.Progress("preparing", int64(i+1), total)
 	}
-	release, err := s.gate.EnterTask(ctx)
-	if err != nil {
-		return err
+	commit := func() error {
+		release, err := s.gate.EnterTask(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+		if err := t.Commit(); err != nil {
+			return err
+		}
+		return s.commit(ctx, b, e)
 	}
-	defer release()
-	if err := t.Commit(); err != nil {
-		return err
+	if s.Index != nil && !recovering {
+		return s.Index.Ingest(ctx, t, e, b.Files, b.staged, commit)
 	}
-	return s.commit(ctx, b, e)
+	return commit()
 }
 
 // Undo only the files this submission installed. Keeping a failed edit
@@ -252,6 +259,13 @@ func (s *Service) commit(ctx context.Context, b *submission, e *library.Edit) (e
 	}
 	if _, err = s.lib.SavePost(ctx, e, b.ID); err != nil {
 		return err
+	}
+	if e.RetryTextIndex {
+		// A concurrent rename or note edit invalidated the proposed text
+		// vector without conflicting with the article save itself.
+		if _, retryErr := s.Index.Submit(ctx, indexing.Request{PostIDs: []string{b.PostID}, Files: new(false)}); retryErr != nil {
+			s.log.Warn("Resubmit changed article for indexing", "postId", b.PostID, "error", retryErr)
+		}
 	}
 	if s.clear(b) {
 		if err := s.lib.ForgetReceipt(ctx, b.ID); err != nil {

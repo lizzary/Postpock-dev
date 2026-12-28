@@ -116,14 +116,15 @@ type completion struct {
 }
 
 type Task struct {
-	s        *Scheduler
-	view     View
-	job      Job
-	lane     string
-	ctx      context.Context
-	cancel   context.CancelCauseFunc
-	finished chan struct{}
-	download func(context.Context) io.ReadSeekCloser
+	s         *Scheduler
+	view      View
+	job       Job
+	lane      string
+	ctx       context.Context
+	cancel    context.CancelCauseFunc
+	skipIndex context.CancelFunc
+	finished  chan struct{}
+	download  func(context.Context) io.ReadSeekCloser
 }
 
 func New(parallelism int, bus *events.Bus, log *slog.Logger) *Scheduler {
@@ -273,6 +274,17 @@ func (t *Task) Report(issues []Issue, missingBytes int64, resume *time.Time) {
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
 	t.view.Issues, t.view.MissingBytes, t.view.ResumeAt = slices.Clone(issues), missingBytes, copyTime(resume)
+}
+
+// IndexContext changes the meaning of a user cancellation only for an
+// upload whose originals are already prepared. Shutdown still cancels the
+// parent, leaving its durable submission for recovery.
+func (t *Task) IndexContext() context.Context {
+	t.s.mu.Lock()
+	defer t.s.mu.Unlock()
+	ctx, cancel := context.WithCancel(t.ctx)
+	t.skipIndex = cancel
+	return ctx
 }
 
 // Commit is the point of no return. Cancellation and entry into the

@@ -135,7 +135,7 @@ func (s *Service) resume(ctx context.Context, b *submission, protected, live map
 			return err
 		}
 	}
-	_, err = s.enqueue(b, edit, author)
+	_, err = s.enqueue(b, edit, author, true)
 	return err
 }
 

@@ -16,6 +16,7 @@ import (
 	"postpock/internal/connector"
 	"postpock/internal/events"
 	"postpock/internal/filestore"
+	"postpock/internal/indexing"
 	"postpock/internal/library"
 	"postpock/internal/settings"
 	"postpock/internal/store"
@@ -36,6 +37,7 @@ type site struct {
 }
 
 type Service struct {
+	Index     *indexing.Service
 	db        *store.DB
 	root      *os.Root
 	lib       *library.Service
@@ -200,6 +202,7 @@ type run struct {
 	resume                  time.Time
 	counts                  tasks.Result
 	issues                  []tasks.Issue
+	saved                   []string
 }
 
 func (j *run) remove(authors, posts []string) bool {
@@ -248,6 +251,11 @@ func (j *run) start(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
 	}
 	ctx = connector.WithWaitReporter(ctx, j.waitingFor)
 	err := j.execute(ctx)
+	if len(j.saved) != 0 && j.Index != nil && ctx.Err() == nil {
+		if submitErr := j.Index.Synced(ctx, j.saved); submitErr != nil && ctx.Err() == nil {
+			j.log.Warn("Submit saved articles for indexing", "error", submitErr)
+		}
+	}
 	var resume *time.Time
 	var missing int64
 	if rate, ok := errors.AsType[*connector.RateLimitError](err); ok {

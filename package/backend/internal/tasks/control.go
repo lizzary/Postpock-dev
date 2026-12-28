@@ -68,6 +68,11 @@ func (s *Scheduler) Cancel(id string) error {
 			s.mu.Unlock()
 			return ErrConflict
 		}
+		if t.skipIndex != nil {
+			t.skipIndex()
+			s.mu.Unlock()
+			return nil
+		}
 		t.view.Cancelable = false
 		t.cancel(context.Canceled)
 		queued := t.view.State == Queued
