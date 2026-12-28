@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strings"
+
+	"postpock/internal/events"
 )
 
 func checkScope(ctx context.Context, tx *sql.Tx, scope string) error {
@@ -73,7 +75,7 @@ func (s *Service) SaveView(ctx context.Context, scope string, value json.RawMess
 	if json.Unmarshal(value, &obj) != nil || obj == nil {
 		return invalid("value")
 	}
-	return s.db.Write(ctx, func(tx *sql.Tx) error {
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		if err := checkScope(ctx, tx, scope); err != nil {
 			return err
 		}
@@ -98,6 +100,10 @@ func (s *Service) SaveView(ctx context.Context, scope string, value json.RawMess
             ON CONFLICT(scope) DO UPDATE SET value=excluded.value`, scope, string(value))
 		return err
 	})
+	if err == nil {
+		s.bus.Publish(events.Change{Topic: events.Snapshots})
+	}
+	return err
 }
 
 func removeAuthorPrefs(ctx context.Context, tx *sql.Tx, ids []string) error {

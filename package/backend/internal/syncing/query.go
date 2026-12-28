@@ -51,7 +51,7 @@ func (s *Service) Scope(ctx context.Context) ([]Platform, error) {
    count(i.remote_id) FILTER (WHERE i.status='updated'),count(i.remote_id) FILTER (WHERE i.status='unavailable')
    FROM platforms pl LEFT JOIN authors a ON a.platform_id=pl.pk AND a.handle<>''
    LEFT JOIN checklists c ON c.author_id=a.pk LEFT JOIN checklist_items i ON i.author_id=a.pk
-   WHERE pl.builtin GROUP BY pl.pk,a.pk ORDER BY pl.position,a.pk`)
+   WHERE pl.builtin GROUP BY pl.pk,a.pk ORDER BY pl.position,coalesce(a.position,a.pk)`)
 		if err != nil {
 			return err
 		}
@@ -138,7 +138,7 @@ func (s *Service) Checklists(ctx context.Context, ids []string) ([]Checklist, er
    FROM authors a JOIN platforms pl ON pl.pk=a.platform_id LEFT JOIN checklists c ON a.pk=c.author_id
    LEFT JOIN checklist_items i ON i.author_id=a.pk LEFT JOIN posts p ON p.author_id=a.pk AND p.remote_id=i.remote_id
    WHERE a.id IN (SELECT value FROM json_each(?)) AND a.handle<>''
-   ORDER BY a.pk,i.published_at DESC,i.remote_id DESC`, string(raw))
+   ORDER BY coalesce(a.position,a.pk),i.published_at DESC,i.remote_id DESC`, string(raw))
 		if err != nil {
 			return err
 		}

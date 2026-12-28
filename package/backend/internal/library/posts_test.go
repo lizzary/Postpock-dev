@@ -35,7 +35,11 @@ func paragraph(text string) content.Body {
 // 以真实数据库写入本地原版，验证编辑行为不依赖网络。
 func archiveOriginal(t *testing.T, s *Service, p Post, remoteID string) string {
 	t.Helper()
-	body, err := p.Body.Encode(nil)
+	files := make(map[string]bool, len(p.Files))
+	for _, f := range p.Files {
+		files[f.ID] = true
+	}
+	body, err := p.Body.Encode(files)
 	if err != nil {
 		t.Fatal(err)
 	}

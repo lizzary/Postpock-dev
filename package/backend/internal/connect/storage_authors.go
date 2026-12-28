@@ -148,6 +148,7 @@ func (s *storage) add(ctx context.Context, platform string, ids []string) ([]str
 	}
 	if len(added) != 0 {
 		s.bus.Publish(events.Change{Topic: events.Library, AuthorIDs: added})
+		s.bus.Publish(events.Change{Topic: events.Stats, AuthorIDs: added})
 	}
 	return local, nil
 }

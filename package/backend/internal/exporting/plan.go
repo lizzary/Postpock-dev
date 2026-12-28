@@ -94,7 +94,7 @@ func Plan(ctx context.Context, lib *library.Service, req Request, lang string, n
 		if err != nil {
 			return err
 		}
-		query := source + "WHERE " + exportedRoles + " AND " + selectedAuthors
+		query := source + "WHERE " + library.ArticleFileSQL + " AND " + selectedAuthors
 		args := []any{jsonList(req.AuthorIDs)}
 		if req.PostIDs != nil {
 			query += " AND p.id IN (SELECT value FROM json_each(?))"
@@ -113,7 +113,7 @@ func Plan(ctx context.Context, lib *library.Service, req Request, lang string, n
 			query += " AND lower(f.extension) IN (SELECT lower(value) FROM json_each(?))"
 			args = append(args, jsonList(req.Extensions))
 		}
-		query += " ORDER BY a.pk,p.published_at,p.id,f.position,f.pk"
+		query += " ORDER BY coalesce(a.position,a.pk),p.published_at,p.id,f.position,f.pk"
 		rows, err := tx.QueryContext(ctx, query, args...)
 		if err != nil {
 			return err
@@ -139,7 +139,7 @@ func Download(ctx context.Context, lib *library.Service, ids []string) ([]zipstr
 	var entries []zipstream.Entry
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, source+`JOIN json_each(?) requested ON f.id=requested.value
-            WHERE `+exportedRoles+" ORDER BY requested.key", jsonList(ids))
+            WHERE `+library.ArticleFileSQL+" ORDER BY requested.key", jsonList(ids))
 		if err != nil {
 			return err
 		}

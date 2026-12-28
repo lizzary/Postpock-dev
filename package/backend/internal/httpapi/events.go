@@ -131,7 +131,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 					if !emit(c.Topic, a.Models.List()) {
 						return
 					}
-				case events.Library, events.Checklists, events.Index:
+				case events.Library, events.Checklists, events.Index, events.Snapshots, events.Stats:
 					affected := struct {
 						AuthorIDs []string `json:"authorIds,omitempty"`
 						PostIDs   []string `json:"postIds,omitempty"`
@@ -143,6 +143,9 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 						if !pushLibraryValue(events.Index) || !emit("indexStatus", affected) {
 							return
 						}
+					}
+					if c.Topic == events.Library && !emit(events.Snapshots, affected) {
+						return
 					}
 				case events.Reset:
 					if !emit(c.Topic, struct{}{}) || !initial() {

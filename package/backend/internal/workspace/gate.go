@@ -80,6 +80,16 @@ func (g *Gate) Switch(ctx context.Context, fn func() error) error {
 	return nil
 }
 
+// Publish serializes the final snapshot commit with edits without invalidating
+// work for the current generation. A pending switch may cancel the task.
+func (g *Gate) Publish(ctx context.Context, fn func() error) error {
+	if err := g.sem.Acquire(ctx, permits); err != nil {
+		return err
+	}
+	defer g.sem.Release(permits)
+	return fn()
+}
+
 func (g *Gate) Close(fn func() error) error {
 	// Shutdown also waits for an in-flight switch, including its rollback.
 	if err := g.sem.Acquire(context.Background(), permits); err != nil {

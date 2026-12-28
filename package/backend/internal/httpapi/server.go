@@ -86,6 +86,8 @@ func New(opts Options) *API {
 	a.exportRoutes()
 	a.taskRoutes()
 	a.indexRoutes()
+	a.snapshotRoutes()
+	a.statsRoutes()
 	a.mux.HandleFunc("/", a.static)
 	return a
 }

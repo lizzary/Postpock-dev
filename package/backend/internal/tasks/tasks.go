@@ -81,6 +81,7 @@ type View struct {
 	Authors      []Author   `json:"authors,omitempty"`
 	PostID       string     `json:"postId,omitempty"`
 	Subject      string     `json:"subject,omitempty"`
+	Path         string     `json:"path,omitempty"`
 	Done         int64      `json:"done"`
 	Total        int64      `json:"total"`
 	Unit         string     `json:"unit"`
@@ -258,7 +259,8 @@ func (t *Task) Progress(stage string, done, total int64) {
 func (t *Task) SyncProgress(stage string, done, total int64, listed int, resume *time.Time) {
 	s := t.s
 	s.mu.Lock()
-	if !t.view.Cancelable {
+	// Durable operations can still report progress past the cancellation point.
+	if t.ctx.Err() != nil {
 		s.mu.Unlock()
 		return
 	}
@@ -303,6 +305,13 @@ func (t *Task) Commit() error {
 	s.mu.Unlock()
 	s.changed(false)
 	return nil
+}
+
+// SetPath reports the final, collision-free name of a local archive.
+func (t *Task) SetPath(path string) {
+	t.s.mu.Lock()
+	defer t.s.mu.Unlock()
+	t.view.Path = path
 }
 
 // SetDownload is called by the worker before returning a successful result.

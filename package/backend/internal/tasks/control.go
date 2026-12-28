@@ -96,7 +96,17 @@ func (s *Scheduler) Cancel(id string) error {
 // CancelLibrary runs under the exclusive workspace gate, so no new work
 // belonging to the outgoing library can arrive while its jobs drain.
 func (s *Scheduler) CancelLibrary(ctx context.Context) error {
-	if err := s.stop(ctx, false); err != nil {
+	return s.cancelLibrary(ctx, nil)
+}
+
+// CancelOthers runs inside the exclusive gate during snapshot loading.
+// Draining must exclude the calling task and discard staged ingest jobs.
+func (t *Task) CancelOthers(ctx context.Context) error {
+	return t.s.cancelLibrary(ctx, t)
+}
+
+func (s *Scheduler) cancelLibrary(ctx context.Context, except *Task) error {
+	if err := s.stop(ctx, false, except); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -111,10 +121,10 @@ func (s *Scheduler) CancelLibrary(ctx context.Context) error {
 }
 
 func (s *Scheduler) Shutdown(ctx context.Context) error {
-	return s.stop(ctx, true)
+	return s.stop(ctx, true, nil)
 }
 
-func (s *Scheduler) stop(ctx context.Context, all bool) error {
+func (s *Scheduler) stop(ctx context.Context, all bool, except *Task) error {
 	s.mu.Lock()
 	if all {
 		s.closed = true
@@ -122,13 +132,17 @@ func (s *Scheduler) stop(ctx context.Context, all bool) error {
 	var waiting, queued []*Task
 	// Mark every queued item before a worker can promote its successor.
 	for _, t := range s.live {
-		if !all && t.job.Type == "model-download" {
+		if t == except || !all && t.job.Type == "model-download" {
 			continue
 		}
 		waiting = append(waiting, t)
 		if t.view.Cancelable {
 			t.view.Cancelable = false
-			t.cancel(ErrStopped)
+			if except != nil {
+				t.cancel(context.Canceled)
+			} else {
+				t.cancel(ErrStopped)
+			}
 			if t.view.State == Queued {
 				queued = append(queued, t)
 			}

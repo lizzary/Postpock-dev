@@ -17,6 +17,8 @@ const (
 	Tasks       = "tasks"
 	Models      = "models"
 	Index       = "index"
+	Snapshots   = "snapshots"
+	Stats       = "stats"
 	Reset       = "reset"
 )
 
@@ -35,6 +37,14 @@ type Bus struct {
 	mu        sync.Mutex
 	listeners []func(Change)
 	streams   map[*Subscription]struct{}
+	revision  uint64
+}
+
+// Revision tracks inputs to snapshot publication, including page settings.
+func (b *Bus) Revision() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.revision
 }
 
 // OnChange registers a synchronous domain listener for the life of the app.
@@ -47,6 +57,9 @@ func (b *Bus) OnChange(fn func(Change)) {
 
 func (b *Bus) Publish(c Change) {
 	b.mu.Lock()
+	if c.Topic == Library || c.Topic == Snapshots {
+		b.revision++
+	}
 	listeners := b.listeners
 	b.mu.Unlock()
 	// Let domain listeners invalidate caches before asking browsers to
@@ -104,7 +117,7 @@ func (s *Subscription) enqueue(c Change) {
 	if c.Topic == Reset {
 		// IDs from the old library must never be delivered after the reset.
 		s.pending = slices.DeleteFunc(s.pending, func(p *batch) bool {
-			if p.Topic == Library || p.Topic == Checklists || p.Topic == Settings || p.Topic == Tasks || p.Topic == Connections || p.Topic == Index {
+			if p.Topic == Library || p.Topic == Checklists || p.Topic == Settings || p.Topic == Tasks || p.Topic == Connections || p.Topic == Index || p.Topic == Snapshots || p.Topic == Stats {
 				p.cancelDelay()
 				return true
 			}
@@ -115,6 +128,8 @@ func (s *Subscription) enqueue(c Change) {
 		delete(s.last, Tasks)
 		delete(s.last, Connections)
 		delete(s.last, Index)
+		delete(s.last, Stats)
+		delete(s.last, Snapshots)
 	}
 	for _, p := range s.pending {
 		if p.Topic == c.Topic {
@@ -163,7 +178,7 @@ func (c Change) interval() time.Duration {
 	switch c.Topic {
 	case Library, Checklists, Index:
 		return 300 * time.Millisecond
-	case "stats":
+	case Stats:
 		return 5 * time.Second
 	case Tasks, Connections, Models:
 		if c.Progress {

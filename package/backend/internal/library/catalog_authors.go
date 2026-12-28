@@ -39,23 +39,23 @@ type AuthorInput struct {
 	Crop       *float64 `json:"crop"`
 }
 
-// Profile pictures and link previews occupy space, but aren't exported or
-// counted as article files.
-const articleFile = `post_id IS NOT NULL AND role IN ('cover','image','video','audio','attachment')`
+// ArticleFileSQL is shared by counts, statistics and exports. Profile
+// pictures, link previews and video posters only contribute to disk usage.
+const ArticleFileSQL = `f.post_id IS NOT NULL AND f.role IN ('cover','image','video','audio','attachment')`
 
 func authors(ctx context.Context, tx *sql.Tx, id string) ([]Author, error) {
 	q := `SELECT a.id,p.id,NULLIF(a.handle,''),a.name,NULLIF(a.bio,''),NULLIF(a.url,''),p.author_url,
         NULLIF(a.avatar,''),NULLIF(a.header,''),NULLIF(a.cover,''),a.crop,
         (SELECT count(*) FROM posts WHERE author_id=a.pk),
-        (SELECT count(*) FROM files WHERE author_id=a.pk AND ` + articleFile + `),
-        (SELECT coalesce(sum(size),0) FROM files WHERE author_id=a.pk AND ` + articleFile + `)
+        (SELECT count(*) FROM files f WHERE f.author_id=a.pk AND ` + ArticleFileSQL + `),
+        (SELECT coalesce(sum(size),0) FROM files f WHERE f.author_id=a.pk AND ` + ArticleFileSQL + `)
         FROM authors a JOIN platforms p ON a.platform_id=p.pk`
 	var args []any
 	if id != "" {
 		q += " WHERE a.id=?"
 		args = append(args, id)
 	}
-	rows, err := tx.QueryContext(ctx, q+" ORDER BY p.position,a.pk", args...)
+	rows, err := tx.QueryContext(ctx, q+" ORDER BY p.position,coalesce(a.position,a.pk)", args...)
 	if err != nil {
 		return nil, err
 	}

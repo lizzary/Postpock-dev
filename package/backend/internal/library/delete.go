@@ -44,25 +44,74 @@ func (s *Service) Deletion(ctx context.Context, kind, id string) (Impact, error)
 		if err != nil {
 			return err
 		}
-		// Only a matching revision in the current snapshot is recoverable.
-		return tx.QueryRowContext(ctx, `WITH selected AS (
-                SELECT pk,id,revision FROM authors WHERE
+		err = tx.QueryRowContext(ctx, `WITH selected AS (
+                SELECT pk FROM authors WHERE
                     (?1='author' AND pk=?2) OR (?1='platform' AND platform_id=?2)
-            ), objects(kind,id,revision) AS (
-                SELECT 'platform',id,revision FROM platforms WHERE ?1='platform' AND pk=?2
-                UNION ALL SELECT 'author',id,revision FROM selected
-                UNION ALL SELECT 'post',id,revision FROM posts WHERE author_id IN (SELECT pk FROM selected)
             )
             SELECT
                 (SELECT count(*) FROM selected),
-                (SELECT count(*) FROM objects WHERE kind='post'),
-                (SELECT count(*) FROM files WHERE author_id IN (SELECT pk FROM selected) AND `+articleFile+`),
+                (SELECT count(*) FROM posts WHERE author_id IN (SELECT pk FROM selected)),
+                (SELECT count(*) FROM files f WHERE f.author_id IN (SELECT pk FROM selected) AND `+ArticleFileSQL+`),
                 (SELECT coalesce(sum(size),0) FROM files WHERE author_id IN (SELECT pk FROM selected)),
                 (SELECT coalesce(nullif(account->>'name',''),account->>'id') FROM connections
-                    WHERE ?1='platform' AND platform_id=?2 AND invalid=0),
-                count(*)=count(b.id),count(*)-count(b.id)
-            FROM objects o LEFT JOIN snapshot_baseline b USING(kind,id,revision)`, kind, pk).
-			Scan(&impact.AuthorCount, &impact.PostCount, &impact.FileCount, &impact.Bytes, &impact.Account, &impact.Restorable, &impact.Unsaved)
+                    WHERE ?1='platform' AND platform_id=?2 AND invalid=0)`, kind, pk).
+			Scan(&impact.AuthorCount, &impact.PostCount, &impact.FileCount, &impact.Bytes, &impact.Account)
+		if err != nil {
+			return err
+		}
+		impact.Unsaved = impact.AuthorCount + impact.PostCount
+		if kind == "platform" {
+			impact.Unsaved++
+		}
+
+		// A page preference or a note can change without a content revision.
+		// Compare the same canonical manifests used for the working diff.
+		rows, err := tx.QueryContext(ctx, "SELECT id,digest FROM snapshot_baseline")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		saved := map[string]string{}
+		for rows.Next() {
+			var key, digest string
+			if err := rows.Scan(&key, &digest); err != nil {
+				return err
+			}
+			saved[key] = digest
+		}
+		if err := rows.Err(); err != nil || len(saved) == 0 {
+			return err
+		}
+		selected := map[string]bool{}
+		match := func(r SnapshotRecord) {
+			if saved[r.ID] == r.Digest() {
+				impact.Unsaved--
+			}
+		}
+		err = SnapshotRecords(ctx, tx, func(r SnapshotRecord) error {
+			switch r.Kind {
+			case "library":
+				if kind == "platform" {
+					for _, p := range SnapshotPlatforms(r) {
+						if p.ID == id {
+							match(p)
+						}
+					}
+				}
+			case "author":
+				if kind == "author" && r.ID == id || kind == "platform" && r.PlatformID == id {
+					selected[r.ID] = true
+					match(r)
+				}
+			case "post":
+				if selected[r.AuthorID] {
+					match(r)
+				}
+			}
+			return nil
+		})
+		impact.Restorable = impact.Unsaved == 0
+		return err
 	})
 	return impact, err
 }

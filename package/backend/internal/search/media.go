@@ -113,7 +113,7 @@ func mediaOrderByAuthor(ctx context.Context, tx *sql.Tx) (map[int64]*mediaOrder,
         FROM authors a JOIN platforms l ON l.pk=a.platform_id
         LEFT JOIN ordering o ON o.value=a.id
         LEFT JOIN view_prefs v ON v.scope='author:'||a.id
-        ORDER BY l.position,o.key NULLS LAST,a.pk`)
+        ORDER BY l.position,o.key NULLS LAST,coalesce(a.position,a.pk)`)
 	if err != nil {
 		return nil, err
 	}

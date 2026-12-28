@@ -51,6 +51,7 @@ func newID(prefix string) string { return prefix + "_" + ulid.Make().String() }
 
 func (s *Service) changed(authorIDs, postIDs []string) {
 	s.bus.Publish(events.Change{Topic: events.Library, AuthorIDs: authorIDs, PostIDs: postIDs})
+	s.bus.Publish(events.Change{Topic: events.Stats})
 }
 
 func (s *Service) checklistChanged(authorIDs, postIDs []string) {

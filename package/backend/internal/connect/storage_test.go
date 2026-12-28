@@ -240,8 +240,9 @@ func TestStorageAuthorMembershipAndAtomicAdd(t *testing.T) {
 		}
 	}
 	changes := sub.Drain()
-	if len(changes) != 1 || changes[0].Topic != events.Library || !slices.Equal(changes[0].AuthorIDs, []string{results[0][0], results[0][3]}) {
-		t.Fatalf("unexpected library event: %+v", changes)
+	if len(changes) != 2 || changes[0].Topic != events.Library || changes[1].Topic != events.Stats ||
+		!slices.Equal(changes[0].AuthorIDs, []string{results[0][0], results[0][3]}) || !slices.Equal(changes[1].AuthorIDs, changes[0].AuthorIDs) {
+		t.Fatalf("unexpected author events: %+v", changes)
 	}
 	if err := s.disconnect(ctx, "fanbox"); err != nil {
 		t.Fatal(err)

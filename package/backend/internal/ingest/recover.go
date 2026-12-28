@@ -79,8 +79,10 @@ func (s *Service) sweep(protected map[string]bool) error {
 	if err != nil {
 		return err
 	}
+	// The references must remain valid until the sweep completes. A load
+	// can make an old, previously orphaned file part of the library again.
+	defer release()
 	keep, err := s.lib.MediaReferences(s.ctx)
-	release()
 	if err != nil {
 		return err
 	}

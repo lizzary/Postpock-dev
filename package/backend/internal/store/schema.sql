@@ -28,6 +28,7 @@ CREATE TABLE authors (
     pk INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
     platform_id INTEGER NOT NULL REFERENCES platforms(pk) ON DELETE CASCADE,
+    position INTEGER,
     handle TEXT NOT NULL DEFAULT '',
     remote_id TEXT,
     name TEXT NOT NULL,
@@ -241,6 +242,7 @@ CREATE TABLE snapshot_baseline (
     id TEXT NOT NULL,
     revision INTEGER NOT NULL,
     digest TEXT NOT NULL,
+    detail TEXT NOT NULL,
     PRIMARY KEY(kind, id)
 );
 CREATE TABLE snapshot_objects (file_id TEXT PRIMARY KEY, object_hash TEXT NOT NULL);

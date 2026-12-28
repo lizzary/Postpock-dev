@@ -22,8 +22,8 @@ type savedTable struct {
 var articleTables = []savedTable{
 	{"posts", "pk,id,author_id,remote_id,source_url,title,subtitle,title_key,published_at,archived_at,cover_id,body,language,source_hash,fingerprint,source_updated_at,parser_version,local_modified,edited_at,revision,text_revision,last_viewed_at", "pk=p.pk"},
 	{"post_keys", "post_id,kind,key,value,labels", "post_id=p.pk ORDER BY key"},
-	{"files", "pk,id,author_id,post_id,role,kind,mime,name,extension,size,width,height,duration_ms,sample_hash,crc32,source_id,position,image_position,alt", "post_id=p.pk ORDER BY pk"},
-	{"notes", "pk,file_id,position,data", "file_id IN (SELECT pk FROM files WHERE post_id=p.pk) ORDER BY file_id,position"},
+	{"files", "pk,id,author_id,post_id,role,kind,mime,name,extension,size,width,height,duration_ms,sample_hash,crc32,source_id,position,image_position,alt", "post_id=p.pk ORDER BY position,id"},
+	{"notes", "pk,file_id,position,data", "file_id IN (SELECT pk FROM files WHERE post_id=p.pk) ORDER BY (SELECT id FROM files WHERE pk=file_id),position"},
 }
 
 var indexTables = func() []savedTable {
@@ -43,12 +43,28 @@ var indexTables = func() []savedTable {
 	return tables
 }()
 
-func packTables(tables []savedTable) string {
+// Only undo needs the local integer keys. A snapshot can travel to another
+// database, so the only cross-row reference it needs is the public file ID.
+func packTables(tables []savedTable, portable bool) string {
 	var entries []string
 	for _, t := range tables {
 		var fields []string
 		for col := range strings.SplitSeq(t.columns, ",") {
 			value := col
+			if portable {
+				switch col {
+				case "pk", "post_id", "author_id", "title_key", "last_viewed_at":
+					continue
+				case "file_id":
+					value = "(SELECT id FROM files WHERE pk=file_id)"
+				case "data", "labels":
+					value = "json(" + col + ")"
+				case "sample_hash":
+					col = "sampleHash"
+				case "duration_ms":
+					col = "durationMs"
+				}
+			}
 			switch col {
 			case "vector":
 				value = "hex(vector)"
@@ -68,8 +84,8 @@ func packTables(tables []savedTable) string {
 
 var archivePostsSQL = `INSERT INTO deleted_posts(token,post_id,author_id,expires_at,data)
     SELECT ?1,p.id,p.author_id,?2,json_object(
-        'article',` + packTables(articleTables) + `,
-        'indexes',` + packTables(indexTables) + `,
+        'article',` + packTables(articleTables, false) + `,
+        'indexes',` + packTables(indexTables, false) + `,
         'authorName',a.name,'status',c.status,'reason',c.reason)
     FROM posts p JOIN authors a ON a.pk=p.author_id
     LEFT JOIN checklist_items c ON c.author_id=p.author_id AND c.remote_id=p.remote_id

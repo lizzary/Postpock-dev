@@ -1,0 +1,322 @@
+package library
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"hash/crc32"
+	"io"
+	"os"
+	"path"
+	"reflect"
+	"strings"
+	"testing"
+
+	"postpock/internal/content"
+	"postpock/internal/doctext"
+	"postpock/internal/filestore"
+)
+
+func TestMain(m *testing.M) {
+	if doctext.IsWorker() {
+		os.Exit(doctext.RunWorker())
+	}
+	os.Exit(m.Run())
+}
+
+func snapshotRecords(t *testing.T, s *Service) []SnapshotRecord {
+	t.Helper()
+	var records []SnapshotRecord
+	err := s.Read(t.Context(), func(tx *sql.Tx) error {
+		return SnapshotRecords(t.Context(), tx, func(r SnapshotRecord) error {
+			p, err := ParseSnapshot(r.Data)
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(r, p) {
+				t.Fatalf("parse changed %q", r.ID)
+			}
+			records = append(records, p)
+			return nil
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) == 0 {
+		t.Fatal("missing catalog")
+	}
+	if err := ValidateSnapshot(records); err != nil {
+		t.Fatal(err)
+	}
+	return records
+}
+
+func snapshotFile(t *testing.T, s *Service, author, post, name, kind, text string) filestore.File {
+	t.Helper()
+	f, err := filestore.New(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Kind = kind
+	f.MIME = "application/octet-stream"
+	if kind == "image" {
+		f.Width, f.Height, f.MIME = 10, 20, "image/png"
+	}
+	if kind == "audio" {
+		f.DurationMS, f.MIME = 1234, "audio/wav"
+	}
+	f.Size = int64(len(text))
+	f.SampleHash, err = content.SampleHash(strings.NewReader(text), f.Size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.CRC32 = crc32.ChecksumIEEE([]byte(text))
+	filename, err := f.Path(author, post)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.root.MkdirAll(path.Dir(filename), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.root.WriteFile(filename, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestSnapshotRestoreContentsAndIndexes(t *testing.T) {
+	ctx := t.Context()
+	s := testLibrary(t)
+	if records := snapshotRecords(t, s); len(records) != 1 || !EmptySnapshot(records[0]) {
+		t.Fatal("default catalog")
+	}
+	platform, err := s.CreatePlatform(ctx, PlatformInput{Name: new("Another")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := testAuthor(t, s)
+	q := testAuthor(t, s)
+	unchanged, err := s.CreatePost(ctx, q.ID, NewPost{Title: "Unchanged"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	picture := snapshotFile(t, s, a.ID, "", "avatar.png", "image", "profileBytes")
+	a, err = s.SaveAuthor(ctx, a.ID, false, AuthorInput{Avatar: &picture.ID, PlatformID: &platform.ID}, map[string]filestore.File{"avatar": picture})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postID := newID("post")
+	image := snapshotFile(t, s, a.ID, postID, "插画.png", "image", "imageBytes")
+	audio := snapshotFile(t, s, a.ID, postID, "audio.wav", "audio", "audioBytes")
+	document := snapshotFile(t, s, a.ID, postID, "说明.txt", "attachment", "extractable document body")
+	blobs := map[string]string{picture.ID: "profileBytes", image.ID: "imageBytes", audio.ID: "audioBytes", document.ID: "extractable document body"}
+	input := NewPost{Title: "Sample title", CoverID: image.ID, Body: content.Body{
+		{Type: "paragraph", Runs: []content.Run{{Text: "before <&> after", Bold: true}}},
+		{Type: "audio", FileID: audio.ID}, {Type: "image", FileID: image.ID, Description: "Image alt"},
+		{Type: "file", FileID: document.ID}}}
+	edit, err := s.PreparePost(ctx, postID, a.ID, input.Patch(), []filestore.File{image, audio, document})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post, err := s.SavePost(ctx, edit, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveOriginal(t, s, post, "remote")
+	imageNotes := []Note{{Text: "Sample annotation", Strokes: []Stroke{{Width: .3, Points: [][2]float64{{.1, .2}, {.3, .4}}}}}}
+	if _, err = s.SaveNotes(ctx, image.ID, imageNotes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.SaveNotes(ctx, audio.ID, []Note{{Title: "Chapter", AtMS: new(int64(500))}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []string{"home", "media", "export:home", "media:platform:" + platform.ID, "author:" + a.ID, "media:author:" + a.ID, "export:author:" + a.ID} {
+		if err = s.SaveView(ctx, scope, json.RawMessage(`{"authorOrder":["`+a.ID+`","`+q.ID+`"],"columns":2}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE files SET source_id='poster' WHERE role='image';
+		INSERT INTO post_keys SELECT pk,'data','custom','key','{"key":{"en":"Title"}}' FROM posts WHERE remote_id='remote';
+		INSERT INTO index_entries(post_id,model,text_revision,status,updated_at) SELECT pk,'qwen',text_revision,'indexed',1 FROM posts;
+		INSERT INTO text_chunks(post_id,field,position,text,hash) SELECT pk,2,1,'text','hash' FROM posts;
+		INSERT INTO vec_qwen3_06b(rowid,vector,author_id,field) SELECT c.pk,vec1_from_json('[0,1,2,3]'),p.author_id,2 FROM text_chunks c JOIN posts p ON p.pk=c.post_id;
+		INSERT INTO connections(platform_id,account,session) VALUES(1,'{"name":"privateAccount"}',x'CAFE');
+		INSERT INTO settings VALUES('key','privateSetting');
+		INSERT INTO mcp_keys(id,name,digest,suffix,permissions,created_at) VALUES('privateToken','Key',x'01','001','[]',10);
+		INSERT INTO checklists VALUES(1,1);`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshotRecords(t, s)
+	if len(before) != 5 {
+		t.Fatalf("record count %d", len(before))
+	}
+	for _, record := range before {
+		for _, secret := range []string{"privateAccount", "privateSetting", "privateToken", "extractable document body", "last_viewed_at", `"pk":`} {
+			if bytes.Contains(record.Data, []byte(secret)) {
+				t.Fatalf("unexpected %q in %s", secret, record.ID)
+			}
+		}
+	}
+	if err = s.RecordView(ctx, post.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, snapshotRecords(t, s)) {
+		t.Fatal("view changed snapshot content")
+	}
+
+	// Keep both active and pending-deletion rows in the original library.
+	if _, err = s.DeletePosts(ctx, []string{post.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Delete(ctx, "platform", platform.ID); err != nil {
+		t.Fatal(err)
+	}
+	extra, err := s.CreatePost(ctx, q.ID, NewPost{Title: "Pending undo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DeletePosts(ctx, []string{extra.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []*Service{s, testLibrary(t)} {
+		records := append([]SnapshotRecord(nil), before...)
+		opens := 0
+		var processed int64
+		err := target.RestoreMedia(ctx, records, func(f filestore.File) (io.ReadCloser, error) {
+			opens++
+			return io.NopCloser(strings.NewReader(blobs[f.ID])), nil
+		}, func(done, total int64) {
+			if total != int64(len(blobs)) || done != processed+1 {
+				t.Fatal("restore progress", done, total)
+			}
+			processed = done
+		})
+		if err != nil || opens != len(blobs) || processed != int64(len(blobs)) {
+			t.Fatal("restore originals", err, opens)
+		}
+		if err := target.db.Write(ctx, func(tx *sql.Tx) error { return RestoreSnapshot(ctx, tx, records) }); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.SweepSnapshot(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got := snapshotRecords(t, target)
+		if !reflect.DeepEqual(before, got) {
+			t.Fatal("restored manifests differ")
+		}
+		media, err := target.MediaItems(ctx, []string{image.ID, audio.ID})
+		if err != nil || len(media) != 2 || !reflect.DeepEqual(media[0].Notes, imageNotes) || media[1].DurationMS != 1234 {
+			t.Fatal(media, err)
+		}
+		assertRecordCount(t, target, 0, "deleted_posts", "checklists")
+		assertRecordCount(t, target, 1, "fts_posts WHERE fts_posts MATCH 'annotation'", "fts_files WHERE fts_files MATCH 'extractable'", "files WHERE source_id='poster'")
+		count := 0
+		if target == s {
+			count = 1
+		}
+		assertRecordCount(t, target, count, "connections", "settings", "mcp_keys", "index_entries", "text_chunks", "vec_qwen3_06b")
+		if target == s {
+			assertRecordCount(t, target, 1, "index_entries JOIN posts ON posts.pk=index_entries.post_id WHERE posts.id='"+unchanged.ID+"'")
+		}
+		if err := target.RestoreMedia(ctx, got, func(f filestore.File) (io.ReadCloser, error) {
+			t.Errorf("unexpected blob read: %s", f.ID)
+			return nil, io.ErrUnexpectedEOF
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSnapshotSelectionValidationAndFailedRestore(t *testing.T) {
+	s := testLibrary(t)
+	ctx := t.Context()
+	a, b := testAuthor(t, s), testAuthor(t, s)
+	for _, scope := range []string{"home", "author:" + a.ID} {
+		if err := s.SaveView(ctx, scope, json.RawMessage(`{"authorIds":["`+a.ID+`","`+b.ID+`"]}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := map[string]bool{a.ID: true}
+	var selected []SnapshotRecord
+	for _, r := range snapshotRecords(t, s) {
+		if r.ID == b.ID {
+			continue
+		}
+		rec, err := FilterSnapshot(r, keep)
+		if err != nil || bytes.Contains(rec.Data, []byte(b.ID)) {
+			t.Fatalf("filtered author referenced: %s %v", rec.Data, err)
+		}
+		selected = append(selected, rec)
+	}
+	if err := ValidateSnapshot(selected); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateSnapshot(selected[:1]); err == nil {
+		t.Fatal("missing author accepted")
+	}
+	if _, err := ParseSnapshot(append(selected[0].Data, '!')); err == nil {
+		t.Fatal("trailing garbage accepted")
+	}
+	f := snapshotFile(t, s, a.ID, "", "avatar.png", "image", "valid")
+	name, _ := f.Path(a.ID, "")
+	if err := s.root.WriteFile(name, []byte("older"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := s.RestoreMedia(ctx, []SnapshotRecord{{Kind: "author", ID: a.ID, AuthorID: a.ID, Files: []filestore.File{f}}}, func(f filestore.File) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("wrong")), nil }, nil)
+	if err == nil {
+		t.Fatal("invalid checksum accepted")
+	}
+	if got, err := s.root.ReadFile(name); err != nil || string(got) != "older" {
+		t.Fatalf("failed restore replaced original %q %v", got, err)
+	}
+}
+
+func TestSnapshotRestoreEditedPostKeepsViewWindow(t *testing.T) {
+	s, ctx := testLibrary(t), t.Context()
+	a := testAuthor(t, s)
+	p, err := s.CreatePost(ctx, a.ID, NewPost{Title: "Original"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := snapshotRecords(t, s)
+	if err = s.SaveView(ctx, "home", json.RawMessage(`{"test":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RecordView(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UpdatePost(ctx, p.ID, PostPatch{Revision: p.Revision, Title: new("Modified")}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RestoreMedia(ctx, records, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.db.Write(ctx, func(tx *sql.Tx) error { return RestoreSnapshot(ctx, tx, records) }); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RecordView(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertRecordCount(t, s, 1, "activity_days WHERE views=1", "fts_posts WHERE fts_posts MATCH 'original'")
+	assertRecordCount(t, s, 0, "fts_posts WHERE fts_posts MATCH 'modified'", "view_prefs")
+}
+
+func TestSnapshotCanonicalViews(t *testing.T) {
+	ctx, s := t.Context(), testLibrary(t)
+	save := func(v string) SnapshotRecord {
+		t.Helper()
+		if err := s.SaveView(ctx, "home", json.RawMessage(v)); err != nil {
+			t.Fatal(err)
+		}
+		return snapshotRecords(t, s)[0]
+	}
+	a := save(`{"columns":3, "other":{"value":1234567890123456789,"enabled":true}}`)
+	b := save(`{"other":{"enabled":true,"value":1234567890123456789},"columns":3}`)
+	if a.Digest() != b.Digest() || !bytes.Contains(a.Data, []byte("1234567890123456789")) {
+		t.Fatal("preference key order or precision changed")
+	}
+}

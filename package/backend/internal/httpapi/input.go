@@ -19,6 +19,7 @@ import (
 	"postpock/internal/library"
 	"postpock/internal/models"
 	"postpock/internal/settings"
+	"postpock/internal/snapshots"
 	"postpock/internal/store"
 	"postpock/internal/syncing"
 	"postpock/internal/workspace"
@@ -91,6 +92,8 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 503, Code: "databaseUnavailable", Message: "Select a usable database directory."}
 	case errors.Is(err, workspace.ErrBusy):
 		p = &problem{status: 503, Code: "busy", Message: "Library is busy."}
+	case errors.Is(err, snapshots.ErrLast):
+		p = &problem{status: 409, Code: "last", Message: "Confirm deletion of the entire snapshot repository."}
 	case errors.Is(err, access.ErrConflict), errors.Is(err, library.ErrConflict), errors.Is(err, connect.ErrConflict), errors.Is(err, models.ErrBusy):
 		p = &problem{status: 409, Code: "conflict", Message: "Operation is not available in the current state."}
 	default:
@@ -112,7 +115,7 @@ func (a *API) endpoint(f endpoint) http.HandlerFunc {
 		}
 		status := http.StatusOK
 		switch result.(type) {
-		case ingest.Accepted, exporting.Accepted, connect.Accepted, syncing.Accepted, models.Accepted, indexing.Accepted:
+		case ingest.Accepted, exporting.Accepted, connect.Accepted, syncing.Accepted, models.Accepted, indexing.Accepted, snapshots.Accepted:
 			status = http.StatusAccepted
 		}
 		writeJSON(w, r, status, result)

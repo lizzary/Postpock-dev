@@ -16,6 +16,8 @@ import (
 	"postpock/internal/ingest"
 	"postpock/internal/library"
 	"postpock/internal/settings"
+	"postpock/internal/snapshots"
+	"postpock/internal/stats"
 	"postpock/internal/store"
 	"postpock/internal/syncing"
 	"postpock/internal/workspace"
@@ -30,6 +32,8 @@ type Services struct {
 	Connections *connect.Service
 	Sync        *syncing.Service
 	Index       *indexing.Service
+	Snapshots   *snapshots.Service
+	Stats       *stats.Service
 }
 
 type Databases interface {

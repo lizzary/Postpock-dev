@@ -203,6 +203,7 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 	staged.committed = true
 	if a.first {
 		j.bus.Publish(events.Change{Topic: events.Library, AuthorIDs: []string{a.local}})
+		j.bus.Publish(events.Change{Topic: events.Stats, AuthorIDs: []string{a.local}})
 	}
 	j.changed(a.local)
 	return counts, nil

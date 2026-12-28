@@ -24,6 +24,8 @@ import (
 	"postpock/internal/media"
 	"postpock/internal/models"
 	"postpock/internal/settings"
+	"postpock/internal/snapshots"
+	"postpock/internal/stats"
 	"postpock/internal/store"
 	"postpock/internal/syncing"
 	"postpock/internal/tasks"
@@ -59,6 +61,8 @@ type database struct {
 	connections *connect.Service
 	syncer      *syncing.Service
 	index       *indexing.Service
+	snapshots   *snapshots.Service
+	stats       *stats.Service
 	models      *models.Manager
 }
 
@@ -84,7 +88,7 @@ func (m *databases) Acquire(ctx context.Context) (httpapi.Services, func(), erro
 		return httpapi.Services{}, nil, workspace.ErrUnavailable
 	}
 	d := m.active
-	return httpapi.Services{Library: d.library, Prefs: d.settings, Files: d.ingest, Exports: d.exports, Connections: d.connections, Sync: d.syncer, Index: d.index}, release, nil
+	return httpapi.Services{Library: d.library, Prefs: d.settings, Files: d.ingest, Exports: d.exports, Connections: d.connections, Sync: d.syncer, Index: d.index, Snapshots: d.snapshots, Stats: d.stats}, release, nil
 }
 
 // Only preferences travel to a fresh library. In particular, reminder
@@ -149,6 +153,8 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 	index := indexing.New(db, dir.Root, m.gate, m.tasks, m.bus, m.models)
 	files.Index, syncer.Index = index, index
 	d := &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, m.tasks, m.gate), connections: connections, syncer: syncer, index: index, models: m.models}
+	d.snapshots = snapshots.New(db, dir.Root, lib, m.gate, m.tasks, m.bus, m.log)
+	d.stats = stats.New(db, dir.Root, m.bus, d.snapshots.Size)
 	if err := m.models.Bind(ctx, db); err != nil {
 		return nil, errors.Join(err, d.disconnect())
 	}
@@ -158,6 +164,9 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 func (d *database) prepare(ctx context.Context) error {
 	if err := d.dir.Prepare(); err != nil {
 		return fmt.Errorf("prepare library folders: %w", err)
+	}
+	if err := d.snapshots.Reconcile(ctx); err != nil {
+		return fmt.Errorf("recover snapshots: %w", err)
 	}
 	return d.library.PurgeExpired(ctx)
 }
@@ -268,6 +277,12 @@ func (m *databases) Switch(ctx context.Context, path string) error {
 			if old != nil {
 				// A disconnected client cannot cancel recovery of the original DB.
 				restored, reopenErr := m.open(context.WithoutCancel(ctx), old.dir, nil)
+				if reopenErr == nil {
+					if reopenErr = restored.snapshots.Reconcile(context.WithoutCancel(ctx)); reopenErr != nil {
+						reopenErr = errors.Join(reopenErr, restored.disconnect())
+						restored = nil
+					}
+				}
 				m.active = restored
 				if reopenErr != nil {
 					m.status(old.dir.Path, reopenErr)

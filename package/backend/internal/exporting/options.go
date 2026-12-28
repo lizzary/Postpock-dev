@@ -58,7 +58,6 @@ func jsonList(ids []string) string {
 }
 
 const selectedAuthors = "a.id IN (SELECT value FROM json_each(?))"
-const exportedRoles = "f.role IN ('cover','image','attachment','audio','video')"
 
 func authorPlatform(ctx context.Context, tx *sql.Tx, ids []string) (int64, error) {
 	query := "SELECT count(*),count(DISTINCT a.platform_id),coalesce(min(a.platform_id),0) FROM authors a"
@@ -107,7 +106,7 @@ func Options(ctx context.Context, lib *library.Service, req OptionsRequest, lang
 		}
 		out.Keys, out.CustomAvailable, out.CustomReason = keys.keys, keys.reason == nil, keys.reason
 		rows, err := tx.QueryContext(ctx, `SELECT a.id,a.name,p.id FROM authors a
-            JOIN platforms p ON p.pk=a.platform_id ORDER BY p.position,a.pk`)
+            JOIN platforms p ON p.pk=a.platform_id ORDER BY p.position,coalesce(a.position,a.pk)`)
 		if err != nil {
 			return err
 		}
@@ -150,7 +149,7 @@ func Options(ctx context.Context, lib *library.Service, req OptionsRequest, lang
 			filter, args = "", nil
 		}
 		rows, err = tx.QueryContext(ctx, `SELECT lower(f.extension),count(*) FROM files f
-            JOIN authors a ON a.pk=f.author_id AND f.post_id IS NOT NULL AND `+exportedRoles+filter+" GROUP BY 1 ORDER BY 1", args...)
+            JOIN authors a ON a.pk=f.author_id AND `+library.ArticleFileSQL+filter+" GROUP BY 1 ORDER BY 1", args...)
 		if err != nil {
 			return err
 		}
