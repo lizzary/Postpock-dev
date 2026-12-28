@@ -1,14 +1,15 @@
 import { useRef, useState } from 'react';
+import { useAuthorList, usePlatforms } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Checkbox, IconButton, Segmented, Select } from '../../components/controls.jsx';
 import { Popover } from '../../components/overlay.jsx';
 import { useNarrow } from '../../lib/useNarrow.js';
-import { SORTS } from './plan.js';
-import { SearchField } from './SearchField.jsx';
+import { SearchField } from '../../features/search/SearchField.jsx';
+import { FIELDS, SORTS } from './plan.js';
 import s from './Tools.module.css';
 
-const KINDS = ['all', 'image', 'video', 'audio'];
+const KINDS = ['all', 'image', 'video', 'audio'], FIELD_ICON = { title: 'text', name: 'file', notes: 'note' };
 
 /**
  * What stays in view above the wall: what is looked for, and how it hangs. state, set: what the page shows · ways: how far
@@ -18,6 +19,7 @@ const KINDS = ['all', 'image', 'video', 'audio'];
 export function Tools({ ref, state, ways, set, setScope, view, setView, columns, most, can, onRefused, onPicture, onPaste, selecting, onSelect, onPlay }) {
   const t = useT();
   const narrow = useNarrow();
+  const { data: platforms = [] } = usePlatforms(), { data: authors = [] } = useAuthorList();
   const kinds = <Segmented size="sm" className={s.kinds} label={t('multimedia.kind')} value={state.kind ?? 'all'} onChange={(k) => set({ kind: k === 'all' ? null : k })} options={KINDS.map((value) => ({ value, label: t(`multimedia.kinds.${value}`) }))} />;
   // what is most alike comes first: there is nothing to sort
   const sorted = !(state.like && can.image) && (
@@ -32,7 +34,8 @@ export function Tools({ ref, state, ways, set, setScope, view, setView, columns,
   const play = <Button variant={narrow ? 'secondary' : 'ghost'} size="sm" icon="slides" className={s.play} disabled={!onPlay} onClick={onPlay}>{t('multimedia.slideshow')}</Button>;
   return (
     <div ref={ref} className={s.tools}>
-      <SearchField state={state} ways={ways} set={set} setScope={setScope} can={can} onRefused={onRefused} onPicture={onPicture} onPaste={onPaste} />
+      <SearchField label={t('multimedia.search')} fields={FIELDS.map((id) => ({ id, icon: FIELD_ICON[id], label: t(`multimedia.fields.${id}`) }))} platforms={platforms} authors={authors}
+        state={state} ways={ways} set={set} setScope={setScope} can={can} onRefused={onRefused} onPicture={onPicture} onPaste={onPaste} />
       {narrow ? (
         // the row that stays: how it hangs is in the drawer
         <div className={s.rest}>

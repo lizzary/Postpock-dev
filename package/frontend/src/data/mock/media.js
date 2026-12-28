@@ -112,7 +112,8 @@ function partsOf(L, list, platforms, authors) {
 
 // ------------------------------------------------------------------ files
 const previewOf = (f, kind) => (kind === 'image' ? f.url : f.poster ?? f.cover ?? null);
-function fileView(L, f, platforms) {
+/** A file as it is shown; kind is null for one that is neither picture, video nor audio. */
+export function fileView(L, f, platforms) {
   const kind = mediaKindOf(f.ext), post = L.postsById.get(f.postId), author = L.authorsById.get(post.authorId), p = platforms.get(post.platformId);
   const { picture, notes } = statusOfMedia(L, f, post);
   return {
@@ -122,7 +123,7 @@ function fileView(L, f, platforms) {
     post: { id: post.id, title: post.title }, author: lookOf(L, author), platform: { id: p.id, name: p.name, color: p.color, icon: p.icon },
   };
 }
-const platformMap = () => new Map(getPlatforms().map((p) => [p.id, p]));
+export const platformMap = () => new Map(getPlatforms().map((p) => [p.id, p]));
 
 export function getMedia(ids) {
   const L = currentLibrary(), platforms = platformMap();
@@ -164,9 +165,9 @@ export function saveNotes(id, notes) {
 }
 
 // ------------------------------------------------------------------ downloads
-/** One file as it is; several in one archive, in folders by author and post. → { url, name, temporary } */
+/** One file as it is; several in one archive, in folders by author and post. ids: of files, or of posts for all there is in them. → { url, name, temporary } */
 export async function getDownload(ids) {
-  const L = currentLibrary(), files = ids.map((id) => L.filesById.get(id)).filter(Boolean);
+  const L = currentLibrary(), files = [...new Set(ids.flatMap((id) => L.filesById.get(id) ?? L.filesByPost.get(id) ?? []))];
   if (!files.length) return null;
   const handOut = (blob, name) => ({ url: URL.createObjectURL(blob), name, temporary: true });
   if (files.length === 1) return handOut(await contentOf(L, files[0]), [files[0].name, files[0].ext].filter(Boolean).join('.'));

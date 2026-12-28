@@ -1,11 +1,13 @@
 import { memo, useMemo, useRef, useState } from 'react';
 import { Link, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Tick } from '../../components/controls.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { waveOf } from '../../components/wave.js';
+import { Star } from '../../features/favorites/Star.jsx';
 import { postAt } from './plan.js';
 import { isExtreme, layWall, neighbour, proportionsOf } from './wallLayout.js';
 import s from './Wall.module.css';
@@ -15,7 +17,7 @@ const PEEK = 46;                 // px of the third row that look out while the 
 /**
  * Files from `from` to `to`, hung in rows. When the number to a row or their proportions change, every file glides to
  * its new place. One stop for the Tab key; the arrows go from file to file.
- * get: see useMediaItems · byline: name the authors too · on: { view, pick, setMany }
+ * get: see useMediaItems · byline: name the authors too · on: { view, pick, setMany, subject (of an item, for its menu) }
  */
 export function Wall({ found, from, to, get, width, columns, view, folded, byline, picked, selecting, on }) {
   const box = useRef(null);
@@ -71,13 +73,14 @@ const Tile = memo(function Tile({ id, item, box, order, crop, stop, picked, sele
   const choose = selecting ? { onPointerDown, onPointerEnter, onClick, onKeyDown, role: 'checkbox', 'aria-checked': picked }
     : { onClick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) on.setMany([id], true); else on.view(id); }, onPointerDown: (e) => { if (e.pointerType === 'touch') onPointerDown(e); } };      // a finger that rests on a file chooses it
   return (
-    <div className={s.tile} style={{ ...placed(box), '--i': Math.min(order, 30) }} data-media={id} data-pick={id} data-post={item?.post.id} data-picked={picked} inert={hidden || undefined}>
+    <div className={s.tile} style={{ ...placed(box), '--i': Math.min(order, 30) }} data-media={id} data-pick={id} data-post={item?.post.id} data-picked={picked} data-keeps="" inert={hidden || undefined} {...about(() => item && on.subject(item))}>
       <button type="button" className={s.face} data-face="" tabIndex={stop ? 0 : -1} onFocus={() => onStop(order)} aria-label={item ? `${item.post.title} · ${item.name}.${item.ext}` : undefined} {...choose}>
         {item && <Face item={item} crop={crop} />}
       </button>
       {item && (
         <>
           <button type="button" tabIndex={-1} className={s.tick} aria-label={t('multimedia.select')} onPointerDown={onPointerDown} onPointerEnter={onPointerEnter} onClick={onClick}><Tick state={picked ? 'on' : 'off'} size={18} /></button>
+          <Star id={id} still={selecting} tabIndex={-1} />
           {selecting ? <button type="button" tabIndex={-1} className={s.go} aria-label={t('multimedia.view')} title={t('multimedia.view')} onClick={() => on.view(id)}><Icon name="expand" size={15} /></button>
             : <Link to={paths.post(item.post.id)} tabIndex={-1} className={s.go} aria-label={t('multimedia.openPost')} title={`${t('multimedia.openPost')}: ${item.post.title}`}><Icon name="arrow-up-right" size={16} /></Link>}
         </>
@@ -87,7 +90,7 @@ const Tile = memo(function Tile({ id, item, box, order, crop, stop, picked, sele
 });
 
 /** What a file looks like: the picture, or for video and audio its still or cover. A video plays, without a sound, while it is pointed at. */
-function Face({ item, crop }) {
+export function Face({ item, crop }) {
   const fmt = useFormat();
   const [playing, setPlaying] = useState(false);
   const timer = useRef(0);

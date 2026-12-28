@@ -189,7 +189,14 @@
   .inner { gap: 14px; }
   .left { min-width: max-content; }
   .word { display: none; }
-  .search { width: auto; flex: 1; padding-left: 12px; }
+  .search { width: auto; flex: 1; padding-left: 12px; container-type: inline-size; }
+  .right { gap: 1px; }
+  .divider { margin: 0 3px; }
+}
+/* no room for words: the glass alone says it */
+@container (max-width: 78px) {
+  .searchText { display: none; }
+  .search > svg { margin: 0 auto 0 calc(50% - 8.5px); }
 }
 /* on a phone (see PhoneBar): it lies on the page, and goes with it */
 .phone { position: absolute; right: 0; padding-top: var(--safe-t); }

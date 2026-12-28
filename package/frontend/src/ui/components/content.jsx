@@ -82,15 +82,19 @@ const TextBlocks = ({ blocks }) => blocks.map((b, i) => <TextBlock key={i} block
 /** A picture fits the text column, or is given more room when it is wide. */
 export const isWide = (file) => !(file.width && file.height) || file.width / file.height >= 1.25;
 
-export function Figure({ block, onOpen }) {
+/** star: what makes it a favorite, in its corner · menu: the menu of the right button (see lib/about.js); the same for all that follows */
+export function Figure({ block, onOpen, star, menu }) {
   const { file } = block;
   const ratio = file.width && file.height ? file.width / file.height : 1.5;
   return (
-    <figure className={`${s.figure} ${isWide(file) ? s.wide : ''}`}>
-      <button type="button" className={s.imgBtn} data-media={file.id} onClick={onOpen} style={{ '--ratio': ratio }} aria-label={file.alt ?? file.name}>
-        <Picture src={file.url} alt={file.alt ?? ''} ratio={`${file.width} / ${file.height}`} className={s.img} />
-        <span className={s.zoomHint}><Icon name="expand" size={16} /></span>
-      </button>
+    <figure className={`${s.figure} ${isWide(file) ? s.wide : ''}`} data-file={file.id}>
+      <div className={s.frame} style={{ '--ratio': ratio }} data-keeps="" {...menu}>
+        <button type="button" className={s.imgBtn} data-media={file.id} onClick={onOpen} aria-label={file.alt ?? file.name}>
+          <Picture src={file.url} alt={file.alt ?? ''} ratio={`${file.width} / ${file.height}`} className={s.img} />
+          <span className={s.zoomHint}><Icon name="expand" size={16} /></span>
+        </button>
+        {star}
+      </div>
       {block.caption && <figcaption className={s.caption}>{block.caption}</figcaption>}
     </figure>
   );
@@ -114,7 +118,7 @@ function Scrubber({ play, className, scrolls, children }) {
 
 // ------------------------------------------------------------------ video
 /** onOpen({ time }): show it large, from where it is; without it the player can only fill the screen. */
-export function VideoPlayer({ file, onOpen }) {
+export function VideoPlayer({ file, onOpen, star, menu }) {
   const t = useT();
   const fmt = useFormat();
   const box = useRef(null);
@@ -122,7 +126,7 @@ export function VideoPlayer({ file, onOpen }) {
   const p = shareOf(play);
   const enlarge = onOpen ? () => { pause(); onOpen({ time }); } : null;
   return (
-    <div ref={box} className={s.video} data-playing={playing} data-held={held} data-started={started} data-media={onOpen ? file.id : undefined}>
+    <div ref={box} className={s.video} data-playing={playing} data-held={held} data-started={started} data-media={onOpen ? file.id : undefined} data-file={file.id} data-keeps="" {...menu}>
       <video {...bind} src={file.url} poster={resolveArt(file.poster)} preload="metadata" playsInline onClick={enlarge ?? toggle} />
       {!started && (
         <button type="button" className={s.bigPlay} onClick={enlarge ?? toggle} aria-label={t('post.play')}>
@@ -140,13 +144,14 @@ export function VideoPlayer({ file, onOpen }) {
         <IconButton icon={muted ? 'volume-off' : 'volume'} size="sm" tone="art" className={s.mute} label={muted ? t('post.unmute') : t('post.mute')} onClick={() => set({ muted: !muted })} />
         <IconButton icon="expand" size="sm" tone="art" label={t(enlarge ? 'multimedia.view' : 'post.fullscreen')} onClick={enlarge ?? (() => box.current.requestFullscreen?.())} />
       </div>
+      {star}
     </div>
   );
 }
 
 // ------------------------------------------------------------------ audio
 /** title: what the player is headed with (the editor passes a field) · onOpen({ time }): show it large, from where it is */
-export function AudioPlayer({ file, title, onOpen }) {
+export function AudioPlayer({ file, title, onOpen, star, menu }) {
   const t = useT();
   const fmt = useFormat();
   const play = usePlayback({ known: file.duration }), { bind, playing, time, dur, toggle, pause } = play;
@@ -154,7 +159,7 @@ export function AudioPlayer({ file, title, onOpen }) {
   const p = shareOf(play);
   const enlarge = () => { pause(); onOpen({ time }); };
   return (
-    <div className={s.audio} data-playing={playing}>
+    <div className={s.audio} data-playing={playing} data-file={file.id} {...menu}>
       <audio {...bind} src={file.url} preload="metadata" />
       <div className={s.audioArt} data-media={onOpen ? file.id : undefined}>
         {file.cover && <img src={resolveArt(file.cover)} alt="" />}
@@ -166,6 +171,7 @@ export function AudioPlayer({ file, title, onOpen }) {
         <div className={s.audioHead}>
           {onOpen ? <button type="button" className={s.audioTitle} onClick={enlarge}>{title || file.name}</button> : <span className={s.audioTitle}>{title || file.name}</span>}
           <span className={`${s.audioTime} num`}>{fmt.duration(time)} / {fmt.duration(dur)}</span>
+          {star && <span className={s.quiet}>{star}</span>}
           {onOpen && <IconButton icon="expand" size="sm" label={t('multimedia.view')} className={s.audioOpen} onClick={enlarge} />}
         </div>
         <Scrubber play={play} className={s.wave} scrolls>
@@ -180,13 +186,13 @@ export function AudioPlayer({ file, title, onOpen }) {
 
 // ------------------------------------------------------------------ attachments & link cards
 /** `bare`: without its actions (a file that is only just being added is not in the library yet) · onOpen: for one that can be seen or heard here */
-export function Attachment({ file, bare, onOpen }) {
+export function Attachment({ file, bare, onOpen, star, menu }) {
   const t = useT();
   const fmt = useFormat();
   const download = useDownload();
   const narrow = useNarrow();                            // there the name needs the room: what can be done has only its picture
   return (
-    <div className={s.file} data-media={onOpen ? file.id : undefined}>
+    <div className={s.file} data-media={onOpen ? file.id : undefined} data-file={file.id} {...menu}>
       <span className={`${s.ext} typed`} style={{ '--tint': tintOf(file.ext) }}>
         <Icon name={file.ext === 'zip' ? 'archive' : 'file'} size={20} />
         <b>{file.ext}</b>
@@ -197,6 +203,7 @@ export function Attachment({ file, bare, onOpen }) {
       </div>
       {!bare && (
         <>
+          {star && <span className={s.quiet}>{star}</span>}
           <Button variant={onOpen ? 'ghost' : 'secondary'} size="sm" icon="download" aria-label={t('common.download')} onClick={() => download(file.id)}>{narrow ? null : t('common.download')}</Button>
           {onOpen && <Button variant="secondary" size="sm" icon={narrow ? 'expand' : undefined} aria-label={t('multimedia.view')} onClick={onOpen}>{narrow ? null : t('multimedia.view')}</Button>}
         </>

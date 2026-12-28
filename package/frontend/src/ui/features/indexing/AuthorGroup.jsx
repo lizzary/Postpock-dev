@@ -1,6 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useIndexCovers } from '../../../bridge/index.js';
+import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Tick } from '../../components/controls.jsx';
@@ -90,10 +92,11 @@ function AuthorHead({ author, shown, picked, open, onToggle, setPosts }) {
 
 function Posts({ author, shown, picked, spread, setSpread, setParts, row }) {
   const { data: covers } = useIndexCovers(author.id);
+  const { close } = useOverlays();
   return (
     <div className={s.rows}>
       {shown.map((p) => (
-        <PostRow key={p.id} post={p} cover={covers?.[p.id]} picked={picked} open={spread.has(p.id)} handlers={row(p.id)}
+        <PostRow key={p.id} post={p} cover={covers?.[p.id]} menu={about({ type: 'post', post: { id: p.id, title: p.title, cover: covers?.[p.id] ?? null, publishedAt: p.publishedAt }, author, leave: () => close('index') })} picked={picked} open={spread.has(p.id)} handlers={row(p.id)}
           onOpen={() => setSpread((cur) => { const n = new Set(cur); if (!n.delete(p.id)) n.add(p.id); return n; })}
           onFile={(ids, on) => setParts(author.id, ids, on)} />
       ))}
@@ -101,14 +104,14 @@ function Posts({ author, shown, picked, spread, setSpread, setParts, row }) {
   );
 }
 
-function PostRow({ post, cover, picked, open, handlers, onOpen, onFile }) {
+function PostRow({ post, cover, menu, picked, open, handlers, onOpen, onFile }) {
   const t = useT();
   const fmt = useFormat();
   const ids = idsOf(post), n = ids.filter((id) => picked.has(id)).length;
   const { onKeyDown, ...pointer } = handlers;
   const done = (kind) => post.files.filter((f) => f.kind === kind && f.status === 'indexed').length, all = (kind) => post.files.filter((f) => f.kind === kind).length;
   return (
-    <div className={s.item} data-post={post.id} data-open={open}>
+    <div className={s.item} data-post={post.id} data-open={open} {...menu}>
       <div className={s.row} data-on={n > 0} {...pointer}>
         <button type="button" role="checkbox" aria-checked={n === ids.length ? true : n ? 'mixed' : false} aria-label={post.title} className={s.tick} onKeyDown={onKeyDown}>
           <Tick state={tickState(n, ids.length)} size={16} />

@@ -27,3 +27,6 @@ export function sway(el, { far, ms }) {
   if (calm() || el.getAnimations().filter((a) => a.id === 'sway').length > 1) return;
   el.animate(SWINGS.map(([offset, k]) => ({ offset, rotate: `${far * k}deg`, easing: 'ease-in-out' })), { id: 'sway', duration: ms, composite: 'add' });
 }
+
+/** "This one": a ring around something that was looked for, which stays for a moment. */
+export const pointOut = (el) => el.animate([{ outline: '3px solid var(--star)' }, { outline: '3px solid var(--star)', offset: 0.6 }, { outline: '3px solid transparent' }].map((k) => ({ ...k, outlineOffset: '3px' })), { duration: 2600, easing: 'ease-in' });

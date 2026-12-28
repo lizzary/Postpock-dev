@@ -19,7 +19,7 @@ import { useEntries } from './entries.js';
 import s from './TopBar.module.css';
 
 /** Pages that open under artwork (the bar sits on it until scrolled past). On a phone all of them do. */
-const OVER_ART = { home: true, author: true, post: false, stats: true, multimedia: true };
+const OVER_ART = { home: true, author: true, post: false, stats: true, multimedia: true, favorites: true };
 const metaKey = (m) => m.page ?? (m.scope === 'home' ? 'home' : m.postId ? `post:${m.postId}` : `author:${m.authorId}`);
 /** What a page is a part of, or null for the places the bottom bar of a phone leads to. */
 const above = (route, meta) => ({
@@ -98,6 +98,8 @@ export function TopBar({ route }) {
           </button>
           <span className={s.divider} />
           <IconButton icon="multimedia" label={t('multimedia.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'multimedia' ? 'page' : undefined} onClick={entries.multimedia} />
+          {/* what becomes a favorite goes in here (see features/favorites/toss.js) */}
+          <IconButton icon="favorites" label={t('favorites.title')} tone={art ? 'art' : undefined} className={s.page} data-pocket="" aria-current={route.name === 'favorites' ? 'page' : undefined} onClick={entries.favorites} />
           <IndexButton art={art} onClick={entries.index} />
           <IconButton icon="stats" label={t('stats.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'stats' ? 'page' : undefined} onClick={entries.stats} />
           <ServerButton art={art} />

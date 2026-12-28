@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { mediaActions, useMediaItems } from '../../../bridge/index.js';
+import { favoriteActions, mediaActions, useMediaItems } from '../../../bridge/index.js';
 import { navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { habit } from '../../lib/habit.js';
 import { bringKeyboard } from '../../lib/keyboard.js';
@@ -12,6 +13,8 @@ import { IconButton } from '../../components/controls.jsx';
 import { Spinner, toast } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { Portal, useEscape, useFocusTrap, usePresence, useScrollLock, useWholeWindow } from '../../components/overlay.jsx';
+import { StarButton } from '../favorites/Star.jsx';
+import { lightUp } from '../favorites/toss.js';
 import { Details } from './Details.jsx';
 import { RETURN, flyIn, flyOut, placeOnPage, raise } from './flight.js';
 import { Glow } from './Glow.jsx';
@@ -124,6 +127,12 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   const toggleDetails = () => { if (!narrow) detailsHabit.set(!details); setDetails(!details); };
   const several = ids.length > 1;
   const toggleStrip = () => { if (!several) return; stripHabit.set(!strip); setStrip(!strip); };
+  const keep = () => {
+    if (!item) return;
+    const on = !favoriteActions.is(id), star = root.current.querySelector('[data-star]');
+    favoriteActions.set([id], on);
+    if (on && star) lightUp(star);
+  };
   const save = async (notes, { quiet } = {}) => {
     const kept = await mediaActions.saveNotes(id, notes);
     if (!kept) toast(t('lightbox.gone'), { tone: 'warn' }); else if (!quiet) toast(t('notes.saved'), { tone: 'ok', icon: 'note' });
@@ -134,7 +143,7 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
     ArrowRight: () => go(i + 1), ArrowDown: () => go(i + 1), ArrowLeft: () => go(i - 1), ArrowUp: () => go(i - 1), Home: () => go(0), End: () => go(ids.length - 1),
     ' ': () => { if (timed && !slides.on) player.current?.toggle(); else slides.toggle(); },
     '+': () => zoom.current?.zoomAt(1.3), '=': () => zoom.current?.zoomAt(1.3), '-': () => zoom.current?.zoomAt(1 / 1.3), 0: () => zoom.current?.reset(),
-    i: toggleDetails, t: toggleStrip, n: startNoting, f: toggleFull, m: () => player.current?.toggleMute(),
+    i: toggleDetails, s: keep, t: toggleStrip, n: startNoting, f: toggleFull, m: () => player.current?.toggleMute(),
   };
   const onKey = (e) => {
     const { target } = e;
@@ -173,6 +182,7 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   );
   const tools = (
     <>
+      <StarButton id={id} keys="S" tone="art" disabled={!item} />
       <SlideshowButton slides={slides} disabled={!several} />
       <IconButton icon="note" tone="art" label={`${t('notes.add')} (N)`} badge={item?.notes.length} active={noting || undefined} disabled={!item} onClick={() => (noting ? setNoting(false) : startNoting())} />
       <IconButton icon="download" tone="art" className={slides.on ? s.wide : undefined} label={t('common.download')} disabled={!item} onClick={() => download(id)} />
@@ -182,12 +192,20 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
       <IconButton icon={full ? 'shrink' : 'expand'} tone="art" className={s.wide} label={`${t(full ? 'lightbox.leaveFullscreen' : 'lightbox.fullscreen')} (F)`} onClick={toggleFull} />
     </>
   );
+  /** What the right button is for while a picture is written on is up to the stage. */
+  const menu = about(() => item && {
+    type: 'file', here: true, at: onAlike && 'multimedia', file: item, post: item.post, author: item.author, toPost, leave: close, search: onAlike,
+    also: [[
+      { icon: 'note', label: t('notes.add'), keys: 'N', onClick: startNoting }, { icon: 'info', label: t('lightbox.details'), keys: 'I', onClick: toggleDetails },
+      several && { icon: 'slides', label: t('lightbox.slideshow'), onClick: slides.start }, zoom.current?.moved && { icon: 'fit', label: t('lightbox.fit'), keys: '0', onClick: () => zoom.current?.reset() },
+    ]],
+  });
   const leave = <IconButton icon="close" tone="art" label={`${t('lightbox.close')} (Esc)`} onClick={close} />;
   const others = several && <Strip ids={ids} starts={starts} i={i} hidden={!strip} onPick={go} />;
   return (
     <Portal>
       <div ref={root} className={s.lightbox} data-state={state} data-idle={idle && !busy && !slides.asking} data-details={details && !noting} data-strip={several && strip} data-slides={slides.on} data-noting={drawing} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
-        onPointerMove={wake} onPointerDown={wake} onMouseDown={keepKeys}>
+        onPointerMove={wake} onPointerDown={wake} onMouseDown={keepKeys} {...menu}>
         <Glow src={item?.preview} />
         {/* what was pressed to get here begins by itself; what is only passed by waits */}
         <Stage id={id} beside={[ids[i - 1], ids[i + 1]]} way={way} slid={slid} get={get} frame={frame} zoomRef={zoom} player={player} time={way ? 0 : time} begin={!way || slides.playing}

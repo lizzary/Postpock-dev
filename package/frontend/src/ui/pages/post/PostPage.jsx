@@ -3,6 +3,7 @@ import { libraryActions, usePost } from '../../../bridge/index.js';
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
 import { Link, leave, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { deferred, useDeferred, warm } from '../../lib/deferred.js';
 import { useFormat } from '../../lib/format.js';
 import { useKept } from '../../lib/useKept.js';
@@ -14,6 +15,7 @@ import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { Portal } from '../../components/overlay.jsx';
 import { useDeletePosts } from '../../features/deletion/useDeletePosts.js';
+import { StarButton } from '../../features/favorites/Star.jsx';
 import { usePostLightbox } from '../../features/lightbox/usePostLightbox.js';
 import { CoverFrame, PostFields, useSaveKey } from '../../features/editors/PostFields.jsx';
 import { draftKey, isChanged, useDraft } from '../../features/editors/useDraft.js';
@@ -130,8 +132,12 @@ function PostView({ post, deleting, onDeleting }) {
   const view = usePostLightbox(post.id);
   const cover = editing && draft.cover !== undefined ? draft.cover : post.cover;
   const c = post.counts;
+  const menu = editing ? null : about({
+    type: 'post', here: true, post: { id: post.id, title: post.title, cover: post.cover?.url ?? null, publishedAt: post.publishedAt }, author: post.author,
+    also: [[{ icon: 'edit', label: t('post.edit'), onClick: startEdit }], [{ icon: 'trash', label: t('deletion.post'), danger: true, onClick: remove }]],
+  });
   return (
-    <div ref={page} className={`${s.page} ${editing ? s.editing : ''}`} data-covered={!!cover} inert={saving || deleting}>
+    <div ref={page} className={`${s.page} ${editing ? s.editing : ''}`} data-covered={!!cover} inert={saving || deleting} {...menu}>
       <header className={s.head}>
         <CoverFrame cover={cover} onChange={editing ? (next) => change({ cover: next }) : undefined} picture={cover && (
           <ViewTransition name={`post-art-${post.id}`} share="morph">
@@ -146,6 +152,7 @@ function PostView({ post, deleting, onDeleting }) {
               <span>{post.author.name}</span>
             </Link>
             <span className={s.platform}><PlatformMark platform={post.platform} size={16} />{post.platform.name}</span>
+            {!editing && <StarButton id={post.id} className={s.star} />}
           </div>
           {editing ? <PostFields ref={title} draft={draft} onChange={change} onDone={() => text.current.focus()} invalid={!draft.title.trim()} /> : (
             <>

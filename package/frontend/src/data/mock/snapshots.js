@@ -8,6 +8,7 @@
 import {
   emit, currentLibrary, getTasks, reindex, registerTaskType, newTask, finish, fsAddFile, fsFile, getConfig, newEdits, onDeparture,
 } from './backend.js';
+import { favoritesOf, restoreFavorites } from './favorites.js';
 import { daysAgo, isoOf } from './seed.js';
 import { hashString } from '../domain/random.js';
 
@@ -33,8 +34,8 @@ const capture = (L) => ({
   posts: new Set(L.posts.map((p) => p.id)), authors: new Set(L.authors.map((a) => a.id)), platforms: new Set(L.platforms.map((p) => p.id)),
 });
 /** The library as it was at `iso`, judged by when each post was saved (authors and platforms are older than the history). */
-const asOf = (L, iso) => ({ ...capture(L), posts: new Set(L.posts.filter((p) => p.archivedAt <= iso).map((p) => p.id)) });
-const describe = (s) => ({ id: s.id, name: s.name, createdAt: s.createdAt, posts: [...s.posts], authors: [...s.authors], platforms: [...s.platforms] });
+const asOf = (L, iso) => ({ ...capture(L), posts: new Set(L.posts.filter((p) => p.archivedAt <= iso).map((p) => p.id)), favorites: favoritesOf(L, iso) });
+const describe = (s) => ({ id: s.id, name: s.name, createdAt: s.createdAt, posts: [...s.posts], authors: [...s.authors], platforms: [...s.platforms], favorites: s.favorites });
 
 // ------------------------------------------------------------------ the sample library's history
 const HISTORY = [
@@ -256,7 +257,7 @@ function commit(L, name, sel) {
   const at = nowIso();
   const s = {
     id: snapId(L, `${at}|${B.snapshots.length}|${Math.random()}`), name: name || null, createdAt: at, source: 'created', hidden: false,
-    posts, authors, platforms: cur.platforms, authorScope: [...sel],
+    posts, authors, platforms: cur.platforms, favorites: favoritesOf(L), authorScope: [...sel],
     edited: { posts: editedPosts, authors: editedAuthors, prefs: L.edits.prefs },
   };
   B.snapshots.push(s);
@@ -338,7 +339,6 @@ function restore(L, s) {
     if (hadFiles) L.filesByPost.set(id, hadFiles);
   }
   for (const [id, before] of L.edits.authors) { const a = L.authorsById.get(id); if (a) Object.assign(a, before); }
-  L.edits = newEdits();
 
   const posts = [], files = [];
   for (const p of L.posts) {
@@ -361,6 +361,8 @@ function restore(L, s) {
   L.files = files;
   L.trash.clear();        // posts deleted before belong to what there was before
   reindex(L);
+  restoreFavorites(L, s.favorites);
+  L.edits = newEdits();
 }
 
 export function loadSnapshot(id, { saveFirst = false } = {}) {
@@ -450,7 +452,7 @@ registerTaskType('snapshot-import', {
       added++;
       if (has) { has.hidden = false; continue; }
       const sets = d.posts
-        ? { posts: known(d.posts, (id) => !!postOf(L, id)), authors: known(d.authors, (id) => !!authorOf(L, id)), platforms: known(d.platforms, (id) => !!platformOf(L, id)) }
+        ? { posts: known(d.posts, (id) => !!postOf(L, id)), authors: known(d.authors, (id) => !!authorOf(L, id)), platforms: known(d.platforms, (id) => !!platformOf(L, id)), favorites: d.favorites }
         : asOf(L, d.createdAt);
       B.snapshots.push({ id: d.id, name: d.name, createdAt: d.createdAt, source: 'imported', hidden: false, ...sets });
     }

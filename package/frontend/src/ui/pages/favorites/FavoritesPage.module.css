@@ -1,0 +1,30 @@
+.page { padding-bottom: 110px; overflow-x: clip; }         /* while the window is made narrower, they are still where they were for a moment */
+.body { max-width: calc(var(--maxw) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
+.missing { margin: 14px 0 0; }
+.sum { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 30px; margin: 14px 0 -10px; font-size: 13.5px; color: var(--ink-3); }
+.sum i { margin-left: 12px; font-style: normal; animation: looking 1.8s ease-in-out infinite; }
+@keyframes looking { 50% { opacity: 0.45; } }
+.sum button { display: inline-flex; align-items: center; gap: 6px; height: 30px; margin-right: -8px; padding: 0 8px; border-radius: var(--r-2); font-size: 13px; transition: background-color var(--dur-1), color var(--dur-1); }
+.sum button:hover { background: var(--hover); color: var(--ink); }
+.hung { padding-top: 26px; touch-action: pan-y; }              /* two fingers are for how large they are (see usePinch) */
+.hung section + section { margin-top: 44px; }
+.heading { display: flex; align-items: baseline; gap: 10px; margin-bottom: 16px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.heading span { font-size: 13px; font-weight: 450; letter-spacing: 0; color: var(--ink-3); }
+
+/* while there is nothing: the ways to get something in here, side by side */
+.nothing { display: flex; flex-direction: column; align-items: center; padding: 26px 0 40px; text-align: center; }
+.nothing h2 { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+.nothing ul { display: grid; grid-template-columns: repeat(var(--ways), minmax(0, 252px)); gap: 20px 44px; margin: 34px 0 40px; }
+.nothing li { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 14px; line-height: 1.65; color: var(--ink-3); }
+.nothing li > svg { margin-bottom: 8px; color: var(--ink-2); }
+.nothing b { font-size: 15px; font-weight: 560; color: var(--ink); }
+
+@media (prefers-reduced-motion: reduce) { .sum i { animation: none; } }
+@media (pointer: coarse) { .sum button { height: 40px; font-size: 14px; } }
+@media (max-width: 700px) {
+  .page { padding-bottom: calc(var(--nav-h) + 48px); }
+  .sum { min-height: 40px; margin: 6px 0 -14px; }
+  .hung { padding-top: 18px; }
+  .nothing { padding-top: 14px; }
+  .nothing ul { grid-template-columns: minmax(0, 320px); margin: 24px 0 30px; }
+}

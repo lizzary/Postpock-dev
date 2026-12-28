@@ -72,7 +72,7 @@ function openLibrary(path) {
 }
 const lib = () => openLibrary(config.dbPath);
 const savePrefs = (L) => { L.edits.prefs = true; saveDbPrefs(L.path, L.prefs); };
-export { lib as currentLibrary, indexLibrary as reindex, authorView, notePostEdit, revise };
+export { lib as currentLibrary, indexLibrary as reindex, authorView, notePostEdit, revise, savePrefs };
 
 /**
  * What changed since the library last matched a snapshot: the earlier values of edited posts (with their files) and

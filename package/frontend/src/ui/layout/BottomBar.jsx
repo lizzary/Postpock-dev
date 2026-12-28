@@ -14,8 +14,8 @@ import { TasksPanel } from '../features/tasks/TasksPanel.jsx';
 import { useEntries } from './entries.js';
 import s from './BottomBar.module.css';
 
-/** Whose place a page has on the bar: authors and posts are part of the library, the statistics are among the rest. */
-const PLACE = { home: 0, author: 0, post: 0, multimedia: 1, stats: 4 };
+/** Whose place a page has on the bar: authors and posts are part of the library, favorites and statistics are among the rest. */
+const PLACE = { home: 0, author: 0, post: 0, multimedia: 1, favorites: 4, stats: 4 };
 
 /**
  * The way around on a phone, where the thumb is: the two places that are gone to most, searching in the middle, and
@@ -38,7 +38,7 @@ export function BottomBar({ route }) {
         <button type="button" className={s.item} aria-current={here('multimedia')} onClick={entries.multimedia}><Icon name="multimedia" size={23} /><span>{t('multimedia.title')}</span></button>
         <button type="button" className={`${s.item} ${s.search}`} onClick={entries.search}><Pocket /><span>{t('bar.search')}</span></button>
         <button type="button" className={s.item} onClick={entries.sync}><Icon name="sync" size={23} /><span>{t('bar.sync')}</span></button>
-        <button type="button" className={s.item} aria-current={here('stats')} aria-haspopup="dialog" aria-expanded={shown === 'more'} onClick={() => setShown('more')}>
+        <button type="button" className={s.item} aria-current={here('stats') ?? here('favorites')} aria-haspopup="dialog" aria-expanded={shown === 'more'} onClick={() => setShown('more')}>
           <Icon name="more" size={23} /><span>{t('common.more')}</span>{tasks > 0 && <b className={`${s.count} num`}>{tasks}</b>}
         </button>
       </nav>
@@ -81,6 +81,7 @@ function More({ entries, tasks, onShow, onClose, current }) {
   return (
     <ul className={s.more}>
       {[
+        { id: 'favorites', icon: 'favorites', label: t('favorites.title'), onClick: go(entries.favorites) },
         { id: 'stats', icon: 'stats', label: t('stats.title'), onClick: go(entries.stats) },
         { id: 'export', icon: 'export', label: t('bar.export'), onClick: go(entries.export) },
         { id: 'index', icon: 'index', label: t('indexing.title'), says: unindexed > 0 && t('author.unindexed', { n: fmt.number(unindexed) }), tone: 'star', onClick: go(entries.index) },

@@ -39,6 +39,9 @@
 .author { display: inline-flex; align-items: center; gap: 9px; margin-left: -4px; padding: 3px 10px 3px 4px; border-radius: var(--r-3); color: var(--ink); font-weight: 560; transition: background-color var(--dur-1); }
 .author:hover { background: var(--hover); }
 .platform { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-3); }
+/* quiet, at the end of the line: only what is a favorite stands out */
+.star { margin: -4px -8px -4px auto; }
+.star:not([aria-pressed='true'], :hover) { color: var(--ink-3); }
 .title { margin-top: 18px; font-size: clamp(30px, 3.3vw, 46px); font-weight: 540; line-height: 1.22; letter-spacing: -0.02em; }
 .subtitle { margin-top: 14px; font-size: 19px; line-height: 1.72; color: var(--ink-2); }
 .titleInput, .subtitleInput { display: block; width: calc(100% + 24px); margin-left: -12px; min-height: 0; padding: 6px 12px; }

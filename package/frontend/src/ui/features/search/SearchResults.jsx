@@ -1,5 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { FILE_ICON } from '../../lib/files.js';
 import { useFormat } from '../../lib/format.js';
 import { isField } from '../../lib/keyboard.js';
@@ -10,7 +11,8 @@ import { Avatar, Picture } from '../../components/media.jsx';
 import { isOver } from './SearchProgress.jsx';
 import s from './SearchResults.module.css';
 
-function Marked({ text, ranges }) {
+/** A text in which something was found. ranges: [[from, to]] */
+export function Marked({ text, ranges }) {
   if (!ranges?.length) return text;
   const out = [];
   let at = 0;
@@ -23,9 +25,9 @@ function Marked({ text, ranges }) {
  * What was found so far. Where a way to search is still going to put something there is a place for it already, so that
  * nothing moves when it comes.
  * question: what the results are for (null: none yet), words: its words · pictures: { picture, scenes }: those that are shown of what each of these ways has found, onAll(way): show the rest
- * active: the key of the result that Enter opens, onPoint(key), onChoose(key) · ref: { goTo(way), reveal(key) }
+ * active: the key of the result that Enter opens, onPoint(key), onChoose(key) · onLeave(): another page is opened from here · ref: { goTo(way), reveal(key) }
  */
-export function SearchResults({ ref, found, question, words, pictures, active, onPoint, onChoose, onAll, children }) {
+export function SearchResults({ ref, found, question, words, pictures, active, onPoint, onChoose, onAll, onLeave, children }) {
   const t = useT();
   const fmt = useFormat();
   const box = useRef(null);
@@ -42,7 +44,7 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
 
   const hit = (h, i) => (
     <li key={h.post.id} className={h.similar ? s.arriving : undefined} style={h.similar ? { '--i': Math.min(i, 10) } : undefined}>
-      <button type="button" className={s.hit} {...row(`post:${h.post.id}`)}>
+      <button type="button" className={s.hit} {...row(`post:${h.post.id}`)} {...about({ type: 'post', post: { ...h.post, cover: h.post.cover?.url ?? null }, author: h.author, leave: onLeave })}>
         <Picture src={h.post.cover?.url} className={s.hitCover} />
         <span className={s.hitBody}>
           <span className={s.hitTitle}><Marked text={h.post.title} ranges={h.titleRanges} /></span>
@@ -67,6 +69,12 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
       </button>
     </li>
   );
+  /** What the menu of a picture is about: a cover stands for its post. */
+  const pictureOf = (x) => {
+    const dot = x.name.lastIndexOf('.');
+    return x.cover ? { type: 'post', post: { ...x.post, cover: x.url }, author: x.author, leave: onLeave }
+      : { type: 'file', file: { id: x.id, kind: 'image', name: x.name.slice(0, dot), ext: x.name.slice(dot + 1), url: x.url, preview: x.url }, post: x.post, author: x.author, leave: onLeave };
+  };
   const gallery = (way, title, all, places) => (pictures[way].length > 0 || coming(way)) && (
     <section data-way={way}>
       <h4 className={s.section}>
@@ -75,7 +83,7 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
       </h4>
       <div className={s.images}>
         {pictures[way].map((x, i) => (
-          <button key={x.id} type="button" className={s.imageHit} style={{ '--i': Math.min(i, 14) }} {...row(`${way}:${x.id}`)}>
+          <button key={x.id} type="button" className={s.imageHit} style={{ '--i': Math.min(i, 14) }} {...row(`${way}:${x.id}`)} {...about(pictureOf(x))}>
             <Picture src={x.url} alt={x.name} className={s.imagePic} />
             <span className={s.imageTitle}>{x.post.title}</span>
             <span className={s.imageAuthor}><Avatar src={x.author.avatar} name={x.author.name} size={14} />{x.author.name}</span>
@@ -98,7 +106,7 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
           <h4 className={s.section}>{t('search.resultsAuthors')}</h4>
           <div className={s.authors}>
             {authors.map((a) => (
-              <button key={a.id} type="button" className={s.authorHit} {...row(`author:${a.id}`)}>
+              <button key={a.id} type="button" className={s.authorHit} {...row(`author:${a.id}`)} {...about({ type: 'author', author: a, leave: onLeave })}>
                 <Avatar src={a.avatar} name={a.name} size={34} />
                 <span className={s.authorName}>{a.name}</span>
                 <span className={s.authorMeta}>{t('home.posts', { n: a.postCount })}</span>

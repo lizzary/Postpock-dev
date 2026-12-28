@@ -75,6 +75,13 @@
 /* ------------------------------------------------------------------ pictures */
 .figure { margin: 14px 0 34px; }
 .body > .wide, .body > .video { width: min(100%, 1060px); }
+/* the picture, and what stands on it */
+.frame { position: relative; width: min(100%, calc(84vh * var(--ratio))); margin: 0 auto; }
+.frame > .imgBtn { width: 100%; }
+.frame > [data-star] { top: 10px; right: 50px; width: 32px; height: 32px; }
+.frame > [data-star][aria-pressed='true'] { transition: right var(--dur-2) var(--ease-out), opacity var(--dur-2); }
+.frame:not(:hover) > [data-star][aria-pressed='true']:not(:focus-visible) { right: 8px; }
+.video > [data-star] { top: 10px; right: 10px; width: 32px; height: 32px; }
 .imgBtn {
   position: relative;
   display: block;
@@ -173,6 +180,11 @@
 .audioTitle { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 540; }
 button.audioTitle:hover { text-decoration: underline; text-decoration-color: var(--ink-4); text-underline-offset: 4px; }
 .audioOpen { align-self: center; margin: -6px -4px -6px -6px; }
+/* only there when the row is pointed at, or when it is one already */
+.quiet { display: inline-grid; flex-shrink: 0; align-self: center; opacity: 0; transition: opacity var(--dur-2); }
+.quiet:has([aria-pressed='true']), .quiet:focus-within, :is(.audio, .file):hover .quiet { opacity: 1; }
+.audioHead .quiet { margin: -6px -8px -6px -4px; }
+.file .quiet { margin-right: -8px; }
 .audioTime { flex-shrink: 0; color: var(--ink-3); font-size: 12.5px; }
 .wave { position: relative; display: flex; align-items: center; gap: 2px; height: 34px; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
 .wave span { flex: 1; min-width: 1px; border-radius: 2px; background: var(--ink-4); transition: background-color 200ms; }
@@ -231,7 +243,7 @@ button.audioTitle:hover { text-decoration: underline; text-decoration-color: var
 .cardMissing { align-items: center; justify-content: center; gap: 10px; color: var(--ink-3); font-size: 14px; box-shadow: 0 0 0 1px var(--line) inset; background: transparent; margin: 14px auto 34px; }
 
 /* ------------------------------------------------------------------ for a finger, and on a phone */
-@media (hover: none) { .controls { opacity: 1; } .zoomHint { display: none; } .scrubKnob { transform: scale(1); } }
+@media (hover: none) { .quiet { opacity: 1; } .quiet button:not([aria-pressed='true']) { color: var(--ink-3); } .controls { opacity: 1; } .zoomHint { display: none; } .scrubKnob { transform: scale(1); } }
 @media (pointer: coarse) { .scrub { height: 40px; } .audioFile { font-size: 12.5px; } }
 @media (max-width: 700px) {
   .text > :is(p, ul, ol, blockquote) { font-size: 16.5px; line-height: 1.86; }
@@ -242,7 +254,8 @@ button.audioTitle:hover { text-decoration: underline; text-decoration-color: var
 
   /* what is there to be looked at takes the whole width of the screen */
   .body > .figure, .body > .video { width: calc(100% + 2 * var(--gutter)); margin: 8px calc(var(--gutter) * -1) 26px; }
-  .body > .figure .imgBtn { width: min(100%, calc(86svh * var(--ratio))); border-radius: 0; box-shadow: none; }
+  .body > .figure .frame { width: min(100%, calc(86svh * var(--ratio))); }
+  .body > .figure .imgBtn { border-radius: 0; box-shadow: none; }
   .body > .figure .caption { padding: 0 var(--gutter); font-size: 13.5px; }
   .body > .video { border-radius: 0; box-shadow: none; }
   .bigPlay { width: 68px; height: 68px; }
@@ -254,6 +267,7 @@ button.audioTitle:hover { text-decoration: underline; text-decoration-color: var
   .audioMain { gap: 6px; }
   .file { gap: 12px; padding: 10px; }
   .file > button { padding: 0 13px; }
+  .file .quiet { margin: 0 -12px 0 -14px; }              /* as large as a finger needs it, without taking that much from the name */
   .fileName { font-size: 14.5px; }
   .cardRow { margin: 8px 0 26px; }
   .cardImg { width: 118px; }

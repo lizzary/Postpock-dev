@@ -170,3 +170,9 @@ export function moveTo(ids, id, index) {
   others.splice(Math.max(0, Math.min(index, others.length)), 0, id);
   return others;
 }
+/** The same where only some of the ids are `shown`, and index counts those: `id` gets the same neighbour among all of them. */
+export function moveAmong(ids, shown, id, index) {
+  const beside = shown.filter((x) => x !== id), others = ids.filter((x) => x !== id);
+  others.splice(index < beside.length ? others.indexOf(beside[index]) : others.indexOf(beside.at(-1)) + 1, 0, id);
+  return others;
+}

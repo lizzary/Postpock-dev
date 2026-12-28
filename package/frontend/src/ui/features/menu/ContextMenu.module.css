@@ -1,0 +1,44 @@
+/* over everything but the hover labels and the messages: it can be opened in a window as well */
+.layer { position: fixed; inset: 0; z-index: 130; }
+.layer[data-state='exit'], .layer[data-state='exit'] * { pointer-events: none; }
+.curtain { position: absolute; inset: 0; }
+.menu { position: absolute; min-width: 224px; max-width: min(320px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 6px; overflow: auto; border-radius: 10px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line), var(--shadow-3); outline: none; user-select: none; transition: opacity 120ms var(--ease-out), transform 220ms var(--ease-out); }
+.menu:focus-visible { box-shadow: 0 0 0 1px var(--line), var(--shadow-3); }
+.layer[data-state='enter'] .menu { opacity: 0; transform: scale(0.94); }
+.layer[data-state='exit'] .menu { opacity: 0; }
+
+/* what it is about */
+.head { display: flex; align-items: center; gap: 11px; min-height: 48px; padding: 4px 8px 4px 5px; }
+.head > svg { flex-shrink: 0; margin: 0 4px; color: var(--ink-3); }
+.cover { flex-shrink: 0; width: 40px; height: 40px; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); }
+.sheet { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; flex-shrink: 0; width: 36px; height: 40px; border-radius: 5px; }
+.sheet b { max-width: 34px; overflow: hidden; font-size: 9px; letter-spacing: 0.04em; line-height: 1.1; text-transform: uppercase; }
+.pile { position: relative; flex-shrink: 0; width: 46px; height: 42px; }
+.pile > * { position: absolute; inset: 3px 6px 3px 4px; width: 34px; height: 34px; box-shadow: 0 0 0 1.5px var(--bg-raised), 0 0 0 2.5px var(--line-2); }
+.pile > :nth-child(1) { transform: rotate(-9deg); }
+.pile > :nth-child(2) { transform: translate(4px, -1px) rotate(5deg); }
+.pile > :nth-child(3) { transform: translate(7px, 3px) rotate(13deg); }
+.names { display: flex; flex-direction: column; min-width: 0; line-height: 1.4; }
+.names > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.names b { font-size: 13.5px; font-weight: 600; }
+.names small { font-size: 12px; color: var(--ink-3); }
+
+/* the groups are sewn together, like the pocket of the mark */
+.seam { display: block; height: 1px; margin: 5px 8px; background: repeating-linear-gradient(90deg, var(--line-2) 0 5px, transparent 5px 9px); }
+
+/* one light, which goes from item to item */
+.light { position: absolute; top: 0; left: 6px; right: 6px; border-radius: var(--r-2); background: var(--hover); opacity: 0; transition: transform 160ms var(--ease-out), height 160ms var(--ease-out), opacity 120ms; }
+.item { position: relative; display: flex; align-items: center; gap: 11px; width: 100%; height: 33px; padding: 0 10px 0 9px; border-radius: var(--r-2); font-size: 13.5px; text-align: left; white-space: nowrap; animation: item 240ms var(--ease-out) calc(var(--i) * 14ms) backwards; }
+@keyframes item { from { opacity: 0; transform: translateY(-5px); } }
+.item > svg { flex-shrink: 0; color: var(--ink-3); transition: color var(--dur-1), transform var(--dur-2) var(--ease-back); }
+.item[data-on='true'] > svg { color: var(--ink); }
+.item > span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.item > kbd { margin-left: 14px; font: 500 11.5px/1 var(--font-sans); letter-spacing: 0.03em; color: var(--ink-3); }
+.item:active > svg { transform: scale(0.88); }
+.item[data-star='on'] > svg, .item[data-star][data-on='true'] > svg { color: var(--star); }
+.item[data-star][data-on='true'] > svg { transform: rotate(-12deg) scale(1.08); }
+.item[data-danger='true'], .item[data-danger='true'] > svg { color: var(--danger); }
+@media (prefers-reduced-motion: reduce) { .light { transition: none; } }
+
+/* what it was opened on is marked meanwhile */
+:global([data-asked]) { outline: 2px solid color-mix(in srgb, var(--star) 78%, transparent); outline-offset: 3px; }

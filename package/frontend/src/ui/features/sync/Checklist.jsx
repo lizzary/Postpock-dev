@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
+import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { scrollsUnlessHeld } from '../../lib/hold.js';
 import { useSmall } from '../../lib/useNarrow.js';
@@ -29,6 +31,7 @@ export function Checklist({ lists, platforms }) {
   const fmt = useFormat();
   const narrow = useSmall();
   const submit = useSyncSubmit();
+  const { close } = useOverlays();
   const counts = useStatusCounts(lists);
   const statusName = useStatusName(), changed = useChanged();
   const [picked, setFilter] = useState(counts.unsynced ? 'unsynced' : 'all');
@@ -155,7 +158,7 @@ export function Checklist({ lists, platforms }) {
               {opened && (
                 <div role="list" className={s.rows}>
                   {g.shown.map((i) => (
-                    <div key={i.key} role="checkbox" aria-checked={selected.has(i.key)} tabIndex={0} className={s.row} data-on={selected.has(i.key)} data-status={i.status} {...row(i.key)}>
+                    <div key={i.key} role="checkbox" aria-checked={selected.has(i.key)} tabIndex={0} className={s.row} data-on={selected.has(i.key)} data-status={i.status} {...row(i.key)} {...about(i.postId && { type: 'post', post: { id: i.postId, title: i.title }, leave: () => close('sync') })}>
                       <Tick state={selected.has(i.key) ? 'on' : 'off'} size={16} />
                       <span className={s.status} data-status={i.status}><i />{t(`sync.statuses.${i.status}`)}</span>
                       <span className={s.rowMain}>

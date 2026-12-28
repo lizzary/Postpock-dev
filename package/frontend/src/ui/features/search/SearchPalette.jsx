@@ -29,7 +29,8 @@ const initialDomains = (authorId) => (authorId
   ? { platforms: [], authors: [authorId], title: false, body: false, image: false, files: false, notes: false }
   : { platforms: [], authors: [], title: true, body: true, image: false, files: false, notes: true });
 
-export default function SearchPalette({ open, onClose, authorId, nonce }) {
+/** authorId: only look there at first · text: what is looked for at first */
+export default function SearchPalette({ open, onClose, authorId, text: given = '', nonce }) {
   const t = useT();
   const fmt = useFormat();
   const narrow = useSmall();
@@ -63,7 +64,7 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
   useEscape(open, onClose);
 
   // every opening starts from its page's scope
-  useEffect(() => { if (open) { setDomains(initialDomains(authorId)); setText(''); bring.clear(); setRefused(null); setTimeout(() => input.current?.focus(), 30); } }, [open, nonce, authorId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setDomains(initialDomains(authorId)); setText(given); bring.clear(); setRefused(null); setTimeout(() => input.current?.focus(), 30); } }, [open, nonce, authorId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleFuzzy = () => {
     if (!ready.text) { setRefused('fuzzy'); return; }
@@ -182,7 +183,7 @@ export default function SearchPalette({ open, onClose, authorId, nonce }) {
           <SearchLanes ways={found.ways} className={s.lanes} onGo={(way) => results.current.goTo(way)} />
           <p className="sr-only" role="status">{question ? t(found.done ? 'search.results' : 'search.soFar', { n: found.total + found.similar + found.authors.length + found.scenes.length + found.images.length }) : ''}</p>
 
-          <SearchResults ref={results} found={found} question={question} words={words} pictures={pictures} active={active} onPoint={point} onChoose={choose} onAll={(way) => setWhole((cur) => ({ ...cur, [way]: true }))}>
+          <SearchResults ref={results} found={found} question={question} words={words} pictures={pictures} active={active} onPoint={point} onChoose={choose} onAll={(way) => setWhole((cur) => ({ ...cur, [way]: true }))} onLeave={onClose}>
             {!question && !found.ways.length && <div className={s.hint}><Icon name="sparkle" size={18} />{t(ready.image && CAN_DROP ? 'search.idleImage' : 'search.idle')}</div>}
             {nothing && (
               <div className={s.hint}>
