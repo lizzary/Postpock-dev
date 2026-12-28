@@ -188,3 +188,38 @@ func TestFileRangesAndScopedBreakdown(t *testing.T) {
 		t.Fatal(bare, err)
 	}
 }
+
+func TestSpaceDetails(t *testing.T) {
+	s := fixture(t)
+	ctx := t.Context()
+	seed(t, s, `INSERT INTO authors(id,name,platform_id) VALUES ('a','A',1),('b','B',1),('c','C',2);
+		INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language) VALUES
+		('pa',1,'Article A','a',0,0,'[]','zh'),('pb',1,'Article B','b',0,0,'[]','zh'),('pc',3,'Text only','c',0,0,'[]','zh');
+		INSERT INTO files(id,author_id,post_id,extension,role,size,position) VALUES
+		('profile',1,NULL,'jpg','cover',100,NULL),('auxiliary',1,1,'png','videoCover',500,NULL),
+		('picture',1,1,'jpg','image',60,1),('more',1,1,'png','image',30,2),('archive',1,1,'zip','attachment',80,3),
+		('large',1,2,'zip','attachment',100,1)`)
+	whole, err := s.Space(ctx, Scope{Details: true})
+	if err != nil || whole.PostTypes["other"] != 1 || whole.PostTypes["image"] != 1 || whole.PostTypes["archive"] != 1 ||
+		whole.FileCount != 4 || whole.AuxiliaryBytes != 600 || whole.Bytes != 870 {
+		t.Fatalf("whole %+v %v", whole, err)
+	}
+	group := whole.Children[0]
+	if group.ID != "fanbox" || len(group.Children) != 2 || group.Children[0].ID != "a" ||
+		group.Children[0].PostTypes["image"] != 1 || group.Children[1].ID != "b" || group.Children[1].PostCount != 0 {
+		t.Fatalf("group %+v", group)
+	}
+	platform, err := s.Space(ctx, Scope{PlatformID: "fanbox", Details: true})
+	if err != nil || len(platform.Children[0].Children) != 2 || platform.PostTypes["archive"] != 1 {
+		t.Fatalf("platform %+v %v", platform, err)
+	}
+	post := platform.Children[0].Children[0]
+	if post.ID != "pa" || post.Bytes != 670 || post.FileCount != 3 || post.CoverID == nil || *post.CoverID != "picture" ||
+		post.PostTypes["image"] != 1 || post.AuxiliaryBytes != 500 {
+		t.Fatalf("post %+v", post)
+	}
+	author, err := s.Space(ctx, Scope{AuthorID: "a", Details: true})
+	if err != nil || author.Children[0].Bytes != post.Bytes || author.Children[1].PostTypes["archive"] != 1 || author.Bytes != group.Bytes {
+		t.Fatalf("author %+v %v", author, err)
+	}
+}

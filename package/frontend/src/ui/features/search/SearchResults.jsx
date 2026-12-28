@@ -73,7 +73,7 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
   const pictureOf = (x) => {
     const dot = x.name.lastIndexOf('.');
     return x.cover ? { type: 'post', post: { ...x.post, cover: x.url }, author: x.author, leave: onLeave }
-      : { type: 'file', file: { id: x.id, kind: 'image', name: x.name.slice(0, dot), ext: x.name.slice(dot + 1), url: x.url, preview: x.url }, post: x.post, author: x.author, leave: onLeave };
+      : { type: 'file', file: { id: x.id, kind: 'image', name: dot > 0 ? x.name.slice(0, dot) : x.name, ext: dot > 0 ? x.name.slice(dot + 1) : '', url: x.url, preview: x.url }, post: x.post, author: x.author, leave: onLeave };
   };
   const gallery = (way, title, all, places) => (pictures[way].length > 0 || coming(way)) && (
     <section data-way={way}>
@@ -108,8 +108,8 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
             {authors.map((a) => (
               <button key={a.id} type="button" className={s.authorHit} {...row(`author:${a.id}`)} {...about({ type: 'author', author: a, leave: onLeave })}>
                 <Avatar src={a.avatar} name={a.name} size={34} />
-                <span className={s.authorName}>{a.name}</span>
-                <span className={s.authorMeta}>{t('home.posts', { n: a.postCount })}</span>
+                <span className={s.authorName}><Marked text={a.name} ranges={a.nameRanges} /></span>
+                {a.postCount != null && <span className={s.authorMeta}>{t('home.posts', { n: a.postCount })}</span>}
               </button>
             ))}
           </div>

@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { indexActions, useIndexing } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { errorText } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
@@ -41,7 +42,7 @@ function Field({ kind, icon, models, open, onOpen, onUse, onAsk }) {
         <button ref={field} type="button" className={s.field} data-empty={!used} aria-haspopup="dialog" aria-expanded={open} aria-label={`${label}: ${used?.name ?? t('indexing.noModel')}`} onClick={() => onOpen(!open)}>
           <span className={s.value}>
             <b>{used?.name ?? t('indexing.chooseModel')}</b>
-            <small className="num">{used ? aboutModel(t, fmt, used) : t('indexing.noModel')}</small>
+            <small className="num">{used ? aboutModel(fmt, used) : t('indexing.noModel')}</small>
           </span>
           <Icon name="chevron-down" size={15} />
         </button>
@@ -62,8 +63,8 @@ function Arriving({ m }) {
   return (
     <div className={s.arriving} data-failed={!p}>
       <span className={s.arrivingName}>{m.name}</span>
-      <span className={`${s.arrivingState} num`} role="status">{!p ? t(`tasks.errors.${m.error}`) : p.stage === 'downloading' ? t('indexing.models.progress', { done: fmt.bytes(p.done), total: fmt.bytes(p.total) }) : t(`tasks.stages.${p.stage}`)}</span>
-      {p ? <Button variant="ghost" size="sm" onClick={() => indexActions.cancelDownload(m.id)}>{t('common.cancel')}</Button>
+      <span className={`${s.arrivingState} num`} role="status">{!p ? errorText(t, { code: m.error }) : p.stage === 'downloading' ? t('indexing.models.progress', { done: fmt.bytes(p.done), total: fmt.bytes(p.total) }) : t(`tasks.stages.${p.stage}`)}</span>
+      {p ? <Button variant="ghost" size="sm" disabled={!p.cancelable} onClick={() => indexActions.cancelDownload(m.id)}>{t('common.cancel')}</Button>
         : <Button variant="ghost" size="sm" icon="refresh" onClick={() => indexActions.downloadModel(m.id)}>{t('common.retry')}</Button>}
       {p && <ProgressBar value={p.done} max={p.total} indeterminate={p.stage !== 'downloading'} className={s.bar} />}
     </div>

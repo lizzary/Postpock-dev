@@ -32,18 +32,24 @@ func (a *API) statsRoutes() {
 		return o.Stats.Day(o, o.id, page)
 	}, "page", "pageSize")
 	noBody(a, "GET /api/stats/space", func(o operation) (any, error) {
-		return o.Stats.Space(o, statsScope(o))
-	}, "platformId", "authorId")
+		details, err := flag(o, "details")
+		if err != nil {
+			return nil, err
+		}
+		scope := statsScope(o)
+		scope.Details = details
+		return o.Stats.Space(o, scope)
+	}, "platformId", "authorId", "details")
 	noBody(a, "GET /api/stats/files", func(o operation) (any, error) {
 		page, err := statsPage(o)
 		if err != nil {
 			return nil, err
 		}
 		return o.Stats.Files(o, stats.FileQuery{
-			Page: page, Scope: statsScope(o), Type: o.q.Get("type"),
+			Page: page, Scope: statsScope(o), PostID: o.q.Get("postId"), Type: o.q.Get("type"),
 			Extension: o.q.Get("extension"), Size: o.q.Get("size"),
 		})
-	}, "platformId", "authorId", "type", "extension", "size", "page", "pageSize")
+	}, "platformId", "authorId", "postId", "type", "extension", "size", "page", "pageSize")
 	route(a, "POST /api/stats/usage", func(o operation, in usageRequest) (any, error) {
 		return nil, o.Stats.Usage(o, in.Seconds)
 	})

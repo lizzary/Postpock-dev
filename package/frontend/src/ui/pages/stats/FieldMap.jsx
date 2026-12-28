@@ -6,7 +6,7 @@ import { divide, stripAt } from '../../art/land/strips.js';
 import { useFormat } from '../../lib/format.js';
 import { useNarrow } from '../../lib/useNarrow.js';
 import { Portal } from '../../components/overlay.jsx';
-import { Avatar } from '../../components/media.jsx';
+import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { byKind, kindColour, useColours } from './kinds.js';
 import { useAmount, useCount } from './amounts.js';
@@ -186,7 +186,7 @@ function Tip({ ref, tip: { block, field, strip }, space, measure }) {
   return (
     <div ref={ref} className={s.tip} role="tooltip">
       <div className={s.tipHead}>
-        {part.cover && !part.rest ? <img src={part.cover} alt="" className={s.tipCover} /> : <Look part={part} size={28} />}
+        {part.cover && !part.rest ? <Picture src={part.cover} className={s.tipCover} /> : <Look part={part} size={28} />}
         <div className={s.tipName}><b>{name}</b>{whose && <span>{whose.name}</span>}</div>
       </div>
       <p className={`${s.tipSum} num`}><b>{amount(measure, part[measure])}</b><span>{t(within ? 'stats.shareOf' : 'stats.shareOfAll', { share: fmt.percent(share), whole: within?.name })}</span></p>

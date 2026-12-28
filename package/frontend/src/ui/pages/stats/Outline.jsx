@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useSpace } from '../../../bridge/index.js';
+import { usePostFiles, useSpace } from '../../../bridge/index.js';
 import { Link, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { FILE_ICON } from '../../lib/files.js';
@@ -66,7 +66,7 @@ function Row({ part, depth, largest, sort, columns }) {
   const fmt = useFormat();
   const amount = useAmount();
   const [open, setOpen] = useState(false);
-  const { type } = part, leaf = type === 'file' || (type === 'post' && !part.files);
+  const { type } = part, leaf = type === 'file' || (type === 'post' && !part.files) || (type === 'platform' && !part.authors) || (type === 'author' && !part.posts);
   const to = { platform: () => paths.stats({ platformId: part.id }), author: () => paths.stats({ authorId: part.id }), post: () => paths.post(part.id) }[type]?.();
   const look = {
     platform: () => <PlatformMark platform={part} size={22} />, author: () => <Avatar src={part.avatar} name={part.name} size={24} />,
@@ -99,7 +99,7 @@ function Row({ part, depth, largest, sort, columns }) {
           </td>
         ))}
       </tr>
-      {open && (type === 'author' ? <PostsOf author={part} {...inside} /> : <Rows parts={part.parts} {...inside} />)}
+      {open && !leaf && (type === 'author' ? <PostsOf author={part} {...inside} /> : type === 'post' ? <FilesOf id={part.id} {...inside} /> : <Rows parts={part.parts} {...inside} />)}
     </>
   );
 }
@@ -117,6 +117,16 @@ function Contents({ kinds }) {
 
 /** The posts of an author, which are only read when they are asked for. */
 function PostsOf({ author, ...rest }) {
-  const { data } = useSpace({ authorId: author.id });
-  return data ? <Rows parts={data.parts} {...rest} /> : <tr className={s.moreRow}><td colSpan={rest.columns.length + 1} className={s.waiting}><Spinner size={16} /></td></tr>;
+  const { data, error } = useSpace({ authorId: author.id });
+  return <Details parts={data?.parts} error={error || data === null} {...rest} />;
+}
+
+function FilesOf({ id, ...rest }) {
+  const { data, error } = usePostFiles(id);
+  return <Details parts={data} error={error} {...rest} />;
+}
+
+function Details({ parts, error, ...rest }) {
+  if (error) return null;
+  return parts ? <Rows parts={parts} {...rest} /> : <tr className={s.moreRow}><td colSpan={rest.columns.length + 1} className={s.waiting}><Spinner size={16} /></td></tr>;
 }

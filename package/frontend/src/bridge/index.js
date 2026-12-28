@@ -178,9 +178,12 @@ export const useIndexing = () => useLive(api.indexing);
 /** Is anything being indexed, or waiting for its turn? */
 export const useIsIndexing = () => useSyncExternalStore(api.tasks.subscribe, () => api.tasks.getSnapshot().some((x) => x.type === 'index' && (x.state === 'running' || x.state === 'queued')));
 /** Every post and file with its status. Reads the whole library, so only the index page asks for it. */
-export const useIndexMap = () => useQuery('index-map', api.indexing.map, ['index', 'library']);
-export const useIndexCovers = (authorId) => useQuery(`index-covers:${authorId}`, () => api.indexing.covers(authorId), ['library']);
-export const useIndexFiles = (postId) => useQuery(`index-files:${postId}`, () => api.indexing.files(postId), ['index', 'library']);
+export function useIndexMap(open) {
+  useEffect(() => open ? api.indexing.releaseMap : undefined, [open]);
+  return useQuery(open ? 'index-map' : null, api.indexing.map, ['indexStatus'], { retain: false });
+}
+export const useAuthorIndex = (id) => useQuery(id ? `author-index:${id}` : null, () => api.indexing.author(id), ['indexStatus'], { retain: false });
+export const useIndexFiles = (postId) => useQuery(`index-files:${postId}`, () => api.indexing.files(postId), ['indexStatus'], { retain: false });
 export const indexActions = {
   submit: api.indexing.submit,
   updateSettings: api.indexing.updateSettings,
@@ -209,7 +212,8 @@ export const useSettingsBackup = () => useQuery('settings-backup', api.settings.
 export function useSpace(scope) { const query = useQuery(...spaceQuery(scope)); return { ...query, data: useSteady(query.data) }; }
 /** Read a scope ahead, when it looks as if it is going to be opened. */
 export const prepareSpace = (scope) => preloadQuery(...spaceQuery(scope));
-export const useLargestFiles = (query) => useQuery(`largest-files:${JSON.stringify(query)}`, () => api.stats.files(query), ['stats']);
+export const useLargestFiles = (query) => useQuery(`largest-files:${JSON.stringify(query)}`, () => api.stats.files(query), ['stats'], { retain: false });
+export const usePostFiles = (id) => useQuery(`stats-post-files:${id}`, () => api.stats.postFiles(id), ['library'], { retain: false });
 export const useSavedOn = (day) => useQuery(day ? `saved-on:${day}` : null, () => api.stats.day(day), ['stats']);
 
 // ------------------------------------------------------------------ access: sign-in, server mode, MCP, first run
@@ -226,15 +230,16 @@ export const accessActions = {
 
 // ------------------------------------------------------------------ MCP keys
 export const MCP_PERMISSIONS = api.mcp.PERMISSIONS;
-export const useMcpKeys = () => useQuery('mcp-keys', api.mcp.keys, ['mcpKeys', 'library']);
-export const useAuthorDirectory = () => useQuery('author-directory', api.mcp.directory, ['library']);
+export const useMcpKeys = (open = true) => useQuery(open ? 'mcp-keys' : null, api.mcp.keys, ['mcpKeys', 'library'], { retain: false });
+export const useAuthorDirectory = (open) => useQuery(open ? 'author-directory' : null, api.mcp.directory, ['library'], { retain: false });
 export const mcpActions = { create: api.mcp.create, update: api.mcp.update, remove: api.mcp.remove, regenerate: api.mcp.regenerate };
 export const mcpClientConfig = api.mcp.clientConfig;
 
 // ------------------------------------------------------------------ snapshots (data security)
-export const useBackup = () => useQuery('backup', api.backup.overview, ['snapshots', 'library', 'favorites']);
-export const useBackupChanges = (id) => useQuery(id ? `backup-changes:${id}` : null, () => api.backup.changes(id), ['snapshots', 'library', 'favorites']);
+export const useBackup = (open) => useQuery(open ? 'backup' : null, api.backup.overview, ['snapshots'], { retain: false });
+export const useBackupChanges = (id) => useQuery(id ? `backup-changes:${id}` : null, () => api.backup.changes(id), ['snapshots'], { retain: false });
 export const backupActions = {
+  defaultDirectory: api.backup.defaultDirectory,
   create: api.backup.create,
   load: api.backup.load,
   remove: api.backup.remove,

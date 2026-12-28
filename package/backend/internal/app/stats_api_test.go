@@ -72,11 +72,14 @@ func TestStatisticsAPI(t *testing.T) {
 	if views != 1 || seconds != 127 {
 		t.Fatal(o.Days)
 	}
-	c.call(t, "GET stats/days/"+day+"?pageSize=1", "", 200, `"total":1`, p.ID, author, `"fileCount":2`, fmt.Sprintf(`"bytes":%d`, len(image)+6))
+	c.call(t, "GET stats/days/"+day+"?pageSize=1", "", 200, `"total":1`, p.ID, author, `"fileCount":2`, fmt.Sprintf(`"bytes":%d`, len(image)+6), fmt.Sprintf(`"coverId":%q`, p.Files[0].ID))
 	c.call(t, "GET stats/days/"+day+"?page=2&pageSize=1", "", 200, `"total":1`, `"posts":[]`)
 	c.call(t, "GET stats/space", "", 200, `"childType":"platform"`, `"postCount":1`, `"authorCount":1`)
 	c.call(t, "GET stats/space?platformId=x", "", 200, `"childType":"author"`, author, `"project":{"fileCount":1,"bytes":6}`)
 	c.call(t, "GET stats/space?authorId="+author, "", 200, `"childType":"post"`, p.ID, fmt.Sprintf(`"auxiliaryBytes":%d`, len(image)))
+	c.call(t, "GET stats/space?details=true&platformId=x", "", 200, p.ID, author, `"postTypes":{"image":1}`, fmt.Sprintf(`"coverId":%q`, p.Files[0].ID))
+	c.call(t, "GET stats/files?postId="+p.ID, "", 200, `"total":2`, `"kind":"image"`, `"kind":"attachment"`)
+	c.call(t, "GET stats/files?postId=removed", "", 200, `"total":0`, `"files":[]`)
 	c.call(t, "GET stats/files?authorId="+author+"&type=image&extension=png&size=lt1MiB", "", 200, `"total":1`, p.Files[0].ID, p.ID, `"extension":"PNG"`)
 	c.call(t, "GET stats/files?platformId=x&page=2&pageSize=1", "", 200, `"total":2`, p.Files[1].ID, `"type":"project"`)
 	undo := field(t, c.call(t, "POST posts/delete", fmt.Sprintf(`{"ids":[%q]}`, p.ID), 200), "token")
@@ -104,7 +107,7 @@ func TestStatisticsInputAndPermissions(t *testing.T) {
 		c.call(t, "POST stats/usage", raw, 400, `"code":"invalid"`)
 	}
 	for _, path := range []string{"overview?unexpected=1", "days/2025-02-29", "days/2025-01-01?pageSize=201", "days/2025-01-01?page=0",
-		"space?platformId=x&authorId=a", "files?type=cover", "files?extension=..", "files?size=1", "files?page=-1", "files?pageSize=0"} {
+		"space?platformId=x&authorId=a", "space?details=bad", "files?postId=p&authorId=a", "files?type=cover", "files?extension=..", "files?size=1", "files?page=-1", "files?pageSize=0"} {
 		c.call(t, "GET stats/"+path, "", 400, `"code":"invalid"`)
 	}
 	if _, err := c.Access.Setup("", "protected", false, false); err != nil {

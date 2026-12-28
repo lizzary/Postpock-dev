@@ -53,18 +53,26 @@ export default function SearchPalette({ open, onClose, authorId, text: given = '
   // both ways need a model that works at this moment; without it they are off, whatever was chosen before
   const fuzzy = wantsFuzzy && !!ready.text;
   const { picture, over, ...bring } = usePicture({
-    allowed: !!ready.image,
+    allowed: open && !!ready.image,
     onBrought: () => { setRefused(null); input.current?.focus(); },
     onRefused: () => setRefused('image'),
     onBad: () => toast(t('search.notImage'), { tone: 'warn' }),
   });
   const url = picture?.url ?? null;
-  const { question, text: words, found } = useSearch(text, domains, { fuzzy, picture: url });
+  const { question, text: words, found } = useSearch(text, domains, { fuzzy, picture: url, open, authors });
   useScrollLock(mounted);
   useEscape(open, onClose);
 
   // every opening starts from its page's scope
-  useEffect(() => { if (open) { setDomains(initialDomains(authorId)); setText(given); bring.clear(); setRefused(null); setTimeout(() => input.current?.focus(), 30); } }, [open, nonce, authorId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    bring.clear();
+    setText(open ? given : '');
+    if (!open) return;
+    setDomains(initialDomains(authorId));
+    setRefused(null);
+    const timer = setTimeout(() => input.current?.focus(), 30);
+    return () => clearTimeout(timer);
+  }, [open, nonce, authorId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleFuzzy = () => {
     if (!ready.text) { setRefused('fuzzy'); return; }

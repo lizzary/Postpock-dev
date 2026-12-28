@@ -252,6 +252,7 @@ func (s searchSession) runMethod(ctx context.Context, m searchMethod, in search.
 		return exact, err
 	}
 	defer release()
+	var hasPictures bool
 	switch {
 	case s.favorites:
 		var hits []search.FavoriteHit
@@ -262,6 +263,7 @@ func (s searchSession) runMethod(ctx context.Context, m searchMethod, in search.
 			hits, err = words.FavoriteVectors(ctx, services.Library, v, m.name == "meaning", exact.favorites)
 		}
 		frame["total"], frame["favorites"] = len(hits), hits
+		hasPictures = len(hits) > 0
 	case m.name == "words":
 		exact.words, err = words.Run(ctx, services.Library)
 		frame["total"], frame["posts"], frame["authors"] = exact.words.Total, exact.words.Posts, exact.words.Authors
@@ -270,7 +272,16 @@ func (s searchSession) runMethod(ctx context.Context, m searchMethod, in search.
 		hits, err = words.Meaning(ctx, services.Library, v, exact.words)
 		frame["total"], frame["posts"] = hits.Total, hits.Posts
 	default:
-		frame["images"], err = words.Images(ctx, services.Library, v, m.name == "picture")
+		var images []search.ImageHit
+		images, err = words.Images(ctx, services.Library, v, m.name == "picture")
+		frame["images"] = images
+		hasPictures = len(images) > 0
+	}
+	if m.name == "picture" && err == nil {
+		if !hasPictures {
+			hasPictures, err = words.HasIndexedPictures(ctx, services.Library, v.Model, s.favorites)
+		}
+		frame["hasIndexedPictures"] = hasPictures
 	}
 	if m.name != "words" && err == nil && s.models.Current(m.spec.Kind) != m.spec {
 		err = models.ErrGone

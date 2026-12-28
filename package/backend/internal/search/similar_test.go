@@ -108,7 +108,7 @@ func TestScenesDeduplicateAndPictureScope(t *testing.T) {
 			t.Fatalf("hits %+v: %v", hits, err)
 		}
 		for i, id := range want {
-			if hits[i].ID != id || hits[i].PostID == "" || hits[i].Score < imageQuery.Threshold {
+			if hits[i].ID != id || hits[i].PostID == "" || hits[i].Name == "" || hits[i].Extension != "png" || hits[i].Role == "" || hits[i].Score < imageQuery.Threshold {
 				t.Fatal(hits)
 			}
 		}
@@ -118,6 +118,26 @@ func TestScenesDeduplicateAndPictureScope(t *testing.T) {
 	check(WordQuery{AuthorIDs: []string{"a"}}, true, "f1", "f2")
 	check(WordQuery{PlatformIDs: []string{"x"}, AuthorIDs: []string{"a"}}, true, "f4", "f1", "f2")
 	check(WordQuery{AuthorIDs: []string{"missing"}}, true)
+}
+
+func TestPictureAvailabilityBeforeThreshold(t *testing.T) {
+	lib := mediaLibrary(t, similarFixture+`
+		INSERT INTO index_entries(post_id,file_id,model,text_revision,status,updated_at)
+		VALUES(1,1,'siglip2_base',1,'indexed',0),(3,4,'siglip2_base',1,'failed',0);
+		INSERT INTO favorites(id,post_id,file_id,added_at,batch_order) VALUES('f2',1,2,1,0);`)
+	for _, tc := range []struct {
+		author          string
+		favorites, want bool
+	}{{"a", false, true}, {"c", false, false}, {"a", true, false}, {"missing", false, false}} {
+		q, err := (WordQuery{PictureID: "query", AuthorIDs: []string{tc.author}}).Prepare()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok, err := q.HasIndexedPictures(t.Context(), lib, imageQuery.Model, tc.favorites)
+		if err != nil || ok != tc.want {
+			t.Fatalf("%+v: got %v (%v)", tc, ok, err)
+		}
+	}
 }
 
 func TestMediaExactBeforeMeaningAndSimilarImages(t *testing.T) {

@@ -1,5 +1,5 @@
 import { ViewTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { libraryActions, usePost } from '../../../bridge/index.js';
+import { libraryActions, useAuthorIndex, usePost } from '../../../bridge/index.js';
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
 import { Link, leave, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -48,6 +48,7 @@ export function PostPage({ id }) {
 
 /** The post, to read or (with a draft open) to edit as a whole, in the same place. */
 function PostView({ post, deleting, onDeleting }) {
+  const index = useAuthorIndex(post.authorId).data?.states[post.id];
   const t = useT();
   const fmt = useFormat();
   const { open } = useOverlays();
@@ -206,7 +207,7 @@ function PostView({ post, deleting, onDeleting }) {
               <div ref={actions} className={s.actions}>
                 <Button icon="edit" onClick={() => startEdit()} disabled={saving} loading={!!draft || saving}>{t('post.edit')}</Button>
                 <Button icon="export" onClick={() => open('export', { scope: 'author', authorId: post.authorId, postId: post.id, postDay: post.publishedAt.slice(0, 10) })}>{t('bar.export')}</Button>
-                {post.index && <Button variant="ghost" icon="index" className={s.index} data-state={post.index} onClick={() => open('index', { authorId: post.authorId, postId: post.id })}>{t(`indexing.states.${post.index}`)}</Button>}
+                {index && <Button variant="ghost" icon="index" className={s.index} data-state={index} onClick={() => open('index', { authorId: post.authorId, postId: post.id })}>{t(`indexing.states.${index}`)}</Button>}
                 <Button variant="ghost" icon="trash" className={s.delete} loading={deleting} disabled={saving} onClick={remove}>{t('common.delete')}</Button>
               </div>
             </>

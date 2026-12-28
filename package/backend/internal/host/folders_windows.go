@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -140,12 +141,18 @@ type Entry struct {
 	Database bool   `json:"database"`
 }
 
+type FileEntry struct {
+	Place
+	Size       int64     `json:"size"`
+	ModifiedAt time.Time `json:"modifiedAt"`
+}
+
 type Listing struct {
-	Path     string  `json:"path"`
-	Parent   *string `json:"parent"`
-	Database bool    `json:"database"`
-	Folders  []Entry `json:"folders"`
-	Files    []Place `json:"files"`
+	Path     string      `json:"path"`
+	Parent   *string     `json:"parent"`
+	Database bool        `json:"database"`
+	Folders  []Entry     `json:"folders"`
+	Files    []FileEntry `json:"files"`
 }
 
 func IsDatabase(dir string) bool {
@@ -156,7 +163,7 @@ func IsDatabase(dir string) bool {
 var extension = regexp.MustCompile(`^[a-zA-Z0-9]{1,16}$`)
 
 func ListFolders(path string, extensions []string) (Listing, error) {
-	out := Listing{Folders: []Entry{}, Files: []Place{}}
+	out := Listing{Folders: []Entry{}, Files: []FileEntry{}}
 	wanted := make(map[string]bool)
 	for _, ext := range extensions {
 		ext = strings.TrimPrefix(ext, ".")
@@ -183,7 +190,9 @@ func ListFolders(path string, extensions []string) (Listing, error) {
 		if e.IsDir() {
 			out.Folders = append(out.Folders, Entry{e.Name(), full, IsDatabase(full)})
 		} else if e.Type().IsRegular() && wanted[strings.ToLower(filepath.Ext(e.Name()))] {
-			out.Files = append(out.Files, Place{e.Name(), full})
+			if info, err := e.Info(); err == nil {
+				out.Files = append(out.Files, FileEntry{Place{e.Name(), full}, info.Size(), info.ModTime().Local()})
+			}
 		}
 	}
 	return out, nil

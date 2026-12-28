@@ -1,5 +1,5 @@
 // Searching while somebody types: several ways to search, each of which is done in its own time.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { events, favorites, search } from '../data/api/index.js';
 import { useDebounced } from './query.js';
 
@@ -31,14 +31,15 @@ function useRunning(one, query, { idle, forget, concerns }) {
         busy = !found.done;
         // when the library has changed it is all looked up again, but nobody waits for that: it only takes its place in the end
         if (quietly && busy) return;
-        const begun = ['done', 'failed'].includes(found.ways[0].state);       // the quickest comes first
+        // A picture can arrive first, and a missing model can leave no methods at all.
+        const begun = found.done || found.ways.some((w) => w.state === 'done' || w.state === 'failed');
         setState((cur) => (begun ? { ...about, found } : { ...cur, found: { ...cur.found, ways: found.ways, done: false } }));
         if (!busy) rest = setTimeout(() => { rest = 0; if (changed) ask(true); }, REST);
       });
     };
     ask(false);
     const quit = events.subscribe((topic) => {
-      if (!concerns(topic, now)) return;
+      if (topic !== 'refresh' && !concerns(topic, now)) return;
       if (busy || rest) changed = true; else ask(true);
     });
     return () => { quit(); stop(); clearTimeout(rest); };
@@ -46,7 +47,7 @@ function useRunning(one, query, { idle, forget, concerns }) {
   return state;
 }
 const useWords = (text) => useDebounced(text.trim(), 140);
-const indexCounts = (topic, query, images) => topic === 'index' && (query.fuzzy || query.picture || images);
+const indexCounts = (topic, query, images) => topic === 'indexStatus' && (query.fuzzy || query.picture || images);
 
 const LIBRARY = {
   idle: { question: null, text: '', picture: null, found: { ...OVER, authors: [], posts: [], total: 0, similar: 0, scenes: [], images: [] } },
@@ -54,9 +55,20 @@ const LIBRARY = {
   concerns: (topic, query) => topic === 'library' || topic === 'settings' || indexCounts(topic, query, query.domains.image),
 };
 /** The whole library (see api.search). */
-export function useSearch(text, domains, { fuzzy = false, picture = null } = {}) {
+export function useSearch(text, domains, { fuzzy = false, picture = null, open, authors } = {}) {
   const words = useWords(text);
-  return useRunning(search, words || picture ? { text: words, domains, fuzzy, picture } : null, LIBRARY);
+  const result = useRunning(search, open && (words || picture) ? { text: words, domains, fuzzy, picture } : null, LIBRARY);
+  // The scope picker already has the directory. Reuse it for counts and avatars
+  // without delaying the first result or fetching details for every hit.
+  const directory = useMemo(() => new Map(authors?.map((a) => [a.id, a])), [authors]);
+  return useMemo(() => {
+    const { found } = result;
+    const withAuthor = (row) => ({ ...row, author: directory.get(row.author.id) ?? row.author });
+    return { ...result, found: {
+      ...found, authors: found.authors.map((a) => ({ ...a, ...directory.get(a.id) })),
+      posts: found.posts.map(withAuthor), images: found.images.map(withAuthor), scenes: found.scenes.map(withAuthor),
+    } };
+  }, [directory, result]);
 }
 
 const FAVORITES = {
@@ -66,6 +78,6 @@ const FAVORITES = {
 };
 /** Only the favorites (see api.favorites). */
 export function useFavoritesSearch(text, fields, { fuzzy = false, picture = null } = {}) {
-  const words = useWords(text);
+  const words = text.trim(); // SearchField already debounces after composition ends.
   return useRunning(favorites.search, words || picture ? { text: words, fields, fuzzy, picture } : null, FAVORITES);
 }

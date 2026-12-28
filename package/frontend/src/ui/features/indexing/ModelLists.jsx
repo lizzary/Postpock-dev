@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { indexActions, useIndexing } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { errorText } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
@@ -10,8 +11,7 @@ import s from './ModelLists.module.css';
 
 export const KINDS = [['text', 'fuzzy'], ['image', 'image-search']];
 
-/** "1.2 GB · Light": what to know about a model before choosing it. */
-export const aboutModel = (t, fmt, m) => [fmt.bytes(m.size), m.pace && t(`indexing.models.pace.${m.pace}`), m.gpu && t('indexing.models.gpu')].filter(Boolean).join(' · ');
+export const aboutModel = (fmt, m) => [fmt.bytes(m.size), ...m.devices.map((d) => d.toUpperCase())].join(' · ');
 
 /** Changing to a model, and asking before one is cleared: { use(m), ask('again' | 'delete', m), dialog }. Says when one has arrived. */
 export function useModelActions() {
@@ -20,8 +20,7 @@ export function useModelActions() {
   const { models } = useIndexing();
   const [asked, setAsked] = useState({ open: false });      // { open, what, model }
   const use = async (m) => {
-    const { ok, outdated } = await indexActions.chooseModel(m.id);
-    if (ok) toast(outdated ? t('indexing.models.nowUsedOld', { name: m.name, n: fmt.number(outdated) }) : t('indexing.models.nowUsed', { name: m.name }), { tone: 'ok', icon: 'chip' });
+    if ((await indexActions.chooseModel(m.id)).ok) toast(t('indexing.models.nowUsed', { name: m.name }), { tone: 'ok', icon: 'chip' });
   };
 
   // say so when a model that was on its way has arrived
@@ -102,14 +101,14 @@ export function Model({ m, pick, onUse, onAsk }) {
         {p ? (
           <div className={`${s.meta} num`} role="status">{p.stage === 'downloading' ? t('indexing.models.progress', { done: fmt.bytes(p.done), total: fmt.bytes(p.total) }) : t(`tasks.stages.${p.stage}`)}</div>
         ) : m.state === 'failed' ? (
-          <div className={s.meta} data-tone="danger">{t(`tasks.errors.${m.error}`)}</div>
+          <div className={s.meta} data-tone="danger">{errorText(t, { code: m.error })}</div>
         ) : (
-          <div className={`${s.meta} num`}>{aboutModel(t, fmt, m)}</div>
+          <div className={`${s.meta} num`}>{aboutModel(fmt, m)}</div>
         )}
         {!m.inUse && !p && m.indexed > 0 && <div className={`${s.meta} num`} data-tone="accent">{t('indexing.models.already', { n: fmt.number(m.indexed) })}</div>}
       </div>
       <div className={s.actions}>
-        {p && <Button variant="ghost" size="sm" onClick={() => indexActions.cancelDownload(m.id)}>{t('common.cancel')}</Button>}
+        {p && <Button variant="ghost" size="sm" disabled={!p.cancelable} onClick={() => indexActions.cancelDownload(m.id)}>{t('common.cancel')}</Button>}
         {(m.state === 'none' || m.state === 'failed') && (
           <Button size="sm" icon={m.state === 'failed' ? 'refresh' : 'download'} onClick={() => indexActions.downloadModel(m.id)}>{t(m.state === 'failed' ? 'common.retry' : 'indexing.models.download')}</Button>
         )}

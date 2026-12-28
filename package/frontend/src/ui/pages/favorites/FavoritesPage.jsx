@@ -55,7 +55,7 @@ export function FavoritesPage() {
   const top = useRef(null), placing = useRef(false);       // another selection is shown: begin at its top
   const set = useCallback((patch) => { placing.current = true; setState((cur) => ({ ...cur, ...patch })); }, []);
   const { text, fields, like, kind, platforms, authors } = state, fuzzy = state.fuzzy && can.text;
-  const { question, found } = useFavoritesSearch(text, fields, { fuzzy, picture: can.image ? like?.url ?? null : null });
+  const { question, found } = useFavoritesSearch(text, { ...fields, platforms, authors }, { fuzzy, picture: can.image ? like?.url ?? null : null });
   const inScope = useMemo(() => (platforms.length + authors.length ? all.filter((x) => platforms.includes(x.platform.id) || authors.includes(x.author.id)) : all), [all, platforms, authors]);
   const hits = useMemo(() => (question ? new Map(found.hits.map((h) => [h.id, h])) : null), [question, found.hits]);
   const matching = useMemo(() => (hits ? inScope.filter((x) => hits.has(x.id)) : inScope), [inScope, hits]);
@@ -160,7 +160,7 @@ export function FavoritesPage() {
           ))}
         </div></div>
         {!all.length && !narrowed ? <Nothing /> : !shown.length && !looking && (
-          <Empty title={t(like && !found.searched ? 'search.noneIndexed' : 'multimedia.noneTitle')} action={<Button icon="undo" onClick={clear}>{t('multimedia.clear')}</Button>}>{!like && t('multimedia.noneBody')}</Empty>
+          <Empty title={t(found.ways.some((w) => w.state === 'failed') ? 'search.failed' : like && found.searched === false ? 'search.noneIndexed' : 'multimedia.noneTitle')} action={<Button icon="undo" onClick={clear}>{t('multimedia.clear')}</Button>}>{!like && t('multimedia.noneBody')}</Empty>
         )}
       </div>
       <ChosenFavorites picked={picked} items={all} shown={shown} onAll={() => setPicked(new Set(shown.map((x) => x.id)))} onTake={(ids) => { stopSelecting(); on.take(ids); }} onDone={stopSelecting} />

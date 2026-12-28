@@ -27,7 +27,7 @@ export function PostsPane({ hidden, start, onModels }) {
   const { ready } = useIndexing();
   const indexing = useIsIndexing();
   const { data: platforms } = usePlatforms();
-  const { data: map, loading } = useIndexMap();
+  const { data: map, loading, error, refetch } = useIndexMap(!hidden);
   const [filter, setFilter] = useState(start.filter ?? 'all');
   const [query, setQuery] = useState('');
   const [focus, setFocus] = useState(start.authorId ? [start.authorId] : []);
@@ -61,7 +61,12 @@ export function PostsPane({ hidden, start, onModels }) {
   }), []);
   const setPosts = useCallback((postIds, on) => {
     const byAuthor = new Map();
-    for (const id of postIds) { const at = wherePost.current.get(id); if (at) byAuthor.set(at[0], [...(byAuthor.get(at[0]) ?? []), ...idsOf(at[1])]); }
+    for (const id of postIds) {
+      const at = wherePost.current.get(id);
+      if (!at) continue;
+      if (!byAuthor.has(at[0])) byAuthor.set(at[0], []);
+      for (const part of idsOf(at[1])) byAuthor.get(at[0]).push(part);
+    }
     for (const [authorId, ids] of byAuthor) setParts(authorId, ids, on);
   }, [setParts]);
   const wholeOn = (id) => { const at = where.get(id); return !!at && idsOf(at[1]).every((x) => picked.get(at[0])?.has(x)); };
@@ -103,8 +108,10 @@ export function PostsPane({ hidden, start, onModels }) {
 
   const run = async () => {
     setSending(true);
-    const res = await indexActions.submit(ids, { again });
-    setSending(false);
+    let res;
+    try { res = await indexActions.submit(ids, { again }); }
+    catch { return; } // HTTP errors are announced centrally. Keep the selection for a retry.
+    finally { setSending(false); }
     if (!res.accepted) { toast(t('indexing.nothingToDo'), { tone: 'warn' }); return; }
     toast(t('indexing.started', { n: fmt.number(res.accepted) }), { tone: 'ok', icon: 'index' });
     setPicked(new Map());
@@ -117,7 +124,7 @@ export function PostsPane({ hidden, start, onModels }) {
     return () => clearTimeout(id);
   }, [filter, map, counts.queued, indexing]);
 
-  if (!map) return <section className={s.pane} hidden={hidden}><div className={s.wait}><Spinner size={20} /></div></section>;
+  if (!map) return <section className={s.pane} hidden={hidden}><div className={s.wait}>{error ? <Button onClick={refetch}>{t('common.retry')}</Button> : <Spinner size={20} />}</div></section>;
   if (!map.length) return <section className={s.pane} hidden={hidden}><div className={s.wait}><Empty title={t('author.emptyTitle')} /></div></section>;
   const focusLabel = !focus.length ? t('picker.allAuthors') : focus.length === 1 ? scope[0]?.name : t('picker.authorsCount', { n: focus.length });
   const pendingCount = [...pending.values()].reduce((n, x) => n + x.size, 0);

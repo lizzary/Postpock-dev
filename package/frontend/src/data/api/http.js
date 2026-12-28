@@ -27,24 +27,49 @@ function failure(path, status, problem, quiet) {
   return error;
 }
 
-export async function request(path, { method = 'GET', body, signal, quiet, ndjson } = {}) {
+// A chunk can end in the middle of a UTF-8 character, or contain several frames.
+// Deliver complete lines before waiting for any more bytes from the server.
+async function readLines(stream, signal, onFrame) {
+  const reader = stream.getReader(), decoder = new TextDecoder();
+  let pending = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      const lines = (pending + decoder.decode(value, { stream: !done })).split('\n');
+      pending = done ? '' : lines.pop();
+      for (const line of lines) {
+        signal.throwIfAborted();
+        if (line.trim()) onFrame(JSON.parse(line));
+      }
+      if (done) return;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+export async function request(path, { method = 'GET', body, signal, quiet, onFrame, keepalive = false } = {}) {
   // The SSE reset may arrive before the successful directory-switch reply.
   const cancel = path === '/database' ? signal : signal ? AbortSignal.any([session.signal, signal]) : session.signal;
   let response, text;
   try {
     response = await fetch('/api' + path, {
-      method, signal: cancel, credentials: 'same-origin',
+      method, signal: cancel, credentials: 'same-origin', keepalive,
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     });
+    if (response.ok && onFrame) return await readLines(response.body, cancel, onFrame);
     text = await response.text();
   } catch (error) {
     if (cancel?.aborted || error.name === 'AbortError') throw error;
+    if (error instanceof SyntaxError) throw failure(path, response?.status, { code: 'badResponse' }, quiet);
     throw failure(path, 0, { code: 'network' }, quiet);
   }
   cancel?.throwIfAborted();
   let data;
   try {
-    data = ndjson && response.ok ? text.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line)) : text && JSON.parse(text);
+    data = text && JSON.parse(text);
   } catch {
     throw failure(path, response.status, { code: 'badResponse' }, quiet);
   }

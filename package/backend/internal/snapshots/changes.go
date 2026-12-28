@@ -133,13 +133,15 @@ func (n *Counts) count(action string) {
 }
 
 type Change struct {
-	Action   string `json:"action"`
-	Kind     string `json:"kind"`
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	AuthorID string `json:"authorId,omitempty"`
-	PostID   string `json:"postId,omitempty"`
-	Bytes    int64  `json:"bytes,omitempty"`
+	Action    string  `json:"action"`
+	Kind      string  `json:"kind"`
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	AuthorID  string  `json:"authorId,omitempty"`
+	PostID    string  `json:"postId,omitempty"`
+	Bytes     int64   `json:"bytes,omitempty"`
+	InLibrary bool    `json:"inLibrary,omitempty"`
+	CoverID   *string `json:"coverId,omitempty"`
 }
 
 type AuthorChanges struct {
@@ -168,7 +170,7 @@ func (c *Changes) files(old, next entry) {
 		before[f.ID] = f
 	}
 	add := func(action string, f filestore.File, item entry) {
-		c.Files = append(c.Files, Change{action, "file", f.ID, f.Filename(), item.AuthorID, item.postID(), f.Size})
+		c.Files = append(c.Files, Change{Action: action, Kind: "file", ID: f.ID, Name: f.Filename(), AuthorID: item.AuthorID, PostID: item.postID(), Bytes: f.Size})
 	}
 	for _, f := range next.Files {
 		prev, exists := before[f.ID]
@@ -226,16 +228,56 @@ func compare(before, after catalog) Changes {
 	return out
 }
 
+// The diff keeps historical titles, even when the live article was renamed.
+// Resolve navigation and covers in one read, without fetching article bodies.
+func (c *Changes) livePosts(ctx context.Context, tx *sql.Tx) error {
+	var ids []string
+	var posts []*Change
+	for i := range c.Content {
+		item := &c.Content[i]
+		if item.Kind == "post" {
+			ids = append(ids, item.ID)
+			posts = append(posts, item)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT ids.key,"+library.PostCoverSQL+" FROM json_each(?) ids JOIN posts p ON p.id=ids.value", string(raw))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var index int
+		var cover *string
+		if err := rows.Scan(&index, &cover); err != nil {
+			return err
+		}
+		posts[index].InLibrary, posts[index].CoverID = true, cover
+	}
+	return rows.Err()
+}
+
 func (s *Service) Changes(ctx context.Context, id string) (Changes, error) {
-	var before, after catalog
+	var out Changes
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		var before, after catalog
 		if id == "working" {
-			var err error
-			if before, err = baseline(ctx, tx); err != nil {
+			base, err := baseline(ctx, tx)
+			if err != nil {
 				return err
 			}
-			after, err = working(ctx, tx, nil)
-			return err
+			live, err := working(ctx, tx, nil)
+			if err != nil {
+				return err
+			}
+			out = compare(base, live)
+			return out.livePosts(ctx, tx)
 		}
 		list, err := timeline(ctx, tx)
 		if err != nil {
@@ -255,10 +297,11 @@ func (s *Service) Changes(ctx context.Context, id string) (Changes, error) {
 		if index+1 < len(list) {
 			before, _, err = readCatalog(ctx, repo, list[index+1].hash)
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		out = compare(before, after)
+		return out.livePosts(ctx, tx)
 	})
-	if err != nil {
-		return Changes{}, err
-	}
-	return compare(before, after), nil
+	return out, err
 }

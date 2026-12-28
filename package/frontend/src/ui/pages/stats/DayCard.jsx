@@ -27,7 +27,8 @@ export function DayCard({ open, anchor, day, facts, snapshots, onClose, onStep, 
   const kept = useRef({ day, facts });                 // the card still shows its day while it goes
   if (day) kept.current = { day, facts };
   const shown = kept.current, counted = METRICS.filter((m) => shown.facts?.[m] > 0);
-  const { data: posts } = useSavedOn(shown.facts?.posts ? shown.day : null);
+  const saved = useSavedOn(shown.facts?.posts ? shown.day : null);
+  const posts = saved.settled ? saved.data : null;
   const more = (shown.facts?.posts ?? 0) - COVERS, made = snapshots.filter((x) => x.createdAt.startsWith(shown.day));
   return (
     <Popover open={open} onClose={onClose} anchor={anchor} placement="bottom-center" offset={24} label={fmt.dayName(shown.day)} keepAnchorClicks={false} headed>

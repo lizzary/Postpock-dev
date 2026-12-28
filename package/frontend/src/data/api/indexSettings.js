@@ -1,54 +1,108 @@
 // Shared by settings, the toolbar and the article editor.
 import { request } from './http.js';
 import { events, store } from './events.js';
-import { tasks } from './tasks.js';
+import { tasks, waitTask } from './tasks.js';
+import { fileUrl, previewUrl } from './files.js';
 
 const state = store(null);
-let overview, models, gpu;
+let overview, models, gpu, reminderArt;
 let queue = Promise.resolve(), generation = 0;
+let gpuQueue = Promise.resolve();
 const rule = ({ enabled, every, remind, background }) => ({ on: enabled, x: every, remind, background });
 const arrival = (flags) => ({ ...flags, enabled: flags.image || flags.text || flags.files });
+const active = (task) => task?.state === 'queued' || task?.state === 'running';
+const progress = (task, size, done = 0) => ({
+  total: task?.total || size, done: Math.max(task?.processed ?? 0, done),
+  stage: task?.stage ?? 'downloading', cancelable: task?.cancelable ?? true,
+});
+
+function modelView(m) {
+  const task = tasks.getSnapshot().find((t) => m.taskId ? t.id === m.taskId : t.type === 'model-download' && t.label === m.name);
+  const failed = m.state === 'incomplete' || (m.state === 'missing' && task?.state === 'failed');
+  return {
+    ...m, state: failed ? 'failed' : m.state === 'installed' ? 'ready' : m.state === 'downloading' ? 'downloading' : 'none',
+    progress: m.taskId ? progress(task, m.size, m.done) : null,
+    error: failed ? task?.error?.code ?? 'modelIncomplete' : null,
+  };
+}
 
 function gpuSettings() {
-  const cards = gpu.adapters.map((c) => ({
-    ...c, id: c.uuid, usable: c.available, driver: gpu.driver.version, cuda: gpu.cuda.version, cudnn: gpu.cudnn.version,
+  const cards = gpu.adapters.filter((c) => c.uuid).map((c) => ({
+    ...c, id: c.uuid, usable: c.available, driver: gpu.driver.version,
   }));
+  // A newly installed runtime has no preference yet. Use the server's
+  // default (most memory, UUID breaks ties) until a selection is saved.
+  const usable = cards.filter((c) => c.usable).sort((a, b) => b.memory - a.memory || a.id.localeCompare(b.id));
+  const devices = (gpu.devices ?? []).filter((id) => usable.some((c) => c.id === id));
+  if (!devices.length && usable.length && !gpu.enabled) devices.push(usable[0].id);
+  const latest = tasks.getSnapshot().find((t) => t.type.startsWith('gpu-'));
+  const busy = active(latest), checking = busy && latest.type === 'gpu-check';
   const steps = ['driver', 'cuda', 'cudnn', 'runtime'].map((key, i) => ({
-    id: ['card', 'cuda', 'cudnn', 'components'][i], need: gpu[key].required,
-    state: key === 'runtime' && !gpu.installed && gpu.cudnn.status === 'passed'
-      ? 'available' : ({ passed: 'ok', failed: 'failed' })[gpu[key].status] ?? 'todo',
-    size: gpu.downloadBytes, installed: gpu.installed,
+    id: ['card', 'cuda', 'cudnn', 'components'][i], need: gpu[key].required, version: gpu[key].version,
+    state: checking ? 'checking' : ({ passed: 'ok', failed: 'failed' })[gpu[key].status] ?? 'todo',
   }));
-  return { ...gpu, cards, steps, ready: steps.every((s) => s.state === 'ok') };
+  const runtime = steps.at(-1);
+  Object.assign(runtime, { size: gpu.downloadBytes, installed: gpu.installed, busy, canInstall: gpu.cudnn.status === 'passed' });
+  if (busy && !checking) {
+    runtime.state = latest.type === 'gpu-install' ? 'downloading' : 'checking';
+    if (latest.type === 'gpu-install') runtime.progress = progress(latest, gpu.downloadBytes);
+  } else if (!checking && runtime.canInstall && !gpu.installed) {
+    const failed = latest?.type === 'gpu-install' && latest.state === 'failed';
+    runtime.state = failed ? 'failed' : 'available';
+    runtime.error = failed ? latest.error?.code ?? 'gpuUnavailable' : null;
+  }
+  const ready = gpu.installed && usable.length > 0 && steps.every((s) => s.state === 'ok');
+  return { ...gpu, devices, cards, steps, ready, checking, busy };
+}
+
+function reminderView(reminder, settings) {
+  if (!reminder) { reminderArt = null; return null; }
+  if (reminderArt?.at !== reminder.at) {
+    const art = reminderArt = { at: reminder.at, covers: [] };
+    request('/posts/covers?limit=3', { quiet: true }).then((posts) => {
+      if (art !== reminderArt) return;
+      art.covers = posts.map((p) => previewUrl(fileUrl(p.coverId), 400)).filter(Boolean);
+      show();
+    }).catch(() => {}); // Optional artwork must not block the reminder.
+  }
+  const background = (reminder.count && settings.count.background) || (reminder.time && settings.time.background);
+  return {
+    rules: [reminder.count && 'count', reminder.time && 'age'].filter(Boolean),
+    started: background && tasks.getSnapshot().some((t) => t.type === 'index' && active(t)),
+    covers: reminderArt.covers,
+  };
 }
 
 function show() {
   if (!overview || !models || !gpu) return;
   const { total, indexed, unindexed, lastIndexedAt, reminder, settings: s } = overview;
-  const available = models.map((m) => ({
-    ...m, state: m.state === 'installed' ? 'ready' : m.state === 'downloading' ? 'downloading' : 'none',
-    progress: m.taskId ? { total: m.size, done: m.done, stage: 'downloading' } : null,
-  }));
+  const available = models.map(modelView);
   const selected = (kind) => available.find((m) => m.kind === kind && m.inUse && m.state === 'ready')?.name ?? null;
   state.set({
-    unindexed, lastIndexedAt, coverage: { posts: { total, indexed, none: unindexed, queued: overview.pending } },
+    unindexed, lastIndexedAt, coverage: { posts: { total, indexed, none: unindexed } },
     ready: { text: selected('text'), image: selected('image') }, models: available, gpu: gpuSettings(),
     settings: {
       onCreate: arrival(s.onCreate), onSync: arrival(s.onSync), remindersOff: !s.reminders,
       auto: { enabled: s.automatic, rules: { count: rule(s.count), age: rule(s.time) } },
     },
-    reminder: reminder && { rules: [reminder.count && 'count', reminder.time && 'age'].filter(Boolean), covers: [] },
+    reminder: reminderView(reminder, s),
   });
 }
 export async function readIndexSettings() {
-  [overview, models, gpu] = await Promise.all([request('/index'), request('/models'), request('/gpu')]);
+  const at = generation;
+  const result = await Promise.all([request('/index'), request('/models'), request('/gpu')]);
+  if (generation !== at) return;
+  [overview, models, gpu] = result;
   show();
 }
+// The GPU probe and runtime installation only publish their final checklist.
+// In-flight stages, byte counts and cancellation come from the task stream.
+tasks.subscribe(show);
 events.subscribe((topic, data) => {
   if (topic === 'reset') {
     generation++;
-    queue = Promise.resolve();
-    overview = models = gpu = null;
+    queue = gpuQueue = Promise.resolve();
+    overview = models = gpu = reminderArt = null;
     state.set(null);
     return;
   }
@@ -79,7 +133,20 @@ function options(patch) {
   }
   return body;
 }
-const command = (path, method = 'POST', body) => request(path, { method, body }).then(() => ({ ok: true }), () => ({ ok: false }));
+async function command(path, method = 'POST', body, apply) {
+  const at = generation;
+  try {
+    const result = await request(path, { method, body });
+    if (at !== generation) return { ok: false };
+    if (apply) { apply(result); show(); }
+    return { ok: true, taskId: result?.taskId };
+  } catch { return { ok: false }; }
+}
+const dismiss = (never) => command('/index/reminder/dismiss', 'POST', { never }, () => {
+  overview.reminder = null;
+  if (never) overview.settings.reminders = false;
+});
+const modelPath = (id) => '/models/' + encodeURIComponent(id);
 export const indexSettings = {
   ...state,
   updateSettings(patch) {
@@ -87,18 +154,22 @@ export const indexSettings = {
     queue = queue.then(async () => {
       if (at !== generation || !overview) return;
       const settings = await request('/index/settings', { method: 'PATCH', body: options(patch) });
+      if (at !== generation) return;
       overview = { ...overview, settings };
       show();
     }).catch(() => {});
     return queue;
   },
-  dismissReminder: () => command('/index/reminder/dismiss', 'POST', { never: false }),
-  muteReminders: () => command('/index/reminder/dismiss', 'POST', { never: true }),
-  downloadModel: (id) => command('/models/' + id + '/download'),
-  redownloadModel: (id) => command('/models/' + id + '/download', 'POST', { reset: true }),
-  cancelDownload: (id) => tasks.cancel(models.find((m) => m.id === id).taskId),
-  chooseModel: (id) => command('/models/' + id + '/use', 'PUT'),
-  deleteModel: (id) => command('/models/' + id, 'DELETE'),
+  dismissReminder: () => dismiss(false),
+  muteReminders: () => dismiss(true),
+  downloadModel: (id) => command(modelPath(id) + '/download'),
+  redownloadModel: (id) => command(modelPath(id) + '/download', 'POST', { reset: true }),
+  cancelDownload(id) {
+    const taskId = models?.find((m) => m.id === id)?.taskId;
+    if (taskId) return tasks.cancel(taskId);
+  },
+  chooseModel: (id) => command(modelPath(id) + '/use', 'PUT', undefined, (list) => { models = list; }),
+  deleteModel: (id) => command(modelPath(id), 'DELETE'),
   checkGpu: () => command('/gpu/check'),
   installGpuComponents: () => command('/gpu/runtime'),
   reinstallGpuComponents: () => command('/gpu/runtime'),
@@ -106,6 +177,20 @@ export const indexSettings = {
     const task = tasks.getSnapshot().find((t) => t.type === 'gpu-install' && t.cancelable);
     if (task) return tasks.cancel(task.id);
   },
-  deleteGpuComponents: () => command('/gpu/runtime', 'DELETE'),
-  setGpu: (patch) => command('/gpu/use', 'PUT', { enabled: gpu.enabled, devices: gpu.devices, ...patch }),
+  async deleteGpuComponents() {
+    const { taskId } = await command('/gpu/runtime', 'DELETE');
+    if (!taskId) return { ok: false };
+    try { await waitTask(taskId); return { ok: true }; }
+    catch { return { ok: false }; }
+  },
+  setGpu(patch) {
+    const at = generation;
+    gpuQueue = gpuQueue.then(() => {
+      if (at !== generation || !gpu) return { ok: false };
+      const enabled = patch.enabled ?? gpu.enabled;
+      const devices = patch.devices ?? (enabled && gpu.devices?.length ? state.getSnapshot().gpu.devices : undefined);
+      return command('/gpu/use', 'PUT', { enabled, devices }, (next) => { gpu = next; });
+    });
+    return gpuQueue;
+  },
 };

@@ -17,17 +17,26 @@ import s from './McpSheet.module.css';
 
 const NEW = 'new';
 const blank = () => ({ name: '', scope: { authorIds: [], future: false }, permissions: emptyPermissions() });
-const draftOf = (k) => ({ name: k.name, scope: { authorIds: [...k.scope.authorIds], future: k.scope.future }, permissions: structuredClone(k.permissions) });
-const sameDraft = (a, b) => JSON.stringify({ ...a, scope: { ...a.scope, authorIds: [...a.scope.authorIds].sort() } })
-  === JSON.stringify({ ...b, scope: { ...b.scope, authorIds: [...b.scope.authorIds].sort() } });
+// Keep only edited fields. Renaming a key must not replace grants changed in
+// another tab or lose authors automatically added while the form was open.
+function edits(base, draft) {
+  const patch = {}, scope = {};
+  if (draft.name !== base.name) patch.name = draft.name;
+  if (draft.scope.future !== base.scope.future) scope.future = draft.scope.future;
+  const ids = (s) => [...s.authorIds].sort().join(',');
+  if (ids(draft.scope) !== ids(base.scope)) scope.authorIds = draft.scope.authorIds;
+  if (Object.keys(scope).length) patch.scope = scope;
+  if (JSON.stringify(draft.permissions) !== JSON.stringify(base.permissions)) patch.permissions = draft.permissions;
+  return patch;
+}
 const anyPermission = (p) => p.export || Object.values(p).some((v) => typeof v === 'object' && Object.values(v).some(Boolean));
 
 export default function McpSheet({ open, onClose, nonce }) {
   const t = useT();
   const { mcp } = useAccess();
   const [serviceOn, setServiceOn] = useOptimisticToggle(mcp.enabled, accessActions.setMcp);
-  const { data: keys } = useMcpKeys();
-  const { data: directory } = useAuthorDirectory();
+  const { data: keys } = useMcpKeys(open);
+  const { data: directory } = useAuthorDirectory(open);
   const [selected, setSelected] = useState(null);
   const [drafts, setDrafts] = useState(() => new Map());   // unsaved edits, per key, while the sheet is open
   const [query, setQuery] = useState('');
@@ -38,7 +47,7 @@ export default function McpSheet({ open, onClose, nonce }) {
   const inited = useRef(null);
 
   useEffect(() => {
-    if (!open) setReveal(null);
+    if (!open) { inited.current = null; setReveal(null); }
     if (!open || !keys || inited.current === nonce) return;
     inited.current = nonce;
     setSelected(keys[0]?.id ?? null); setDrafts(new Map()); setQuery(''); setReveal(null); setInside(false);
@@ -48,18 +57,27 @@ export default function McpSheet({ open, onClose, nonce }) {
   const total = directory?.authors.length ?? 0;
   const nameOf = useMemo(() => new Map((directory?.authors ?? []).map((a) => [a.id, a.name])), [directory]);
   const q = query.trim().toLowerCase();
-  const shown = (keys ?? []).filter((k) => !q || k.name.toLowerCase().includes(q) || k.last4.includes(q)
+  const shown = (keys ?? []).filter((k) => !q || k.name.toLowerCase().includes(q) || k.last4.toLowerCase().includes(q)
     || k.scope.authorIds.some((id) => nameOf.get(id)?.toLowerCase().includes(q)));
-  const key = keys?.find((k) => k.id === selected) ?? null;
-  const base = selected === NEW ? blank() : key ? draftOf(key) : null;
-  const draft = drafts.get(selected) ?? base;
-  const setDraft = (next) => setDrafts((m) => new Map(m).set(selected, next));
+  // Creation returns the only copy of the secret. Reveal it from the response
+  // even if the subsequent list refresh is delayed or fails.
+  const key = keys?.find((k) => k.id === selected) ?? (reveal?.id === selected ? reveal.key : null);
+  const base = selected === NEW ? blank() : key;
+  const patch = drafts.get(selected);
+  const draft = base && { ...base, ...patch, scope: { ...base.scope, ...patch?.scope } };
+  const setDraft = (next) => setDrafts((m) => {
+    const change = edits(base, next), updated = new Map(m);
+    if (Object.keys(change).length) updated.set(selected, change);
+    else updated.delete(selected);
+    return updated;
+  });
   const dropDraft = (id) => setDrafts((m) => { const n = new Map(m); n.delete(id); return n; });
   const startNew = () => { setSelected(NEW); setReveal(null); setInside(true); };
 
   const removeKey = async (k) => {
     const result = await mcpActions.remove(k.id);
     if (!result.ok) return;
+    setReveal(null);
     dropDraft(k.id);
     const rest = (keys ?? []).filter((x) => x.id !== k.id);
     setSelected(rest[0]?.id ?? null);
@@ -68,7 +86,7 @@ export default function McpSheet({ open, onClose, nonce }) {
   };
   const regenerate = async (k) => {
     const res = await mcpActions.regenerate(k.id);
-    if (res.ok) setReveal({ id: k.id, secret: res.secret, regenerated: true });
+    if (res.ok && inited.current === nonce) setReveal({ id: k.id, secret: res.secret, regenerated: true });
   };
 
   return (
@@ -98,7 +116,7 @@ export default function McpSheet({ open, onClose, nonce }) {
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('mcp.search')} spellCheck={false} />
                 {query && <button type="button" onClick={() => setQuery('')} aria-label={t('common.clear')}><Icon name="close" size={12} /></button>}
               </label>
-              <Button size="sm" icon="plus" onClick={startNew} disabled={selected === NEW}>{t('mcp.newKey')}</Button>
+              <Button size="sm" icon="plus" onClick={startNew} disabled={!keys || selected === NEW}>{t('mcp.newKey')}</Button>
             </div>
             <ul className={s.keys}>
               {selected === NEW && (
@@ -109,7 +127,7 @@ export default function McpSheet({ open, onClose, nonce }) {
               )}
               {shown.map((k, i) => (
                 <li key={k.id} style={{ '--i': i }}>
-                  <KeyItem k={k} on={selected === k.id} unsaved={drafts.has(k.id) && !sameDraft(drafts.get(k.id), draftOf(k))} total={total}
+                  <KeyItem k={k} on={selected === k.id} unsaved={drafts.has(k.id)} total={total}
                     onClick={() => { setSelected(k.id); setReveal(null); setInside(true); }} />
                 </li>
               ))}
@@ -122,18 +140,19 @@ export default function McpSheet({ open, onClose, nonce }) {
             </div>
           </aside>
 
-          <section className={s.detail} data-empty={keys && !keys.length && selected !== NEW}>
-            {keys && !keys.length && selected !== NEW ? (
+          <section className={s.detail} data-empty={keys && !keys.length && !draft}>
+            {keys && !keys.length && !draft ? (
               <div className={s.emptyWrap}>
                 <Empty title={t('mcp.noKeys')} action={<Button variant="primary" icon="plus" onClick={startNew}>{t('mcp.newKey')}</Button>}>{t('mcp.noKeysBody')}</Empty>
               </div>
             ) : draft && (
-              <KeyEditor key={selected} isNew={selected === NEW} k={key} draft={draft} base={base} directory={directory} total={total}
+              <KeyEditor key={selected} isNew={selected === NEW} k={key} draft={draft} patch={patch} directory={directory} total={total}
                 endpoint={mcp.endpoint} reveal={reveal?.id === selected ? reveal : null} onRevealDone={() => setReveal(null)}
                 onChange={setDraft} onDiscard={() => dropDraft(selected)}
                 onSaved={(saved, secret) => {
+                  if (inited.current !== nonce) return;
                   dropDraft(selected);
-                  if (secret) { dropDraft(NEW); setSelected(saved.id); setReveal({ id: saved.id, secret }); }
+                  if (secret) { setSelected(saved.id); setReveal({ id: saved.id, key: saved, secret }); }
                 }}
                 onCancelNew={() => { dropDraft(NEW); setSelected(keys?.[0]?.id ?? null); setInside(false); }}
                 onDelete={() => setConfirm({ kind: 'delete', key })} onRegenerate={() => setConfirm({ kind: 'regenerate', key })} />
@@ -176,14 +195,14 @@ function KeyItem({ k, on, unsaved, total, onClick }) {
   );
 }
 
-function KeyEditor({ isNew, k, draft, base, directory, total, endpoint, reveal, onRevealDone, onChange, onDiscard, onSaved, onCancelNew, onDelete, onRegenerate }) {
+function KeyEditor({ isNew, k, draft, patch, directory, total, endpoint, reveal, onRevealDone, onChange, onDiscard, onSaved, onCancelNew, onDelete, onRegenerate }) {
   const t = useT();
   const fmt = useFormat();
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const nameRef = useRef(null);
   useEffect(() => { if (isNew && !isTouch()) nameRef.current?.focus(); }, [isNew]);
-  const dirty = isNew || !sameDraft(draft, base);
+  const dirty = isNew || !!patch;
   const problems = [
     !draft.name.trim() && t('mcp.nameRequired'),
     !draft.scope.authorIds.length && !draft.scope.future && t('mcp.needScope'),
@@ -194,7 +213,7 @@ function KeyEditor({ isNew, k, draft, base, directory, total, endpoint, reveal, 
     setTried(true);
     if (saving || problems.length) return;
     setSaving(true);
-    const res = isNew ? await mcpActions.create(draft) : await mcpActions.update(k.id, draft);
+    const res = isNew ? await mcpActions.create(draft) : await mcpActions.update(k.id, patch);
     setSaving(false);
     if (!res.ok) return;
     toast(isNew ? t('mcp.createdToast', { name: res.key.name }) : t('mcp.saved'), { tone: 'ok', icon: 'key' });

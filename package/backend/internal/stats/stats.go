@@ -195,6 +195,7 @@ func (p Page) bounds() (int, int, error) {
 type Archive struct {
 	ID         string    `json:"id"`
 	Title      string    `json:"title"`
+	CoverID    *string   `json:"coverId"`
 	AuthorID   string    `json:"authorId"`
 	AuthorName string    `json:"authorName"`
 	PlatformID string    `json:"platformId"`
@@ -225,7 +226,7 @@ func (s *Service) Day(ctx context.Context, day string, page Page) (PostPage, err
 		if offset >= out.Total {
 			return nil
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT p.id,p.title,a.id,a.name,pl.id,p.archived_at,count(f.pk),coalesce(sum(f.size),0)
+		rows, err := tx.QueryContext(ctx, `SELECT p.id,p.title,`+library.PostCoverSQL+`,a.id,a.name,pl.id,p.archived_at,count(f.pk),coalesce(sum(f.size),0)
 			FROM posts p JOIN authors a ON p.author_id=a.pk JOIN platforms pl ON pl.pk=a.platform_id
 			LEFT JOIN files f ON f.post_id=p.pk AND `+library.ArticleFileSQL+`
 			WHERE local_date(p.archived_at)=? GROUP BY p.pk ORDER BY p.archived_at DESC,p.id DESC LIMIT ? OFFSET ?`, day, limit, offset)
@@ -236,7 +237,7 @@ func (s *Service) Day(ctx context.Context, day string, page Page) (PostPage, err
 		for rows.Next() {
 			var post Archive
 			var ms int64
-			if err := rows.Scan(&post.ID, &post.Title, &post.AuthorID, &post.AuthorName, &post.PlatformID, &ms, &post.FileCount, &post.Bytes); err != nil {
+			if err := rows.Scan(&post.ID, &post.Title, &post.CoverID, &post.AuthorID, &post.AuthorName, &post.PlatformID, &ms, &post.FileCount, &post.Bytes); err != nil {
 				return err
 			}
 			post.ArchivedAt = time.UnixMilli(ms)

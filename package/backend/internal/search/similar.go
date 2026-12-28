@@ -30,6 +30,9 @@ type MeaningHit struct {
 
 type ImageHit struct {
 	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	Extension  string  `json:"extension"`
+	Role       string  `json:"role"`
 	PostID     string  `json:"postId"`
 	Title      string  `json:"title"`
 	PlatformID string  `json:"platformId"`
@@ -169,7 +172,7 @@ func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Ve
 				return err
 			}
 		}
-		details, err := tx.PrepareContext(ctx, `SELECT f.id,p.id,p.title,a.id,a.name,l.id,coalesce(f.width,0),coalesce(f.height,0),
+		details, err := tx.PrepareContext(ctx, `SELECT f.id,f.name,f.extension,f.role,p.id,p.title,a.id,a.name,l.id,coalesce(f.width,0),coalesce(f.height,0),
 			CASE WHEN coalesce(f.sample_hash,'')='' THEN f.id ELSE f.size||':'||f.sample_hash||':'||coalesce(f.crc32,0) END
 			FROM files f JOIN posts p ON p.pk=f.post_id JOIN authors a ON a.pk=f.author_id
 			JOIN platforms l ON l.pk=a.platform_id WHERE f.pk=?`)
@@ -185,7 +188,7 @@ func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Ve
 			}
 			item := ImageHit{Score: n.Score}
 			var key string
-			readErr = details.QueryRowContext(ctx, n.File).Scan(&item.ID, &item.PostID, &item.Title, &item.AuthorID, &item.AuthorName,
+			readErr = details.QueryRowContext(ctx, n.File).Scan(&item.ID, &item.Name, &item.Extension, &item.Role, &item.PostID, &item.Title, &item.AuthorID, &item.AuthorName,
 				&item.PlatformID, &item.Width, &item.Height, &key)
 			if readErr != nil {
 				return false
@@ -202,4 +205,39 @@ func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Ve
 		return readErr
 	})
 	return hits, err
+}
+
+// Nearest stops at the similarity threshold. Only an empty picture result
+// needs this extra check to distinguish a miss from an unindexed scope.
+func (q Words) HasIndexedPictures(ctx context.Context, lib *library.Service, model string, favorites bool) (bool, error) {
+	var found bool
+	err := lib.Read(ctx, func(tx *sql.Tx) error {
+		scope, err := q.scope(ctx, tx)
+		if err != nil || scope != nil && len(scope) == 0 {
+			return err
+		}
+		query := `SELECT f.author_id FROM index_entries e JOIN files f ON f.pk=e.file_id
+			WHERE e.model=? AND e.status='indexed' AND f.kind='image'`
+		if favorites {
+			query += ` AND EXISTS (SELECT 1 FROM favorites v WHERE v.post_id=f.post_id
+				AND (v.file_id IS NULL OR v.file_id=f.pk) AND v.removed_at IS NULL)`
+		}
+		rows, err := tx.QueryContext(ctx, query, model)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var author int64
+			if err := rows.Scan(&author); err != nil {
+				return err
+			}
+			if scope == nil || scope[author] {
+				found = true
+				break
+			}
+		}
+		return rows.Err()
+	})
+	return found, err
 }

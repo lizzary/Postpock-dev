@@ -10,10 +10,13 @@ const groups = {
 const grant = (area, action) => `${area}.${({ query: 'read', view: 'read', editMeta: 'editInfo' })[action] ?? action}`;
 
 function input({ name, scope, permissions }) {
-  const grants = Object.entries(groups).flatMap(([area, actions]) =>
-    actions.filter((p) => permissions[area][p]).map((p) => grant(area, p)));
-  if (permissions.export) grants.push('export');
-  return { name, authorIds: scope.authorIds, includeFutureAuthors: scope.future, permissions: grants };
+  const body = { name, authorIds: scope?.authorIds, includeFutureAuthors: scope?.future };
+  if (permissions) {
+    body.permissions = Object.entries(groups).flatMap(([area, actions]) =>
+      actions.filter((p) => permissions[area][p]).map((p) => grant(area, p)));
+    if (permissions.export) body.permissions.push('export');
+  }
+  return body;
 }
 
 function key({ id, name, suffix, createdAt, lastUsedAt, authorIds, includeFutureAuthors, permissions }) {

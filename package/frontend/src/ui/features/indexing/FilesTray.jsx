@@ -1,5 +1,6 @@
 import { useIndexFiles } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { errorText } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
 import { FILE_ICON, tintOf } from '../../lib/files.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -22,7 +23,10 @@ export function FilesTray({ post, picked, onPick }) {
     <div className={s.tray}>
       {files.map((f) => {
         const on = picked.has(f.id), status = f.kind && (post.files.find((x) => x.id === f.id)?.status ?? f.status);
-        const says = !f.kind ? t('indexing.unsupported') : status === 'failed' && f.error ? t(`indexing.errors.${f.error}`) : t(`indexing.states.${status}`);
+        const reason = `indexing.errors.${f.error}`;
+        const says = !f.kind ? t('indexing.unsupported') : status === 'failed' && f.error
+          ? (t(reason) === reason ? errorText(t, { code: f.error }) : t(reason))
+          : t(`indexing.states.${status}`);
         const body = (
           <>
             <span className={s.pic}>

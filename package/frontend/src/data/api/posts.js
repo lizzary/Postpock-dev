@@ -61,10 +61,16 @@ export async function updatePost(id, input) {
 
 // Only the title field is needed inside the link picker. No model search.
 export async function findTitles(text, signal) {
-  const frames = await request('/search', { method: 'POST', body: { text, fields: ['title'] }, signal, ndjson: true });
-  const result = frames.find((frame) => frame.method === 'words' && frame.type === 'result');
+  let result, problem;
+  await request('/search', {
+    method: 'POST', body: { text, fields: ['title'] }, signal,
+    onFrame(frame) {
+      if (frame.type === 'result' && frame.method === 'words') result = frame;
+      if (frame.status === 'failed') problem = frame;
+    },
+  });
   if (!result) {
-    const error = new ApiError(0, frames.find((frame) => frame.status === 'failed'));
+    const error = new ApiError(0, problem);
     emit('error', error);
     throw error;
   }

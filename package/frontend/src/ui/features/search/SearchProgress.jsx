@@ -1,4 +1,5 @@
 import { useT } from '../../../i18n/index.jsx';
+import { errorText } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import s from './SearchProgress.module.css';
@@ -43,7 +44,7 @@ export function SearchLanes({ ways, onGo, className = '' }) {
       {(ways.length ? ways : [{ id: 'none' }]).map((w) => {
         const text = <><Icon name={ICON[w.id]} size={13} /><b>{t(`search.ways.${w.id}`)}</b><span className="num">{says(w)}</span></>;
         return (
-          <div key={w.id} className={s.lane} data-state={w.state}>
+          <div key={w.id} className={s.lane} data-state={w.state} title={w.state === 'failed' && w.code ? errorText(t, w) : undefined}>
             {ways.length > 1 && <div className={s.text}>{onGo && w.found ? <button type="button" onClick={() => onGo(w.id)}>{text}</button> : <p>{text}</p>}</div>}
             <span className={s.track} aria-hidden="true"><i /></span>
           </div>

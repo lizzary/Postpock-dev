@@ -1,5 +1,4 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { useIndexCovers } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
@@ -91,12 +90,11 @@ function AuthorHead({ author, shown, picked, open, onToggle, setPosts }) {
 }
 
 function Posts({ author, shown, picked, spread, setSpread, setParts, row }) {
-  const { data: covers } = useIndexCovers(author.id);
   const { close } = useOverlays();
   return (
     <div className={s.rows}>
       {shown.map((p) => (
-        <PostRow key={p.id} post={p} cover={covers?.[p.id]} menu={about({ type: 'post', post: { id: p.id, title: p.title, cover: covers?.[p.id] ?? null, publishedAt: p.publishedAt }, author, leave: () => close('index') })} picked={picked} open={spread.has(p.id)} handlers={row(p.id)}
+        <PostRow key={p.id} post={p} cover={p.cover} menu={about({ type: 'post', post: { id: p.id, title: p.title, cover: p.cover, publishedAt: p.publishedAt }, author, leave: () => close('index') })} picked={picked} open={spread.has(p.id)} handlers={row(p.id)}
           onOpen={() => setSpread((cur) => { const n = new Set(cur); if (!n.delete(p.id)) n.add(p.id); return n; })}
           onFile={(ids, on) => setParts(author.id, ids, on)} />
       ))}

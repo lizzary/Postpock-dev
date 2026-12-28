@@ -32,6 +32,7 @@ func TestIndexAPI(t *testing.T) {
 	c.call(t, "POST models/qwen3_06b/download", `{"reset":"on"}`, 400)
 	c.call(t, "GET index/posts/bad/files", "", 404)
 	c.call(t, "GET index/posts?other=1", "", 400)
+	c.call(t, "GET index/posts?parts=bad", "", 400)
 	for _, body := range []string{`{}`, `{"all":true,"fileIds":["a"]}`, `{"postIds":[""]}`, `{"text":false,"image":false,"all":true}`} {
 		c.call(t, "POST index/runs", body, 400)
 	}
@@ -43,6 +44,7 @@ func TestIndexAPI(t *testing.T) {
 	author := field(t, c.call(t, "POST authors", `{"platformId":"x","name":"Writer"}`, 200), "id")
 	id := field(t, c.saved(t, "POST authors/"+author+"/posts", `{"title":"Without models"}`), "id")
 	c.call(t, "GET index/posts?authorId="+author, "", 200, id, `"status":"none"`)
+	c.call(t, "GET index/posts?parts=true&authorId="+author, "", 200, id, `"parts":`, `"files":[]`)
 	c.call(t, "GET index/posts/"+id+"/files", "", 200, "[]")
 	c.call(t, "POST index/runs", `{"all":true}`, 202, `"accepted":0`, `"unavailable":1`)
 	c.call(t, "GET index", "", 200, `"unindexed":1`, `"reminders":false`)

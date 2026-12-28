@@ -9,7 +9,7 @@ function forPanel(task) {
   const { state, authorId, author, platform, subject, done, started, finished, error } = task;
   return {
     ...task, stage: task.stage || state, state: state === 'active' ? 'running' : state, processed: done,
-    startedAt: started, finishedAt: finished, label: subject, platformId: platform,
+    startedAt: started, finishedAt: finished, label: subject || task.path, platformId: platform,
     authors: task.authors ?? (authorId ? [{ id: authorId, name: author }] : []),
     error: error ? { code: error, platformId: platform } : null,
     archive: state === 'done' && task.type === 'export',

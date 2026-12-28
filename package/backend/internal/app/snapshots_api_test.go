@@ -67,8 +67,8 @@ func TestSnapshotSelectionAndVisibility(t *testing.T) {
 	if len(changes.Content) != 1 || len(changes.Authors) != 1 || changes.Authors[0].ID != b || changes.Content[0].ID != second {
 		t.Fatal(changes)
 	}
-	c.call(t, "GET snapshots/working/changes", "", 200, second, "Not selected")
-	c.call(t, "GET snapshots/"+partial+"/changes", "", 200, post, "Edited")
+	c.call(t, "GET snapshots/working/changes", "", 200, second, "Not selected", `"inLibrary":true`)
+	c.call(t, "GET snapshots/"+partial+"/changes", "", 200, post, "Edited", `"inLibrary":true`)
 	c.call(t, "DELETE snapshots/"+partial, "", 200, `"cleared":false`)
 	if c.current(t) != first || len(c.timeline(t).Working.Authors) != 2 {
 		t.Fatal("baseline did not move back")
@@ -128,15 +128,20 @@ func TestSnapshotPortableArchiveAndDelete(t *testing.T) {
 	upload := c.upload(t, "a.png", pic, "image")
 	post := decodePost(t, c.saved(t, "POST authors/"+author+"/posts", fmt.Sprintf(`{"title":"Archived","body":[{"type":"image","fileId":%q}]}`, upload)))
 	file := post.Files[0].ID
+	c.call(t, "GET snapshots", "", 200, `"inLibrary":true`, `"coverId":"`+file+`"`)
 	c.call(t, "PUT views/author:"+author, `{"columns":3}`, 200)
 	c.snapshotJob(t, "POST snapshots", `{"name":"Original"}`)
 	first := c.current(t)
+	c.call(t, "GET snapshots/"+first+"/changes", "", 200, `"inLibrary":true`, `"coverId":"`+file+`"`)
 	c.call(t, "GET authors/"+author+"/deletion", "", 200, `"restorable":true`, `"unsaved":0`)
 	c.call(t, "PUT files/"+file+"/notes", `{"notes":[{"text":"Important"}]}`, 200)
 	c.call(t, "GET authors/"+author+"/deletion", "", 200, `"restorable":false`, `"unsaved":1`)
 	c.snapshotJob(t, "DELETE authors/"+author+"?snapshot=true", "")
 	saved := c.current(t)
 	c.call(t, "GET authors/"+author, "", 404)
+	if diff := c.call(t, "GET snapshots/"+first+"/changes", "", 200, post.ID); strings.Contains(diff, "inLibrary") || strings.Contains(diff, "coverId") {
+		t.Fatal("removed post is still navigable", diff)
+	}
 	c.dbs.active.library.Wait()
 	preview := "/api/snapshots/" + saved + "/previews/" + file
 	res := c.fetch(t, preview, "", 200)

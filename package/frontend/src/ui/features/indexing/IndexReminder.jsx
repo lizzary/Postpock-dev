@@ -35,7 +35,7 @@ export function IndexReminder({ anchor, docked }) {
     open('index', shown.started ? { filter: 'queued' } : { filter: unindexed ? 'none' : 'all', pick: true });
   };
   const mute = async () => {
-    await indexActions.muteReminders();
+    if (!(await indexActions.muteReminders()).ok) return;
     toast(t('indexing.auto.muted'), { icon: 'bell-off', action: { label: t('common.undo'), onClick: () => indexActions.updateSettings({ remindersOff: false }) } });
   };
   return (

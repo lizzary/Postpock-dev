@@ -127,6 +127,7 @@ func queryFixture(t *testing.T) (searchSession, *queryEncoder, *ingest.Service) 
 type queryFrame struct {
 	Type, Method, Status, Code string
 	Running                    []string
+	HasIndexedPictures         bool
 	Posts, Images              []struct{ ID string }
 }
 
@@ -188,7 +189,7 @@ func TestQueryStreamWithUploadedPicture(t *testing.T) {
 		}
 		if len(got) != 4 || len(got["words"].Posts) != 1 || got["words"].Posts[0].ID != "p1" ||
 			len(got["meaning"].Posts) != 1 || got["meaning"].Posts[0].ID != "p2" ||
-			len(got["scenes"].Images) != 2 || len(got["picture"].Images) != 1 ||
+			len(got["scenes"].Images) != 2 || len(got["picture"].Images) != 1 || !got["picture"].HasIndexedPictures ||
 			loading != 3*(1-i) || e.calls.Load() != 3 {
 			t.Fatal(frames, e.calls.Load())
 		}

@@ -30,7 +30,7 @@ export function StatsPage({ platformId, authorId }) {
       <Panorama ref={art} stats={stats} />
       <div className={s.land}>
         <Storage stats={stats} />
-        {stats.storage.files > 0 ? <div className={s.explorer} data-explorer=""><Explorer platformId={platformId} authorId={authorId} /></div>
+        {stats.storage.files > 0 || stats.days.at(-1)?.total.posts > 0 || authorId || platformId ? <div className={s.explorer} data-explorer=""><Explorer platformId={platformId} authorId={authorId} /></div>
           : <Empty title={t('stats.emptyTitle')} action={<Button variant="primary" icon="sync" onClick={() => open('sync', { scope: 'home' })}>{t('bar.sync')}</Button>}>{t('stats.emptyBody')}</Empty>}
       </div>
     </div>

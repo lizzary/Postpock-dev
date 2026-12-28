@@ -86,8 +86,8 @@ function GpuSetting() {
           <h4 className={frame.blockTitle}>{t('indexing.parts.gpu')}</h4>
           <p className={frame.blockDesc}>{t('indexing.gpu.desc')}</p>
         </div>
-        {usable ? <Switch checked={on} label={t('indexing.gpu.enable')} onChange={setOn} />
-          : next?.state !== 'failed' && <Button size="sm" icon="refresh" className={s.check} loading={gpu.checking} onClick={indexActions.checkGpu}>{t(gpu.checking ? 'indexing.gpu.checking' : checked ? 'indexing.gpu.checkAgain' : 'indexing.gpu.check')}</Button>}
+        {usable || (gpu.enabled && !gpu.busy) ? <Switch checked={on} label={t('indexing.gpu.enable')} onChange={setOn} />
+          : next?.state !== 'failed' && <Button size="sm" icon="refresh" className={s.check} disabled={gpu.busy} loading={gpu.checking} onClick={indexActions.checkGpu}>{t(gpu.checking ? 'indexing.gpu.checking' : checked ? 'indexing.gpu.checkAgain' : 'indexing.gpu.check')}</Button>}
       </div>
       {usable ? (
         <div className={s.gpuBody}>

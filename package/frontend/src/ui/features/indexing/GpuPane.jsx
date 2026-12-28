@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { indexActions, useIndexing } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { errorText } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
 import { useOptimisticToggle } from '../../lib/useOptimisticToggle.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -19,12 +20,12 @@ export const shortName = (card) => card?.name.replace(/^NVIDIA (GeForce )?/, '')
 /** Whether this computer has been looked at, or is being looked at now. */
 export const wasChecked = (gpu) => gpu.steps.some((x) => x.state !== 'todo' && x.state !== 'waiting');
 /** What came of a step, in a word or two. */
-export function stepResult(t, fmt, gpu, { id, state, size, installed }) {
+export function stepResult(t, fmt, gpu, { id, state, size, installed, version }) {
   if (state === 'checking') return t('indexing.gpu.checking');
   if (id === 'components') return installed ? t(`indexing.gpu.components.${state === 'ok' ? 'found' : 'idle'}`, { size: fmt.bytes(size) }) : '';
   if (state === 'failed') return t(`indexing.gpu.${id}.missing`);
   if (state !== 'ok') return '';
-  return id === 'card' ? t('indexing.gpu.card.found', { n: gpu.cards.length }) : gpu.cards.find((c) => c[id])?.[id];
+  return id === 'card' ? t('indexing.gpu.card.found', { n: gpu.cards.length }) : version;
 }
 
 /**
@@ -44,13 +45,13 @@ export function GpuPane() {
       <div className={s.band}>
         <div className={s.words}>
           <p>{t('indexing.gpu.desc')}</p>
-          {gpu.ready && !gpu.checking ? (
+          {(gpu.ready || gpu.enabled) && !gpu.busy ? (
             <label className={s.power}>
               <Switch checked={on} label={t('indexing.gpu.enable')} onChange={setOn} />
               <span>{t('indexing.gpu.enable')}</span>
             </label>
           ) : (
-            <Button variant="primary" tone="art" icon="refresh" loading={gpu.checking} onClick={indexActions.checkGpu}>{t(gpu.checking ? 'indexing.gpu.checking' : wasChecked(gpu) ? 'indexing.gpu.checkAgain' : 'indexing.gpu.check')}</Button>
+            <Button variant="primary" tone="art" icon="refresh" loading={gpu.checking} disabled={gpu.busy} onClick={indexActions.checkGpu}>{t(gpu.checking ? 'indexing.gpu.checking' : wasChecked(gpu) ? 'indexing.gpu.checkAgain' : 'indexing.gpu.check')}</Button>
           )}
         </div>
         <GpuArt on={met} busy={gpu.steps.find((x) => x.state === 'checking' || x.state === 'downloading')?.id} running={on} />
@@ -63,7 +64,7 @@ export function GpuPane() {
           </Step>
         ))}
       </ol>
-      {gpu.ready && !gpu.checking && <Button variant="quiet" size="sm" icon="refresh" className={s.recheck} onClick={indexActions.checkGpu}>{t('indexing.gpu.checkAgain')}</Button>}
+      {(gpu.ready || gpu.enabled) && !gpu.busy && <Button variant="quiet" size="sm" icon="refresh" className={s.recheck} onClick={indexActions.checkGpu}>{t('indexing.gpu.checkAgain')}</Button>}
       {dialog}
     </section>
   );
@@ -175,18 +176,19 @@ export function ComponentsWork({ step, onAsk }) {
     <div className={s.loading}>
       <ProgressBar value={p.done} max={p.total} indeterminate={p.stage !== 'downloading'} />
       <span className="num">{p.stage === 'downloading' ? t('indexing.models.progress', { done: fmt.bytes(p.done), total: fmt.bytes(p.total) }) : t(`tasks.stages.${p.stage}`)}</span>
-      <Button variant="ghost" size="sm" onClick={indexActions.cancelGpuComponents}>{t('common.cancel')}</Button>
+      <Button variant="ghost" size="sm" disabled={!p.cancelable} onClick={indexActions.cancelGpuComponents}>{t('common.cancel')}</Button>
     </div>
   );
+  if (step.busy) return null;
   if (step.state === 'available') return <Button size="sm" icon="download" className={s.get2} onClick={indexActions.installGpuComponents}>{t('indexing.gpu.components.get', { size: fmt.bytes(step.size) })}</Button>;
   // they can be here and of no use, when the card or what it needs has gone: then all there is to do is to clear them away
   if (step.installed) return (
     <div className={s.here}>
-      {step.state === 'ok' && <Button size="sm" icon="refresh" onClick={() => onAsk('again')}>{t('indexing.gpu.components.again')}</Button>}
+      {step.canInstall && <Button size="sm" icon="refresh" onClick={() => onAsk('again')}>{t('indexing.gpu.components.again')}</Button>}
       <Button variant="ghost" size="sm" icon="trash" className={s.remove} onClick={() => onAsk('delete')}>{t('indexing.gpu.components.delete')}</Button>
     </div>
   );
   return step.state === 'failed' && (
-    <div className={s.retry}><span><Icon name="alert" size={14} />{t(`tasks.errors.${step.error}`)}</span><Button size="sm" icon="refresh" onClick={indexActions.installGpuComponents}>{t('common.retry')}</Button></div>
+    <div className={s.retry}><span><Icon name="alert" size={14} />{errorText(t, { code: step.error })}</span><Button size="sm" icon="refresh" onClick={indexActions.installGpuComponents}>{t('common.retry')}</Button></div>
   );
 }

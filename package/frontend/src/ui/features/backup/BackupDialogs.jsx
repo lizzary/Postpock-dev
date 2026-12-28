@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { backupActions, useAuthorDirectory, useSettings } from '../../../bridge/index.js';
+import { backupActions } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { useKept } from '../../lib/useKept.js';
@@ -45,10 +45,9 @@ function SnapCard({ snap }) {
  * follows the choice (platforms, page settings and deleted authors belong to the whole library and always go in). When
  * nothing else has changed, nobody has to be chosen.
  */
-export function CreateDialog({ open, onClose, pending, onCreate }) {
+export function CreateDialog({ open, onClose, pending, directory, onCreate }) {
   const t = useT();
   const fmt = useFormat();
-  const { data: directory } = useAuthorDirectory();
   const [name, setName] = useState('');
   const [ids, setIds] = useState([]);
   const [tried, setTried] = useState(false);
@@ -61,11 +60,11 @@ export function CreateDialog({ open, onClose, pending, onCreate }) {
   const problem = needed && !ids.length ? t('backup.needAuthors') : !total ? t('backup.nothingForAuthors') : null;
   const submit = async () => {
     setTried(true);
-    if (problem) return;
+    if (problem || busy) return;
     setBusy(true);
-    await onCreate(name, ids);
+    const accepted = await onCreate(name.trim() || t('backup.untitled', { date: fmt.dateTime(new Date().toISOString()) }), ids);
     setBusy(false);
-    onClose();
+    if (accepted) onClose();
   };
   // authors with something to save come first in every platform
   const authors = [...(directory?.authors ?? [])].sort((a, b) => (changes.get(b.id) ?? 0) - (changes.get(a.id) ?? 0));
@@ -76,7 +75,7 @@ export function CreateDialog({ open, onClose, pending, onCreate }) {
           {tried && problem ? <><Icon name="alert" size={14} />{problem}</> : <><i />{t('backup.willSave', { n: fmt.number(total) })}</>}
         </span>
         <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" icon="snapshot" loading={busy} disabled={tried && !!problem} onClick={submit}>{t('backup.create')}</Button>
+        <Button variant="primary" icon="snapshot" loading={busy} disabled={busy || (tried && !!problem)} onClick={submit}>{t('backup.create')}</Button>
       </>}>
       <div className={s.dialogBody}>
         <Field label={t('backup.name')}>
@@ -108,28 +107,29 @@ export function LoadDialog({ snap, pending, onClose, onLoaded }) {
   const t = useT();
   const fmt = useFormat();
   const [saveFirst, setSaveFirst] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState(null);
+  const loading = !!progress;
   const [shown, setShown] = useState(snap);
-  useEffect(() => { if (snap) { setShown(snap); setSaveFirst(false); setLoading(false); } }, [snap]);
+  useEffect(() => { if (snap) { setShown(snap); setSaveFirst(false); setProgress(null); } }, [snap]);
   const load = async () => {
-    setLoading(true);
-    const res = await backupActions.load(shown.id, { saveFirst });
-    setLoading(false);
+    setProgress({ stage: 'queued' });
+    const res = await backupActions.load(shown.id, { saveFirst, onProgress: setProgress });
+    setProgress(null);
     if (res.ok) onLoaded(shown);
   };
   return (
     <Dialog open={!!snap} onClose={loading ? () => {} : onClose} dismissible={!loading} size="md" title={t('backup.loadTitle')}
       footer={<>
         <Button variant="ghost" disabled={loading} onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="danger" icon="history" loading={loading} onClick={load} data-autofocus>{t('backup.loadAction')}</Button>
+        <Button variant="danger" icon="history" loading={loading} disabled={loading} onClick={load} data-autofocus>{t('backup.loadAction')}</Button>
       </>}>
       {shown && (
         <div className={s.dialogBody}>
           <SnapCard snap={shown} />
           {loading ? (
             <div className={s.loadingBox}>
-              <span><Spinner size={15} />{t('backup.loading')}</span>
-              <ProgressBar indeterminate />
+              <span><Spinner size={15} />{t(`tasks.stages.${progress.stage || 'queued'}`)}{progress.total > 0 && ' · ' + fmt.percent(progress.done / progress.total)}</span>
+              <ProgressBar value={progress.done} max={progress.total || 1} indeterminate={!progress.total} />
             </div>
           ) : (
             <>
@@ -163,10 +163,10 @@ export function LastDialog({ snap, storage, onClose, onConfirm }) {
     try { setWaits(await onConfirm(shown)); } finally { setBusy(false); }
   };
   return (
-    <Dialog open={!!snap} onClose={onClose} dismissible={!busy} title={t('backup.last.title')}
+    <Dialog open={!!snap} onClose={busy ? undefined : onClose} dismissible={!busy} title={t('backup.last.title')}
       footer={<>
         <Button variant="ghost" disabled={busy} onClick={onClose} data-autofocus>{t('common.cancel')}</Button>
-        <Button variant="danger" icon="trash" loading={busy} onClick={run}>{t('backup.last.confirm')}</Button>
+        <Button variant="danger" icon="trash" loading={busy} disabled={busy} onClick={run}>{t('backup.last.confirm')}</Button>
       </>}>
       {shown && (
         <div className={s.dialogBody}>
@@ -185,12 +185,12 @@ export function LastDialog({ snap, storage, onClose, onConfirm }) {
 }
 
 // ------------------------------------------------------------------ export
-export function ExportDialog({ open, onClose, snapshots, initial, onStarted }) {
+export function ExportDialog({ open, onClose, snapshots, initial, backupDir, onStarted }) {
   const t = useT();
   const fmt = useFormat();
   const [ids, setIds] = useState([]);
-  const { backupDir } = useSettings();
-  const [dir, setDir] = useState(backupDir);
+  const [typed, setDir] = useState(null);
+  const dir = typed ?? backupDir;
   const [browsing, setBrowsing] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) { setIds(initial ? [initial] : snapshots.map((x) => x.id)); setBusy(false); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -199,14 +199,14 @@ export function ExportDialog({ open, onClose, snapshots, initial, onStarted }) {
     setBusy(true);
     const res = await backupActions.exportTo({ ids, dir });
     setBusy(false);
-    if (res.ok) { onStarted(ids.length); onClose(); }
+    if (res.ok) { onStarted(ids.length, dir); onClose(); }
   };
   const all = ids.length === snapshots.length;
   return (
     <Dialog open={open} onClose={onClose} size="md" title={t('backup.export')}
       footer={<>
         <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" icon="export" loading={busy} disabled={!ids.length || !dir.trim()} onClick={start}>{t('backup.exportStart', { n: ids.length })}</Button>
+        <Button variant="primary" icon="export" loading={busy} disabled={busy || !ids.length || !dir.trim()} onClick={start}>{t('backup.exportStart', { n: ids.length })}</Button>
       </>}>
       <div className={s.dialogBody}>
         <Field label={t('backup.exportPick')} aside={(
@@ -246,37 +246,49 @@ export function ExportDialog({ open, onClose, snapshots, initial, onStarted }) {
 
 // ------------------------------------------------------------------ import
 /** Choose an archive first (the folder picker opens straight away), then see what it holds before importing. */
-export function ImportFlow({ open, onClose, onStarted }) {
+export function ImportFlow({ open, onClose, backupDir, onStarted }) {
   const t = useT();
   const fmt = useFormat();
   const [picking, setPicking] = useState(false);
   const [info, setInfo] = useState(null);
   const [bad, setBad] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { backupDir } = useSettings();
-  const last = useRef(backupDir);
+  const [reading, setReading] = useState(false);
+  const last = useRef(null);
   const picked = useRef(false);
-  useEffect(() => { if (open) { setInfo(null); setBad(false); setPicking(true); picked.current = false; } }, [open]);
-  const pick = async (path) => {
+  const inspection = useRef(0);
+  useEffect(() => {
+    if (open) { setInfo(null); setBad(false); setReading(false); setPicking(true); }
+    return () => { inspection.current++; };
+  }, [open]);
+  useEffect(() => { if (picking) picked.current = false; }, [picking]);
+  const pick = async (path, file) => {
+    const ticket = ++inspection.current;
     picked.current = true;
     last.current = path.slice(0, path.lastIndexOf('\\') + 1) || backupDir;
+    setReading(true);
+    setBad(false);
+    setInfo(null);
     const res = await backupActions.inspect(path);
-    if (res.ok) { setInfo(res); setBad(false); } else { setInfo(null); setBad(true); }
+    if (ticket !== inspection.current) return;
+    setReading(false);
+    if (res.ok) setInfo({ ...res, size: file.size, modifiedAt: file.modifiedAt });
+    else setBad(true);
   };
   const fresh = info?.snapshots.filter((x) => !x.present) ?? [];
   const start = async () => {
     setBusy(true);
-    const res = await backupActions.importFrom(info.path);
+    const res = await backupActions.importFrom(info.path, fresh.map((x) => x.id));
     setBusy(false);
     if (res.ok) { onStarted(); onClose(); }
   };
   return (
     <>
-      <FolderPicker open={open && picking} onClose={() => { setPicking(false); if (!picked.current) onClose(); }} onPick={pick} initialPath={last.current} kind="archive" accept={['ppsnap']} />
-      <Dialog open={open && !picking && (!!info || bad)} onClose={onClose} size="md" title={t('backup.import')}
+      <FolderPicker open={open && picking} onClose={() => { setPicking(false); if (!picked.current && !info && !bad) onClose(); }} onPick={pick} initialPath={last.current ?? backupDir} kind="archive" accept={['ppsnap']} />
+      <Dialog open={open && !picking && (!!info || bad || reading)} onClose={busy ? undefined : onClose} dismissible={!busy} size="md" title={t('backup.import')}
         footer={<>
-          <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button variant="primary" icon="import" loading={busy} disabled={!fresh.length} onClick={start}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="primary" icon="import" loading={busy} disabled={busy || !fresh.length} onClick={start}>
             {fresh.length ? t('backup.importStart', { n: fresh.length }) : t('backup.import')}
           </Button>
         </>}>
@@ -284,11 +296,11 @@ export function ImportFlow({ open, onClose, onStarted }) {
           <div className={s.archive}>
             <span className={s.archiveIcon}><Icon name="snapshot" size={20} /></span>
             <div className={s.archiveText}>
-              <div className={s.archiveName}>{info?.name ?? '—'}</div>
+              <div className={s.archiveName}>{reading ? <Spinner /> : info?.name ?? '—'}</div>
               {info && <div className={`${s.archiveMeta} num`}>{fmt.dateSmart(info.modifiedAt)} · {fmt.bytes(info.size)} · {t('backup.importContains', { n: info.snapshots.length })}</div>}
               {bad && <div className={s.archiveBad}><Icon name="alert" size={14} />{t('backup.notArchive')}</div>}
             </div>
-            <Button size="sm" variant="ghost" onClick={() => setPicking(true)}>{t('backup.importChange')}</Button>
+            <Button size="sm" variant="ghost" disabled={reading || busy} onClick={() => setPicking(true)}>{t('backup.importChange')}</Button>
           </div>
           {info && (
             <ul className={s.importList}>

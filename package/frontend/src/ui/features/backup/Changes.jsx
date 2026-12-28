@@ -9,11 +9,10 @@ import { PlatformMark } from '../../components/platform.jsx';
 import { Spinner } from '../../components/feedback.jsx';
 import s from './BackupSheet.module.css';
 
-const COVERS = 12;
 const GLYPH = { added: 'plus', modified: 'edit', deleted: 'minus' };
 
 /** What changed, shown as the library's own things (with covers), or as files of the database folder. */
-export function Changes({ data, loading, baseName, onNavigate }) {
+export function Changes({ data, directory, loading, baseName, onNavigate }) {
   const t = useT();
   const fmt = useFormat();
   const [view, setView] = useState('items');
@@ -40,7 +39,7 @@ export function Changes({ data, loading, baseName, onNavigate }) {
         </div>
       ) : view === 'items' ? (
         <div className={s.groups}>
-          {data.groups.map((g) => <Group key={`${g.kind}-${g.change}`} g={g} onNavigate={onNavigate} />)}
+          {data.groups.map((g) => <Group key={`${g.kind}-${g.change}`} g={g} directory={directory} onNavigate={onNavigate} />)}
         </div>
       ) : (
         <FileList files={data.files} />
@@ -49,26 +48,29 @@ export function Changes({ data, loading, baseName, onNavigate }) {
   );
 }
 
-function Group({ g, onNavigate }) {
+function Group({ g, directory, onNavigate }) {
   const t = useT();
   const fmt = useFormat();
-  const more = g.count - (g.kind === 'post' ? Math.min(COVERS, g.items.length) : g.items.length);
+  const more = g.count - g.items.length;
+  const author = (id) => directory.authors.find((a) => a.id === id);
   return (
     <section className={s.group} data-change={g.change}>
       <h4 className={s.groupHead}>
         <span className={s.badge} data-change={g.change}><Icon name={GLYPH[g.change]} size={11} stroke={2.2} /></span>
         {t(`backup.groups.${g.kind}.${g.change}`)}
-        {g.kind !== 'settings' && <span className={`${s.groupCount} num`}>{fmt.number(g.count)}</span>}
+        {g.kind !== 'library' && <span className={`${s.groupCount} num`}>{fmt.number(g.count)}</span>}
       </h4>
       {g.kind === 'post' && (
         <div className={s.covers}>
-          {g.items.slice(0, COVERS).map((p, i) => {
+          {g.items.map((p, i) => {
+            const writer = author(p.authorId);
+            const name = p.authorName ?? writer?.name;
             const body = (
               <>
                 <Picture src={p.cover} className={s.cover} />
                 <span className={s.coverText}>
-                  <span className={s.coverTitle}>{p.title}</span>
-                  {p.author && <span className={s.coverAuthor}><Avatar src={p.author.avatar} name={p.author.name} size={14} />{p.author.name}</span>}
+                  <span className={s.coverTitle}>{p.name}</span>
+                  {name && <span className={s.coverAuthor}><Avatar src={writer?.avatar} name={name} size={14} />{name}</span>}
                 </span>
               </>
             );
@@ -81,13 +83,13 @@ function Group({ g, onNavigate }) {
       )}
       {g.kind === 'author' && (
         <div className={s.people}>
-          {g.items.map((a) => <span key={a.id} className={s.person}><Avatar src={a.avatar} name={a.name} size={22} />{a.name}</span>)}
+          {g.items.map((a) => <span key={a.id} className={s.person}><Avatar src={author(a.id)?.avatar} name={a.name} size={22} />{a.name}</span>)}
           {more > 0 && <span className={`${s.more} num`}>{t('backup.moreItems', { n: fmt.number(more) })}</span>}
         </div>
       )}
       {g.kind === 'platform' && (
         <div className={s.people}>
-          {g.items.map((p) => <span key={p.id} className={s.person}><PlatformMark platform={p} size={20} />{p.name}</span>)}
+          {g.items.map((p) => <span key={p.id} className={s.person}><PlatformMark platform={directory.platforms.find((x) => x.id === p.id)} size={20} />{p.name}</span>)}
         </div>
       )}
     </section>
@@ -100,16 +102,14 @@ function FileList({ files }) {
   return (
     <div className={s.files}>
       <ul>
-        {files.items.map((f, i) => {
-          const cut = f.path.lastIndexOf('\\');
-          return (
-            <li key={`${f.change}:${f.path}`} className={s.file} data-change={f.change} style={{ '--k': Math.min(i, 30) }}>
-              <span className={s.badge} data-change={f.change}><Icon name={GLYPH[f.change]} size={11} stroke={2.2} /></span>
-              <span className={s.filePath}>{cut > 0 && <span className={s.fileDir}>{f.path.slice(0, cut + 1)}</span>}{f.path.slice(cut + 1)}</span>
-            </li>
-          );
-        })}
+        {files.items.map((f, i) => (
+          <li key={f.id} className={s.file} data-change={f.change} style={{ '--k': Math.min(i, 30) }}>
+            <span className={s.badge} data-change={f.change}><Icon name={GLYPH[f.change]} size={11} stroke={2.2} /></span>
+            <span className={s.filePath}>{f.name}</span>
+          </li>
+        ))}
       </ul>
+      {!files.total && <div className={s.moreFiles}>{t('backup.noFiles')}</div>}
       {files.total > files.items.length && <div className={`${s.moreFiles} num`}>{t('backup.moreFiles', { n: fmt.number(files.total - files.items.length) })}</div>}
     </div>
   );

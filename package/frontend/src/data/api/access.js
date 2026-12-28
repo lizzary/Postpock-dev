@@ -41,7 +41,7 @@ function showPreferences() {
   const dir = info.programDir.replace(/\\$/, '');
   preferences.set(Object.assign({
     version: info.version, dbPath: info.databaseDir,
-    defaultDbPath: `${dir}\\data`, backupDir: `${dir}\\backup`,
+    defaultDbPath: `${dir}\\data`,
   }, saved, ...pending));
 }
 

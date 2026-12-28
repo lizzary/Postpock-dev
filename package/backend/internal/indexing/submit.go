@@ -90,7 +90,7 @@ func (s *Service) submit(ctx context.Context, in Request, auto bool) (Accepted, 
 		}
 	}
 	c := s.current()
-	rows, err := s.read(ctx, c, true, where, args...)
+	rows, err := s.read(ctx, c, fileDetails, where, args...)
 	if err != nil {
 		return out, err
 	}

@@ -14,7 +14,7 @@ const crumbsOf = (path) => {
 };
 
 /**
- * Browse folders and pick one. onPick(path) runs only after the user confirms.
+ * Browse folders and pick one. onPick(path, file) runs only after the user confirms.
  * kind: 'database' | 'export' (title and the hint about existing libraries) | 'archive' (picks a file)
  * accept: file extensions; when given, those files are listed and one of them is what gets picked.
  */
@@ -82,7 +82,7 @@ export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'expor
   const sel = selected === dir?.path ? dir : dir?.entries.find((e) => e.path === selected);
   const selFile = dir?.files?.find((f) => f.path === selected);
   const ready = !busy && !missing && (files ? !!selFile : !!sel);
-  const pick = (path) => { onPick(path); onClose(); };
+  const pick = (path) => { onPick(path, files ? dir.files.find((f) => f.path === path) : undefined); onClose(); };
   return (
     <Dialog open={open} onClose={onClose} size="lg" className={s.dialog} title={t(`folders.title.${kind}`)}
       footer={<>

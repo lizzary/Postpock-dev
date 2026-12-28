@@ -9,7 +9,7 @@ import { kindColour, useColours } from './kinds.js';
 import s from './Storage.module.css';
 
 /** The parts of the database, and where each of them is looked after. */
-const PARTS = [['files'], ['snapshots', 'backup'], ['index', 'index'], ['posts']];
+const PARTS = [['files'], ['snapshots', 'backup'], ['index', 'index'], ['posts'], ['other']];
 const totalOf = (storage) => Object.values(storage).reduce((sum, n) => sum + n, 0);
 
 /** In words: `total`, what is `free` on the disk, and how long that `lasts`; `tight` when it is not for long. */

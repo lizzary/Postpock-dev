@@ -47,11 +47,28 @@ type Post struct {
 	Text         Entry     `json:"text"`
 	Files        int       `json:"files"`
 	IndexedFiles int       `json:"indexedFiles"`
+	Parts        *Parts    `json:"parts,omitempty"`
+}
+
+// Parts is the compact selection list. Names, sizes and failure diagnostics
+// are only needed when the reader opens one article's file tray.
+type Parts struct {
+	CoverID string `json:"coverId,omitempty"`
+	Notes   int    `json:"notes"`
+	Others  int    `json:"others"`
+	Files   []Part `json:"files"`
+}
+
+type Part struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	Status string `json:"status"`
 }
 
 type File struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
+	Size  int64  `json:"size"`
 	Kind  string `json:"kind"`
 	Role  string `json:"role"`
 	Index string `json:"index,omitempty"`
@@ -152,13 +169,21 @@ type article struct {
 const entryFields = "coalesce(e.status,'none'),coalesce(e.model,''),coalesce(e.reason,''),coalesce(e.text_revision,0)"
 const owners = " FROM posts p JOIN authors a ON a.pk=p.author_id JOIN platforms pl ON pl.pk=a.platform_id "
 
+type readMode int
+
+const (
+	summary readMode = iota
+	selectionList
+	fileDetails
+)
+
 // Both lists and task selection use the same snapshot and support rules.
 // The summaries omit file details; a task keeps them only until submitted.
-func (s *Service) read(ctx context.Context, c selection, details bool, where string, args ...any) ([]article, error) {
+func (s *Service) read(ctx context.Context, c selection, mode readMode, where string, args ...any) ([]article, error) {
 	out := []article{}
 	byID := make(map[string]int)
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT p.id,p.title,pl.id,a.id,a.name,p.published_at,p.text_revision,`+entryFields+owners+
+		rows, err := tx.QueryContext(ctx, `SELECT p.id,p.title,pl.id,a.id,a.name,p.published_at,p.text_revision,coalesce(p.cover_id,''),`+entryFields+owners+
 			"LEFT JOIN index_entries e ON e.post_id=p.pk AND e.file_id IS NULL "+where+" ORDER BY p.published_at DESC,p.id", args...)
 		if err != nil {
 			return err
@@ -167,9 +192,13 @@ func (s *Service) read(ctx context.Context, c selection, details bool, where str
 		for rows.Next() {
 			var a article
 			var published, revision int64
-			if err := rows.Scan(&a.ID, &a.Title, &a.PlatformID, &a.AuthorID, &a.Author, &published, &revision,
+			var cover string
+			if err := rows.Scan(&a.ID, &a.Title, &a.PlatformID, &a.AuthorID, &a.Author, &published, &revision, &cover,
 				&a.Text.Status, &a.Text.Model, &a.Text.Reason, &a.Text.revision); err != nil {
 				return err
+			}
+			if mode == selectionList {
+				a.Parts = &Parts{CoverID: cover, Files: []Part{}}
 			}
 			a.PublishedAt = time.UnixMilli(published)
 			a.Text.resolve(s.Queued(a.ID), c.text, revision)
@@ -183,9 +212,9 @@ func (s *Service) read(ctx context.Context, c selection, details bool, where str
 		if len(out) == 0 {
 			return nil
 		}
-		files, err := tx.QueryContext(ctx, `SELECT p.id,f.id,f.name,f.extension,f.kind,f.role,
+		files, err := tx.QueryContext(ctx, `SELECT p.id,f.id,f.name,f.extension,f.size,f.kind,f.role,
    CASE WHEN `+isPicture+` THEN 'image' WHEN d.file_id IS NOT NULL THEN 'text' ELSE '' END,
-   EXISTS(SELECT 1 FROM notes WHERE file_id=f.pk),`+entryFields+owners+
+   (SELECT count(*) FROM notes WHERE file_id=f.pk),`+entryFields+owners+
 			`JOIN files f ON f.post_id=p.pk LEFT JOIN file_texts d ON d.file_id=f.pk
     LEFT JOIN index_entries e ON e.file_id=f.pk `+where+" ORDER BY f.post_id,f.position", args...)
 		if err != nil {
@@ -196,13 +225,28 @@ func (s *Service) read(ctx context.Context, c selection, details bool, where str
 			var id string
 			var name filestore.File
 			var f File
-			if err := files.Scan(&id, &f.ID, &name.Name, &name.Extension, &f.Kind, &f.Role, &f.Index, &f.Noted, &f.Status, &f.Model, &f.Reason, &f.revision); err != nil {
+			var notes int
+			if err := files.Scan(&id, &f.ID, &name.Name, &name.Extension, &f.Size, &f.Kind, &f.Role, &f.Index, &notes, &f.Status, &f.Model, &f.Reason, &f.revision); err != nil {
 				return err
 			}
+			f.Noted = notes > 0
 			f.resolve(s.Queued(f.ID), c.spec(f.Index), 1)
 			a := &out[byID[id]]
 			a.include(f)
-			if details {
+			switch mode {
+			case selectionList:
+				p := a.Parts
+				p.Notes += notes
+				// Match library.PostCoverSQL using the rows already in file order.
+				if p.CoverID == "" && f.Role == "image" {
+					p.CoverID = f.ID
+				}
+				if f.Index == "" {
+					p.Others++
+				} else {
+					p.Files = append(p.Files, Part{ID: f.ID, Kind: f.Index, Status: f.Status})
+				}
+			case fileDetails:
 				f.Name = name.Filename()
 				a.files = append(a.files, f)
 			}
@@ -212,8 +256,12 @@ func (s *Service) read(ctx context.Context, c selection, details bool, where str
 	return out, err
 }
 
-func (s *Service) Posts(ctx context.Context, platform, author string) ([]Post, error) {
-	rows, err := s.read(ctx, s.current(), false, "WHERE (?1='' OR pl.id=?1) AND (?2='' OR a.id=?2)", platform, author)
+func (s *Service) Posts(ctx context.Context, platform, author string, withParts bool) ([]Post, error) {
+	mode := summary
+	if withParts {
+		mode = selectionList
+	}
+	rows, err := s.read(ctx, s.current(), mode, "WHERE (?1='' OR pl.id=?1) AND (?2='' OR a.id=?2)", platform, author)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +273,7 @@ func (s *Service) Posts(ctx context.Context, platform, author string) ([]Post, e
 }
 
 func (s *Service) Files(ctx context.Context, post string) ([]File, error) {
-	rows, err := s.read(ctx, s.current(), true, "WHERE p.id=?", post)
+	rows, err := s.read(ctx, s.current(), fileDetails, "WHERE p.id=?", post)
 	if err != nil {
 		return nil, err
 	}

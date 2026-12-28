@@ -2,8 +2,7 @@
 import { keyActions } from './keys.js';
 import { library } from './library.js';
 import { stars } from './favorites.js';
-import { indexSettings } from './indexSettings.js';
-import { request } from './http.js';
+import { favoriteSearch } from './search.js';
 
 export { events } from './events.js';
 export { startup, initialize, prepareSession } from './startup.js';
@@ -15,6 +14,10 @@ export { connections } from './connections.js';
 export { sync } from './sync.js';
 export { exporter } from './exporter.js';
 export { tasks } from './tasks.js';
+export { indexing } from './indexing.js';
+export { backup } from './backup.js';
+export { stats } from './stats.js';
+export { search } from './search.js';
 export { FILE_KINDS, kindOfExt } from '../domain/fileKinds.js';
 export { reminderStep } from '../domain/indexing.js';
 export { IDLE_AFTER } from '../domain/stats.js';
@@ -30,22 +33,4 @@ export const mcp = {
   },
 };
 
-// Only load the remaining demo screens when opened. They never populate the
-// session, stores, tasks or caches of the real library.
-const remaining = () => import('../mock/remaining.js');
-const later = (area, names) => Object.fromEntries(names.map((name) => [name, async (...args) => (await remaining())[area][name](...args)]));
-const searchIn = (area) => ({
-  run(query, tell) {
-    let stopped = false, stop;
-    remaining().then((api) => { if (!stopped) stop = api[area].run(query, tell); });
-    return () => { stopped = true; stop?.(); };
-  },
-});
-export const search = searchIn('search');
-export const favorites = { ...stars, search: searchIn('favoriteSearch') };
-export const indexing = { ...indexSettings, ...later('indexing', ['map', 'covers', 'files', 'submit']) };
-export const backup = later('backup', ['overview', 'changes', 'create', 'load', 'remove', 'restore', 'exportTo', 'inspect', 'importFrom']);
-export const stats = {
-  ...later('stats', ['overview', 'day', 'space', 'files']),
-  addUse: (seconds) => request('/stats/usage', { method: 'POST', body: { seconds }, quiet: true }).catch(() => {}),
-};
+export const favorites = { ...stars, search: favoriteSearch };

@@ -1,5 +1,5 @@
 import { ViewTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
-import { POSTS_QUERY, libraryActions, onDataEvent, useAuthor, useAuthorView, usePosts, useTasks } from '../../../bridge/index.js';
+import { POSTS_QUERY, libraryActions, onDataEvent, useAuthor, useAuthorIndex, useAuthorView, usePosts, useTasks } from '../../../bridge/index.js';
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
 import { Link, cameBack, leave, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -74,6 +74,8 @@ function Profile({ author, onRemove }) {
   const { open } = useOverlays();
   const [more, setMore] = useState(false);
   const p = author.platform;
+  const index = useAuthorIndex(author.id);
+  const unindexed = index.settled ? index.data.unindexed : 0;
   return (
     <section className={s.profile}>
       <Avatar src={author.avatar} name={author.name} size={useNarrow() ? 92 : 124} ring className={s.avatar} />
@@ -100,7 +102,7 @@ function Profile({ author, onRemove }) {
           <p className={`${s.bio} ${more ? '' : 'clamp-3'}`} onClick={() => setMore((m) => !m)}>{author.bio}</p>
         )}
         {author.unfollowedAt && <p className={s.unfollowed}><Icon name="user-minus" size={16} />{t('author.unfollowedOn', { platform: p.name, date: fmt.relative(author.unfollowedAt) })}</p>}
-        {(author.stats.checkedAt || author.stats.unsynced > 0 || author.stats.unindexed > 0) && (
+        {(author.stats.checkedAt || author.stats.unsynced > 0 || unindexed > 0) && (
           <div className={s.syncLine}>
             {author.stats.checkedAt && <span><Icon name="clock" size={14} />{t('author.checkedAt', { date: fmt.relative(author.stats.checkedAt) })}</span>}
             {author.stats.unsynced > 0 && (
@@ -108,9 +110,9 @@ function Profile({ author, onRemove }) {
                 {t('author.unsynced', { n: author.stats.unsynced })}<Icon name="arrow-right" size={14} />
               </button>
             )}
-            {author.stats.unindexed > 0 && (
+            {unindexed > 0 && (
               <button type="button" className={s.unsynced} onClick={() => open('index', { authorId: author.id, filter: 'none' })}>
-                {t('author.unindexed', { n: author.stats.unindexed })}<Icon name="arrow-right" size={14} />
+                {t('author.unindexed', { n: unindexed })}<Icon name="arrow-right" size={14} />
               </button>
             )}
           </div>

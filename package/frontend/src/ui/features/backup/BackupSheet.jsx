@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { backupActions, useBackup, useBackupChanges, useTasks } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { useKept } from '../../lib/useKept.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
 import { Sheet } from '../../components/overlay.jsx';
@@ -15,19 +16,23 @@ import s from './BackupSheet.module.css';
 export default function BackupSheet({ open, onClose, nonce }) {
   const t = useT();
   const fmt = useFormat();
-  const { data } = useBackup();
+  const { data: fetched, error, refetch } = useBackup(open);
   const tasks = useTasks();
   const [selected, setSelected] = useState('now');
   const [dialog, setDialog] = useState(null);         // { kind: 'load' | 'last' | 'export' | 'import', snap? }
   const [naming, setNaming] = useState(false);
   const [leaving, setLeaving] = useState(null);
+  const data = useKept(fetched, !open || !!leaving);
   const [fresh, setFresh] = useState(() => new Set());
   const known = useRef(null);
-  const watching = useRef(null);
+  const [backupDir, setBackupDir] = useState('');
   const timeline = useRef(null);
   const returning = useRef(null);                     // a deleted snapshot that is on its way back
 
   useEffect(() => { if (open) { setSelected('now'); setDialog(null); known.current = null; } }, [open, nonce]);
+  useEffect(() => {
+    if (open && !backupDir) backupActions.defaultDirectory().then((dir) => setBackupDir((current) => current || dir), () => {});
+  }, [open, backupDir]);
 
   // frames that were not on the wall a moment ago (just created or imported) are hung with a little swing
   useEffect(() => {
@@ -44,55 +49,53 @@ export default function BackupSheet({ open, onClose, nonce }) {
     return () => clearTimeout(id);
   }, [data]);
 
-  // the frame being written; once its task ends it stays full until the timeline shows the finished snapshot
-  const running = tasks.find((x) => x.type === 'snapshot' && (x.state === 'running' || x.state === 'queued'));
-  const settling = !running && data?.busy ? tasks.find((x) => x.id === data.busy) : null;
-  const developing = running ?? (settling ? { ...settling, processed: settling.total } : null);
-  // say so when the snapshot being written is finished
-  useEffect(() => {
-    if (developing) { watching.current = developing.id; return; }
-    const done = watching.current && tasks.find((x) => x.id === watching.current);
-    if (done && done.state === 'done') { toast(t('backup.created'), { tone: 'ok', icon: 'snapshot' }); watching.current = null; }
-  }, [developing, tasks, t]);
+  const developing = tasks.find((x) => x.type === 'snapshot-create' && (x.state === 'running' || x.state === 'queued'));
 
   const snaps = data?.snapshots ?? [];
   const snap = snaps.find((x) => x.id === selected) ?? null;
   useEffect(() => { if (data && selected !== 'now' && !snap && !leaving) setSelected('now'); }, [data, snap, selected, leaving]);
-  const { data: changes, loading: changesLoading } = useBackupChanges(open && data ? (selected === 'now' ? 'working' : selected) : null);
+  const history = useBackupChanges(open && snap ? snap.id : null);
   const head = snaps.find((x) => x.id === data?.head) ?? null;
   const pending = data?.pending.total ?? 0;
-  const busy = !!data?.busy || !!developing;
+  const busy = !!developing;
 
   const create = async (name, authorIds) => {
     const res = await backupActions.create(name, authorIds);
-    if (!res.ok && res.error === 'nothing') toast(t('backup.nothingForAuthors'), { tone: 'warn' });
+    if (res.ok) res.done.then((result) => {
+      if (result.ok) toast(t('backup.created'), { tone: 'ok', icon: 'snapshot' });
+    });
+    return res.ok;
   };
-  /** Take a snapshot off the timeline: its card folds up, and the one that takes its place is chosen, so that several can be deleted in a row. */
-  const takeAway = async (target) => {
-    const i = snaps.indexOf(target), next = (snaps[i + 1] ?? snaps[i - 1]).id;
-    setLeaving(target.id);
-    setSelected(next);
-    timeline.current.hold();
-    timeline.current.focus(next);
-    const [res] = await Promise.all([backupActions.remove(target.id), new Promise((r) => { setTimeout(r, 420); })]);
-    setLeaving(null);
-    if (!res.ok) setSelected(target.id);
-    return res;
-  };
-  /** Deleting can be undone, so nobody is asked about it, except for the last one: that takes the whole history with it. */
+  /** Only the service can tell whether this would erase the entire history. */
   const remove = async (target) => {
     if (leaving) return;
-    if (snaps.length === 1) { setDialog({ kind: 'last', snap: target }); return; }
-    const { ok, error } = await takeAway(target);
-    // on another device the others have been deleted in the meantime
-    if (error === 'last') setDialog({ kind: 'last', snap: target });
-    if (ok) offerBack(target);
+    const i = snaps.indexOf(target), next = snaps[i + 1] ?? snaps[i - 1];
+    setLeaving(target.id);
+    if (next) {
+      setSelected(next.id);
+      timeline.current.hold();
+      timeline.current.focus(next.id);
+    }
+    const { ok, error } = await backupActions.remove(target.id);
+    if (!ok) {
+      setLeaving(null);
+      setSelected(target.id);
+      if (error === 'last') setDialog({ kind: 'last', snap: target });
+      return;
+    }
+    if (!next) setSelected('now');
+    setTimeout(() => setLeaving(null), 420); // keep the old cards until the fold animation ends
+    offerBack(target);
   };
   const offerBack = (target) => {
     const takeBack = async () => {
       returning.current = target.id;
       timeline.current?.hold();
-      if (!(await backupActions.restore(target.id)).ok) toast(t('common.undoLate'), { tone: 'warn' });
+      const result = await backupActions.restore(target.id);
+      if (!result.ok) {
+        returning.current = null;
+        if (['notFound', 'conflict'].includes(result.error)) toast(t('common.undoLate'), { tone: 'warn' });
+      }
     };
     undoToast(t('deletion.done', { name: snapshotTitle(t, fmt, target) }), { icon: 'trash', label: t('common.undo'), onUndo: takeBack });
   };
@@ -109,7 +112,7 @@ export default function BackupSheet({ open, onClose, nonce }) {
 
   const index = snap ? snaps.indexOf(snap) : -1;
   return (
-    <Sheet open={open} onClose={onClose} label={t('backup.title')}>
+    <Sheet open={open} onClose={dialog ? undefined : onClose} label={t('backup.title')}>
       <div className={s.sheet}>
         <header className={s.head}>
           <span className={s.mark}><Icon name="snapshot" size={19} /></span>
@@ -123,12 +126,12 @@ export default function BackupSheet({ open, onClose, nonce }) {
         <div className={s.wall}>
           {data ? (
             <Timeline ref={timeline} snapshots={snaps} head={data.head} pending={pending} selected={selected} onSelect={setSelected} onDelete={remove}
-              developing={developing} fresh={fresh} leaving={leaving} />
-          ) : <div className={s.wallWait}><Spinner size={20} /></div>}
+              developing={developing} fresh={fresh} leaving={snaps.length > 1 ? leaving : null} />
+          ) : <div className={s.wallWait}>{error ? <Button onClick={refetch}>{t('common.retry')}</Button> : <Spinner size={20} />}</div>}
           {data && !snaps.length && !developing && (
             <div className={s.firstTime}>
               <h3>{t('backup.emptyTitle')}</h3>
-              <p>{t('backup.emptyBody')}</p>
+              <p>{t('backup.emptyBody')}{data.estimatedBytes > 0 && t('backup.estimate', { size: fmt.bytes(data.estimatedBytes) })}</p>
             </div>
           )}
         </div>
@@ -160,7 +163,7 @@ export default function BackupSheet({ open, onClose, nonce }) {
               </>
             )}
           </aside>
-          <Changes data={changes} loading={changesLoading}
+          <Changes data={snap ? (history.settled ? history.data : null) : data?.working} directory={data?.directory} loading={history.loading}
             baseName={selected === 'now' ? (head ? snapshotTitle(t, fmt, head) : null) : (index > 0 ? snapshotTitle(t, fmt, snaps[index - 1]) : null)}
             onNavigate={onClose} />
         </div>
@@ -178,13 +181,13 @@ export default function BackupSheet({ open, onClose, nonce }) {
         </footer>
       </div>
 
-      <CreateDialog open={naming} onClose={() => setNaming(false)} pending={data?.pending} onCreate={create} />
+      <CreateDialog open={naming} onClose={() => setNaming(false)} pending={data?.pending} directory={data?.directory} onCreate={create} />
       <LoadDialog snap={dialog?.kind === 'load' ? dialog.snap : null} pending={pending} onClose={() => setDialog(null)}
         onLoaded={(x) => { setDialog(null); setSelected(x.id); toast(t('backup.loaded', { name: snapshotTitle(t, fmt, x) }), { tone: 'ok', icon: 'history' }); }} />
       <LastDialog snap={dialog?.kind === 'last' ? dialog.snap : null} storage={data?.storage} onClose={() => setDialog(null)} onConfirm={removeLast} />
-      <ExportDialog open={dialog?.kind === 'export'} initial={dialog?.snap?.id} snapshots={snaps} onClose={() => setDialog(null)}
-        onStarted={(n) => toast(t('backup.exportStarted', { n }), { tone: 'ok', icon: 'export' })} />
-      <ImportFlow open={dialog?.kind === 'import'} onClose={() => setDialog(null)} onStarted={() => toast(t('backup.importStarted'), { tone: 'ok', icon: 'import' })} />
+      <ExportDialog open={dialog?.kind === 'export'} initial={dialog?.snap?.id} snapshots={snaps} backupDir={backupDir} onClose={() => setDialog(null)}
+        onStarted={(n, dir) => { setBackupDir(dir); toast(t('backup.exportStarted', { n }), { tone: 'ok', icon: 'export' }); }} />
+      <ImportFlow open={dialog?.kind === 'import'} backupDir={backupDir} onClose={() => setDialog(null)} onStarted={() => toast(t('backup.importStarted'), { tone: 'ok', icon: 'import' })} />
     </Sheet>
   );
 }

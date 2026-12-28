@@ -22,7 +22,7 @@ export default function WelcomeDialog({ open, onClose }) {
   const t = useT();
   const settings = useSettings();
   const access = useAccess();
-  const { data: directory } = useAuthorDirectory();
+  const { data: directory } = useAuthorDirectory(open);
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
   const [choice, setChoice] = useState({ password: access.password.enabled, server: access.server.enabled, mcp: access.mcp.enabled });

@@ -16,6 +16,7 @@ import (
 type FileQuery struct {
 	Scope
 	Page
+	PostID    string
 	Type      string
 	Extension string
 	Size      string
@@ -27,6 +28,7 @@ type File struct {
 	Extension  string `json:"extension"`
 	Size       int64  `json:"size"`
 	Type       string `json:"type"`
+	Kind       string `json:"kind"`
 	Role       string `json:"role"`
 	PostID     string `json:"postId"`
 	PostTitle  string `json:"postTitle"`
@@ -63,6 +65,9 @@ func (s *Service) Files(ctx context.Context, q FileQuery) (FilePage, error) {
 	if err != nil {
 		return out, err
 	}
+	if q.PostID != "" && (q.PlatformID != "" || q.AuthorID != "") {
+		return out, library.InvalidField("postId")
+	}
 	switch q.Type {
 	case "", "image", "video", "audio", "project", "document", "archive", "other":
 	default:
@@ -80,6 +85,9 @@ func (s *Service) Files(ctx context.Context, q FileQuery) (FilePage, error) {
 		part, err := q.Scope.resolve(ctx, tx)
 		if err != nil {
 			return err
+		}
+		if q.PostID != "" {
+			part.where, part.args = "f.post_id=(SELECT pk FROM posts WHERE id=?)", []any{q.PostID}
 		}
 		// Read only compact fields for the distributions. Fetch titles and
 		// names only for the requested page, within the same transaction.
@@ -142,7 +150,7 @@ func (s *Service) Files(ctx context.Context, q FileQuery) (FilePage, error) {
 			return nil
 		}
 		ids, _ := json.Marshal(selected)
-		rows, err = tx.QueryContext(ctx, `SELECT f.id,f.name,f.extension,f.size,f.role,p.id,p.title,a.id,a.name,pl.id
+		rows, err = tx.QueryContext(ctx, `SELECT f.id,f.name,f.extension,f.size,f.kind,f.role,p.id,p.title,a.id,a.name,pl.id
 			FROM json_each(?) ids JOIN files f ON f.pk=ids.value JOIN posts p ON p.pk=f.post_id
 			JOIN authors a ON a.pk=f.author_id JOIN platforms pl ON pl.pk=a.platform_id ORDER BY ids.key`, string(ids))
 		if err != nil {
@@ -151,7 +159,7 @@ func (s *Service) Files(ctx context.Context, q FileQuery) (FilePage, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var f File
-			if err := rows.Scan(&f.ID, &f.Name, &f.Extension, &f.Size, &f.Role, &f.PostID, &f.PostTitle, &f.AuthorID, &f.AuthorName, &f.PlatformID); err != nil {
+			if err := rows.Scan(&f.ID, &f.Name, &f.Extension, &f.Size, &f.Kind, &f.Role, &f.PostID, &f.PostTitle, &f.AuthorID, &f.AuthorName, &f.PlatformID); err != nil {
 				return err
 			}
 			f.Type = media.Category(f.Extension)

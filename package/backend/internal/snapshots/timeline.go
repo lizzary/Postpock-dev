@@ -119,7 +119,7 @@ func (s *Service) List(ctx context.Context) (Timeline, error) {
 			}
 			out.EstimatedBytes += (out.EstimatedBytes + 19) / 20
 		}
-		return nil
+		return out.Working.livePosts(ctx, tx)
 	})
 	if err == nil {
 		out.Bytes, err = s.Size(ctx)

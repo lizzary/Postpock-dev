@@ -53,8 +53,12 @@ func (a *API) indexRoutes() {
 	})
 	noBody(a, "GET /api/index", func(o operation) (any, error) { return o.Index.Overview(o) })
 	noBody(a, "GET /api/index/posts", func(o operation) (any, error) {
-		return o.Index.Posts(o, o.q.Get("platformId"), o.q.Get("authorId"))
-	}, "platformId", "authorId")
+		parts, err := flag(o, "parts")
+		if err != nil {
+			return nil, err
+		}
+		return o.Index.Posts(o, o.q.Get("platformId"), o.q.Get("authorId"), parts)
+	}, "platformId", "authorId", "parts")
 	noBody(a, "GET /api/index/posts/{id}/files", func(o operation) (any, error) { return o.Index.Files(o, o.id) })
 	route(a, "POST /api/index/runs", func(o operation, in indexing.Request) (any, error) { return o.Index.Submit(o, in) })
 	route(a, "PATCH /api/index/settings", func(o operation, in indexing.Patch) (any, error) { return o.Index.Update(o, in) })

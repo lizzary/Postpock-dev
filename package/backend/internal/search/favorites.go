@@ -45,7 +45,12 @@ func (q Words) FavoriteWords(ctx context.Context, lib *library.Service) ([]Favor
 				return
 			}
 			before := hit.fields
-			hit.check(q.terms, field, value)
+			match := value
+			if field == titleField {
+				// Highlight against the original title or author shown on the tile.
+				match = content.Normalize(value)
+			}
+			hit.check(q.terms, field, match)
 			if hit.fields != before && field > before {
 				hit.Field = name
 				excerpt := highlight(value, q.terms, true)
@@ -54,7 +59,7 @@ func (q Words) FavoriteWords(ctx context.Context, lib *library.Service) ([]Favor
 		}
 		// Avoid joining the whole article text onto every file. The separate
 		// pass over file rows can use the post/position index for large posts.
-		rows, err := tx.QueryContext(ctx, `SELECT v.id,p.author_id,v.added_at,s.title,a.name,
+		rows, err := tx.QueryContext(ctx, `SELECT v.id,p.author_id,v.added_at,p.title||' '||p.subtitle,a.name,
 			iif(v.file_id IS NULL,s.body,coalesce(f.alt,'')),
 			iif(v.file_id IS NULL,s.notes,(SELECT coalesce(group_concat(coalesce(json_extract(n.data,'$.title'),'')||' '||
 				json_extract(n.data,'$.text'),' ' ORDER BY n.position),'') FROM notes n WHERE n.file_id=v.file_id))
@@ -75,7 +80,7 @@ func (q Words) FavoriteWords(ctx context.Context, lib *library.Service) ([]Favor
 				continue
 			}
 			check(h, titleField, "title", title)
-			check(h, titleField, "author", content.Normalize(name))
+			check(h, titleField, "author", name)
 			check(h, bodyField, "body", content.Normalize(body))
 			check(h, notesField, "notes", content.Normalize(notes))
 			found[h.ID] = h

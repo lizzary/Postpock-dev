@@ -297,7 +297,7 @@ func TestConcurrentEditRequeuesAndOnlyChangedChunksRun(t *testing.T) {
 	}))
 	status := func(want string) {
 		t.Helper()
-		posts, err := s.Posts(ctx, "fanbox", testAuthor)
+		posts, err := s.Posts(ctx, "fanbox", testAuthor, false)
 		check(t, err)
 		if len(posts) != 1 || posts[0].Status != want || posts[0].Text.Status != want {
 			t.Fatalf("want %s, got %+v", want, posts)
@@ -411,10 +411,17 @@ func TestMixedFileSelectionAndAutomaticRetry(t *testing.T) {
 	if !slices.Contains(f.calls, "remark") || !slices.Contains(f.calls, "essay.pdf") {
 		t.Fatalf("missing note or filename: %q", f.calls)
 	}
-	posts, err := s.Posts(ctx, "", "")
+	posts, err := s.Posts(ctx, "", "", false)
 	check(t, err)
-	if len(posts) != 1 || posts[0].Status != partial || posts[0].Files != 2 {
+	if len(posts) != 1 || posts[0].Status != partial || posts[0].Files != 2 || posts[0].Parts != nil {
 		t.Fatalf("posts %+v", posts)
+	}
+	detailed, err := s.Posts(ctx, "", testAuthor, true)
+	check(t, err)
+	parts := detailed[0].Parts
+	want := []Part{{picture.ID, "image", none}, {doc.ID, "text", none}}
+	if parts == nil || parts.CoverID != picture.ID || parts.Notes != 1 || parts.Others != 1 || !slices.Equal(parts.Files, want) {
+		t.Fatalf("selection list %+v", parts)
 	}
 	second, err := s.Submit(ctx, Request{PostIDs: []string{id}, ExcludeFileIDs: []string{doc.ID}})
 	check(t, err)

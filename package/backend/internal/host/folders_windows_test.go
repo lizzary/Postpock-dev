@@ -22,7 +22,7 @@ func TestPlacesAndFolders(t *testing.T) {
 		t.Fatalf("duplicate: %v", err)
 	}
 	for _, f := range []string{"abc.ZIP", "xy.txt", "notes.zip.old", "postpock.db"} {
-		if err := os.WriteFile(filepath.Join(entry.Path, f), nil, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(entry.Path, f), []byte(f), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -33,6 +33,9 @@ func TestPlacesAndFolders(t *testing.T) {
 	list, err = ListFolders(entry.Path, []string{"zip", ".TXT"})
 	if err != nil || !list.Database || len(list.Files) != 2 || list.Files[0].Name != "abc.ZIP" || list.Parent == nil || !strings.EqualFold(base, *list.Parent) {
 		t.Fatalf("list: %+v %v", list, err)
+	}
+	if f := list.Files[0]; f.Size != int64(len(f.Name)) || f.ModifiedAt.IsZero() {
+		t.Fatalf("file metadata: %+v", f)
 	}
 	if _, err := ListFolders(entry.Path, []string{"*"}); !errors.Is(err, ErrPath) {
 		t.Fatalf("extension: %v", err)

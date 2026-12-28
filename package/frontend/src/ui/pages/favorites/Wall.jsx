@@ -106,11 +106,13 @@ function Tile({ item, place: { x, y, w, h }, order, titled, hit, stop, picked, s
 function Caption({ item, name, hit }) {
   const own = item.type === 'file' && !item.kind;          // called by its own name
   const [file] = hit?.files ?? [], [note] = hit?.notes ?? [];
-  const found = file && !(own && !file.snippet) ? { icon: FILE_ICON[file.kind], text: file.snippet?.text ?? file.name, ranges: file.snippet?.ranges ?? file.ranges }
-    : note ? { icon: 'note', ...note.snippet } : hit?.snippet ? { icon: 'text', ...hit.snippet } : hit?.image && !hit.titleRanges.length ? { icon: 'image', text: hit.image } : null;
+  const titleRanges = own ? null : hit?.titleRanges?.filter(([, end]) => end <= name.length);
+  const found = file ? { icon: FILE_ICON[file.kind] ?? 'file', ...file.snippet }
+    : note ? { icon: 'note', ...note.snippet } : hit?.snippet ? { icon: 'text', ...hit.snippet }
+      : hit?.titleRanges && !titleRanges?.length ? { icon: 'text', ...hit.caption } : null;
   return (
     <span className={s.caption} title={own ? `${name}\n${item.post.title} · ${item.author.name}` : `${name}\n${item.author.name}`}>
-      <b><Marked text={name} ranges={own ? file?.ranges : hit?.titleRanges} /></b>
+      <b><Marked text={name} ranges={titleRanges} /></b>
       {found ? <span className={s.found}><Icon name={found.icon} size={13} /><span><Marked text={found.text} ranges={found.ranges} /></span></span>
         : <span><Avatar src={item.author.avatar} name={item.author.name} size={16} /><span><Marked text={item.author.name} ranges={hit?.authorRanges} /></span></span>}
     </span>

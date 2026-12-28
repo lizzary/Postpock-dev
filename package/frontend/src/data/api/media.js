@@ -48,17 +48,17 @@ export function toMedia(raw) {
   };
 }
 
-// /media/items supplies author and platform names only. Share their artwork
-// between batches and discard it on catalog changes or a different library.
+// Media, index and statistics lists omit artwork. Share it between batches and discard
+// it on catalog changes or a different library.
 let directory;
 events.subscribe((topic, data) => {
   if (topic === 'reset' || topic === 'refresh' || (topic === 'library' && !data?.postIds?.length)) directory = null;
 });
 const byId = (list) => new Map(list.map((x) => [x.id, x]));
-function owners() {
+export function owners() {
   if (!directory) {
     const attempt = Promise.all([library.authors(), library.platforms()]).then(([authors, platforms]) => ({
-      authors: byId(authors.map(({ id, name, avatar, platformId }) => ({ id, name, avatar, platformId }))),
+      authors: byId(authors.map(({ id, name, avatar, platformId, cover, banner }) => ({ id, name, avatar, platformId, cover: cover ?? banner }))),
       platforms: byId(platforms.map(({ id, name, icon, color }) => ({ id, name, icon, color }))),
     }));
     attempt.catch(() => { if (directory === attempt) directory = null; });

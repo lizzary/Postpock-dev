@@ -13,13 +13,22 @@ const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDat
  */
 export function daySeries(days, today) {
   const known = new Map(days.map((x) => [x.day, x])), first = [...known.keys()].sort()[0];
-  const out = [], sum = (f) => Object.fromEntries(COUNTED.map((k) => [k, f(k)]));
+  const out = [];
   if (!first) return out;
   // at noon, so that a day that is an hour shorter or longer is still one day
-  for (let d = new Date(`${first}T12:00`), i = 0; keyOf(d) <= today; d.setDate(d.getDate() + 1), i++) {
-    const own = known.get(keyOf(d)) ?? {}, last = out[i - 1], gone = out[i - 7];
-    const now = sum((k) => own[k] ?? 0);
-    out.push({ day: keyOf(d), ...now, week: sum((k) => now[k] + (last?.week[k] ?? 0) - (gone?.[k] ?? 0)), total: sum((k) => now[k] + (last?.total[k] ?? 0)) });
+  for (let d = new Date(`${first}T12:00`); keyOf(d) <= today; d.setDate(d.getDate() + 1)) {
+    out.push(known.get(keyOf(d)) ?? { day: keyOf(d) });
+  }
+  return runningDays(out);
+}
+
+// The API supplies consecutive dates in the server's time zone. The two
+// curves of the panorama are drawn over those exact labels.
+export function runningDays(days) {
+  const out = [], sum = (f) => Object.fromEntries(COUNTED.map((k) => [k, f(k)]));
+  for (const own of days) {
+    const now = sum((k) => own[k] ?? 0), last = out.at(-1), gone = out.at(-7);
+    out.push({ day: own.day, ...now, week: sum((k) => now[k] + (last?.week[k] ?? 0) - (gone?.[k] ?? 0)), total: sum((k) => now[k] + (last?.total[k] ?? 0)) });
   }
   return out;
 }

@@ -1,5 +1,6 @@
 // What the favorites page is set to, and where each of them hangs: in rows as wide as the wall, all about as high as was asked for.
 import { cameBack } from '../../../app/router.jsx';
+import { libraryActions, onDataEvent } from '../../../bridge/index.js';
 import { fuzzyHabit } from '../../lib/habit.js';
 
 export const FIELDS = [['title', 'text'], ['body', 'file'], ['image', 'image'], ['files', 'archive'], ['notes', 'note']];
@@ -8,7 +9,12 @@ export const SORTS = ['added-desc', 'added-asc', 'published-desc', 'author', 'na
 // ------------------------------------------------------------------ what is looked for
 const opened = () => ({ text: '', fields: Object.fromEntries(FIELDS.map(([id]) => [id, true])), fuzzy: fuzzyHabit.get(), like: null, platforms: [], authors: [], kind: null });
 let kept = null;                 // where somebody left it: back and forward find it again
-export const keep = (state) => { kept = state; };
+onDataEvent((topic) => { if (topic === 'reset') kept = null; });
+export function keep(state) {
+  const previous = kept?.like?.url;
+  kept = state;
+  if (previous && previous !== state.like?.url) libraryActions.releaseImage(previous);
+}
 export const arrive = () => (cameBack() && kept) || opened();
 export const isNarrowed = (s) => !!(s.text.trim() || s.like || s.kind || s.platforms.length || s.authors.length);
 

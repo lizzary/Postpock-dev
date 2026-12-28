@@ -70,11 +70,11 @@ function Rail({ ref, current, onPick }) {
     posts: !coverage.posts.total ? [t('indexing.rail.noPosts')] : unindexed ? [t('indexing.rail.notIndexed', { n: fmt.number(unindexed) }), 'todo'] : [t('indexing.rail.allIndexed'), 'ok'],
     auto: [t(`indexing.rail.${works ? (reminds ? 'both' : 'background') : reminds ? 'reminds' : 'off'}`)],
     models: ready.text || ready.image ? [t(`indexing.rail.${ready.text && ready.image ? 'bothModels' : ready.text ? 'textModel' : 'imageModel'}`)] : [t('indexing.noModel'), 'warn'],
-    gpu: gpu.enabled ? [shortName(card), 'ok'] : [t(`indexing.rail.${gpu.ready ? 'off' : 'notSetUp'}`)],
+    gpu: gpu.enabled && gpu.ready && card ? [shortName(card), 'ok'] : [t(`indexing.rail.${gpu.ready ? 'off' : 'notSetUp'}`)],
   };
   return (
     <nav className={s.rail} aria-label={t('indexing.title')}>
-      <Sky total={coverage.posts.total} indexed={coverage.posts.total - unindexed} queued={Math.min(coverage.posts.queued, unindexed)} />
+      <Sky total={coverage.posts.total} indexed={coverage.posts.indexed} queued={task ? Math.min(task.total - task.processed, unindexed) : 0} />
       <p className={`${s.name} kai`}><Icon name="index" size={20} />{t('indexing.title')}</p>
       <ul ref={ref}>
         {PARTS.map(([id, icon]) => (
@@ -94,7 +94,7 @@ function Rail({ ref, current, onPick }) {
           <div className={s.running}>
             <div className={s.runningHead}>
               <span>{t(`tasks.stages.${task.stage}`)}</span>
-              <IconButton icon="close" size="sm" label={t('tasks.cancel')} onClick={() => taskActions.cancel(task.id)} />
+              <IconButton icon="close" size="sm" label={t('tasks.cancel')} disabled={!task.cancelable} onClick={() => taskActions.cancel(task.id)} />
             </div>
             <ProgressBar value={task.processed} max={task.total} indeterminate={task.stage === 'queued' || task.stage === 'loading-model'} />
             <span className={`${s.count} num`}>{fmt.number(task.processed)} / {fmt.number(task.total)}</span>
