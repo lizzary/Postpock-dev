@@ -5,12 +5,13 @@ import { useQuery, useSuspenseQuery, useDebounced, useSteady, preloadQuery, prel
 import { loadMedia, saveNotes, useMediaItems } from './media.js';
 
 export { useMediaItems };
-export { useSearch } from './search.js';
+export { useFavoritesSearch, useSearch } from './search.js';
 export const FILE_KINDS = api.FILE_KINDS;
 export const kindOfExt = api.kindOfExt;
 export const mediaKindOf = api.mediaKindOf;
 export const NOTE_LIMITS = api.NOTE_LIMITS;
 export const sortAuthors = api.sortAuthors;
+export const { FAVORITE_KINDS, favoriteKind, nameOf, sortFavorites } = api;
 export { useUseClock } from './useClock.js';
 
 // ------------------------------------------------------------------ library
@@ -21,6 +22,7 @@ const PAGE_DATA = {
   posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library']],
   post: (id) => [`post:${id}`, () => api.library.post(id), ['library', 'index']],
   stats: () => ['stats', api.stats.overview, ['stats']],
+  favorites: () => ['favorites', api.favorites.all, ['favorites', 'library']],
   /** first(found, view): the files that are shown first; they are read along, so that the wall is there as a whole */
   multimedia: (query, scope, first) => [`multimedia:${scope}:${JSON.stringify(query)}`, async () => {
     const [found, view] = await Promise.all([api.media.find(query), api.multimediaView.get(scope), preloadQuery(...PLATFORMS), preloadQuery(...AUTHORS)]);
@@ -36,6 +38,8 @@ export const useAuthor = (id) => useSuspenseQuery(...PAGE_DATA.author(id));
 export const usePosts = (authorId, query) => useSuspenseQuery(...PAGE_DATA.posts(authorId, query));
 export const usePost = (id) => useSuspenseQuery(...PAGE_DATA.post(id));
 export const useStats = () => useSuspenseQuery(...PAGE_DATA.stats());
+/** { items, view }, see api.favorites.all */
+export const useFavorites = () => useSuspenseQuery(...PAGE_DATA.favorites());
 /**
  * What the multimedia page finds for a query, and how it is set: { found (see api.media.find), view, … }. For what is close
  * in meaning a model takes its time, so what has the words is there before it. done: that was all · failed: the rest could
@@ -71,6 +75,7 @@ export const libraryActions = {
   createPlatform: api.library.createPlatform,
   updatePlatform: api.library.updatePlatform,
   findPost: api.library.post,
+  findAuthor: api.library.author,
   createPost: api.library.createPost,
   /** Saves, and has the page show the saved post by the time this resolves. → the post, or null if it is gone */
   updatePost: async (id, patch) => {
@@ -118,6 +123,19 @@ export const useMediaCounts = (scope) => useQuery(`media-counts:${JSON.stringify
 /** A few pictures from a scope, others for every seed. */
 export const useMediaPicks = (scope, count, seed) => useQuery(`media-picks:${JSON.stringify(scope)}:${count}:${seed}`, () => api.media.pick(scope, { count, seed }), ['library']);
 export const mediaActions = { load: loadMedia, saveNotes, saveView: api.multimediaView.save, download: api.media.download };
+
+// ------------------------------------------------------------------ favorites
+const onFavorites = () => api.favorites.getSnapshot().on;
+/** Is this post or file among the favorites? Follows at once when that changes. */
+export const useIsFavorite = (id) => useSyncExternalStore(api.favorites.subscribe, () => !!onFavorites()[id]);
+/** All of them, as { [id]: true }. */
+export const useFavoriteIds = () => useSyncExternalStore(api.favorites.subscribe, onFavorites);
+export const favoriteActions = {
+  is: (id) => !!onFavorites()[id],
+  /** Shows at once everywhere; saved in the background. */
+  set: (ids, on) => api.favorites.set(Object.fromEntries(ids.map((id) => [id, on]))),
+  saveView: api.favorites.saveView,
+};
 
 // ------------------------------------------------------------------ live stores
 const useLive = (store) => useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -194,8 +212,8 @@ export const mcpActions = { create: api.mcp.create, update: api.mcp.update, remo
 export const mcpClientConfig = api.mcp.clientConfig;
 
 // ------------------------------------------------------------------ snapshots (data security)
-export const useBackup = () => useQuery('backup', api.backup.overview, ['snapshots', 'library']);
-export const useBackupChanges = (id) => useQuery(id ? `backup-changes:${id}` : null, () => api.backup.changes(id), ['snapshots', 'library']);
+export const useBackup = () => useQuery('backup', api.backup.overview, ['snapshots', 'library', 'favorites']);
+export const useBackupChanges = (id) => useQuery(id ? `backup-changes:${id}` : null, () => api.backup.changes(id), ['snapshots', 'library', 'favorites']);
 export const backupActions = {
   create: api.backup.create,
   load: api.backup.load,

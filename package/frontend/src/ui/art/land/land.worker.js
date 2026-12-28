@@ -1,5 +1,6 @@
-// Paints the pictures of the statistics and of the multimedia page away from the pages themselves: one job in, one picture out.
+// Paints the pictures of the statistics, the multimedia page and the favorites away from the pages themselves: one job in, one picture out.
 import { Painter, litCanvas } from '../starry/engine.js';
+import { paintCoat, paintPocket } from './coat.js';
 import { paintField } from './crops.js';
 import { HOUSE, STAR, paintHome, paintLand, paintSky, paintStar, paintWind } from './night.js';
 import { FRAME_ROOM, paintFrame, paintRoom } from './room.js';
@@ -34,6 +35,9 @@ const JOBS = {
   field: ({ S, colours, dusk, ...field }) => on(S, -EDGE, -EDGE, field.w + 2 * EDGE, field.h + 2 * EDGE, (P) => paintField(P, field, colours, dusk)),
   stack: ({ S, w, room, ...stack }) => on(S, -room / 2, -w * STACK_RATIO - 6, room, w * STACK_RATIO + 6 + w * 0.12 + 4, (P) => paintStack(P, { w, ...stack })),
   room: ({ S, w, h, ...room }) => on(S, 0, 0, w, h, (P) => paintRoom(P, { w, h, ...room })),
+  coat: ({ S, w, h, ...coat }) => on(S, 0, 0, w, h, (P) => paintCoat(P, { w, h, ...coat })),
+  /** Its front alone, down to h; rim: room around it for the ends of the strokes. */
+  pocket: ({ S, w, h, rim }) => on(S, -rim, -rim, w + 2 * rim, h + rim, (P) => paintPocket(P, { w, h })),
   /** With room around it for its shadow and its cord. */
   frame: ({ S, w, h, b, ...frame }) => on(S, -b - FRAME_ROOM.side, -b - FRAME_ROOM.top, w + 2 * (b + FRAME_ROOM.side), h + 2 * b + FRAME_ROOM.top + FRAME_ROOM.bottom, (P) => paintFrame(P, { w, h, b, ...frame })),
 };

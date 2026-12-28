@@ -7,6 +7,7 @@ import { useFormat } from '../../lib/format.js';
 import { Button } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { SelectionBar } from '../../components/SelectionBar.jsx';
+import { KeepButton } from '../../features/favorites/KeepButton.jsx';
 
 /** What can be done with the files that are chosen. picked: a Set of ids · ids: everything that is found */
 export function ChosenFiles({ picked, ids, get, onAll, onDone }) {
@@ -37,6 +38,7 @@ export function ChosenFiles({ picked, ids, get, onAll, onDone }) {
   return (
     <SelectionBar count={picked.size} says={(n) => t('multimedia.selected', { n: fmt.number(n) })} detail={bytes > 0 && fmt.bytes(bytes)} label={t('multimedia.select')} onDone={onDone}
       all={picked.size < ids.length && { label: t('multimedia.selectAll', { n: fmt.number(ids.length) }), onClick: onAll }}>
+      <KeepButton ids={picked} onDone={onDone} />
       <Button variant="ghost" size="sm" icon="index" loading={busy === 'index'} disabled={!!busy} onClick={index}>{t('multimedia.indexFiles')}</Button>
       <Button variant="ghost" size="sm" icon="download" loading={busy === 'download'} disabled={!!busy} onClick={save}>{t('common.download')}</Button>
     </SelectionBar>

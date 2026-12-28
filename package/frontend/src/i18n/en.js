@@ -120,6 +120,24 @@ export default {
     arrived: { one: '{n} new file', other: '{n} new files' }, unfold: 'Show {n} more', fold: 'Show less', unfoldAll: 'Expand all', foldAll: 'Collapse all', only: 'Only this author', openPost: 'Open the post', view: 'View large',
     noneTitle: 'Nothing found', noneBody: 'Try other words, or fewer filters.', clear: 'Clear search and filters', emptyTitle: 'No images, video or audio yet', emptyBody: 'Sync some posts, and everything in them that can be looked at or listened to is shown here.',
   },
+  favorites: {
+    title: 'Favorites', none: 'Nothing here yet.',
+    add: 'Add to Favorites', remove: 'Remove from Favorites', addPost: 'Add the whole post to Favorites', removePost: 'Remove the whole post from Favorites',
+    added: 'Added to Favorites', addedN: 'Added {n} to Favorites', removed: 'Removed from Favorites', removedN: 'Removed {n} from Favorites',
+    kinds: { all: 'All', post: 'Posts', image: 'Images', video: 'Video', audio: 'Audio', file: 'Files' },
+    sort: { 'added-desc': 'Recently added', 'added-asc': 'First added', 'published-desc': 'Newest posts', author: 'By author', name: 'By name', custom: 'Custom order' },
+    search: 'Search your favorites', size: 'Size', titles: 'Titles', toFront: 'Move to the front', toEnd: 'Move to the end', downloading: 'The download has started',
+    emptyTitle: 'Keep what you like best at hand', look: 'Browse Multimedia',
+    how: {
+      star: { title: 'Press the star', body: 'It shows when you point at a post or a file.', touch: 'It’s next to the author of a post, and below every file you view large.' },
+      select: { title: 'Select several', body: 'On an author page or in Multimedia, then add them all at once.', touch: 'Hold a post or a file to begin, then add them all at once.' },
+      menu: { title: 'Right-click', body: 'Wherever there is a post or a file, attachments included.' },
+    },
+  },
+  menu: {
+    label: 'Actions', newTab: 'Open in a new tab', copyLink: 'Copy link', linkCopied: 'Link copied', copyAddress: 'Copy address', addressCopied: 'Address copied', copyFailed: 'That couldn’t be copied',
+    searchFor: 'Search for “{text}”', onlyPlatform: 'Show only this platform', website: 'Open the website', toDark: 'Dark theme', toLight: 'Light theme',
+  },
   lightbox: {
     prev: 'Previous', next: 'Next', close: 'Close', gone: 'This file is no longer in the library', broken: 'This file can’t be shown here',
     slideshow: 'Slideshow', seconds: 'Seconds per image', start: 'Start', pause: 'Pause (Space)', resume: 'Continue (Space)', stop: 'End slideshow', hideStrip: 'Hide thumbnails', showStrip: 'Show thumbnails',
@@ -297,7 +315,7 @@ export default {
       post: { added: 'New posts', modified: 'Edited posts', deleted: 'Removed posts' },
       author: { added: 'New authors', modified: 'Edited authors', deleted: 'Removed authors' },
       platform: { added: 'New platforms', deleted: 'Removed platforms' },
-      settings: { modified: 'Page settings and export setups' },
+      settings: { modified: 'Page settings, favorites and export setups' },
     },
     change: { added: 'Added', modified: 'Edited', deleted: 'Removed' },
     moreItems: '{n} more', moreFiles: { one: '{n} more file', other: '{n} more files' }, identical: 'Identical to “{name}”', emptyFolder: 'The database folder is empty',

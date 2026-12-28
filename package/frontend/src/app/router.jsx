@@ -1,12 +1,14 @@
-// Hash routing: #/ · #/author/:id · #/post/:id · #/stats and #/multimedia, each also for a part: …/platform/:id, …/author/:id
+// Hash routing: #/ · #/author/:id · #/post/:id · #/favorites · #/stats and #/multimedia, each also for a part: …/platform/:id, …/author/:id
 // Works from any folder the Go service serves the build from, and keeps back/forward native.
 import { startTransition, useEffect, useState } from 'react';
 import { atPage, back, isHeld } from '../ui/lib/back.js';
 
-function parse(hash) {
+/** The page an address stands for: { name, id? }, for the statistics and the multimedia page { name, platformId? | authorId? }. to: see navigate. */
+export function routeOf(hash) {
   const [a, b, c] = hash.replace(/^#\/?/, '').split('/');
   if (a === 'author' && b) return { name: 'author', id: decodeURIComponent(b) };
   if (a === 'post' && b) return { name: 'post', id: decodeURIComponent(b) };
+  if (a === 'favorites') return { name: 'favorites' };
   const part = c && (b === 'platform' || b === 'author') ? { [`${b}Id`]: decodeURIComponent(c) } : null;
   if (a === 'stats') return { name: 'stats', ...part, ...(part && { to: '[data-explorer]' }) };
   if (a === 'multimedia') return { name: 'multimedia', ...part };
@@ -14,8 +16,8 @@ function parse(hash) {
 }
 /** What makes it another page: all parts of the statistics are one, and so are those of the multimedia page. */
 const keyOf = (r) => (r.id ? `${r.name}:${r.id}` : r.name);
-/** The page in the address bar: { name, id? }, for the statistics and the multimedia page { name, platformId? | authorId? }. to: see navigate. */
-export const currentRoute = () => parse(location.hash);
+/** The page in the address bar. */
+export const currentRoute = () => routeOf(location.hash);
 
 // Scroll positions per entry: a new navigation starts at the top, back/forward returns where you were.
 // The app restores them itself: the browser's own restoration would scroll the page being left (to wherever the
@@ -63,7 +65,7 @@ export function useRoute() {
   useEffect(() => {
     const onChange = () => {
       if (!pushing) scrolls.set(current, window.scrollY); else history.replaceState({ from: current.slice(1) }, '');
-      const r = currentRoute(), key = keyOf(r), stays = key === keyOf(parse(current));
+      const r = currentRoute(), key = keyOf(r), stays = key === keyOf(routeOf(current));
       // the statistics stay where they are for every part; each part of the multimedia page is another wall, and is found again where it was left
       const scroll = stays && !target && (pushing || r.name !== 'multimedia') ? null : pushing ? 0 : scrolls.get(location.hash || '#/') ?? 0, to = pushing && target !== 'top' ? target ?? r.to : null;
       returned = !pushing;
@@ -83,6 +85,7 @@ export const paths = {
   home: () => '/',
   author: (id) => `/author/${encodeURIComponent(id)}`,
   post: (id) => `/post/${encodeURIComponent(id)}`,
+  favorites: () => '/favorites',
   /** The whole library, or { platformId } or { authorId }. */
   stats: (part) => `/stats${partOf(part)}`,
   /** The same for the multimedia page. */

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { settingsActions, useAccess, useBackup, useSettings, useStorage } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
+import { switchTheme } from '../../lib/theme.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton, Segmented } from '../../components/controls.jsx';
 import { Dialog } from '../../components/overlay.jsx';
@@ -15,26 +15,6 @@ import { PasswordSetting, ServerSetting } from './AccessSettings.jsx';
 import { McpSetting } from './McpSettings.jsx';
 import { IndexSetting } from './IndexSettings.jsx';
 import s from './SettingsDialog.module.css';
-
-/** Swap the theme with a circle that grows from where it was asked for. */
-function switchTheme(theme, from) {
-  const apply = () => { document.documentElement.dataset.theme = theme; };
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!document.startViewTransition || reduce) { apply(); return; }
-  const r = from?.getBoundingClientRect();
-  const x = r ? r.left + r.width / 2 : innerWidth / 2, y = r ? r.top + r.height / 2 : 0;
-  const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-  const root = document.documentElement;
-  root.classList.add('vt-theme');
-  const vt = document.startViewTransition(() => flushSync(apply));
-  vt.finished.finally(() => root.classList.remove('vt-theme'));
-  vt.ready.then(() => {
-    document.documentElement.animate(
-      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
-      { duration: 620, easing: 'cubic-bezier(.65,0,.35,1)', pseudoElement: '::view-transition-new(root)' },
-    );
-  }).catch(() => {});
-}
 
 const SECTIONS = [
   { id: 'general', icon: 'sliders' },
@@ -110,10 +90,7 @@ function General() {
   const t = useT();
   const settings = useSettings();
   const themeRef = useRef(null);
-  const setTheme = (theme) => {
-    switchTheme(theme, themeRef.current?.querySelector(`[data-selected="false"]`));
-    settingsActions.update({ theme });
-  };
+  const setTheme = (theme) => switchTheme(theme, themeRef.current?.querySelector(`[data-selected="false"]`));
   return (
     <section className={s.group}>
       <div className={s.row}>

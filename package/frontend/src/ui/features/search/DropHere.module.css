@@ -1,0 +1,6 @@
+/* a picture held over the window: search with it */
+.drop { position: fixed; inset: 12px; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; border: 2px dashed var(--star); border-radius: var(--r-4); background: color-mix(in srgb, var(--bg-raised) 88%, transparent); backdrop-filter: blur(6px); font-size: 17px; font-weight: 560; text-align: center; pointer-events: none !important; animation: over 200ms var(--ease-out); }
+@keyframes over { from { opacity: 0; } }
+.drop svg { color: var(--star-ink); }
+.drop[data-refused='true'] { border-color: var(--warn); color: color-mix(in srgb, var(--warn) 80%, var(--ink)); }
+.drop[data-refused='true'] svg { color: var(--warn); }

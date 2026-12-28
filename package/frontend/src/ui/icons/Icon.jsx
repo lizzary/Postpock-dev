@@ -190,6 +190,13 @@ const I = {
   repeat: '<path d="m16.8 3.8 2.8 2.8-2.8 2.8"/><path d="M4.5 11.5V9.6a3 3 0 0 1 3-3h12"/><path d="m7.2 20.2-2.8-2.8 2.8-2.8"/><path d="M19.5 12.5v1.9a3 3 0 0 1-3 3h-12"/>',
   bell: '<path d="M6.2 16.6c1.1-1.1 1.5-2.6 1.5-4.9v-.9a4.3 4.3 0 0 1 8.6 0v.9c0 2.3.4 3.8 1.5 4.9Z"/><path d="M12 6.5V4.6"/><path d="M10.2 19.3a2 2 0 0 0 3.6 0"/>',
   'bell-off': '<path d="M8.2 8.8a4.3 4.3 0 0 0-.5 2v.9c0 2.3-.4 3.8-1.5 4.9h10.2"/><path d="M10 7a4.3 4.3 0 0 1 6.3 3.8v.9c0 .9.1 1.6.2 2.3"/><path d="M12 6.5V4.6"/><path d="M10.2 19.3a2 2 0 0 0 3.6 0"/><path d="m4.5 4.5 15 15"/>',
+  /* favorites: a star that is given, and the pocket they are kept in; the first and the last place in a row */
+  'star-on': '<path d="M12 4.2 14.3 9l5.2.6-3.9 3.6 1 5.2L12 15.8l-4.6 2.6 1-5.2-3.9-3.6 5.2-.6Z" fill="currentColor"/>',
+  'star-post': '<path d="M13.5 3.5H7.2a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9.6a2 2 0 0 0 2-2V8.8Z"/><path d="M13.5 3.5v5.3h5.3"/><path d="m12 11 .95 1.95 2.15.28-1.58 1.5.4 2.14L12 15.85l-1.92 1.02.4-2.14-1.58-1.5 2.15-.28Z" stroke-width="1.3"/>',
+  favorites: '<path d="M4.8 12.3h14.4v1.5a7.2 7.2 0 0 1-14.4 0Z"/><path d="m8.7 12.1.8-2.4-3.5-2.8 4.4-.2L12 2.6l1.6 4.1 4.4.2-3.5 2.8.8 2.4"/>',
+  'to-front': '<path d="M5 5.5v13"/><path d="M19.5 12H9.2"/><path d="m13.2 8-4 4 4 4"/>',
+  'to-end': '<path d="M19 5.5v13"/><path d="M4.5 12h10.3"/><path d="m10.8 8 4 4-4 4"/>',
+  'new-tab': '<rect x="3.5" y="4.8" width="17" height="14.4" rx="2.2"/><path d="M3.5 9.2h17"/><path d="M12 11.7v5"/><path d="M9.5 14.2h5"/>',
   /* two ways to search: by what is close, and by a picture */
   fuzzy: '<path d="M4 9.6c2.6-2.7 5.3-2.7 8 0s5.4 2.7 8 0"/><path d="M4 15.4c2.6-2.7 5.3-2.7 8 0s5.4 2.7 8 0"/>',
   'image-search': '<path d="M20.5 10.2V6.7a2.2 2.2 0 0 0-2.2-2.2H5.7a2.2 2.2 0 0 0-2.2 2.2v10.6a2.2 2.2 0 0 0 2.2 2.2h3.8"/><path d="m3.8 16.4 4-4a1.4 1.4 0 0 1 2 0l1.3 1.3"/><circle cx="8.6" cy="8.6" r="1.4"/><circle cx="15.7" cy="15.2" r="3.6"/><path d="m18.4 17.9 2.5 2.5"/>',

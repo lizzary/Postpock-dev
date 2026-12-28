@@ -3,6 +3,7 @@ import { POSTS_QUERY, libraryActions, useAuthor, useAuthorView, usePosts, useTas
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
 import { Link, cameBack, leave, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { useGlide } from '../../lib/useGlide.js';
 import { scrollsUnlessHeld } from '../../lib/hold.js';
@@ -19,6 +20,8 @@ import { PlatformMark } from '../../components/platform.jsx';
 import { SelectionBar } from '../../components/SelectionBar.jsx';
 import { NotFound } from '../../layout/PageStates.jsx';
 import { useDeletePosts } from '../../features/deletion/useDeletePosts.js';
+import { KeepButton } from '../../features/favorites/KeepButton.jsx';
+import { Star } from '../../features/favorites/Star.jsx';
 import { useTaskText } from '../../features/tasks/TasksPanel.jsx';
 import s from './AuthorPage.module.css';
 
@@ -31,6 +34,7 @@ const TASK_ICON = { export: 'export', snapshot: 'snapshot', index: 'index' };
 
 export function AuthorPage({ id }) {
   const t = useT();
+  const { open } = useOverlays();
   const [deleting, setDeleting] = useState(false);
   const author = useKept(useAuthor(id), deleting);
   const banner = useRef(null);
@@ -46,22 +50,24 @@ export function AuthorPage({ id }) {
     : { scope: 'home', overArt: false, artHeight: 0 });
   if (!author) return <NotFound title={t('author.notFound')} />;
 
+  const remove = () => open('delete', { author, onBusy: setDeleting, onDeleted: () => leave(paths.home()) });
+  const menu = about({ type: 'author', here: true, author, platform: author.platform, remove, also: [[{ icon: 'plus', label: t('author.addPost'), onClick: () => open('addPost', { authorId: id }) }]] });
   return (
-    <div className={s.page}>
+    <div className={s.page} {...menu}>
       <div ref={banner} className={s.banner}>
         <ViewTransition name={`author-art-${id}`} share="morph">
           <Picture src={author.banner} className={s.bannerImg} eager />
         </ViewTransition>
         <div className={s.bannerShade} />
       </div>
-      <Profile author={author} onDeleting={setDeleting} />
+      <Profile author={author} onRemove={remove} />
       <ActiveTasks authorId={id} />
       <Posts author={author} deleting={deleting} />
     </div>
   );
 }
 
-function Profile({ author, onDeleting }) {
+function Profile({ author, onRemove }) {
   const t = useT();
   const fmt = useFormat();
   const { open } = useOverlays();
@@ -75,7 +81,7 @@ function Profile({ author, onDeleting }) {
           <h1 className={s.name}>{author.name}</h1>
           <span className={s.manage}>
             <Button variant="secondary" size="sm" icon="edit" onClick={() => open('newAuthor', { author })}>{t('author.editProfile')}</Button>
-            <IconButton icon="trash" size="sm" label={t('deletion.author')} className={s.delete} onClick={() => open('delete', { author, onBusy: onDeleting, onDeleted: () => leave(paths.home()) })} />
+            <IconButton icon="trash" size="sm" label={t('deletion.author')} className={s.delete} onClick={onRemove} />
           </span>
         </div>
         <div className={s.platformRow}>
@@ -181,10 +187,10 @@ function Posts({ author, deleting }) {
   const holdPlaces = useGlide(grid, '[data-post]', data.items.map((p) => p.id).join());
   const [going, setGoing] = useState(NONE);            // those that are being deleted: their cards go first, then the others take their places
   useEffect(() => { if (going.size && !data.items.some((p) => going.has(p.id))) setGoing(NONE); }, [going, data.items]);
-  const remove = async () => {
-    const posts = [...picked].map((id) => data.items.find((p) => p.id === id) ?? { id, authorId: author.id });
+  const remove = async (ids) => {
+    const posts = [...ids].map((id) => data.items.find((p) => p.id === id) ?? { id, authorId: author.id });
     let done = false;
-    setGoing(picked);
+    setGoing(new Set(ids));
     stopSelecting();
     holdPlaces();
     try { done = await deletePosts(posts, () => { setGoing(NONE); holdPlaces(); }); } finally { if (!done) setGoing(NONE); }
@@ -195,6 +201,10 @@ function Posts({ author, deleting }) {
     const top = sentinel.current.getBoundingClientRect().top + window.scrollY - stickTop() - 26;
     if (window.scrollY > top) window.scrollTo({ top, behavior: 'smooth' });
   };
+  /** With several chosen it is about all of them. */
+  const subject = (post) => (picked.size > 1 && picked.has(post.id)
+    ? { type: 'several', ids: [...picked], looks: data.items.filter((p) => picked.has(p.id)).map((p) => p.cover?.url).filter(Boolean), also: [[{ icon: 'trash', label: t('common.delete'), danger: true, onClick: () => remove(picked) }]] }
+    : { type: 'post', post: { id: post.id, title: post.title, cover: post.cover?.url ?? null, publishedAt: post.publishedAt }, author, also: [[{ icon: 'select', label: t('multimedia.select'), onClick: () => setMany([post.id], true) }], [{ icon: 'trash', label: t('deletion.post'), danger: true, onClick: () => remove([post.id]) }]] });
   const sortOptions = ['published-desc', 'published-asc', 'archived-desc', 'title'].map((v) => ({ value: v, label: t(`author.sort.${v}`) }));
 
   return (
@@ -221,12 +231,13 @@ function Posts({ author, deleting }) {
           </>}>{t('author.emptyBody')}</Empty>
         : (
           <div ref={grid} className={`${s.grid} ${columns === 1 ? s.single : s.double} ${pending ? s.pending : ''}`} key={`${page}-${sort}`} data-quiet={quiet} data-selecting={selecting}>
-            {data.items.map((post, i) => <PostCard key={post.id} post={post} index={i} single={columns === 1} picked={picked.has(post.id)} going={going.has(post.id)} selecting={selecting} pick={pick(post.id)} />)}
+            {data.items.map((post, i) => <PostCard key={post.id} post={post} index={i} single={columns === 1} picked={picked.has(post.id)} going={going.has(post.id)} selecting={selecting} pick={pick(post.id)} subject={subject} />)}
           </div>
         )}
       <SelectionBar count={picked.size} says={(n) => t('sync.selected', { n: fmt.number(n) })} label={t('author.select')} onDone={stopSelecting}
         all={picked.size < data.total && { label: t('author.selectAll', { n: fmt.number(data.total) }), onClick: async () => setMany(await libraryActions.postIds(author.id), true) }}>
-        <Button variant="ghost" size="sm" icon="trash" className={s.deleteChosen} onClick={remove}>{t('common.delete')}</Button>
+        <KeepButton ids={picked} onDone={stopSelecting} />
+        <Button variant="ghost" size="sm" icon="trash" className={s.deleteChosen} onClick={() => remove(picked)}>{t('common.delete')}</Button>
       </SelectionBar>
 
       <div className={s.pager}>
@@ -237,16 +248,16 @@ function Posts({ author, deleting }) {
 }
 
 /**
- * pick: the handlers that choose it (see useRowPicking). While posts are chosen the whole card does that, instead of opening
+ * pick: the handlers that choose it (see useRowPicking) · subject(post): what its menu is about. While posts are chosen the whole card does that, instead of opening
  * the post. With a finger it begins by resting on a card.
  */
-function PostCard({ post, index, single, picked, going, selecting, pick }) {
+function PostCard({ post, index, single, picked, going, selecting, pick, subject }) {
   const t = useT();
   const fmt = useFormat();
   const c = post.counts, { onPointerDown, onPointerEnter, onClick, onKeyDown } = pick;
   const choose = !selecting ? { onPointerDown: (e) => { if (e.pointerType === 'touch') onPointerDown(e); } } : { onPointerDown, onPointerEnter, onKeyDown, onClick: (e) => { e.preventDefault(); onClick(e); }, role: 'checkbox', 'aria-checked': picked, 'aria-label': post.title };
   return (
-    <div className={s.item} data-post={post.id} data-pick={post.id} data-picked={picked} data-going={going} style={{ '--i': index }} inert={going}>
+    <div className={s.item} data-post={post.id} data-pick={post.id} data-picked={picked} data-going={going} data-keeps="" style={{ '--i': index }} inert={going} {...about(() => subject(post))}>
       <Link to={paths.post(post.id)} className={s.card} draggable={!selecting && !isTouch()} {...choose}>
         <div className={s.coverWrap}>
           <ViewTransition name={`post-art-${post.id}`} share="morph">
@@ -267,6 +278,7 @@ function PostCard({ post, index, single, picked, going, selecting, pick }) {
         </div>
       </Link>
       <button type="button" tabIndex={-1} className={s.tick} aria-label={`${t('author.select')}: ${post.title}`} onPointerDown={onPointerDown} onPointerEnter={onPointerEnter} onClick={onClick}><Tick state={picked ? 'on' : 'off'} size={20} /></button>
+      <Star id={post.id} still={selecting} tabIndex={-1} className={s.star} />
     </div>
   );
 }

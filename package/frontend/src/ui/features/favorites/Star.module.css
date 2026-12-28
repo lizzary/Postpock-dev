@@ -1,0 +1,18 @@
+/* in the corner of a picture. What is a favorite has a small star of gold there; pointed at, it is a button on smoked glass */
+.star { position: absolute; top: 6px; right: 6px; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-2); color: #f6f1e4; opacity: 0; transition: opacity var(--dur-2), background-color var(--dur-2), color var(--dur-1); }
+.star::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: rgba(14, 18, 30, 0.58); backdrop-filter: blur(6px); transition: opacity var(--dur-2), background-color var(--dur-1); }
+.star > svg { transition: transform var(--dur-2) var(--ease-back); }
+.star:is([aria-pressed='true'], [data-still]) { color: #f2c94f; opacity: 1; }
+.star:is([aria-pressed='true'], [data-still])::before { opacity: 0; }
+.star:is([aria-pressed='true'], [data-still]) > svg { filter: drop-shadow(0 0 1.5px rgba(12, 16, 34, 0.75)) drop-shadow(0 1px 3px rgba(12, 16, 34, 0.5)); }
+:global([data-keeps]):hover > .star, .star:focus-visible { opacity: 1; }
+:global([data-keeps]):hover > .star:not([data-still])::before, .star:focus-visible::before { opacity: 1; }
+.star:hover::before { background: rgba(14, 18, 30, 0.86); }
+.star:hover > svg { transform: scale(1.12) rotate(-8deg); }
+
+.button[aria-pressed='true'], .button[aria-pressed='true']:hover:not(:disabled) { color: var(--star); }
+
+.star[data-still] { pointer-events: none; }
+
+/* with a finger it only says so: there it is given in the lightbox, on the page of the post, or to everything that is chosen */
+@media (hover: none) { .star { pointer-events: none; } .star:not([aria-pressed='true'], [data-still]) { display: none; } }

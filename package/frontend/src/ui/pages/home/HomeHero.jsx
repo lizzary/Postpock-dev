@@ -2,6 +2,7 @@ import { ViewTransition, useEffect, useRef, useState } from 'react';
 import { libraryActions, useSettings } from '../../../bridge/index.js';
 import { Link, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { StarryNight } from '../../art/starry/StarryNight.jsx';
 import { Icon } from '../../icons/Icon.jsx';
@@ -68,7 +69,7 @@ function LastViewed({ item }) {
   const fmt = useFormat();
   const { post, author } = item;
   return (
-    <Link to={paths.post(post.id)} className={s.last}>
+    <Link to={paths.post(post.id)} className={s.last} {...about({ type: 'post', post: { ...post, cover: post.cover?.url ?? null }, author })}>
       <ViewTransition name={`post-art-${post.id}`} share="morph">
         <Picture src={post.cover?.url} className={s.lastCover} eager />
       </ViewTransition>

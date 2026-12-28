@@ -3,6 +3,7 @@ import { useOverlays } from '../../../app/shell.jsx';
 import { libraryActions, sortAuthors } from '../../../bridge/index.js';
 import { Link, cameBack, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton, Select } from '../../components/controls.jsx';
@@ -11,7 +12,7 @@ import { Popover, Portal } from '../../components/overlay.jsx';
 import { Empty, StatusDot, toast } from '../../components/feedback.jsx';
 import { stickTop } from '../../lib/stick.js';
 import { isTouch, useNarrow } from '../../lib/useNarrow.js';
-import { moveTo, useReorder } from '../../lib/useReorder.js';
+import { moveAmong, moveTo, useReorder } from '../../lib/useReorder.js';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import s from './Library.module.css';
@@ -24,10 +25,12 @@ const remembered = { get: () => { try { return sessionStorage.getItem('postpock.
   set: (v) => { try { sessionStorage.setItem('postpock.ui.homeTab', v); } catch { /* per-visit only */ } } };
 /** Go to the home page with one platform open, its authors in view. */
 export function showPlatform(id) { remembered.set(id); navigate(paths.home(), { to: '[data-library]' }); }
+/** What the menu of a platform is about. g: a group of the library · here: it is open on its own · open(): show only it */
+const platformOf = (g, open, here) => about({ type: 'platform', platform: g.platform, files: g.all.some((a) => a.postCount), here, open });
 const TABS = 54, FIND = 54;     // px: the platform bar while the page is scrolled, and the row over it that goes with the page on a phone
 
 /** The insertion line shown while dragging (in a portal: the sticky bars' backdrop filters would trap it). */
-function DropMarker({ marker }) {
+export function DropMarker({ marker }) {
   if (!marker) return null;
   return <Portal><span className={s.marker} style={{ left: marker.left, top: marker.top, width: marker.width, height: marker.height }} /></Portal>;
 }
@@ -144,8 +147,9 @@ export function Library({ home, onPlatform }) {
   const searching = !!query.trim();
   const visible = (current ? [current] : groups).filter((g) => g.shown.length || (!searching && (current || g.platform.kind === 'custom')));
   const total = groups.reduce((n, g) => n + g.shown.length, 0);
+  const page = about({ type: 'page', also: [[{ icon: 'user-plus', label: t('home.addAuthor'), onClick: () => open('newAuthor', { platformId: alone ?? undefined }) }, { icon: 'plus', label: t('home.addPlatform'), onClick: () => open('newPlatform') }]] });
   return (
-    <section className={s.library}>
+    <section className={s.library} {...page}>
       <div ref={top} data-library="" />
       <Navigator groups={groups} tab={tab} setTab={setTab} total={home.authors.length} matched={searching ? total : null}
         query={query} setQuery={setQuery} sort={view.sort} setSort={(sort) => setView({ sort })} onReorder={reorderPlatforms} />
@@ -198,7 +202,7 @@ function Navigator({ groups, tab, setTab, total, matched, query, setQuery, sort,
         <div ref={strip} className={s.tabs} role="tablist" onScroll={measure}>
           {groups.map((g) => (
             <button key={g.platform.id} type="button" role="tab" aria-selected={tab === g.platform.id} data-on={tab === g.platform.id} data-empty={matched != null && !g.shown.length}
-              className={s.tab} onClick={() => setTab(g.platform.id)} {...drag.handle(g.platform.id)}>
+              className={s.tab} onClick={() => setTab(g.platform.id)} {...drag.handle(g.platform.id)} {...platformOf(g, () => setTab(g.platform.id), tab === g.platform.id)}>
               <PlatformMark platform={g.platform} size={16} />{g.platform.name}
               <span className={`${s.tabCount} num`}>{matched != null ? g.shown.length : g.all.length}</span>
             </button>
@@ -240,7 +244,7 @@ function PlatformIndex({ groups, tab, onPick, onReorder }) {
       </label>
       <div ref={grid} className={s.indexGrid}>
         {shown.map((g) => (
-          <button key={g.platform.id} type="button" className={s.indexItem} data-on={tab === g.platform.id} onClick={() => onPick(g.platform.id)} {...drag.handle(g.platform.id)}>
+          <button key={g.platform.id} type="button" className={s.indexItem} data-on={tab === g.platform.id} onClick={() => onPick(g.platform.id)} {...drag.handle(g.platform.id)} {...platformOf(g, () => onPick(g.platform.id), tab === g.platform.id)}>
             <PlatformMark platform={g.platform} size={22} />
             <span className={s.indexText}>
               <span className={s.indexName}>{g.platform.name}</span>
@@ -273,20 +277,14 @@ function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 
   // a drop among the visible cards places the author next to the same neighbour in the full list
   const drag = useReorder({
     listRef: gridRef, scrollRef: swiped ? gridRef : undefined, mode: swiped ? 'row' : 'grid', axis: swiped ? 'x' : 'y', inset: { top: () => stickTop() + TABS },
-    onDrop: (id, at) => {
-      const others = cards.map((a) => a.id).filter((x) => x !== id);
-      const next = all.map((a) => a.id).filter((x) => x !== id);
-      const pos = at < others.length ? next.indexOf(others[at]) : next.indexOf(others[others.length - 1]) + 1;
-      next.splice(pos, 0, id);
-      onReorder(p.id, next);
-    },
+    onDrop: (id, at) => onReorder(p.id, moveAmong(all.map((a) => a.id), cards.map((a) => a.id), id, at)),
   });
   return (
     <div className={`${s.wing} ${full ? s.full : ''}`} style={{ '--delay': `${Math.min(index, 8) * 50}ms` }} data-wing={p.id} data-flash={!!flash}>
       {full && onBack && (
         <button type="button" className={s.back} onClick={onBack}><Icon name="arrow-left" size={15} />{t('home.backToAll')}</button>
       )}
-      <div className={s.wingHead}>
+      <div className={s.wingHead} {...platformOf(group, onMore && (() => onMore(gridRef.current.closest('[data-wing]'))), full)}>
         <PlatformMark platform={p} size={full ? 30 : 24} />
         <h2 className={s.wingName}>{swiped && onMore && shown.length > 0 ? <button type="button" onClick={(e) => onMore(e.currentTarget.closest('[data-wing]'))}>{p.name}<Icon name="chevron-right" size={16} /></button> : p.name}</h2>
         <span className={`${s.wingMeta} num`}>{t('home.authors', { n: all.length })}</span>
@@ -313,7 +311,7 @@ function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 
         )}
       </div>
       <div ref={gridRef} className={s.grid} data-swiped={swiped}>
-        {cards.map((a, i) => <AuthorCard key={a.id} author={a} index={i} compact={!full || narrow} drag={drag.handle(a.id)} />)}
+        {cards.map((a, i) => <AuthorCard key={a.id} author={a} platform={p} index={i} compact={!full || narrow} drag={drag.handle(a.id)} />)}
         {swiped && hidden > 0 && <button type="button" className={s.allTile} onClick={(e) => onMore(e.currentTarget.closest('[data-wing]'))}><Icon name="arrow-right" size={20} /><span>{t('home.seeAll', { n: shown.length })}</span></button>}
         {(full || !shown.length) && (
           <button type="button" className={s.addTile} onClick={addAuthor}>
@@ -327,12 +325,12 @@ function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 
   );
 }
 
-function AuthorCard({ author, index, compact, drag }) {
+function AuthorCard({ author, platform, index, compact, drag }) {
   const t = useT();
   const fmt = useFormat();
   const narrow = useNarrow();
   return (
-    <Link to={paths.author(author.id)} className={`${s.card} ${compact ? s.compact : ''}`} style={{ '--i': Math.min(index, 12) }} draggable={false} {...drag}>
+    <Link to={paths.author(author.id)} className={`${s.card} ${compact ? s.compact : ''}`} style={{ '--i': Math.min(index, 12) }} draggable={false} {...drag} {...about({ type: 'author', author, platform })}>
       <div className={s.coverWrap}>
         <ViewTransition name={`author-art-${author.id}`} share="morph">
           <Picture src={author.cover ?? author.banner} focus={author.cover ? null : author.coverFocus ?? { x: 0.5, y: 0.5 }} className={s.cover} />

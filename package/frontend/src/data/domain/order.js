@@ -1,17 +1,21 @@
-// The orders authors and posts are listed in. The home page, the author pages and the multimedia page share them, so that
-// what was arranged in one place is found the same way in the others.
+// The orders authors, posts and favorites are listed in. The home page, the author pages and the multimedia page share them, so
+// that what was arranged in one place is found the same way in the others.
+import { nameOf } from './favorites.js';
+
+/** Sort a list; 'custom' follows the saved order of ids, and newcomers go last, among themselves in the order `first`. */
+function sorted(BY, first, list, sort, order) {
+  if (sort !== 'custom' || !order?.length) return [...list].sort(BY[sort] ?? BY[first]);
+  const at = new Map(order.map((id, i) => [id, i]));
+  return [...list].sort((a, b) => (at.get(a.id) ?? 1e9) - (at.get(b.id) ?? 1e9) || BY[first](a, b));
+}
 
 const AUTHORS = {
   recent: (a, b) => (b.lastPostAt ?? '').localeCompare(a.lastPostAt ?? ''),
   name: (a, b) => a.name.localeCompare(b.name),
   posts: (a, b) => b.postCount - a.postCount,
 };
-/** Sort one platform's authors; 'custom' follows the saved order, newcomers go last (most recent first). */
-export function sortAuthors(list, sort, order) {
-  if (sort !== 'custom' || !order?.length) return [...list].sort(AUTHORS[sort] ?? AUTHORS.recent);
-  const at = new Map(order.map((id, i) => [id, i]));
-  return [...list].sort((a, b) => (at.get(a.id) ?? 1e9) - (at.get(b.id) ?? 1e9) || AUTHORS.recent(a, b));
-}
+/** Sort one platform's authors; in the custom order newcomers go last (most recent first). */
+export const sortAuthors = (list, sort, order) => sorted(AUTHORS, 'recent', list, sort, order);
 
 const POSTS = {
   'published-desc': (a, b) => b.publishedAt.localeCompare(a.publishedAt),
@@ -20,3 +24,13 @@ const POSTS = {
   title: (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }),
 };
 export const sortPosts = (list, sort) => [...list].sort(POSTS[sort] ?? POSTS['published-desc']);
+
+const FAVORITES = {
+  'added-desc': (a, b) => b.addedAt.localeCompare(a.addedAt),
+  'added-asc': (a, b) => a.addedAt.localeCompare(b.addedAt),
+  'published-desc': POSTS['published-desc'],
+  author: (a, b) => a.author.name.localeCompare(b.author.name) || POSTS['published-desc'](a, b),
+  name: (a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true }),
+};
+/** Sort favorites, by the same rules as authors: in the custom order newcomers go last (the last added first). */
+export const sortFavorites = (list, sort, order) => sorted(FAVORITES, 'added-desc', list, sort, order);

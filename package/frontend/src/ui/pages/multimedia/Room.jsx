@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMediaCounts } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { sway } from '../../lib/motion.js';
 import { Painted } from '../../art/land/Painted.jsx';
@@ -18,9 +19,9 @@ let round = 0;
 
 /**
  * The room at the entrance: a few pictures of the scope on a painted wall, others every day, and what there is to see.
- * scope: { platforms, authors } · author, platform: whose files these are, if not everyone's · onView(files, id)
+ * scope: { platforms, authors } · author, platform: whose files these are, if not everyone's · onView(files, id) · search({ url, name }): look for pictures like it
  */
-export function Room({ ref, scope, author, platform, onView }) {
+export function Room({ ref, scope, author, platform, onView, search }) {
   const t = useT();
   const fmt = useFormat();
   const [size, setSize] = useState(null);
@@ -74,7 +75,8 @@ export function Room({ ref, scope, author, platform, onView }) {
       {hung.map(({ x, y, pictures }, i) => (
         <div key={`${turn}:${pictures[0].file.id}`} className={s.hung} style={{ left: x, top: y, '--i': i }} onPointerEnter={(e) => sway(e.currentTarget, { far: 1.5, ms: 2400 })}>
           {pictures.map((p) => (
-            <button key={p.file.id} type="button" className={s.picture} data-media={p.file.id} style={{ left: p.x, top: p.y, width: p.w, height: p.h, '--b': `${p.b}px` }} onClick={() => onView(files, p.file.id)} aria-label={`${p.file.post.title} · ${p.file.author.name}`} title={`${p.file.post.title}\n${p.file.author.name}`}>
+            <button key={p.file.id} type="button" className={s.picture} data-media={p.file.id} style={{ left: p.x, top: p.y, width: p.w, height: p.h, '--b': `${p.b}px` }} onClick={() => onView(files, p.file.id)} aria-label={`${p.file.post.title} · ${p.file.author.name}`} title={`${p.file.post.title}\n${p.file.author.name}`}
+              {...about({ type: 'file', at: 'multimedia', file: p.file, post: p.file.post, author: p.file.author, view: (id) => onView(files, id), search })}>
               <Picture src={p.file.preview} className={s.pic} eager />
               <Painted w={p.w + 2 * (p.b + FRAME_ROOM.side)} h={p.h + 2 * p.b + FRAME_ROOM.top + FRAME_ROOM.bottom} rank={2} job={{ type: 'frame', w: p.w, h: p.h, b: p.b, style: p.style, seed: p.file.id, short: !!p.short }}
                 className={s.frame} style={{ left: -p.b - FRAME_ROOM.side, top: -p.b - FRAME_ROOM.top }}><span className={s.moulding} style={{ inset: `${FRAME_ROOM.top}px ${FRAME_ROOM.side}px ${FRAME_ROOM.bottom}px` }} /></Painted>

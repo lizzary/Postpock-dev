@@ -486,30 +486,36 @@ export async function think(kind, onStage) {
   await wait(kind === 'text' ? 520 + Math.random() * 560 : 760 + Math.random() * 640);
 }
 
-/** Posts whose meaning is close to the words, the closest first, without those that have the words themselves. → { posts, total } */
-export async function searchByMeaning(text, domains, onStage) {
-  await think('text', onStage);
-  const L = currentLibrary(), near = closenessTo(text), fieldsOf = fieldsIn(domains), exact = new Set(search(text, domains).ids), hits = [];
-  for (const d of searchDocs(L)) {
-    const { post } = d;
-    if (exact.has(post.id)) continue;
-    const look = fieldsOf(post), own = findable(L, post.id, 'text');
+/**
+ * → (doc, look) => what of a doc (see searchDocs) is close in meaning to the words, as a search result with its `score`, or null.
+ * look: which of its fields are searched. A post is found through its text index, a document through its own.
+ */
+export function closeTo(text) {
+  const L = currentLibrary(), near = closenessTo(text);
+  return (d, look) => {
+    const { post } = d, own = findable(L, post.id, 'text');
     const title = look.title && own ? near(meaningOf(post.title, post.lang)) : 0;
     const body = look.body && own ? longest(d.body.split('\n'), near) : { score: 0 };
     const files = !look.files ? [] : d.files.filter((f) => findable(L, f.id, 'text'))
       .map((f) => ({ f, ...longest(f.text.split('\n'), near) })).filter((x) => x.score >= CLOSE_ENOUGH);
     const notes = !look.notes || !own ? [] : d.notes.map((n) => ({ n, score: near(n.text) })).filter((x) => x.score >= CLOSE_ENOUGH);
     const score = Math.max(title, body.score * 0.95, ...files.map((x) => x.score * 0.9), ...notes.map((x) => x.score * 0.95));
-    if (score < CLOSE_ENOUGH) continue;
-    hits.push({
-      score, postId: post.id, similar: true, matched: [], titleRanges: [], image: null,
+    if (score < CLOSE_ENOUGH) return null;
+    return {
+      score, similar: true, matched: [], titleRanges: [], image: null,
       snippet: body.score * 0.95 > title && body.text ? { text: body.text, ranges: [] } : null,
       files: files.map(({ f, text: line }) => ({ id: f.id, name: f.name, kind: f.kind, ranges: [], snippet: { text: line, ranges: [] } })),
       notes: notes.map(({ n }) => ({ fileId: n.fileId, name: n.name, kind: n.kind, snippet: { text: n.text, ranges: [] } })),
-    });
-  }
-  hits.sort((a, b) => b.score - a.score || hashString(a.postId) - hashString(b.postId));
-  return { posts: hits.slice(0, SIMILAR).map(({ score, ...h }) => ({ ...h, ...postOf(L, h.postId) })), total: hits.length };
+    };
+  };
+}
+/** Posts whose meaning is close to the words, the closest first, without those that have the words themselves. → { posts, total } */
+export async function searchByMeaning(text, domains, onStage) {
+  await think('text', onStage);
+  const L = currentLibrary(), close = closeTo(text), fieldsOf = fieldsIn(domains), exact = new Set(search(text, domains).ids);
+  const hits = searchDocs(L).filter((d) => !exact.has(d.post.id)).map((d) => ({ postId: d.post.id, hit: close(d, fieldsOf(d.post)) })).filter((x) => x.hit);
+  hits.sort((a, b) => b.hit.score - a.hit.score || hashString(a.postId) - hashString(b.postId));
+  return { posts: hits.slice(0, SIMILAR).map(({ postId, hit: { score, ...h } }) => ({ postId, ...h, ...postOf(L, postId) })), total: hits.length };
 }
 
 /** → (post, { title, notes: [text] }) => is it close in meaning to the words? What is asked about is found through the text index of the post. */
@@ -526,14 +532,19 @@ export function meansTheSame(text) {
 
 const seen = (L, f) => indexKindOf(f.ext) === 'image' && f.url && L.postsById.has(f.postId) && findable(L, f.id, 'image');
 function imagesOf(L, files) {
-  return files.slice(0, SIMILAR).map((f) => { const { post, author } = postOf(L, f.postId); return { id: f.id, url: f.url, name: `${f.name}.${f.ext}`, post: { id: post.id, title: post.title }, author }; });
+  return files.slice(0, SIMILAR).map((f) => { const { post, author } = postOf(L, f.postId); return { id: f.id, url: f.url, name: `${f.name}.${f.ext}`, cover: f.resource === 'cover', post: { id: post.id, title: post.title }, author }; });
 }
 const byScore = (a, b) => b.score - a.score || hashString(a.f.id) - hashString(b.f.id);
+/** → (file) => how well it shows what the words say; 0 for one that does not, or that is not in the image index */
+export function showing(text) {
+  const L = currentLibrary(), fits = describedBy(text);
+  return (f) => { const score = seen(L, f) ? fits(f) : 0; return score >= CLOSE_ENOUGH ? score : 0; };
+}
 /** Pictures that show what the words say, each of them once. → { images } */
 export async function searchForImages(text, onStage) {
   await think('image', onStage);
-  const L = currentLibrary(), fits = describedBy(text), there = new Set();
-  const scored = L.files.filter((f) => seen(L, f)).map((f) => ({ f, score: fits(f) })).filter((x) => x.score >= CLOSE_ENOUGH).sort(byScore);
+  const L = currentLibrary(), fits = showing(text), there = new Set();
+  const scored = L.files.map((f) => ({ f, score: fits(f) })).filter((x) => x.score).sort(byScore);
   return { images: imagesOf(L, scored.map((x) => x.f).filter((f) => !there.has(f.url) && there.add(f.url))) };
 }
 /** Those of the files that look like the picture at `url`, the most alike first. → { searched (pictures looked at), files } */

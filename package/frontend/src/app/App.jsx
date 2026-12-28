@@ -3,6 +3,7 @@ import { preloadPage, useAccess, useSettings, useUseClock } from '../bridge/inde
 import { I18nProvider } from '../i18n/index.jsx';
 import { OverlayProvider, PageMetaProvider, useOverlays } from './shell.jsx';
 import { currentRoute, useRoute } from './router.jsx';
+import { pointOut } from '../ui/lib/motion.js';
 import { stickTop } from '../ui/lib/stick.js';
 import { useNarrow } from '../ui/lib/useNarrow.js';
 import { BottomBar } from '../ui/layout/BottomBar.jsx';
@@ -10,10 +11,12 @@ import { TopBar } from '../ui/layout/TopBar.jsx';
 import { PageErrorBoundary, PageFallback } from '../ui/layout/PageStates.jsx';
 import { Toaster } from '../ui/components/feedback.jsx';
 import { Overlays } from '../ui/features/Overlays.jsx';
+import { ContextMenu } from '../ui/features/menu/ContextMenu.jsx';
 import { HomePage } from '../ui/pages/home/HomePage.jsx';
 import { AuthorPage } from '../ui/pages/author/AuthorPage.jsx';
 import { PostPage } from '../ui/pages/post/PostPage.jsx';
 import { StatsPage } from '../ui/pages/stats/StatsPage.jsx';
+import { FavoritesPage } from '../ui/pages/favorites/FavoritesPage.jsx';
 import { MultimediaPage, prepareMultimedia } from '../ui/pages/multimedia/MultimediaPage.jsx';
 import { LoginPage } from '../ui/pages/login/LoginPage.jsx';
 
@@ -71,6 +74,7 @@ function Library({ fadeIn }) {
           {narrow && <BottomBar route={route} />}
         </div>
         <Overlays />
+        <ContextMenu />
       </PageMetaProvider>
     </OverlayProvider>
   );
@@ -80,7 +84,8 @@ function Pages({ route }) {
   useLayoutEffect(() => {
     if (route.scroll == null) return;
     const place = route.to && document.querySelector(route.to);
-    window.scrollTo(0, place ? place.getBoundingClientRect().top + window.scrollY - stickTop() : route.scroll);
+    window.scrollTo(0, place ? place.getBoundingClientRect().top + window.scrollY - stickTop() - (place.matches('[data-file]') ? 120 : 0) : route.scroll);
+    if (place?.matches('[data-file]')) pointOut(place);            // one file in a post
   }, [route]);
   return (
     <PageErrorBoundary resetKey={route.key}>
@@ -90,6 +95,7 @@ function Pages({ route }) {
             {route.name === 'home' && <HomePage />}
             {route.name === 'author' && <AuthorPage id={route.id} />}
             {route.name === 'post' && <PostPage id={route.id} />}
+            {route.name === 'favorites' && <FavoritesPage />}
             {route.name === 'stats' && <StatsPage platformId={route.platformId} authorId={route.authorId} />}
             {route.name === 'multimedia' && <MultimediaPage platformId={route.platformId} authorId={route.authorId} />}
           </main>

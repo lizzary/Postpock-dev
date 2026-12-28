@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { useLargestFiles } from '../../../bridge/index.js';
+import { mediaKindOf, useLargestFiles } from '../../../bridge/index.js';
 import { Link, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { Button, Chip } from '../../components/controls.jsx';
 import { Picture } from '../../components/media.jsx';
@@ -46,7 +47,7 @@ export function LargestFiles({ scope, kind }) {
       <ol className={s.fileList}>
         {data.items.map((f) => (
           <li key={f.id}>
-            <Link to={paths.post(f.post.id)} className={s.fileLink}>
+            <Link to={paths.post(f.post.id)} className={s.fileLink} {...about(f.cover ? { type: 'post', post: { ...f.post, cover: f.url }, author: f.author } : { type: 'file', file: { ...f, kind: mediaKindOf(f.ext), preview: f.url }, post: f.post, author: f.author })}>
               {f.url ? <Picture src={f.url} className={s.thumb} /> : <span className={`${s.ext} typed`} style={{ '--tint': kindColour(f.kind) }}>{f.ext}</span>}
               <span className={s.fileText}><span className={s.fileName}>{f.name}.{f.ext}</span><span className={s.filePost}>{scope.authorId ? f.post.title : `${f.author.name} · ${f.post.title}`}</span></span>
               <span className={`${s.fileSize} num`}>{fmt.bytes(f.size)}</span>

@@ -14,6 +14,7 @@ export function useEntries(meta, route) {
     index: () => open('index'),
     settings: (section) => open('settings', typeof section === 'string' ? { section } : {}),
     multimedia: () => navigate(paths.multimedia(route.name === 'multimedia' ? {} : home ? { platformId: meta.platformId } : { authorId: meta.authorId }), { to: 'top' }),
+    favorites: () => navigate(paths.favorites(), { to: 'top' }),
     stats: () => navigate(paths.stats(), { to: 'top' }),
   };
 }

@@ -157,6 +157,15 @@ export const SAMPLE_NOTES = [
   ] },
 ];
 
+/** What the sample library has among its favorites: posts, the n-th newest of an author, and files, the n-th of a kind there is by an author; added so many days ago. */
+export const SAMPLE_FAVORITES = [
+  { author: 'mizuha', post: 1, days: 0 }, { author: 'kotori', kind: 'image', n: 4, days: 1 }, { author: 'akari', post: 4, days: 1 }, { author: 'noa', kind: 'image', n: 2, days: 2 }, { author: 'kotori', kind: 'video', n: 0, days: 3 },
+  { author: 'linden', kind: 'image', n: 3, days: 5 }, { author: 'sora', post: 2, days: 6 }, { author: 'mizuha', kind: 'image', n: 8, days: 7 }, { author: 'akari', kind: 'audio', n: 2, days: 8 }, { author: 'kotori', kind: 'attachment', n: 2, days: 9 },
+  { author: 'clem', kind: 'image', n: 6, days: 12 }, { author: 'hiyori', post: 7, days: 13 }, { author: 'yotaka', kind: 'image', n: 5, days: 16 }, { author: 'mossy', kind: 'attachment', n: 0, days: 18 }, { author: 'mossy', kind: 'image', n: 9, days: 18 },
+  { author: 'nemu', post: 3, days: 21 }, { author: 'noa', kind: 'attachment', n: 1, days: 25 }, { author: 'kotori', kind: 'image', n: 31, days: 29 }, { author: 'kiri', kind: 'image', n: 1, days: 37 }, { author: 'tsuki', kind: 'video', n: 0, days: 44 },
+  { author: 'papel', post: 1, days: 52 }, { author: 'akari', kind: 'image', n: 40, days: 60 }, { author: 'kotori', kind: 'audio', n: 1, days: 66 }, { author: 'linden', post: 9, days: 71 }, { author: 'akari', kind: 'attachment', n: 4, days: 80 }, { author: 'clem', kind: 'image', n: 21, days: 93 },
+];
+
 /**
  * What the sample library knows about some of its synced posts: the n-th newest of an author. modified: somebody has changed
  * it here, so many days ago, by adding a translation to its title or its text (in the language the app is set to) · updated:

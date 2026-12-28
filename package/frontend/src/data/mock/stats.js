@@ -163,7 +163,7 @@ export function getFiles({ platformId, authorId, kind, ext, size, limit = 8 } = 
     sizes: SIZE_CLASSES.map(({ id, from }) => ({ id, from, ...(sizes.get(id) ?? { files: 0, bytes: 0 }) })),
     items: list.slice(0, limit).map((f) => {
       const p = L.postsById.get(f.postId), pic = kindOfExt(f.ext) === 'image';
-      return { id: f.id, name: f.name, ext: f.ext, kind: kindOfExt(f.ext), size: f.size, url: pic ? f.url : null, post: { id: p.id, title: p.title }, author: authorLook(L, p.authorId) };
+      return { id: f.id, name: f.name, ext: f.ext, kind: kindOfExt(f.ext), size: f.size, url: pic ? f.url : null, cover: f.resource === 'cover', post: { id: p.id, title: p.title }, author: authorLook(L, p.authorId) };
     }),
   };
 }

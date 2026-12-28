@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useAuthorList, usePlatforms } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { fuzzyHabit } from '../../lib/habit.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -8,23 +7,22 @@ import { Avatar } from '../../components/media.jsx';
 import { Popover, Tooltip, useEscape } from '../../components/overlay.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { PlatformPicker } from '../../components/PlatformPicker.jsx';
-import { SearchLanes, SearchMark } from '../../features/search/SearchProgress.jsx';
-import { FIELDS } from './plan.js';
+import { SearchLanes, SearchMark } from './SearchProgress.jsx';
 import s from './SearchField.module.css';
 
-const FIELD_ICON = { title: 'text', name: 'file', notes: 'note' };
 const MANY = 3;                  // platforms and authors that are named in the field; more are counted
 const norm = (x) => (x || '').normalize('NFKC').toLowerCase();
 
 /**
- * Searching the multimedia page: where (the platforms and authors in the field), for which words, by meaning, or for what looks
+ * Searching a page: where (the platforms and authors in the field), for which words, by meaning, or for what looks
  * like a picture. Names of authors and platforms are offered while they are typed. The rest of the choices are out of
- * the way until the field is in use. ways: how far the search is
+ * the way until the field is in use.
+ * label: what is searched · fields: [{ id, icon, label }], the places where words can be looked for · platforms, authors: those there are to choose from ·
+ * state: { text, fields: { [id]: true }, platforms: [id], authors: [id], fuzzy, like: { url, name } }, set(patch), setScope(platforms, authors) ·
+ * ways: how far the search is · can: { text, image }, the index models that work, onRefused(what) when one is missing
  */
-export function SearchField({ state, ways, set, setScope, can, onRefused, onPicture, onPaste }) {
+export function SearchField({ label, fields, platforms, authors, state, ways, set, setScope, can, onRefused, onPicture, onPaste }) {
   const t = useT();
-  const { data: platforms = [] } = usePlatforms();
-  const { data: authors = [] } = useAuthorList();
   const box = useRef(null), input = useRef(null), platformBtn = useRef(null), authorBtn = useRef(null);
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(null);           // 'platforms' | 'authors'
@@ -85,7 +83,7 @@ export function SearchField({ state, ways, set, setScope, can, onRefused, onPict
         {tokens.slice(0, MANY).map((x) => <button key={x.key} type="button" className={s.token} onClick={x.drop} title={t('common.remove')}>{x.mark}<span>{x.name}</span><Icon name="close" size={12} /></button>)}
         {tokens.length > MANY && <span className={`${s.others} num`}>+{tokens.length - MANY}</span>}
         {like && can.image && <span className={s.like}><img src={like.url} alt={like.name} draggable={false} /><button type="button" onClick={() => set({ like: null })} aria-label={t('search.removeImage')}><Icon name="close" size={10} stroke={2.4} /></button></span>}
-        <input ref={input} value={text} placeholder={t(like ? 'search.withImage' : 'multimedia.search')} aria-label={t('multimedia.search')} spellCheck={false} enterKeyHint="search"
+        <input ref={input} value={text} placeholder={like ? t('search.withImage') : label} aria-label={label} spellCheck={false} enterKeyHint="search"
           onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(e) => { setText(e.target.value); setOpen(true); }} onKeyDown={onKey} onPaste={onPaste}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={(e) => { setComposing(false); setText(e.target.value); }} />
         {text && <button type="button" className={s.clear} onClick={() => { setText(''); input.current.focus(); }} aria-label={t('common.clear')}><Icon name="close" size={13} /></button>}
@@ -93,7 +91,7 @@ export function SearchField({ state, ways, set, setScope, can, onRefused, onPict
         <Tooltip label={t(can.image ? 'search.byImage' : 'search.imageNeeds')}><button type="button" className={s.way} aria-label={t('search.byImage')} aria-disabled={!can.image} onClick={() => (can.image ? onPicture() : refuse('image'))}><Icon name="image-search" size={18} /></button></Tooltip>
       </div>
       {open && (
-        <div className={s.panel}>
+        <div className={s.panel} data-wide={fields.length > 3}>
           {ways.length > 0 && <SearchLanes ways={ways} className={s.lanes} />}
           {offers.length > 0 && (
             <ul className={s.offers} role="listbox" aria-label={t('multimedia.scopes')}>
@@ -106,7 +104,7 @@ export function SearchField({ state, ways, set, setScope, can, onRefused, onPict
           )}
           <div className={s.where}>
             <span className={s.fields} role="group" aria-label={t('search.domains')}>
-              {FIELDS.map((f) => <button key={f} type="button" aria-pressed={state.fields[f]} onClick={() => set({ fields: { ...state.fields, [f]: !state.fields[f] } })}><Icon name={FIELD_ICON[f]} size={14} />{t(`multimedia.fields.${f}`)}</button>)}
+              {fields.map((f) => <button key={f.id} type="button" aria-pressed={state.fields[f.id]} onClick={() => set({ fields: { ...state.fields, [f.id]: !state.fields[f.id] } })}><Icon name={f.icon} size={14} />{f.label}</button>)}
             </span>
             <button ref={platformBtn} type="button" className={s.scope} data-on={inPlatforms.length > 0} aria-expanded={picking === 'platforms'} onClick={() => setPicking((x) => (x === 'platforms' ? null : 'platforms'))}><Icon name="globe" size={14} /><span>{inPlatforms.length ? t('picker.platformsCount', { n: inPlatforms.length }) : t('picker.allPlatforms')}</span><Icon name="chevron-down" size={13} /></button>
             <button ref={authorBtn} type="button" className={s.scope} data-on={byAuthors.length > 0} aria-expanded={picking === 'authors'} onClick={() => setPicking((x) => (x === 'authors' ? null : 'authors'))}><Icon name="user" size={14} /><span>{byAuthors.length ? t('picker.authorsCount', { n: byAuthors.length }) : t('picker.allAuthors')}</span><Icon name="chevron-down" size={13} /></button>

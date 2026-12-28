@@ -121,7 +121,7 @@
 .single { grid-template-columns: minmax(0, 1fr); }
 .pending { opacity: 0.45; pointer-events: none; }
 
-.item { position: relative; min-width: 0; animation: rise 640ms var(--ease-out) both; animation-delay: calc(var(--i) * 40ms); }
+.item { position: relative; min-width: 0; border-radius: var(--r-2); animation: rise 640ms var(--ease-out) both; animation-delay: calc(var(--i) * 40ms); }
 .card { display: flex; flex-direction: column; color: inherit; }
 .coverWrap { position: relative; overflow: hidden; border-radius: var(--r-2); box-shadow: 0 0 0 1px var(--line), var(--shadow-1); transition: transform 520ms var(--ease-out), box-shadow 520ms var(--ease-out); }
 .cover { aspect-ratio: 2 / 1; }
@@ -163,6 +163,11 @@
 .tick > span { border-radius: 5px; box-shadow: 0 0 0 1.5px rgba(255, 250, 240, 0.85), 0 1px 6px rgba(12, 18, 38, 0.4); }
 .item:hover .tick, .grid[data-selecting='true'] .tick { opacity: 1; }
 .item:hover .tick { transform: translateY(-4px); }
+/* its star, in the other corner */
+.item > .star { --at: 0px; top: calc(var(--at) + 10px); right: 10px; width: 32px; height: 32px; transition: opacity var(--dur-2), transform 520ms var(--ease-out); }
+.item:hover > .star { transform: translateY(-4px); }
+.single .item > .star { right: auto; left: calc(min(40%, 520px) - 42px); }
+.single .item:not(:first-child) > .star { --at: 26px; }
 .grid[data-selecting='true'] { user-select: none; }
 .grid[data-selecting='true'] .card { cursor: pointer; touch-action: manipulation; }
 .item[data-picked='true'] .coverWrap { box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 5px var(--star); }
@@ -232,7 +237,8 @@
   .double .badges span { padding: 2px 6px; font-size: 11px; }
   .single .item { padding: 0 0 22px; }
   .single .item + .item { padding-top: 22px; }
-  .single .item:not(:first-child) .tick { --at: 22px; }
+  .single .item:not(:first-child) > :is(.tick, .star) { --at: 22px; }
+  .single .item > .star { left: auto; right: 10px; }
   .single .card { flex-direction: column; align-items: stretch; gap: 12px; }
   .single .coverWrap { width: 100%; }
   .single .title { margin-top: 4px; font-size: 19px; }

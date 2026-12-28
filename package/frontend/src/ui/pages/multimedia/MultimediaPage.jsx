@@ -3,8 +3,10 @@ import { mediaActions, preloadMultimedia, useAuthorList, useMultimedia, useIndex
 import { useOverlays, usePageMeta } from '../../../app/shell.jsx';
 import { cameBack, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
+import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { scrollsUnlessHeld } from '../../lib/hold.js';
+import { pointOut } from '../../lib/motion.js';
 import { stickTop } from '../../lib/stick.js';
 import { useNarrow } from '../../lib/useNarrow.js';
 import { usePinch } from '../../lib/usePinch.js';
@@ -13,8 +15,9 @@ import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
 import { Empty, Skeleton, toast } from '../../components/feedback.jsx';
 import { Pagination } from '../../components/media.jsx';
-import { Portal, useEscape } from '../../components/overlay.jsx';
+import { useEscape } from '../../components/overlay.jsx';
 import { NotFound } from '../../layout/PageStates.jsx';
+import { DropHere } from '../../features/search/DropHere.jsx';
 import { MissingModel } from '../../features/search/MissingModel.jsx';
 import { usePictureIntake } from '../../features/search/usePicture.js';
 import { columnsFor, filesOn, firstFiles, isNarrowed, layPage, likelyWidth, mostColumns, opened, partFor, placeOf, queryOf, scopeOf, unfoldTo, waysOf } from './plan.js';
@@ -30,8 +33,6 @@ import s from './MultimediaPage.module.css';
 
 const NONE = new Set();
 const SEARCH = 52;               // px of the tools that are scrolled away on a phone: the row with the search field
-/** "This one": a ring around a file that stays for a moment. */
-const pointOut = (el) => el.animate([{ outline: '3px solid var(--star)' }, { outline: '3px solid var(--star)', offset: 0.6 }, { outline: '3px solid transparent' }].map((k) => ({ ...k, outlineOffset: '3px' })), { duration: 2600, easing: 'ease-in' });
 /** Read what the page opens with, so that it is there as a whole. */
 export const prepareMultimedia = (part) => { const state = opened(part); return preloadMultimedia(queryOf(state, {}), state.scope, firstFiles(state)); };
 
@@ -166,12 +167,21 @@ function Multimedia({ part, address, state, setState, author }) {
   // ---------------------------------------------------------------- the lightbox, over everything that was found
   const setLatest = useRef(set);
   setLatest.current = set;
+  const chosen = useRef(null);
+  chosen.current = { picked, get, select: t('multimedia.select') };
   const on = useMemo(() => {
+    const search = (like) => setLatest.current({ like, kind: null });
     const view = (id, more) => {
       const { ids, starts } = now.current.found;
-      open('lightbox', { ids, starts, at: Math.max(0, ids.indexOf(id)), onMove: follow, onAlike: (file) => setLatest.current({ like: { url: file.url, name: file.name }, kind: null }), ...more });
+      open('lightbox', { ids, starts, at: Math.max(0, ids.indexOf(id)), onMove: follow, onAlike: ({ url, name }) => search({ url, name }), ...more });
     };
-    return { view, pick, setMany, only: (authorId) => () => navigate(paths.multimedia({ authorId })), play: () => view(now.current.found.ids[now.current.plan.sections[0]?.from ?? 0], { play: true }) };
+    /** What the menu of a file is about: with several chosen, all of them. */
+    const subject = (item) => {
+      const { picked: some, get: read, select } = chosen.current;
+      return some.size > 1 && some.has(item.id) ? { type: 'several', files: true, ids: [...some], looks: [...some].slice(0, 12).map((id) => read(id)?.preview).filter(Boolean) }
+        : { type: 'file', at: 'multimedia', file: item, post: item.post, author: item.author, view, search, also: [[{ icon: 'select', label: select, onClick: () => setMany([item.id], true) }]] };
+    };
+    return { view, pick, setMany, subject, only: (authorId) => () => navigate(paths.multimedia({ authorId })), play: () => view(now.current.found.ids[now.current.plan.sections[0]?.from ?? 0], { play: true }) };
   }, [open, follow, pick, setMany]);
 
   // ---------------------------------------------------------------- searching with a picture
@@ -201,9 +211,10 @@ function Multimedia({ part, address, state, setState, author }) {
   // months and authors have a heading; when there is only one author, the page says already whose files these are
   const headed = found.groups.length > 0 && !(found.groups[0].author && found.groups.length === 1 && state.authors.length === 1);
   let platformBefore = null;
+  const menu = about(() => ({ type: 'page', also: empty ? [] : [[{ icon: 'select', label: t('multimedia.select'), onClick: () => setChoosing(true) }, { icon: 'slides', label: t('multimedia.slideshow'), onClick: on.play }]] }));
   return (
-    <div className={s.page} style={{ '--tools-h': `${toolsHeight}px` }} {...intake.dropping}>
-      <Room key={state.scope} ref={art} scope={whole} author={author} platform={author ? null : platform} onView={viewHung} />
+    <div className={s.page} style={{ '--tools-h': `${toolsHeight}px` }} {...intake.dropping} {...menu}>
+      <Room key={state.scope} ref={art} scope={whole} author={author} platform={author ? null : platform} onView={viewHung} search={(like) => set({ like, kind: null })} />
       <div ref={top} />
       <Tools ref={tools} state={shown} ways={ways} set={set} setScope={setScope} view={view} setView={setView} columns={columns} most={most} can={can}
         onRefused={setRefused} onPicture={intake.choose} onPaste={intake.paste} selecting={selecting} onSelect={() => (selecting ? stopSelecting() : setChoosing(true))} onPlay={empty ? null : on.play} />
@@ -243,7 +254,7 @@ function Multimedia({ part, address, state, setState, author }) {
       </div>
 
       <ChosenFiles picked={picked} ids={found.ids} get={get} onAll={() => setPicked(new Set(found.ids))} onDone={stopSelecting} />
-      {intake.over && <Portal><div className={s.drop} data-refused={!can.image}><Icon name={can.image ? 'image-search' : 'alert'} size={28} />{t(can.image ? 'search.drop' : 'search.imageNeeds')}</div></Portal>}
+      <DropHere over={intake.over} allowed={can.image} />
     </div>
   );
 }
