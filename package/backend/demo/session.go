@@ -11,7 +11,7 @@ import (
 	pw "github.com/mxschmitt/playwright-go"
 )
 
-// Start exactly one headless browser. A fresh login uses the dedicated profile;
+// Start one verification browser, headless by default. A fresh login uses the dedicated profile;
 // a later refresh uses only the previously saved, platform-scoped state.
 func (b browser) open(driver *pw.Playwright, profile string, previous *connection) (pw.BrowserContext, func(), error) {
 	var proxy *pw.Proxy
@@ -23,7 +23,7 @@ func (b browser) open(driver *pw.Playwright, profile string, previous *connectio
 			return nil, nil, errors.New("缺少专用登录目录")
 		}
 		bc, err := driver.Chromium.LaunchPersistentContext(profile, pw.BrowserTypeLaunchPersistentContextOptions{
-			ExecutablePath: &b.exe, Headless: pw.Bool(true), ChromiumSandbox: pw.Bool(true),
+			ExecutablePath: &b.exe, Headless: pw.Bool(!b.headed), ChromiumSandbox: pw.Bool(true),
 			AcceptDownloads: pw.Bool(false), Proxy: proxy,
 		})
 		if err != nil {
@@ -37,7 +37,7 @@ func (b browser) open(driver *pw.Playwright, profile string, previous *connectio
 		return nil, nil, errors.New("无法恢复保存的登录状态，请重新登录")
 	}
 	instance, err := driver.Chromium.Launch(pw.BrowserTypeLaunchOptions{
-		ExecutablePath: &b.exe, Headless: pw.Bool(true), ChromiumSandbox: pw.Bool(true), Proxy: proxy,
+		ExecutablePath: &b.exe, Headless: pw.Bool(!b.headed), ChromiumSandbox: pw.Bool(true), Proxy: proxy,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("后台浏览器启动失败: %w", err)
@@ -131,7 +131,11 @@ func (s *store) connect(ctx context.Context, site platform, b browser, previous 
 		return result, fmt.Errorf("准备 Playwright 驱动失败: %w", err)
 	}
 	run := func(profile string) error {
-		report("正在后台确认 %s 账号并读取作者列表…", site.label)
+		mode := "无头"
+		if b.headed {
+			mode = "有界面"
+		}
+		report("正在使用%s浏览器确认 %s 账号并读取作者列表…", mode, site.label)
 		driver, err := pw.Run()
 		if err != nil {
 			return fmt.Errorf("无法启动 Playwright: %w", err)

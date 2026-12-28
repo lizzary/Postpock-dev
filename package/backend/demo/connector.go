@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
+	"sync/atomic"
 
 	pw "github.com/mxschmitt/playwright-go"
 )
@@ -13,7 +15,7 @@ import (
 var (
 	errSignedOut = errors.New("平台确认未登录或登录已失效，请重新登录")
 	errRateLimit = errors.New("平台限制了请求频率，请稍后刷新")
-	errChallenge = errors.New("平台要求额外验证或限制了访问，请在登录窗口检查")
+	errChallenge = errors.New("平台要求额外验证或限制了访问")
 )
 
 type account struct{ ID, Name string }
@@ -61,20 +63,58 @@ func statusError(code int) error {
 	case 200:
 		return nil
 	case 401:
-		return errSignedOut
+		return fmt.Errorf("HTTP 401，%w", errSignedOut)
 	case 403:
-		return errChallenge
+		return fmt.Errorf("HTTP 403，%w", errChallenge)
 	case 429:
-		return errRateLimit
+		return fmt.Errorf("HTTP 429，%w", errRateLimit)
 	default:
 		return fmt.Errorf("平台返回 HTTP %d，无法完成读取", code)
 	}
 }
 
-func navigate(page pw.Page, target string) error {
-	res, err := page.Goto(target, pw.PageGotoOptions{WaitUntil: pw.WaitUntilStateDomcontentloaded})
-	if err != nil || res == nil {
-		return errors.New("页面加载失败，请检查网络和代理设置")
+var chromiumErrorCode = regexp.MustCompile(`\bnet::ERR_[A-Z0-9_]+\b`)
+
+// Playwright errors include the full navigation URL and may contain account data.
+func navigationError(err error) error {
+	switch {
+	case err == nil:
+		return errors.New("浏览器未返回主文档响应")
+	case errors.Is(err, pw.ErrTimeout):
+		return errors.New("等待页面响应或加载完成超时")
+	case errors.Is(err, pw.ErrTargetClosed):
+		return errors.New("浏览器窗口已关闭")
 	}
-	return statusError(res.Status())
+	if code := chromiumErrorCode.FindString(err.Error()); code != "" {
+		return fmt.Errorf("浏览器报告 %s", code)
+	}
+	return errors.New("浏览器未能完成页面导航")
+}
+
+func navigate(page pw.Page, label, target string) error {
+	// For an empty HTTP error response Chromium can emit "response" and
+	// then fail Goto with ERR_HTTP_RESPONSE_CODE_FAILURE and no Response.
+	var failedStatus atomic.Int32
+	main := page.MainFrame()
+	onResponse := func(r pw.Response) {
+		req := r.Request()
+		if r.Status() >= 400 && req.IsNavigationRequest() && req.Frame() == main && r.URL() == target {
+			failedStatus.Store(int32(r.Status()))
+		}
+	}
+	page.OnResponse(onResponse)
+	defer page.RemoveListener("response", onResponse)
+
+	res, err := page.Goto(target, pw.PageGotoOptions{WaitUntil: pw.WaitUntilStateDomcontentloaded})
+	if err == nil && res != nil {
+		err = statusError(res.Status())
+	} else if code := failedStatus.Load(); code != 0 {
+		err = statusError(int(code))
+	} else {
+		err = navigationError(err)
+	}
+	if err != nil {
+		return fmt.Errorf("%s加载失败，%w", label, err)
+	}
+	return nil
 }

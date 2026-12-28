@@ -18,6 +18,10 @@ type xEvent struct {
 	res pw.Response
 }
 
+func (e xEvent) isFollowing() bool {
+	return e.op == "Following" || e.op == "followingQuery"
+}
+
 func (e xEvent) read() (*xPayload, error) {
 	if err := statusError(e.res.Status()); err != nil {
 		return nil, err
@@ -34,13 +38,21 @@ func observeX(page pw.Page) (<-chan xEvent, <-chan struct{}) {
 	events := make(chan xEvent, 32)
 	overflow := make(chan struct{}, 1)
 	page.OnResponse(func(r pw.Response) {
+		if method := r.Request().Method(); method != "GET" && method != "POST" {
+			return
+		}
 		u, err := url.Parse(r.URL())
-		if err != nil || !official(r.URL(), "x.com", "www.x.com") || !strings.HasPrefix(u.Path, "/i/api/graphql/") {
+		if err != nil {
+			return
+		}
+		webAPI := strings.HasPrefix(u.Path, "/i/api/graphql/") && official(r.URL(), "x.com", "www.x.com")
+		directAPI := strings.HasPrefix(u.Path, "/graphql/") && official(r.URL(), "api.x.com")
+		if !webAPI && !directAPI {
 			return
 		}
 		op := path.Base(u.Path)
 		switch op {
-		case "HomeTimeline", "HomeLatestTimeline", "Viewer", "Following":
+		case "HomeTimeline", "HomeLatestTimeline", "Viewer", "Following", "followingQuery":
 			select {
 			case events <- xEvent{op, r}:
 			default:
@@ -59,14 +71,23 @@ const xNavJS = `() => {
 	const form = document.querySelector('input[autocomplete="username"], input[name="password"], [data-testid="LoginForm_Login_Button"]')
 	if (/^\/(login|i\/flow\/login)(\/|$)/.test(location.pathname)
 		|| form?.getClientRects().length) return "login!"
-	const profile = document.querySelector('[data-testid="AppTabBar_Profile_Link"]')
-	const button = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')
-	if (!profile?.getClientRects().length || !button?.getClientRects().length) return ""
-	return new URL(profile.href, location.href).pathname.replace(/^\/|\/$/g, "")
+	const visible = node => node?.getClientRects().length
+	const profile = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')
+	const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')
+	const handle = link => link.origin === location.origin ? link.pathname.replace(/^\/|\/$/g, "") : ""
+	if (visible(profile) && visible(switcher)) return handle(profile)
+
+	// X also serves a navigation bar without test IDs. Only inspect the
+	// navigation containing Home, never profile links in timeline posts.
+	const nav = document.querySelector('nav a[href="/home"]')?.closest("nav")
+	if (!visible(nav)) return ""
+	const links = [...nav.querySelectorAll('a[href][aria-label]')].filter(link =>
+		visible(link) && /^(Profile|个人资料|個人資料|個人檔案|プロフィール)$/i.test(link.ariaLabel))
+	return links.length === 1 ? handle(links[0]) : ""
 }`
 
 func xViewer(ctx context.Context, page pw.Page, events <-chan xEvent, overflow <-chan struct{}) (account, error) {
-	if err := navigate(page, "https://x.com/home"); err != nil {
+	if err := navigate(page, "X 首页", "https://x.com/home"); err != nil {
 		return account{}, err
 	}
 	var me account
@@ -81,9 +102,12 @@ func xViewer(ctx context.Context, page pw.Page, events <-chan xEvent, overflow <
 		case <-overflow:
 			return account{}, errors.New("X 页面响应过多，无法确认账号")
 		case <-deadline:
-			return account{}, errors.New("未能确认 X 账号，请检查网络、登录状态或站点验证")
+			if authenticated {
+				return account{}, errors.New("X 首页接口已响应，但未识别到个人资料入口")
+			}
+			return account{}, errors.New("等待 X 首页的账号或时间线数据超时，请检查登录状态或站点验证")
 		case e := <-events:
-			if e.op == "Following" {
+			if e.isFollowing() {
 				continue
 			}
 			body, err := e.read()
@@ -119,7 +143,32 @@ func xViewer(ctx context.Context, page pw.Page, events <-chan xEvent, overflow <
 	}
 }
 
-type xVariables struct{ UserID, Cursor string }
+// On X's screen-name based layout a direct navigation renders page one
+// in the document. Following the site's links requests it as JSON instead.
+func openXFollowing(page pw.Page, me account) error {
+	profile := "/" + strings.TrimPrefix(me.Name, "@")
+	following := profile + "/following"
+	tab, err := page.Locator(`a[data-testid="AppTabBar_Profile_Link"]`).IsVisible()
+	if err != nil {
+		return errors.New("无法识别 X 个人资料入口")
+	}
+	if tab {
+		return navigate(page, "X 关注页", "https://x.com"+following)
+	}
+	opts := pw.LocatorClickOptions{Timeout: pw.Float(15000)}
+	if err := page.Locator(`nav:has(a[href="/home"]) a[href="` + profile + `"]`).Click(opts); err != nil {
+		return errors.New("无法从 X 首页打开当前账号的个人资料")
+	}
+	if !official(page.URL(), "x.com", "www.x.com") {
+		return errChallenge
+	}
+	if err := page.Locator(`main a[href="` + following + `"]`).First().Click(opts); err != nil {
+		return errors.New("无法从 X 个人资料打开关注页")
+	}
+	return nil
+}
+
+type xVariables struct{ UserID, ScreenName, Cursor string }
 
 func (e xEvent) variables() (xVariables, error) {
 	u, _ := url.Parse(e.res.URL())
@@ -130,7 +179,8 @@ func (e xEvent) variables() (xVariables, error) {
 	} else {
 		err = e.res.Request().PostDataJSON(&req)
 	}
-	if err != nil || req.Variables.UserID == "" {
+	if err != nil || (e.op == "Following" && req.Variables.UserID == "") ||
+		(e.op == "followingQuery" && !xHandle.MatchString(req.Variables.ScreenName)) {
 		return xVariables{}, errors.New("无法确认 X 关注列表所属的账号")
 	}
 	return req.Variables, nil
@@ -143,8 +193,7 @@ func collectX(ctx context.Context, page pw.Page, report progress) (account, []au
 		return account{}, nil, err
 	}
 	report("已确认账号 %s，正在读取关注名单", me.Name)
-	target := "https://x.com/" + strings.TrimPrefix(me.Name, "@") + "/following"
-	if err := navigate(page, target); err != nil {
+	if err := openXFollowing(page, me); err != nil {
 		return me, nil, err
 	}
 	var authors []author
@@ -173,7 +222,7 @@ func collectX(ctx context.Context, page pw.Page, report progress) (account, []au
 				}
 			}
 		case e := <-events:
-			if e.op != "Following" {
+			if !e.isFollowing() {
 				continue
 			}
 			if err := statusError(e.res.Status()); err != nil {
@@ -190,10 +239,11 @@ func collectX(ctx context.Context, page pw.Page, report progress) (account, []au
 			if err != nil {
 				return me, nil, err
 			}
-			if id := data.Data.User.Result.ID; (id != "" && id != vars.UserID) || (me.ID != "" && vars.UserID != me.ID) {
-				return me, nil, errors.New("X 关注名单的账号与登录账号不一致")
+			id, err := data.followingOwner(me, vars)
+			if err != nil {
+				return me, nil, err
 			}
-			me.ID = vars.UserID
+			me.ID = id
 			batch, err := data.following()
 			if err != nil {
 				return me, nil, err

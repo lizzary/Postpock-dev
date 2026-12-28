@@ -22,7 +22,7 @@ const fanboxViewerJS = `() => {
 }`
 
 func collectFanbox(ctx context.Context, page pw.Page, report progress) (account, []author, error) {
-	if err := navigate(page, "https://www.fanbox.cc/"); err != nil {
+	if err := navigate(page, "Fanbox 首页", "https://www.fanbox.cc/"); err != nil {
 		return account{}, nil, err
 	}
 	if !official(page.URL(), "www.fanbox.cc", "fanbox.cc") {

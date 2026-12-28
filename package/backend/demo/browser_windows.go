@@ -16,7 +16,10 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-type browser struct{ name, exe, proxy string }
+type browser struct {
+	name, exe, proxy string
+	headed           bool
+}
 
 func defaultIsEdge() bool {
 	k, err := registry.OpenKey(registry.CURRENT_USER,

@@ -21,6 +21,7 @@ type console struct {
 	store          *store
 	lines          <-chan string
 	browser, proxy string
+	headed         bool
 }
 
 func readInput(r io.Reader) <-chan string {
@@ -148,7 +149,11 @@ func (c console) execute(ctx context.Context, op string, site platform) error {
 	if err != nil {
 		return err
 	}
+	b.headed = c.headed
 	result, err := c.store.connect(ctx, site, b, previous, c.confirm, report)
+	if !b.headed && errors.Is(err, errChallenge) {
+		return fmt.Errorf("%w。可用 -headed 在有界面浏览器中检查", err)
+	}
 	if err != nil {
 		return err
 	}
@@ -200,6 +205,7 @@ func run() error {
 	var c console
 	var dir string
 	flag.StringVar(&c.browser, "browser", "auto", "auto、chrome 或 msedge")
+	flag.BoolVar(&c.headed, "headed", false, "登录后校验和刷新名单时显示浏览器窗口，默认使用无头模式")
 	flag.StringVar(&c.proxy, "proxy", "", "可选浏览器代理，例如 http://127.0.0.1:7890")
 	flag.StringVar(&dir, "data-dir", "data", "本地连接数据库目录")
 	flag.Usage = func() {

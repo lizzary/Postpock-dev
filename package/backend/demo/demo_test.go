@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -142,6 +143,49 @@ func TestXFollowing(t *testing.T) {
 	}
 }
 
+func TestXFollowingOwner(t *testing.T) {
+	me := account{ID: "42", Name: "@Tester"}
+	var data xPayload
+	data.Data.ByName.Result.NodeID = "VXNlcjo0Mg==" // User:42
+	for _, vars := range []xVariables{{ScreenName: "tester"}, {UserID: "42"}} {
+		if id, err := data.followingOwner(me, vars); err != nil || id != me.ID {
+			t.Fatalf("correct owner not recognized: %q, %v", id, err)
+		}
+	}
+	for _, vars := range []xVariables{{ScreenName: "other"}, {UserID: "123"}, {}} {
+		if _, err := data.followingOwner(me, vars); err == nil {
+			t.Fatal("accepted mismatching or missing identity")
+		}
+	}
+	for _, node := range []string{"", "VXNlcjo0Mw==", "UG9zdDo0Mg==", "VXNlcjphYmM="} {
+		data.Data.ByName.Result.NodeID = node
+		if _, err := data.followingOwner(me, xVariables{ScreenName: "tester"}); err == nil {
+			t.Fatal("accepted invalid or inconsistent user node")
+		}
+	}
+}
+
+func TestXRequiresPaginationEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		instructions string
+		empty        bool
+	}{
+		{`[{"__typename":"TimelineTerminateTimeline","direction":"Bottom"}]`, true},
+		{`[{"__typename":"TimelineTerminateTimeline","direction":"Top"},{"entries":[]}]`, false},
+		{`[{"entries":[{"entry_id":"user-1","content":{}},{"content":{"cursor_type":"Bottom","value":"0|end"}}]}]`, false},
+	} {
+		var payload xPayload
+		raw := `{"data":{"user_result_by_screen_name":{"result":{"following_timeline":{"timeline":{"instructions":` + tc.instructions + `}}}}}}`
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			t.Fatal(err)
+		}
+		batch, err := payload.following()
+		if tc.empty && (err != nil || !batch.end || len(batch.users) != 0) || !tc.empty && err == nil {
+			t.Fatalf("unexpected result for %s: %+v, %v", tc.instructions, batch, err)
+		}
+	}
+}
+
 func TestErrorsAndCancellation(t *testing.T) {
 	for _, tc := range []struct {
 		code int
@@ -159,5 +203,27 @@ func TestErrorsAndCancellation(t *testing.T) {
 	}
 	if clean("a\x1b\nb") != "a  b" {
 		t.Fatal("unsafe output")
+	}
+}
+
+func TestNavigationErrorsHideURLs(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{nil, "主文档"},
+		{pw.ErrTimeout, "超时"},
+		{pw.ErrTargetClosed, "已关闭"},
+		{errors.New("net::ERR_TUNNEL_CONNECTION_FAILED"), "net::ERR_TUNNEL_CONNECTION_FAILED"},
+		{errors.New("unknown"), "页面导航"},
+	} {
+		err := tc.err
+		if err != nil {
+			err = fmt.Errorf("Frame.Goto https://x.com/private/following?secret=hidden: %w", err)
+		}
+		got := navigationError(err).Error()
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "private") || strings.Contains(got, "secret") {
+			t.Errorf("unexpected navigation error %q", got)
+		}
 	}
 }
