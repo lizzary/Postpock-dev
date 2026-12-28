@@ -21,7 +21,7 @@ type App interface {
 
 	OpenBrowser() error          // open PostPock in the default browser of this computer (/open)
 	SetServerMode(on bool) error // save server mode; it takes effect on the next start (/server)
-	SetMCP(on bool) error        // save the MCP preference (/mcp)
+	SetMCP(on bool) error        // change MCP availability immediately (/mcp)
 	ResetPassword() error        // turn password login off and end every web session (/reset_pwd)
 	Quit()                       // start a graceful shutdown; a second call stops at once (/quit)
 }
@@ -81,7 +81,7 @@ type Access struct {
 	ServerOn    bool      // listening on every network interface right now
 	Addresses   []Address // where other devices on the local network reach the server while ServerOn
 	Password    bool      // opening PostPock needs the password
-	MCP         bool      // saved preference
+	MCP         bool      // enabled for incoming requests
 	MCPURL      string    // empty when no MCP service is running
 }
 
@@ -151,9 +151,10 @@ const (
 
 // Runtime is what indexing and search run on.
 type Runtime struct {
-	Engine string   // the ONNX Runtime version in dependence/; "" when it is missing or fails to load
-	GPU    []string // the graphics cards in use for inference; empty when everything runs on the CPU
-	Models []Model  // the models in memory now, at most one of each kind
+	GPUUnavailable bool     // selected devices or runtime missing; never imply CPU fallback
+	Engine         string   // the ONNX Runtime version in dependence/; "" when it is missing or fails to load
+	GPU            []string // the graphics cards in use for inference; empty when everything runs on the CPU
+	Models         []Model  // the models in memory now, at most one of each kind
 }
 
 // Model is an index model in memory.

@@ -217,7 +217,7 @@ func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult,
 				}
 				row.score = max(scores.posts[postPK], scores.notes[pk])
 				if attachment {
-					row.score = max(row.score, scores.names[postPK])
+					row.score = max(row.score, scores.names[pk])
 				}
 				if row.score == 0 {
 					continue

@@ -40,12 +40,17 @@ type Accepted struct {
 }
 
 func (s *Service) Submit(ctx context.Context, req Request, lang string) (Accepted, error) {
+	return s.SubmitForKey(ctx, req, lang, "")
+}
+
+func (s *Service) SubmitForKey(ctx context.Context, req Request, lang, keyID string) (Accepted, error) {
+	req.keyID = keyID
 	authors, err := check(ctx, s.lib, req)
 	if err != nil {
 		return Accepted{}, err
 	}
 	now := time.Now()
-	job := tasks.Job{Type: "export", Unit: "files"}
+	job := tasks.Job{Type: "export", Unit: "files", OwnerID: keyID}
 	job.Run = func(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
 		t.Progress("planning", 0, 0)
 		entries, err := s.plan(ctx, req, lang, now)
@@ -54,6 +59,8 @@ func (s *Service) Submit(ctx context.Context, req Request, lang string) (Accepte
 			var problems Problems
 			if errors.As(err, &field) || errors.As(err, &problems) {
 				err = tasks.Fail("invalid", err)
+			} else if errors.Is(err, library.ErrNotFound) {
+				err = tasks.Fail("notFound", err)
 			}
 			return nil, err
 		}

@@ -153,6 +153,14 @@ func (q PostQuery) orderBy() (string, error) {
 }
 
 func (s *Service) Posts(ctx context.Context, authorID string, q PostQuery) (PostPage, error) {
+	return s.posts(ctx, authorID, "", q)
+}
+
+func (s *Service) PostsForKey(ctx context.Context, keyID string, q PostQuery) (PostPage, error) {
+	return s.posts(ctx, "", keyID, q)
+}
+
+func (s *Service) posts(ctx context.Context, authorID, keyID string, q PostQuery) (PostPage, error) {
 	if q.Page == 0 {
 		q.Page = 1
 	}
@@ -171,9 +179,19 @@ func (s *Service) Posts(ctx context.Context, authorID string, q PostQuery) (Post
 	}
 	var result PostPage
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
-		var pk int64
-		err := tx.QueryRowContext(ctx, `SELECT a.pk,(SELECT count(*) FROM posts WHERE author_id=a.pk)
-            FROM authors a WHERE a.id=?`, authorID).Scan(&pk, &result.Total)
+		where := "WHERE p.author_id=?"
+		var arg any
+		var err error
+		if keyID != "" {
+			where = "WHERE p.author_id IN (" + KeyAuthorsSQL + ")"
+			arg = keyID
+			err = tx.QueryRowContext(ctx, "SELECT count(*) FROM posts p "+where, keyID).Scan(&result.Total)
+		} else {
+			var pk int64
+			err = tx.QueryRowContext(ctx, `SELECT a.pk,(SELECT count(*) FROM posts WHERE author_id=a.pk)
+                FROM authors a WHERE a.id=?`, authorID).Scan(&pk, &result.Total)
+			arg = pk
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -182,7 +200,7 @@ func (s *Service) Posts(ctx context.Context, authorID string, q PostQuery) (Post
 		}
 		if q.IDsOnly {
 			result.IDs = make([]string, 0, result.Total)
-			rows, err := tx.QueryContext(ctx, `SELECT p.id FROM posts p WHERE p.author_id=?`+order, pk)
+			rows, err := tx.QueryContext(ctx, "SELECT p.id FROM posts p "+where+order, arg)
 			if err != nil {
 				return err
 			}
@@ -200,7 +218,7 @@ func (s *Service) Posts(ctx context.Context, authorID string, q PostQuery) (Post
 		if q.Page-1 > result.Total/q.PageSize {
 			return nil
 		}
-		result.Posts, err = postSummaries(ctx, tx, "WHERE p.author_id=?"+order+" LIMIT ? OFFSET ?", pk, q.PageSize, (q.Page-1)*q.PageSize)
+		result.Posts, err = postSummaries(ctx, tx, where+order+" LIMIT ? OFFSET ?", arg, q.PageSize, (q.Page-1)*q.PageSize)
 		return err
 	})
 	return result, err

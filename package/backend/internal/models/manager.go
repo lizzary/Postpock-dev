@@ -16,6 +16,7 @@ import (
 
 	"postpock/internal/engine"
 	"postpock/internal/events"
+	"postpock/internal/gpu"
 	"postpock/internal/store"
 	"postpock/internal/tasks"
 )
@@ -26,6 +27,7 @@ var (
 	ErrGone    = errors.New("selected model no longer available")
 	ErrMemory  = engine.ErrMemory
 	ErrRuntime = engine.ErrRuntime
+	ErrGPU     = engine.ErrGPU
 )
 
 type Input = engine.Input
@@ -87,7 +89,7 @@ func catalog() []installation {
 	}
 	var entries []installation
 	for _, s := range specs {
-		v := View{Spec: s, Devices: []string{"cpu"}}
+		v := View{Spec: s, Devices: []string{"cpu", "gpu"}}
 		src := sources[s.ID]
 		for _, f := range src.Files {
 			v.Size += f.Size
@@ -102,6 +104,7 @@ type Manager struct {
 	queue     *tasks.Scheduler
 	bus       *events.Bus
 	engine    *engine.Engine
+	GPU       *gpu.Manager
 
 	// A write lease waits for in-flight inference and atomic index commits.
 	// Progress updates and the start of a search never wait behind a model load.
@@ -119,6 +122,10 @@ func New(dir, base, dll string, parallelism int, queue *tasks.Scheduler, bus *ev
 		m.entries[i].inspect(dir)
 	}
 	return m
+}
+
+func (m *Manager) InitGPU(dir, base string) {
+	m.GPU = gpu.New(dir, base, m.engine, m.queue, m.bus)
 }
 
 func (m *Manager) Runtime() (string, []engine.LoadedModel) {
@@ -200,6 +207,11 @@ func (m *Manager) Bind(ctx context.Context, db *store.DB) error {
 		})
 		if err != nil {
 			return fmt.Errorf("load model choices: %w", err)
+		}
+	}
+	if m.GPU != nil {
+		if err := m.GPU.Bind(ctx, db); err != nil {
+			return err
 		}
 	}
 	for _, kind := range []string{"text", "image"} {

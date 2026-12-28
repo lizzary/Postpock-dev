@@ -1,4 +1,4 @@
-// Package engine owns CPU model sessions and their tokenizers. A model is
+// Package engine owns model sessions and their tokenizers. A model is
 // opened on first use and all native calls finish before its files can be removed.
 package engine
 
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"sync"
 	"time"
@@ -18,6 +19,7 @@ import (
 var (
 	ErrMemory  = errors.New("insufficient memory for model")
 	ErrRuntime = errors.New("ONNX Runtime unavailable")
+	ErrGPU     = errors.New("GPU unavailable")
 )
 
 type Spec struct {
@@ -43,11 +45,13 @@ type Engine struct {
 	queue   *tasks.Scheduler
 	idle    time.Duration
 
-	// Native resources and tokenizer state are only touched by the caller
-	// that currently owns the CPU turn. Status reads never wait for that turn.
-	cpu    priorityQueue
-	slots  map[string]*model
-	closed bool
+	// Each physical device admits one inference at a time. Changing devices
+	// waits for current users without blocking reads of the status snapshot.
+	mode        sync.RWMutex
+	gpu         map[string]GPUDevice
+	cpu, second priorityQueue
+	slots       map[string]*model
+	closed      bool
 
 	status  sync.Mutex
 	loaded  map[string]LoadedModel
@@ -58,6 +62,7 @@ type model struct {
 	Spec
 	tokens       *tokenizer
 	text, vision *graph
+	worker       *worker
 	lastUsed     time.Time
 	timer        *time.Timer
 }
@@ -79,7 +84,36 @@ func New(dll string, parallelism int, queue *tasks.Scheduler) *Engine {
 func (e *Engine) Version() string {
 	e.status.Lock()
 	defer e.status.Unlock()
+	if e.gpu != nil {
+		return e.gpu["text"].Version
+	}
 	return e.version
+}
+
+// SetGPU stops every previous session before returning. A nil map selects
+// CPU. An empty map means GPU was requested but the device is unavailable.
+func (e *Engine) SetGPU(devices map[string]GPUDevice) {
+	e.status.Lock()
+	unchanged := (e.gpu == nil) == (devices == nil) && maps.Equal(e.gpu, devices)
+	e.status.Unlock()
+	if unchanged {
+		return
+	}
+	e.mode.Lock()
+	defer e.mode.Unlock()
+	for kind := range e.slots {
+		e.unload(kind)
+	}
+	e.status.Lock()
+	e.gpu = maps.Clone(devices)
+	e.status.Unlock()
+}
+
+func (e *Engine) turn(kind string) *priorityQueue {
+	if kind == "image" && e.gpu["text"].UUID != e.gpu["image"].UUID {
+		return &e.second
+	}
+	return &e.cpu
 }
 
 func (e *Engine) Loaded() []LoadedModel {
@@ -107,7 +141,7 @@ func (e *Engine) Encode(ctx context.Context, spec Spec, in Input) ([]float32, er
 		}
 	}
 	// A concurrent request can already be loading the same model. Report
-	// that wait before admission to the CPU queue.
+	// that wait before admission to the device queue.
 	if in.Loading != nil {
 		e.status.Lock()
 		warm := e.loaded[spec.Kind].ID == spec.ID
@@ -119,7 +153,7 @@ func (e *Engine) Encode(ctx context.Context, spec Spec, in Input) ([]float32, er
 	}
 	var result []float32
 	err := e.with(ctx, spec, in.Query, func(m *model) error {
-		if m.text == nil {
+		if m.text == nil && m.worker == nil {
 			if in.Loading != nil {
 				in.Loading()
 			}
@@ -164,17 +198,22 @@ func (e *Engine) Decode(ctx context.Context, spec Spec, ids []int) (string, erro
 }
 
 func (e *Engine) with(ctx context.Context, spec Spec, query bool, use func(*model) error) error {
-	if err := e.cpu.enter(ctx, query); err != nil {
+	e.mode.RLock()
+	defer e.mode.RUnlock()
+	turn := e.turn(spec.Kind)
+	if err := turn.enter(ctx, query); err != nil {
 		return err
 	}
-	defer e.cpu.release()
+	defer turn.release()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if e.closed {
 		return ErrRuntime
 	}
+	e.status.Lock()
 	m := e.slots[spec.Kind]
+	e.status.Unlock()
 	if m == nil || m.Spec != spec {
 		e.unload(spec.Kind)
 		tokens, err := openTokenizer(spec)
@@ -182,16 +221,24 @@ func (e *Engine) with(ctx context.Context, spec Spec, query bool, use func(*mode
 			return fmt.Errorf("%w: open %s tokenizer: %w", ErrRuntime, spec.ID, err)
 		}
 		m = &model{Spec: spec, tokens: tokens}
+		e.status.Lock()
 		e.slots[spec.Kind] = m
+		e.status.Unlock()
 		m.timer = time.AfterFunc(e.idle, func() { e.expire(spec.Kind) })
 	}
 	defer func() {
 		m.lastUsed = time.Now()
 		m.timer.Reset(e.idle)
-		if m.text != nil {
-			e.status.Lock()
-			e.loaded[spec.Kind] = LoadedModel{ID: spec.ID, Kind: spec.Kind, Device: "CPU", LastUsed: m.lastUsed}
-			e.status.Unlock()
+		e.status.Lock()
+		defer e.status.Unlock()
+		if m.text != nil || m.worker != nil {
+			device := "CPU"
+			if m.worker != nil {
+				device = e.gpu[spec.Kind].Name
+			}
+			e.loaded[spec.Kind] = LoadedModel{ID: spec.ID, Kind: spec.Kind, Device: device, LastUsed: m.lastUsed}
+		} else {
+			delete(e.loaded, spec.Kind)
 		}
 	}()
 	if err := ctx.Err(); err != nil {
@@ -209,6 +256,15 @@ var minimumMiB = map[string]uint64{
 }
 
 func (e *Engine) load(ctx context.Context, m *model) error {
+	if e.gpu != nil {
+		device, ok := e.gpu[m.Kind]
+		if !ok {
+			return fmt.Errorf("%w: selected device or runtime missing", ErrGPU)
+		}
+		var err error
+		m.worker, err = launch(ctx, device, m.Spec)
+		return err
+	}
 	available, err := host.AvailableMemory()
 	if err != nil {
 		return err
@@ -225,7 +281,7 @@ func (e *Engine) load(ctx context.Context, m *model) error {
 		e.version = version
 		e.status.Unlock()
 	}
-	if err := m.open(ctx, e.threads); err != nil {
+	if err := m.open(ctx, e.threads, false); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -235,42 +291,52 @@ func (e *Engine) load(ctx context.Context, m *model) error {
 }
 
 func (e *Engine) expire(kind string) {
-	_ = e.cpu.enter(context.Background(), false)
-	defer e.cpu.release()
+	e.mode.RLock()
+	defer e.mode.RUnlock()
+	turn := e.turn(kind)
+	_ = turn.enter(context.Background(), false)
+	defer turn.release()
 	// A timer callback may have been waiting behind actual inference.
-	if m := e.slots[kind]; m != nil && time.Since(m.lastUsed) >= e.idle {
+	e.status.Lock()
+	m := e.slots[kind]
+	e.status.Unlock()
+	if m != nil && time.Since(m.lastUsed) >= e.idle {
 		e.unload(kind)
 	}
 }
 
 func (e *Engine) Unload(kind string) {
-	_ = e.cpu.enter(context.Background(), true)
-	defer e.cpu.release()
+	e.mode.RLock()
+	defer e.mode.RUnlock()
+	turn := e.turn(kind)
+	_ = turn.enter(context.Background(), true)
+	defer turn.release()
 	e.unload(kind)
 }
 
 func (e *Engine) unload(kind string) {
+	e.status.Lock()
 	m := e.slots[kind]
+	delete(e.slots, kind)
+	delete(e.loaded, kind)
+	e.status.Unlock()
 	if m == nil {
 		return
 	}
 	m.timer.Stop()
 	m.close()
-	delete(e.slots, kind)
-	e.status.Lock()
-	delete(e.loaded, kind)
-	e.status.Unlock()
 }
 
 func (e *Engine) Close() error {
-	_ = e.cpu.enter(context.Background(), true)
-	defer e.cpu.release()
+	e.mode.Lock()
+	defer e.mode.Unlock()
 	e.closed = true
 	for kind := range e.slots {
 		e.unload(kind)
 	}
 	e.status.Lock()
 	defer e.status.Unlock()
+	e.gpu = nil
 	if e.version == "" {
 		return nil
 	}

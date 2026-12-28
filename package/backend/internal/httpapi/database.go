@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 
+	"postpock/internal/access"
 	"postpock/internal/connect"
 	"postpock/internal/exporting"
 	"postpock/internal/host"
@@ -25,6 +26,7 @@ import (
 
 // Services belong to one library generation and share a single gate lease.
 type Services struct {
+	Keys        *access.Keys
 	Library     *library.Service
 	Prefs       *settings.Service
 	Files       *ingest.Service

@@ -168,6 +168,10 @@ func TestSnapshotRestoreContentsAndIndexes(t *testing.T) {
 		t.Fatal("view changed snapshot content")
 	}
 
+	// Restoring a favorite-only edit must keep the existing vector rows.
+	if err := s.ChangeFavorites(ctx, FavoriteChange{Add: []string{unchanged.ID}}); err != nil {
+		t.Fatal(err)
+	}
 	// Keep both active and pending-deletion rows in the original library.
 	if _, err = s.DeletePosts(ctx, []string{post.ID}); err != nil {
 		t.Fatal(err)

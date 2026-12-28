@@ -110,6 +110,7 @@ func (s *storage) add(ctx context.Context, platform string, ids []string) ([]str
 		return nil, ErrInvalidIDs
 	}
 	var local, added []string
+	var granted bool
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		list, err := listedAuthors(ctx, tx, platform, ids)
 		if err != nil {
@@ -141,6 +142,9 @@ func (s *storage) add(ctx context.Context, platform string, ids []string) ([]str
 			}
 			local, added = append(local, id), append(added, id)
 		}
+		if len(added) > 0 {
+			return tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM mcp_keys WHERE all_authors=1)").Scan(&granted)
+		}
 		return nil
 	})
 	if err != nil {
@@ -148,6 +152,9 @@ func (s *storage) add(ctx context.Context, platform string, ids []string) ([]str
 	}
 	if len(added) != 0 {
 		s.bus.Publish(events.Change{Topic: events.Library, AuthorIDs: added})
+		if granted {
+			s.bus.Publish(events.Change{Topic: events.MCPKeys, AuthorIDs: added})
+		}
 		s.bus.Publish(events.Change{Topic: events.Stats, AuthorIDs: added})
 	}
 	return local, nil

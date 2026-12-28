@@ -29,6 +29,7 @@ type searchSession struct {
 	models     queryModels
 	cache      *search.Cache
 	generation uint64
+	favorites  bool
 }
 
 func (a *API) beginSearch(w http.ResponseWriter, r *http.Request, in any) (searchSession, error) {
@@ -39,7 +40,7 @@ func (a *API) beginSearch(w http.ResponseWriter, r *http.Request, in any) (searc
 	if err := decode(w, r, in); err != nil {
 		return searchSession{}, err
 	}
-	s := searchSession{a.Databases, a.Models, &a.vectors, generation}
+	s := searchSession{dbs: a.Databases, models: a.Models, cache: &a.vectors, generation: generation}
 	_, release, err := s.acquire(r.Context())
 	if err != nil {
 		return searchSession{}, err
@@ -93,19 +94,25 @@ func (s searchSession) vector(ctx context.Context, method string, spec models.Sp
 	return v, err
 }
 
-func (a *API) search(w http.ResponseWriter, r *http.Request) {
-	var in search.WordQuery
-	s, err := a.beginSearch(w, r, &in)
-	if err != nil {
-		writeProblem(w, r, err)
-		return
+func (a *API) search(favorites bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in search.WordQuery
+		s, err := a.beginSearch(w, r, &in)
+		if err != nil {
+			writeProblem(w, r, err)
+			return
+		}
+		s.favorites = favorites
+		if favorites && len(in.Fields) == 0 {
+			in.Fields = []string{"title", "body", "notes", "file", "image"}
+		}
+		words, err := in.Prepare()
+		if err != nil {
+			writeProblem(w, r, err)
+			return
+		}
+		s.stream(w, r, in, words)
 	}
-	words, err := in.Prepare()
-	if err != nil {
-		writeProblem(w, r, err)
-		return
-	}
-	s.stream(w, r, in, words)
 }
 
 type searchMethod struct {
@@ -138,6 +145,11 @@ func (s searchSession) plan(in search.WordQuery) ([]searchMethod, map[string]str
 type searchUpdate struct {
 	frame map[string]any
 	err   error
+}
+
+type exactMatches struct {
+	words     search.WordResult
+	favorites []search.FavoriteHit
 }
 
 func (s searchSession) stream(w http.ResponseWriter, r *http.Request, in search.WordQuery, words search.Words) {
@@ -176,7 +188,7 @@ func (s searchSession) stream(w http.ResponseWriter, r *http.Request, in search.
 	var tasks sync.WaitGroup
 	// Queue the words result before meaning, even when the query vector
 	// is cached. Its full set of matched post keys is needed for exclusion.
-	ready := make(chan search.WordResult, 1)
+	ready := make(chan exactMatches, 1)
 	for _, m := range methods {
 		tasks.Go(func() {
 			status := func(state string) {
@@ -213,8 +225,8 @@ func (s searchSession) stream(w http.ResponseWriter, r *http.Request, in search.
 	}
 }
 
-func (s searchSession) runMethod(ctx context.Context, m searchMethod, in search.WordQuery, words search.Words, ready <-chan search.WordResult, status func(string), frame map[string]any) (search.WordResult, error) {
-	var exact search.WordResult
+func (s searchSession) runMethod(ctx context.Context, m searchMethod, in search.WordQuery, words search.Words, ready <-chan exactMatches, status func(string), frame map[string]any) (exactMatches, error) {
+	var exact exactMatches
 	var v store.Vector
 	if m.name != "words" {
 		value := in.Text
@@ -240,15 +252,24 @@ func (s searchSession) runMethod(ctx context.Context, m searchMethod, in search.
 		return exact, err
 	}
 	defer release()
-	switch m.name {
-	case "words":
-		exact, err = words.Run(ctx, services.Library)
-		frame["total"], frame["posts"], frame["authors"] = exact.Total, exact.Posts, exact.Authors
-	case "meaning":
+	switch {
+	case s.favorites:
+		var hits []search.FavoriteHit
+		if m.name == "words" {
+			hits, err = words.FavoriteWords(ctx, services.Library)
+			exact.favorites = hits
+		} else {
+			hits, err = words.FavoriteVectors(ctx, services.Library, v, m.name == "meaning", exact.favorites)
+		}
+		frame["total"], frame["favorites"] = len(hits), hits
+	case m.name == "words":
+		exact.words, err = words.Run(ctx, services.Library)
+		frame["total"], frame["posts"], frame["authors"] = exact.words.Total, exact.words.Posts, exact.words.Authors
+	case m.name == "meaning":
 		var hits search.MeaningResult
-		hits, err = words.Meaning(ctx, services.Library, v, exact)
+		hits, err = words.Meaning(ctx, services.Library, v, exact.words)
 		frame["total"], frame["posts"] = hits.Total, hits.Posts
-	case "scenes", "picture":
+	default:
 		frame["images"], err = words.Images(ctx, services.Library, v, m.name == "picture")
 	}
 	if m.name != "words" && err == nil && s.models.Current(m.spec.Kind) != m.spec {
@@ -264,6 +285,8 @@ func searchError(err error) string {
 		return "modelGone"
 	case errors.Is(err, models.ErrMemory):
 		return "modelMemory"
+	case errors.Is(err, models.ErrGPU):
+		return "gpuUnavailable"
 	case errors.Is(err, models.ErrRuntime):
 		return "modelRuntime"
 	case errors.Is(err, workspace.ErrSwitching):

@@ -65,6 +65,10 @@ func (a *API) archive(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, err)
 		return
 	}
+	serveArchive(w, r, id, reader)
+}
+
+func serveArchive(w http.ResponseWriter, r *http.Request, id string, reader io.ReadSeekCloser) {
 	defer func() {
 		// ServeContent has already sent Content-Length. Never append an
 		// error page or complete a truncated archive as a successful GET.

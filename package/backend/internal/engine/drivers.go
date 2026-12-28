@@ -54,27 +54,29 @@ func openTokenizer(spec Spec) (*tokenizer, error) {
 	return &tokenizer{Tokenizer: t, pad: pad, eos: eos}, nil
 }
 
-func (m *model) open(ctx context.Context, threads int) error {
-	file := func(name string) string { return filepath.Join(m.Dir, name) }
+func (m *model) open(ctx context.Context, threads int, cuda bool) error {
+	open := func(name string, names ...string) (*graph, error) {
+		return openGraph(ctx, filepath.Join(m.Dir, name), threads, cuda, m.ID, names...)
+	}
 	var err error
 	switch m.ID {
 	case "qwen3_06b_int8", "qwen3_4b_int8":
-		m.text, err = openGraph(ctx, file("model_int8.onnx"), threads, false, "last_hidden_state")
+		m.text, err = open("model_int8.onnx", "last_hidden_state")
 	case "qwen3_06b":
-		m.text, err = openGraph(ctx, file("onnx/model_fp16.onnx"), threads, false, "last_hidden_state")
+		m.text, err = open("onnx/model_fp16.onnx", "last_hidden_state")
 	case "qwen3_4b":
-		m.text, err = openGraph(ctx, file("model.onnx"), threads, false, "last_hidden_state")
+		m.text, err = open("model.onnx", "last_hidden_state")
 	case "siglip2_224":
-		m.text, err = openGraph(ctx, file("onnx/model_fp16.onnx"), threads, true, "text_embeds", "image_embeds")
+		m.text, err = open("onnx/model_fp16.onnx", "text_embeds", "image_embeds")
 		m.vision = m.text
 	case "siglip2_base", "siglip2_large":
 		text, vision, out := "onnx/text_model.onnx", "onnx/vision_model.onnx", "pooler_output"
 		if m.ID == "siglip2_large" {
 			text, vision, out = "textual/model.onnx", "visual/model.onnx", "embedding"
 		}
-		m.vision, err = openGraph(ctx, file(vision), threads, false, out)
+		m.vision, err = open(vision, out)
 		if err == nil {
-			m.text, err = openGraph(ctx, file(text), threads, false, out)
+			m.text, err = open(text, out)
 		}
 	default:
 		return fmt.Errorf("unknown model %s", m.ID)
@@ -86,6 +88,10 @@ func (m *model) open(ctx context.Context, threads int) error {
 }
 
 func (m *model) close() {
+	if m.worker != nil {
+		m.worker.close()
+		m.worker = nil
+	}
 	if m.text != nil {
 		_ = m.text.session.Destroy()
 	}
@@ -123,7 +129,7 @@ func (m *model) qwen(ctx context.Context, inputs []Input, dimensions int) ([][]f
 		ids := m.tokens.Encode(prefix(text, 384))
 		rows[i] = append(ids[:min(len(ids), 383)], m.tokens.eos)
 	}
-	return m.text.run(ctx, leftPad(rows, m.tokens.pad), 0, dimensions)
+	return m.run(ctx, leftPad(rows, m.tokens.pad), false, 0, dimensions)
 }
 
 func leftPad(rows [][]int, pad int) feed {
@@ -132,16 +138,16 @@ func leftPad(rows [][]int, pad int) feed {
 		width = max(width, len(r))
 	}
 	size := len(rows) * width
-	f := feed{batch: len(rows), length: width, ids: make([]int64, size), mask: make([]int64, size), positions: make([]int64, size)}
+	f := feed{Batch: len(rows), Length: width, IDs: make([]int64, size), Mask: make([]int64, size), Positions: make([]int64, size)}
 	for i, row := range rows {
 		start := (i+1)*width - len(row)
 		for j := i * width; j < start; j++ {
-			f.ids[j] = int64(pad)
+			f.IDs[j] = int64(pad)
 		}
 		for j, id := range row {
-			f.ids[start+j] = int64(id)
-			f.mask[start+j] = 1
-			f.positions[start+j] = int64(j)
+			f.IDs[start+j] = int64(id)
+			f.Mask[start+j] = 1
+			f.Positions[start+j] = int64(j)
 		}
 	}
 	return f
@@ -183,23 +189,22 @@ func (e *Engine) pixels(ctx context.Context, spec Spec, src io.Reader) ([]float3
 }
 
 func (m *model) siglip(ctx context.Context, text string, pixels []float32) ([]float32, error) {
-	g, output := m.text, 0
-	f := feed{batch: 1, edge: m.edge(), pixels: pixels}
+	output := 0
+	f := feed{Batch: 1, Edge: m.edge(), Pixels: pixels}
 	if pixels != nil {
-		g = m.vision
-		if m.vision == m.text {
+		if m.ID == "siglip2_224" {
 			// A single EOS token satisfies the unused text branch.
 			output = 1
-			f.ids, f.length = []int64{int64(m.tokens.eos)}, 1
+			f.IDs, f.Length = []int64{int64(m.tokens.eos)}, 1
 		}
 	} else {
-		if m.vision == m.text {
-			f.pixels = make([]float32, 3*f.edge*f.edge)
+		if m.ID == "siglip2_224" {
+			f.Pixels = make([]float32, 3*f.Edge*f.Edge)
 		}
-		f.ids, f.mask = m.tokens.caption(text, m.ID == "siglip2_large")
-		f.length = len(f.ids)
+		f.IDs, f.Mask = m.tokens.caption(text, m.ID == "siglip2_large")
+		f.Length = len(f.IDs)
 	}
-	v, err := g.run(ctx, f, output, m.Dimension)
+	v, err := m.run(ctx, f, pixels != nil, output, m.Dimension)
 	if err != nil {
 		return nil, err
 	}

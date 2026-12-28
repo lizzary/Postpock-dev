@@ -35,7 +35,7 @@ func RestoreSnapshot(ctx context.Context, tx *sql.Tx, records []SnapshotRecord) 
 			authors[r.ID] = a
 			unchangedAuthors[r.ID] = r.unchanged
 		case "post":
-			if r.unchanged {
+			if r.unchanged || r.favoritesOnly {
 				unchangedPosts = append(unchangedPosts, r.ID)
 			}
 		}
@@ -48,7 +48,7 @@ func RestoreSnapshot(ctx context.Context, tx *sql.Tx, records []SnapshotRecord) 
 	// FTS and vector rows. Deletion triggers dispose of the other virtual rows.
 	keepPosts, _ := json.Marshal(unchangedPosts)
 	keepAuthors, _ := json.Marshal(catalog.Order)
-	if _, err := tx.ExecContext(ctx, `DELETE FROM deleted_posts; DELETE FROM checklists`); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM deleted_posts; DELETE FROM checklists; DELETE FROM favorites WHERE removed_at IS NOT NULL`); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM posts WHERE id NOT IN (SELECT value FROM json_each(?))", string(keepPosts)); err != nil {
@@ -118,6 +118,19 @@ func RestoreSnapshot(ctx context.Context, tx *sql.Tx, records []SnapshotRecord) 
 		var p savedPost
 		if err := json.Unmarshal(r.Data, &p); err != nil {
 			return err
+		}
+		if r.favoritesOnly {
+			var pk int64
+			if err := tx.QueryRowContext(ctx, "SELECT pk FROM posts WHERE id=?", r.ID).Scan(&pk); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM favorites WHERE post_id=?", pk); err != nil {
+				return err
+			}
+			if err := p.restoreFavorites(ctx, tx, pk); err != nil {
+				return err
+			}
+			continue
 		}
 		if err := p.restore(ctx, tx, r); err != nil {
 			return fmt.Errorf("restore post %s: %w", r.ID, err)
@@ -215,6 +228,9 @@ func (p savedPost) restore(ctx context.Context, tx *sql.Tx, record SnapshotRecor
 			return err
 		}
 	}
+	if err := p.restoreFavorites(ctx, tx, pk); err != nil {
+		return err
+	}
 	for _, note := range p.Article.Notes {
 		data, err := json.Marshal(note.Data)
 		if err != nil {
@@ -234,4 +250,15 @@ func (p savedPost) restore(ctx context.Context, tx *sql.Tx, record SnapshotRecor
 		_, err = refreshNoteText(ctx, tx, pk)
 	}
 	return err
+}
+
+func (p savedPost) restoreFavorites(ctx context.Context, tx *sql.Tx, pk int64) error {
+	for _, fav := range p.Article.Favorites {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO favorites(id,post_id,file_id,added_at,batch_order,position)
+			VALUES(?,?,(SELECT pk FROM files WHERE id=? AND post_id=?),?,?,?)`,
+			fav.ID, pk, fav.FileID, pk, fav.AddedAt, fav.BatchOrder, fav.Position); err != nil {
+			return err
+		}
+	}
+	return nil
 }

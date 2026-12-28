@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"postpock/internal/access"
 	"postpock/internal/browser"
 	"postpock/internal/config"
 	"postpock/internal/connect"
@@ -52,6 +53,7 @@ type databases struct {
 }
 
 type database struct {
+	keys        *access.Keys
 	dir         *workspace.Directory
 	db          *store.DB
 	library     *library.Service
@@ -88,7 +90,10 @@ func (m *databases) Acquire(ctx context.Context) (httpapi.Services, func(), erro
 		return httpapi.Services{}, nil, workspace.ErrUnavailable
 	}
 	d := m.active
-	return httpapi.Services{Library: d.library, Prefs: d.settings, Files: d.ingest, Exports: d.exports, Connections: d.connections, Sync: d.syncer, Index: d.index, Snapshots: d.snapshots, Stats: d.stats}, release, nil
+	return httpapi.Services{
+		Keys: d.keys, Library: d.library, Prefs: d.settings, Files: d.ingest, Exports: d.exports,
+		Connections: d.connections, Sync: d.syncer, Index: d.index, Snapshots: d.snapshots, Stats: d.stats,
+	}, release, nil
 }
 
 // Only preferences travel to a fresh library. In particular, reminder
@@ -101,7 +106,7 @@ type inherited struct {
 func (d *database) preferences(ctx context.Context) (*inherited, error) {
 	p := &inherited{values: d.settings.Snapshot(), index: make(map[string]string)}
 	err := d.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT key,value FROM settings WHERE key IN ('index','model.text','model.image')")
+		rows, err := tx.QueryContext(ctx, "SELECT key,value FROM settings WHERE key IN ('index','model.text','model.image','gpu')")
 		if err != nil {
 			return err
 		}
@@ -154,6 +159,7 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 	files.Index, syncer.Index = index, index
 	d := &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, m.tasks, m.gate), connections: connections, syncer: syncer, index: index, models: m.models}
 	d.snapshots = snapshots.New(db, dir.Root, lib, m.gate, m.tasks, m.bus, m.log)
+	d.keys = access.NewKeys(db, m.bus)
 	d.stats = stats.New(db, dir.Root, m.bus, d.snapshots.Size)
 	if err := m.models.Bind(ctx, db); err != nil {
 		return nil, errors.Join(err, d.disconnect())
@@ -171,16 +177,21 @@ func (d *database) prepare(ctx context.Context) error {
 	return d.library.PurgeExpired(ctx)
 }
 
-func (d *database) disconnect() error {
+func (d *database) stopServices() error {
 	d.connections.Close()
 	d.ingest.Close()
 	d.library.Wait()
-	return errors.Join(d.models.Bind(context.Background(), nil), d.db.Close())
+	return d.models.Bind(context.Background(), nil)
+}
+
+func (d *database) disconnect() error {
+	return errors.Join(d.stopServices(), d.db.Close())
 }
 
 func (m *databases) start(ctx context.Context, path string) (err error) {
 	cfg := m.config.Snapshot()
 	m.models = models.New(resolve(m.programDir, cfg.Models.Directory), cfg.Sources.HuggingFace, filepath.Join(m.programDir, "dependence", "onnxruntime.dll"), cfg.Parallelism(), m.tasks, m.bus)
+	m.models.InitGPU(filepath.Join(m.programDir, "dependence", "gpu"), cfg.Sources.NuGet)
 	defer func() { m.status(path, err) }()
 	dir, err := workspace.Check(path)
 	if err != nil {
@@ -314,18 +325,24 @@ func (m *databases) Switch(ctx context.Context, path string) error {
 	return nil
 }
 
-func (m *databases) close() error {
+func (m *databases) close(beforeClose func()) error {
 	if err := m.tasks.Shutdown(context.Background()); err != nil {
 		return err
 	}
 	return m.gate.Close(func() error {
 		m.closed = true
-		if m.active == nil {
-			return m.models.Close()
-		}
 		old := m.active
 		m.active = nil
-		return errors.Join(old.disconnect(), old.dir.Close(), m.models.Close())
+		var err error
+		if old != nil {
+			err = old.stopServices()
+		}
+		err = errors.Join(err, m.models.Close())
+		beforeClose()
+		if old != nil {
+			err = errors.Join(err, old.db.Close(), old.dir.Close())
+		}
+		return err
 	})
 }
 
@@ -342,15 +359,4 @@ func (m *databases) maintain(ctx context.Context) {
 	if err := services.Library.PurgeExpired(ctx); err != nil {
 		m.log.Error("Purge expired posts", "error", err)
 	}
-}
-
-func (m *databases) size() int64 {
-	var size int64
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		fi, err := m.active.dir.Root.Stat(filepath.Base(m.active.dir.File()) + suffix)
-		if err == nil {
-			size += fi.Size()
-		}
-	}
-	return size
 }

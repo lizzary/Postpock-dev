@@ -94,6 +94,7 @@ func (s *Service) Ingest(ctx context.Context, t *tasks.Task, e *library.Edit, fi
 	done := []*material{}
 	var used []models.Spec
 	var blocked string
+	var gpuErr error
 	total := int64(len(items))
 	for i, m := range items {
 		if compute.Err() != nil {
@@ -113,6 +114,9 @@ func (s *Service) Ingest(ctx context.Context, t *tasks.Task, e *library.Edit, fi
 			switch {
 			case errors.Is(err, models.ErrGone):
 				continue
+			case errors.Is(err, models.ErrGPU):
+				blocked = "gpuUnavailable"
+				gpuErr = err
 			case errors.Is(err, models.ErrMemory):
 				blocked = "modelMemory"
 			case errors.Is(err, models.ErrRuntime):
@@ -153,6 +157,11 @@ func (s *Service) Ingest(ctx context.Context, t *tasks.Task, e *library.Edit, fi
 	})
 	if errors.Is(err, models.ErrGone) && e.WriteIndex == nil {
 		return commit()
+	}
+	// Surface a device failure only after committing the author's work.
+	// A storage error takes precedence because the caller can retry it.
+	if err == nil && gpuErr != nil {
+		return gpuErr
 	}
 	return err
 }

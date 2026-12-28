@@ -16,6 +16,9 @@ const (
 	Checklists  = "checklists"
 	Tasks       = "tasks"
 	Models      = "models"
+	GPU         = "gpu"
+	MCPKeys     = "mcpKeys"
+	Favorites   = "favorites"
 	Index       = "index"
 	Snapshots   = "snapshots"
 	Stats       = "stats"
@@ -57,7 +60,7 @@ func (b *Bus) OnChange(fn func(Change)) {
 
 func (b *Bus) Publish(c Change) {
 	b.mu.Lock()
-	if c.Topic == Library || c.Topic == Snapshots {
+	if c.Topic == Library || c.Topic == Snapshots || c.Topic == Favorites {
 		b.revision++
 	}
 	listeners := b.listeners
@@ -117,13 +120,16 @@ func (s *Subscription) enqueue(c Change) {
 	if c.Topic == Reset {
 		// IDs from the old library must never be delivered after the reset.
 		s.pending = slices.DeleteFunc(s.pending, func(p *batch) bool {
-			if p.Topic == Library || p.Topic == Checklists || p.Topic == Settings || p.Topic == Tasks || p.Topic == Connections || p.Topic == Index || p.Topic == Snapshots || p.Topic == Stats {
+			switch p.Topic {
+			case Library, Favorites, MCPKeys, GPU, Checklists, Settings, Tasks, Connections, Index, Snapshots, Stats:
 				p.cancelDelay()
 				return true
 			}
 			return false
 		})
 		delete(s.last, Library)
+		delete(s.last, Favorites)
+		delete(s.last, GPU)
 		delete(s.last, Checklists)
 		delete(s.last, Tasks)
 		delete(s.last, Connections)
@@ -176,11 +182,11 @@ func (s *Subscription) Drain() []Change {
 
 func (c Change) interval() time.Duration {
 	switch c.Topic {
-	case Library, Checklists, Index:
+	case Library, Favorites, Checklists, Index:
 		return 300 * time.Millisecond
 	case Stats:
 		return 5 * time.Second
-	case Tasks, Connections, Models:
+	case Tasks, Connections, Models, GPU:
 		if c.Progress {
 			return 500 * time.Millisecond
 		}

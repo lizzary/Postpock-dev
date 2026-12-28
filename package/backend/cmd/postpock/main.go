@@ -8,10 +8,14 @@ import (
 	"postpock"
 	"postpock/internal/app"
 	"postpock/internal/doctext"
+	"postpock/internal/gpu"
 	"postpock/internal/host"
 )
 
 func main() {
+	if gpu.IsWorker() {
+		os.Exit(gpu.RunWorker())
+	}
 	if doctext.IsWorker() {
 		os.Exit(doctext.RunWorker())
 	}

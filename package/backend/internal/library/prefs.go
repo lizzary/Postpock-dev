@@ -11,7 +11,7 @@ import (
 
 func checkScope(ctx context.Context, tx *sql.Tx, scope string) error {
 	switch scope {
-	case "home", "media", "export:home":
+	case "home", "media", "favorites", "export:home":
 		return nil
 	}
 	kind, id, ok := strings.Cut(scope, ":")

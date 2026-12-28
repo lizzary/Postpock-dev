@@ -5,39 +5,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\dependency.ps1"
 $version = '1.26.0'
 $url = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$version/microsoft.ml.onnxruntime.$version.nupkg"
 $sha256 = '50cc3772668f04b8373ad65a36793f94699bc4e818f6e691fc68f1578c38ce42'
-$files = @{
-    'runtimes/win-x64/native/onnxruntime.dll' = 'onnxruntime.dll'
-    'runtimes/win-x64/native/onnxruntime_providers_shared.dll' = 'onnxruntime_providers_shared.dll'
-    'LICENSE' = 'licenses\onnxruntime-LICENSE.txt'
-    'ThirdPartyNotices.txt' = 'licenses\onnxruntime-ThirdPartyNotices.txt'
-}
-
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$download = $null
-try {
-    if (-not $Archive) {
-        $download = [IO.Path]::GetTempFileName()
-        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $download
-        $Archive = $download
-    }
-    if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $sha256) {
-        throw "Invalid SHA-256 for Microsoft.ML.OnnxRuntime $version"
-    }
-    $target = Join-Path ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ProgramDir)) 'dependence'
-    $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Archive).Path)
-    try {
-        foreach ($name in $files.Keys) {
-            $path = Join-Path $target $files[$name]
-            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry($name), $path, $true)
-        }
-    } finally {
-        $zip.Dispose()
-    }
-    Write-Host "Prepared ONNX Runtime $version CPU in $target"
-} finally {
-    if ($download) { Remove-Item -LiteralPath $download }
+Install-PostpockDependency $ProgramDir $Archive $url $sha256 @{
+    'runtimes/win-x64/native/onnxruntime.dll' = 'onnxruntime.dll', 'b2ba7ca16e0e4fe71ad5148744ab885a2f5809e52a0c3de4d9ba3853a03977f9'
+    'runtimes/win-x64/native/onnxruntime_providers_shared.dll' = 'onnxruntime_providers_shared.dll', '679ca9a81354d15e150f885a3ce1b52e08e05d2f7e8d8cb5fab32be1f1f9eecb'
+    'LICENSE' = 'licenses\onnxruntime-LICENSE.txt', 'c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674'
+    'ThirdPartyNotices.txt' = 'licenses\onnxruntime-ThirdPartyNotices.txt', 'fb0af774b4d7cffc5b9d046f2aaeade2f37df2f80abf8033c95dfffcc77a8866'
 }

@@ -50,7 +50,7 @@ func (q MediaQuery) mediaScores(ctx context.Context, tx *sql.Tx, owners map[int6
 			case n.Field == store.FieldNote && notes:
 				s.notes[n.File] = max(s.notes[n.File], n.Score)
 			case n.Field == store.FieldFilename && names:
-				s.names[n.Post] = max(s.names[n.Post], n.Score)
+				s.names[n.File] = max(s.names[n.File], n.Score)
 			}
 			return true
 		})

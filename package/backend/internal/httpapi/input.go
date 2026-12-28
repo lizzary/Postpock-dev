@@ -78,6 +78,8 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 409, Code: "modelMissing", Message: "The selected model is unavailable."}
 	case errors.Is(err, models.ErrMemory):
 		p = &problem{status: 503, Code: "modelMemory", Message: "Not enough available memory to load the model."}
+	case errors.Is(err, models.ErrGPU):
+		p = &problem{status: 409, Code: "gpuUnavailable", Message: "GPU acceleration requires a verified runtime and available devices."}
 	case errors.Is(err, models.ErrRuntime):
 		p = &problem{status: 503, Code: "modelRuntime", Message: "The CPU inference runtime is unavailable."}
 	case errors.Is(err, library.ErrNotFound), errors.Is(err, connect.ErrPlatform), errors.Is(err, models.ErrUnknown):

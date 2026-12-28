@@ -123,6 +123,8 @@ func (m *model) summary(platforms bool) []column {
 	r := m.snap.Runtime
 	var eng []span
 	switch {
+	case r.GPUUnavailable:
+		eng = append(eng, span{s: t.errors["gpuUnavailable"], co: th.warn})
 	case r.Engine == "":
 		eng = append(eng, span{s: t.engineMissing, co: th.warn})
 	case len(r.GPU) > 0:
@@ -131,7 +133,7 @@ func (m *model) summary(platforms bool) []column {
 		eng = append(eng, span{s: "ONNX Runtime " + r.Engine + " · CPU", co: th.ink})
 	}
 	for _, md := range r.Models {
-		eng = append(eng, span{s: md.Name + " · " + m.modelState(md), co: th.ink2})
+		eng = append(eng, span{s: md.Name + " · " + md.Device + " · " + m.modelState(md), co: th.ink2})
 	}
 	if len(r.Models) == 0 {
 		eng = append(eng, span{s: t.noModel, co: th.ink3})

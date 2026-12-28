@@ -1,0 +1,13 @@
+Microsoft Visual C++ v14 Runtime (x64) 14.50.35719
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+msvcp140.dll, msvcp140_1.dll, vcruntime140.dll, vcruntime140_1.dll
+Source package in the Visual Studio 2026 catalog
+Microsoft.VC.14.50.18.0.CRT.Redist.X64.base
+
+Microsoft Software License Terms for the Visual C++ Redistributable
+See the enclosed VC-Redist.docx or the Microsoft license page.
+https://aka.ms/VCRedistLicense
+
+Information for distributors
+https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files

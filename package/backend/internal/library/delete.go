@@ -117,7 +117,18 @@ func (s *Service) Deletion(ctx context.Context, kind, id string) (Impact, error)
 }
 
 func (s *Service) Delete(ctx context.Context, kind, id string) error {
+	return s.deleteCatalog(ctx, kind, id, false)
+}
+
+// A separate preview cannot guard against an author moving to this
+// platform before deletion. Check emptiness in the deletion transaction.
+func (s *Service) DeleteEmptyPlatform(ctx context.Context, id string) error {
+	return s.deleteCatalog(ctx, "platform", id, true)
+}
+
+func (s *Service) deleteCatalog(ctx context.Context, kind, id string, emptyOnly bool) error {
 	var paths, ids []string
+	var revoked bool
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		pk, builtin, err := deletionTarget(ctx, tx, kind, id)
 		if err != nil {
@@ -143,6 +154,13 @@ func (s *Service) Delete(ctx context.Context, kind, id string) error {
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		if emptyOnly && (builtin || len(ids) > 0) {
+			return ErrConflict
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mcp_key_authors WHERE
+			author_id IN (SELECT pk FROM authors WHERE `+where+"))", pk).Scan(&revoked); err != nil {
+			return err
+		}
 		if err := removeAuthorPrefs(ctx, tx, ids); err != nil {
 			return err
 		}
@@ -165,6 +183,9 @@ func (s *Service) Delete(ctx context.Context, kind, id string) error {
 	s.removeMedia(paths)
 	if len(ids) > 0 {
 		s.bus.Publish(events.Change{Topic: events.Checklists, AuthorIDs: ids, Deleted: true})
+		if revoked {
+			s.bus.Publish(events.Change{Topic: events.MCPKeys, AuthorIDs: ids})
+		}
 	}
 	if kind == "platform" {
 		s.changed(nil, nil)

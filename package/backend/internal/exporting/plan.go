@@ -14,6 +14,7 @@ import (
 )
 
 type Request struct {
+	keyID      string     // Server-owned. Never bind this field from a client's JSON.
 	AuthorIDs  []string   `json:"authorIds"`
 	From       string     `json:"from,omitempty"`
 	To         string     `json:"to,omitempty"`
@@ -39,6 +40,21 @@ func (r Request) timestamp(now time.Time) time.Time {
 func (r Request) prepare(ctx context.Context, tx *sql.Tx, lang string, values bool) (template, catalog, error) {
 	if len(r.AuthorIDs) == 0 {
 		return nil, catalog{}, library.InvalidField("authorIds")
+	}
+	// The job may have waited in the export queue while its key was
+	// revoked or restricted. Check grants in the same snapshot as the plan.
+	if r.keyID != "" {
+		var count int
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM mcp_keys k
+			JOIN mcp_key_authors m ON m.key_id=k.pk JOIN authors a ON a.pk=m.author_id
+			WHERE k.id=? AND EXISTS(SELECT 1 FROM json_each(k.permissions) WHERE value='export')
+			AND `+selectedAuthors, r.keyID, jsonList(r.AuthorIDs)).Scan(&count)
+		if err != nil {
+			return nil, catalog{}, err
+		}
+		if count != len(r.AuthorIDs) {
+			return nil, catalog{}, library.ErrNotFound
+		}
 	}
 	if r.Limit < 0 {
 		return nil, catalog{}, library.InvalidField("limit")

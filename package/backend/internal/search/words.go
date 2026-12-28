@@ -116,13 +116,33 @@ type AuthorHit struct {
 }
 
 func (q Words) Run(ctx context.Context, lib *library.Service) (WordResult, error) {
+	return q.run(ctx, lib, "", true, true)
+}
+
+// The authorization boundary intersects every field, even when a user's
+// search domains would normally be combined by union.
+func (q Words) RunForKey(ctx context.Context, lib *library.Service, keyID string, authors, posts bool) (WordResult, error) {
+	if keyID == "" {
+		return WordResult{}, library.ErrNotFound
+	}
+	return q.run(ctx, lib, keyID, authors, posts)
+}
+
+func (q Words) MatchesName(name string) bool {
+	return q.containsAll(content.Normalize(name))
+}
+
+func (q Words) run(ctx context.Context, lib *library.Service, keyID string, authors, posts bool) (WordResult, error) {
 	result := WordResult{Posts: []PostHit{}, Authors: []AuthorHit{}}
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
 		scope := make(map[int64]bool)
-		if err := q.matchAuthors(ctx, tx, scope, &result); err != nil {
+		if err := q.matchAuthors(ctx, tx, scope, &result, keyID, authors); err != nil {
 			return err
 		}
-		hits, err := q.matchPosts(ctx, tx, scope)
+		if !posts {
+			return nil
+		}
+		hits, err := q.matchPosts(ctx, tx, scope, keyID)
 		if err != nil {
 			return err
 		}
@@ -138,6 +158,9 @@ func (q Words) Run(ctx context.Context, lib *library.Service) (WordResult, error
 			if err != nil {
 				return err
 			}
+			if !authors {
+				post.AuthorName = ""
+			}
 			result.Posts = append(result.Posts, post)
 		}
 		return nil
@@ -145,9 +168,18 @@ func (q Words) Run(ctx context.Context, lib *library.Service) (WordResult, error
 	return result, err
 }
 
-func (q Words) matchAuthors(ctx context.Context, tx *sql.Tx, scope map[int64]bool, result *WordResult) error {
-	rows, err := tx.QueryContext(ctx, `SELECT a.pk,a.id,p.id,a.name,nullif(a.avatar,'')
-        FROM authors a JOIN platforms p ON p.pk=a.platform_id ORDER BY a.name,a.id`)
+func (q Words) matchAuthors(ctx context.Context, tx *sql.Tx, scope map[int64]bool, result *WordResult, keyID string, include bool) error {
+	if !include && len(q.authors)+len(q.platforms) == 0 {
+		return nil
+	}
+	query := `SELECT a.pk,a.id,p.id,a.name,nullif(a.avatar,'')
+        FROM authors a JOIN platforms p ON p.pk=a.platform_id`
+	var args []any
+	if keyID != "" {
+		query += " WHERE a.pk IN (" + library.KeyAuthorsSQL + ")"
+		args = append(args, keyID)
+	}
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY a.name,a.id", args...)
 	if err != nil {
 		return err
 	}
@@ -162,10 +194,10 @@ func (q Words) matchAuthors(ctx context.Context, tx *sql.Tx, scope map[int64]boo
 		if q.authors[author.ID] || q.platforms[author.PlatformID] {
 			scope[pk] = true
 		}
-		if len(result.Authors) == 6 || q.fields == 0 && !scope[pk] {
+		if !include || len(result.Authors) == 6 || q.fields == 0 && !scope[pk] {
 			continue
 		}
-		if q.containsAll(content.Normalize(name)) {
+		if q.MatchesName(name) {
 			author.Name = highlight(name, q.terms, false)
 			result.Authors = append(result.Authors, author)
 		}
@@ -228,13 +260,17 @@ func (m *postMatch) check(terms []string, field fieldMask, value string) {
 	}
 }
 
-func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool) ([]postMatch, error) {
+func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool, keyID string) ([]postMatch, error) {
 	posts := q.fields&defaultFields != 0 || len(scope) > 0
 	files := q.fields&(imageField|fileField) != 0
 	if !posts && !files {
 		return nil, nil
 	}
 	filter, args := q.candidates(posts, files)
+	if keyID != "" {
+		filter += " AND p.author_id IN (" + library.KeyAuthorsSQL + ")"
+		args = append(args, keyID)
+	}
 	all := uint8(1<<len(q.terms) - 1)
 	var hits []postMatch
 	// Only file searches need a second pass to combine matches by post.

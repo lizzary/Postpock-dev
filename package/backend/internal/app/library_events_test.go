@@ -45,6 +45,7 @@ func TestLibraryStream(t *testing.T) {
 	check("connections", `"platformId":"x"`)
 	check("tasks", "[]")
 	check("models", "qwen3_06b_int8")
+	check("gpu", `"enabled":false`)
 	check("index", "unindexed")
 	c.call(t, "PATCH settings", `{"theme":"dark"}`, 200)
 	check("settings", `"theme":"dark"`)
@@ -62,6 +63,7 @@ func TestLibraryStream(t *testing.T) {
 	check("connections", `"platformId":"fanbox"`)
 	check("tasks", "[]")
 	check("models", "siglip2_224")
+	check("gpu", `"enabled":false`)
 	check("index", "unindexed")
 }
 

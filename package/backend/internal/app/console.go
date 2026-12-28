@@ -57,7 +57,7 @@ func (a *App) readCommands(ctx context.Context, in io.Reader, out io.Writer) {
 					fmt.Fprintln(out, "Server mode saved. Restart to apply.")
 				}
 			} else if err := a.SetMCP(on); err == nil {
-				fmt.Fprintln(out, "MCP preference saved.")
+				fmt.Fprintf(out, "MCP enabled: %t\n", on)
 			}
 			continue
 		}
@@ -85,12 +85,32 @@ func (a *App) readCommands(ctx context.Context, in io.Reader, out io.Writer) {
 		switch name {
 		case "home", "access":
 			s := a.Snapshot()
-			fmt.Fprintf(out, "PostPock %s %s  Web: %t  LAN: %t (saved: %t)  Password: %t  MCP preference: %t\n", s.Service.Version, s.Service.URL, s.Web.Served, s.Access.ServerOn, s.Access.ServerSaved, s.Access.Password, s.Access.MCP)
+			fmt.Fprintf(out, "PostPock %s %s  Web: %t  LAN: %t (saved: %t)  Password: %t  MCP: %t %s\n", s.Service.Version, s.Service.URL, s.Web.Served, s.Access.ServerOn, s.Access.ServerSaved, s.Access.Password, s.Access.MCP, s.Access.MCPURL)
 			if name == "home" {
 				if p := s.Library.Problem; p != nil {
 					fmt.Fprintln(out, "Library unavailable:", p.Detail)
 				} else {
-					fmt.Fprintf(out, "Library %s  Authors: %d  Posts: %d  Files: %d  Bytes: %d\n", s.Library.Path, s.Library.Authors, s.Library.Posts, s.Library.Files, s.Library.Size)
+					size := "counting"
+					if s.Library.Size >= 0 {
+						size = fmt.Sprint(s.Library.Size)
+					}
+					fmt.Fprintf(out, "Library %s  Authors: %d  Posts: %d  Files: %d  Bytes: %s\n", s.Library.Path, s.Library.Authors, s.Library.Posts, s.Library.Files, size)
+				}
+				for _, p := range s.Platforms {
+					fmt.Fprintf(out, "%s  %s\n", p.Name, []string{"not connected", "connected", "expired"}[p.State])
+				}
+				switch {
+				case s.Runtime.GPUUnavailable:
+					fmt.Fprintln(out, "GPU unavailable")
+				case s.Runtime.Engine == "":
+					fmt.Fprintln(out, "ONNX Runtime unavailable")
+				case len(s.Runtime.GPU) > 0:
+					fmt.Fprintln(out, "ONNX Runtime", s.Runtime.Engine, strings.Join(s.Runtime.GPU, ", "))
+				default:
+					fmt.Fprintln(out, "ONNX Runtime", s.Runtime.Engine, "CPU")
+				}
+				for _, md := range s.Runtime.Models {
+					fmt.Fprintf(out, "%s  %s  last used %s\n", md.Name, md.Device, md.LastUsed.Format("15:04:05"))
 				}
 			}
 			if s.Access.ServerOn {
@@ -147,6 +167,9 @@ func printTasks(out io.Writer, list []tasks.View) {
 			fmt.Fprintf(out, "  queue=%d", t.Queue)
 		case tasks.Active:
 			fmt.Fprintf(out, "  %s  %d/%d %s", t.Stage, t.Done, t.Total, t.Unit)
+			if t.ResumeAt != nil {
+				fmt.Fprintf(out, "  resume=%s", t.ResumeAt.Format("15:04:05"))
+			}
 		case tasks.Done:
 			for _, n := range taskCounts(t.Result) {
 				fmt.Fprintf(out, "  %s=%d", n.Key, n.N)

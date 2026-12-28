@@ -1,0 +1,75 @@
+name: Windows x64 release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check release tag
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw package/backend/VERSION).Trim()
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag does not match package/backend/VERSION' }
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: package/backend/go.mod
+          cache-dependency-path: package/backend/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package/frontend/package-lock.json
+      - uses: msys2/setup-msys2@v2
+        id: mingw
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Run tests, build ZIP and test a clean extraction
+        shell: pwsh
+        working-directory: package/backend
+        env:
+          MSYS_ROOT: ${{ steps.mingw.outputs.msys2-location }}
+        run: |
+          $env:PATH = "$env:MSYS_ROOT\ucrt64\bin;$env:PATH"
+          gcc --version
+          .\tools\build.ps1 -Release -Check
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-amd64
+          path: package/backend/bin/release/*.zip*
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-amd64
+      - name: Publish the tested ZIP and SHA-256
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $zip = "PostPock-$($env:GITHUB_REF_NAME.Substring(1))-windows-amd64.zip"
+          $expected = (Get-Content -LiteralPath "$zip.sha256" -Raw).Split(' ')[0]
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP checksum mismatch' }
+          gh release create $env:GITHUB_REF_NAME $zip "$zip.sha256" --verify-tag --generate-notes

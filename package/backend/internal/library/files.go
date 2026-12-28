@@ -221,6 +221,11 @@ func (e *Edit) writeFiles(ctx context.Context, tx *sql.Tx) error {
 			continue
 		}
 		refreshNotes = refreshNotes || old.Position != f.Position
+		if old.Role != f.Role && !favoriteFile(f.Role) {
+			if err := changeFavoriteRole(ctx, tx, f, p.ID); err != nil {
+				return err
+			}
+		}
 		if old.ImagePosition != nil && f.ImagePosition == nil {
 			var pk int64
 			if err := tx.QueryRowContext(ctx, "SELECT pk FROM files WHERE id=?", f.ID).Scan(&pk); err != nil {

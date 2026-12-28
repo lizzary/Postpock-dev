@@ -49,7 +49,10 @@ func (v Vector) Nearest(ctx context.Context, tx *sql.Tx, author int64, first, la
 		return fmt.Errorf("invalid vector table %q", table)
 	}
 	args := []any{VectorBytes(v.Values)}
-	from := table + `(?, '{"K":64,"streaming":1}') v`
+	// Each subsequent streaming block rebuilds the heap of remaining
+	// candidates. A larger first block amortizes this for long documents
+	// and selective scopes without cutting off results.
+	from := table + `(?, '{"K":2048,"streaming":1}') v`
 	query := "SELECT v.distance,v.author_id,v.rowid FROM " + from + " WHERE 1"
 	if text {
 		query = "SELECT v.distance,v.author_id,c.pk,c.post_id,coalesce(c.file_id,0),v.field FROM " + from +

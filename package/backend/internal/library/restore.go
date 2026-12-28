@@ -24,6 +24,7 @@ var articleTables = []savedTable{
 	{"post_keys", "post_id,kind,key,value,labels", "post_id=p.pk ORDER BY key"},
 	{"files", "pk,id,author_id,post_id,role,kind,mime,name,extension,size,width,height,duration_ms,sample_hash,crc32,source_id,position,image_position,alt", "post_id=p.pk ORDER BY position,id"},
 	{"notes", "pk,file_id,position,data", "file_id IN (SELECT pk FROM files WHERE post_id=p.pk) ORDER BY (SELECT id FROM files WHERE pk=file_id),position"},
+	{"favorites", "id,post_id,file_id,added_at,batch_order,position", "post_id=p.pk AND removed_at IS NULL ORDER BY id"},
 }
 
 var indexTables = func() []savedTable {
@@ -256,6 +257,9 @@ func (s *Service) PurgeExpired(ctx context.Context) error {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM deleted_posts WHERE expires_at<=?", now); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM favorites WHERE removed_at<=?", now-favoriteUndo.Milliseconds()); err != nil {
 			return err
 		}
 		return forgetMissingLastPost(ctx, tx)

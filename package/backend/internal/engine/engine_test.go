@@ -97,9 +97,9 @@ func TestLeftPadding(t *testing.T) {
 		t.Fatal("invalid query prefix")
 	}
 	f := leftPad([][]int{{12, 13, 14, 99}, {42, 99}}, 99)
-	if !slices.Equal(f.ids, []int64{12, 13, 14, 99, 99, 99, 42, 99}) ||
-		!slices.Equal(f.mask, []int64{1, 1, 1, 1, 0, 0, 1, 1}) ||
-		!slices.Equal(f.positions, []int64{0, 1, 2, 3, 0, 0, 0, 1}) {
+	if !slices.Equal(f.IDs, []int64{12, 13, 14, 99, 99, 99, 42, 99}) ||
+		!slices.Equal(f.Mask, []int64{1, 1, 1, 1, 0, 0, 1, 1}) ||
+		!slices.Equal(f.Positions, []int64{0, 1, 2, 3, 0, 0, 0, 1}) {
 		t.Fatal(f)
 	}
 }
@@ -169,6 +169,10 @@ func TestTokenizerLifetimeAndMissingRuntime(t *testing.T) {
 			return e.slots["text"]
 		}
 		old := current()
+		e.SetGPU(nil)
+		if current() != old {
+			t.Fatal("repeated CPU selection should preserve the tokenizer")
+		}
 		time.Sleep(4 * time.Minute)
 		err = e.with(t.Context(), spec, false, func(m *model) error {
 			time.Sleep(2 * time.Minute)

@@ -41,6 +41,8 @@ func (j *job) run(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
 				status = "skipped"
 			case errors.Is(err, models.ErrGone):
 				return counts, tasks.Fail("modelGone", err)
+			case errors.Is(err, models.ErrGPU):
+				return counts, tasks.Fail("gpuUnavailable", err)
 			case errors.Is(err, models.ErrMemory):
 				return counts, tasks.Fail("modelMemory", err)
 			case errors.Is(err, models.ErrRuntime):

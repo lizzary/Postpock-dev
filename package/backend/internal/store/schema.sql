@@ -108,6 +108,21 @@ CREATE INDEX files_author ON files(author_id, role, size);
 CREATE INDEX files_post ON files(post_id, position);
 CREATE INDEX files_sample ON files(sample_hash, size);
 
+-- The public target id is also the key for a manual ordering. A file
+-- reference cascades even when just one attachment leaves an article.
+CREATE TABLE favorites (
+    id TEXT PRIMARY KEY,
+    post_id INTEGER NOT NULL REFERENCES posts(pk) ON DELETE CASCADE,
+    file_id INTEGER UNIQUE REFERENCES files(pk) ON DELETE CASCADE,
+    added_at INTEGER NOT NULL,
+    batch_order INTEGER NOT NULL,
+    position INTEGER,
+    removed_at INTEGER
+);
+CREATE INDEX favorites_post ON favorites(post_id);
+CREATE INDEX favorites_expiry ON favorites(removed_at) WHERE removed_at IS NOT NULL;
+CREATE INDEX favorites_added ON favorites(added_at DESC,batch_order,id) WHERE removed_at IS NULL;
+
 CREATE TABLE deleted_posts (
     token TEXT NOT NULL,
     post_id TEXT NOT NULL,
@@ -264,6 +279,11 @@ CREATE TABLE mcp_key_authors (
     PRIMARY KEY(key_id, author_id)
 );
 CREATE INDEX mcp_by_author ON mcp_key_authors(author_id);
+-- Cover manual additions, platform imports and newly restored authors alike.
+CREATE TRIGGER grant_new_author AFTER INSERT ON authors BEGIN
+    INSERT INTO mcp_key_authors(key_id,author_id)
+        SELECT pk,new.pk FROM mcp_keys WHERE all_authors=1;
+END;
 
 -- Virtual tables cannot declare foreign keys. These triggers also fire for
 -- cascades from a parent author or platform.

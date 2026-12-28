@@ -17,6 +17,7 @@ import (
 	"postpock/internal/config"
 	"postpock/internal/doctext"
 	"postpock/internal/events"
+	"postpock/internal/gpu"
 	"postpock/internal/httpapi"
 	"postpock/internal/store"
 	"postpock/internal/tasks"
@@ -26,6 +27,9 @@ import (
 const testOrigin = "http://127.0.0.1:6180"
 
 func TestMain(m *testing.M) {
+	if gpu.IsWorker() {
+		os.Exit(gpu.RunWorker())
+	}
 	if doctext.IsWorker() {
 		os.Exit(doctext.RunWorker())
 	}
@@ -56,7 +60,7 @@ func openClient(t *testing.T, base, path string) *libraryClient {
 		t.Logf("initial database unavailable: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := m.close(); err != nil {
+		if err := m.close(func() {}); err != nil {
 			t.Error(err)
 		}
 	})

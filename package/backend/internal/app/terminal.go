@@ -6,10 +6,12 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"time"
 
 	"postpock/internal/connect"
 	"postpock/internal/host"
 	"postpock/internal/httpapi"
+	"postpock/internal/stats"
 	"postpock/internal/store"
 	"postpock/internal/tasks"
 	"postpock/internal/tui"
@@ -43,7 +45,7 @@ func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 		state.Authors = home.Overview.AuthorCount
 		state.Posts = home.Overview.PostCount
 		state.Files = home.Overview.FileCount
-		state.Size = home.Overview.Bytes + m.size()
+		state.Size = -1
 		states := map[string]tui.Connection{connect.Connected: tui.Connected, connect.Expired: tui.Expired}
 		connections := services.Connections.List()
 		for _, p := range home.Platforms {
@@ -67,9 +69,46 @@ func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 		state.Problem = &tui.Problem{Kind: kind, Detail: problem.Error()}
 	}
 	a.mu.Lock()
+	if a.library.Path == state.Path && a.library.Problem == nil {
+		state.Size = a.library.Size
+	}
 	a.library, a.language, a.platforms = state, language, platforms
 	a.mu.Unlock()
 	a.notify()
+}
+
+// A large directory walk must not block the HTTP listener, a database
+// switch or the rendering loop. Only publish a result for its original path.
+func (a *App) measureSize(ctx context.Context, changes <-chan struct{}) {
+	for {
+		a.mu.RLock()
+		path, problem := a.library.Path, a.library.Problem
+		a.mu.RUnlock()
+		if problem == nil && path != "" {
+			n, err := stats.DirectorySize(ctx, path)
+			if err == nil {
+				a.mu.Lock()
+				if a.library.Path == path {
+					a.library.Size = n
+				}
+				a.mu.Unlock()
+				a.notify()
+			} else if ctx.Err() == nil {
+				a.log.Logger().Warn("Measure library size", "error", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-changes:
+		}
+		// Coalesce the many edits and notifications during an import.
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
 
 func (a *App) notify() {
@@ -84,8 +123,11 @@ func (a *App) Changed() <-chan struct{} { return a.changed }
 func (a *App) Snapshot() tui.Snapshot {
 	a.mu.RLock()
 	service, api, web := a.service, a.api, a.web
-	lib, language, platforms := a.library, a.language, a.platforms
+	lib, language, platforms := a.library, a.language, slices.Clone(a.platforms)
 	a.mu.RUnlock()
+	if lib.Problem != nil {
+		lib.Problem = new(*lib.Problem)
+	}
 	state := a.access.State("")
 	snap := tui.Snapshot{
 		Service: service,
@@ -100,9 +142,16 @@ func (a *App) Snapshot() tui.Snapshot {
 		snap.Web.Reason = tui.WebUnreadable
 	}
 	if api != nil {
+		if state.MCPEnabled && service.URL != "" {
+			snap.Access.MCPURL = service.URL + "/mcp"
+		}
 		if api.Models != nil {
 			version, loaded := api.Models.Runtime()
 			snap.Runtime.Engine = version
+			if api.Models.GPU != nil {
+				snap.Runtime.GPU = api.Models.GPU.Names()
+				snap.Runtime.GPUUnavailable = len(snap.Runtime.GPU) == 0 && api.Models.GPU.Snapshot().Enabled
+			}
 			for _, md := range loaded {
 				kind := tui.TextModel
 				if md.Kind == "image" {
@@ -143,6 +192,9 @@ func terminalTask(v tasks.View) tui.Task {
 		for _, author := range v.Authors {
 			t.Authors = append(t.Authors, author.Name)
 		}
+	}
+	if v.ResumeAt != nil {
+		t.Resume = *v.ResumeAt
 	}
 	if v.Started != nil {
 		t.Started = *v.Started

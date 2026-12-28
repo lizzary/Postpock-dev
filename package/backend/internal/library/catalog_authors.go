@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"postpock/internal/events"
 	"postpock/internal/filestore"
 )
 
@@ -28,22 +29,22 @@ type Author struct {
 }
 
 type AuthorInput struct {
-	PlatformID *string  `json:"platformId"`
-	Handle     *string  `json:"handle"`
-	Name       *string  `json:"name"`
-	Bio        *string  `json:"bio"`
-	URL        *string  `json:"url"`
-	Avatar     *string  `json:"avatar"`
-	Header     *string  `json:"header"`
-	Cover      *string  `json:"cover"`
-	Crop       *float64 `json:"crop"`
+	PlatformID *string  `json:"platformId,omitempty"`
+	Handle     *string  `json:"handle,omitempty"`
+	Name       *string  `json:"name,omitempty"`
+	Bio        *string  `json:"bio,omitempty"`
+	URL        *string  `json:"url,omitempty"`
+	Avatar     *string  `json:"avatar,omitempty"`
+	Header     *string  `json:"header,omitempty"`
+	Cover      *string  `json:"cover,omitempty"`
+	Crop       *float64 `json:"crop,omitempty"`
 }
 
 // ArticleFileSQL is shared by counts, statistics and exports. Profile
 // pictures, link previews and video posters only contribute to disk usage.
 const ArticleFileSQL = `f.post_id IS NOT NULL AND f.role IN ('cover','image','video','audio','attachment')`
 
-func authors(ctx context.Context, tx *sql.Tx, id string) ([]Author, error) {
+func authors(ctx context.Context, tx *sql.Tx, id, keyID string) ([]Author, error) {
 	q := `SELECT a.id,p.id,NULLIF(a.handle,''),a.name,NULLIF(a.bio,''),NULLIF(a.url,''),p.author_url,
         NULLIF(a.avatar,''),NULLIF(a.header,''),NULLIF(a.cover,''),a.crop,
         (SELECT count(*) FROM posts WHERE author_id=a.pk),
@@ -54,6 +55,9 @@ func authors(ctx context.Context, tx *sql.Tx, id string) ([]Author, error) {
 	if id != "" {
 		q += " WHERE a.id=?"
 		args = append(args, id)
+	} else if keyID != "" {
+		q += " WHERE a.pk IN (" + KeyAuthorsSQL + ")"
+		args = append(args, keyID)
 	}
 	rows, err := tx.QueryContext(ctx, q+" ORDER BY p.position,coalesce(a.position,a.pk)", args...)
 	if err != nil {
@@ -79,9 +83,16 @@ func authors(ctx context.Context, tx *sql.Tx, id string) ([]Author, error) {
 }
 
 func (s *Service) Authors(ctx context.Context) (list []Author, err error) {
+	return s.AuthorsForKey(ctx, "")
+}
+
+const KeyAuthorsSQL = `SELECT m.author_id FROM mcp_key_authors m
+	JOIN mcp_keys k ON k.pk=m.key_id WHERE k.id=?`
+
+func (s *Service) AuthorsForKey(ctx context.Context, keyID string) (list []Author, err error) {
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		var e error
-		list, e = authors(ctx, tx, "")
+		list, e = authors(ctx, tx, "", keyID)
 		return e
 	})
 	return list, err
@@ -91,7 +102,7 @@ func author(ctx context.Context, tx *sql.Tx, id string) (Author, error) {
 	if id == "" {
 		return Author{}, ErrNotFound
 	}
-	list, err := authors(ctx, tx, id)
+	list, err := authors(ctx, tx, id, "")
 	if err != nil {
 		return Author{}, err
 	}
@@ -157,6 +168,14 @@ func (in AuthorInput) edited(previous string) (string, error) {
 }
 
 func (s *Service) SaveAuthor(ctx context.Context, id string, create bool, in AuthorInput, pictures map[string]filestore.File) (Author, error) {
+	return s.saveAuthor(ctx, id, create, in, pictures, "")
+}
+
+func (s *Service) CreateAuthorForKey(ctx context.Context, keyID string, in AuthorInput) (Author, error) {
+	return s.saveAuthor(ctx, newID("author"), true, in, nil, keyID)
+}
+
+func (s *Service) saveAuthor(ctx context.Context, id string, create bool, in AuthorInput, pictures map[string]filestore.File, keyID string) (Author, error) {
 	if create && in.PlatformID == nil {
 		return Author{}, invalid("platformId")
 	}
@@ -167,6 +186,7 @@ func (s *Service) SaveAuthor(ctx context.Context, id string, create bool, in Aut
 		return Author{}, err
 	}
 	var result Author
+	var granted bool
 	var removed []filestore.File
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		var oldPlatform, platform, pk int64
@@ -230,6 +250,14 @@ func (s *Service) SaveAuthor(ctx context.Context, id string, create bool, in Aut
 		if err != nil {
 			return err
 		}
+		if keyID != "" {
+			// The trigger may already have granted the key access.
+			if _, err := tx.ExecContext(ctx, `INSERT INTO mcp_key_authors(key_id,author_id)
+				VALUES((SELECT pk FROM mcp_keys WHERE id=?),(SELECT pk FROM authors WHERE id=?))
+				ON CONFLICT DO NOTHING`, keyID, id); err != nil {
+				return err
+			}
+		}
 		for role, ref := range in.Pictures() {
 			if ref == nil {
 				continue
@@ -261,11 +289,18 @@ func (s *Service) SaveAuthor(ctx context.Context, id string, create bool, in Aut
 			}
 		}
 		result, err = author(ctx, tx, id)
+		if err == nil && create {
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mcp_key_authors WHERE
+				author_id=(SELECT pk FROM authors WHERE id=?))`, id).Scan(&granted)
+		}
 		return err
 	})
 	if err == nil {
 		s.removeFiles(id, "", removed)
 		s.changed([]string{id}, nil)
+		if granted {
+			s.bus.Publish(events.Change{Topic: events.MCPKeys, AuthorIDs: []string{id}})
+		}
 		if !create && (in.Handle != nil || in.PlatformID != nil) {
 			s.checklistChanged([]string{id}, nil)
 		}

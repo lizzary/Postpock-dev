@@ -50,7 +50,7 @@ func TestLogModeLifecycle(t *testing.T) {
 
 	run("no_tui", "/server on\n/mcp on\n/access\n/log warn\n",
 		"no_tui=true logMode=true", "API only", "Listening", "http://127.0.0.1:",
-		"LAN: false (saved: true)", "MCP preference: true", "WARN app API only")
+		"LAN: false (saved: true)", "MCP: true http://127.0.0.1:", "/mcp", "WARN app API only")
 	store, err := config.Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestLogModeLifecycle(t *testing.T) {
 	}
 
 	run("auto", "/access\n/reset_pwd\nno\n/access\n/reset_pwd\nyes\n/access\n/mcp off\n",
-		"no_tui=false logMode=true", "Password: true", "MCP preference: true",
+		"no_tui=false logMode=true", "Password: true", "MCP: true",
 		"Disable the password", "Reset canceled", "Password: true",
 		"Disable the password", "Password disabled", "Password: false")
 	store, err = config.Open(dir)

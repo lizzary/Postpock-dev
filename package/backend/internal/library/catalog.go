@@ -23,11 +23,11 @@ type Platform struct {
 }
 
 type PlatformInput struct {
-	Name      *string `json:"name"`
-	Color     *string `json:"color"`
-	Icon      *string `json:"icon"`
-	URL       *string `json:"url"`
-	AuthorURL *string `json:"authorUrl"`
+	Name      *string `json:"name,omitempty"`
+	Color     *string `json:"color,omitempty"`
+	Icon      *string `json:"icon,omitempty"`
+	URL       *string `json:"url,omitempty"`
+	AuthorURL *string `json:"authorUrl,omitempty"`
 }
 
 var (

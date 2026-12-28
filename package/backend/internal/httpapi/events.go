@@ -92,7 +92,8 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	initial := func() bool {
 		return pushLibraryValue(events.Settings) && pushLibraryValue(events.Connections) && emit(events.Tasks, a.Tasks.List()) &&
-			(a.Models == nil || emit(events.Models, a.Models.List()) && pushLibraryValue(events.Index))
+			(a.Models == nil || emit(events.Models, a.Models.List()) &&
+				(a.Models.GPU == nil || emit(events.GPU, a.Models.GPU.Snapshot())) && pushLibraryValue(events.Index))
 	}
 	if !initial() {
 		return
@@ -131,7 +132,11 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 					if !emit(c.Topic, a.Models.List()) {
 						return
 					}
-				case events.Library, events.Checklists, events.Index, events.Snapshots, events.Stats:
+				case events.GPU:
+					if !emit(c.Topic, a.Models.GPU.Snapshot()) {
+						return
+					}
+				case events.Library, events.Favorites, events.MCPKeys, events.Checklists, events.Index, events.Snapshots, events.Stats:
 					affected := struct {
 						AuthorIDs []string `json:"authorIds,omitempty"`
 						PostIDs   []string `json:"postIds,omitempty"`
@@ -144,7 +149,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 							return
 						}
 					}
-					if c.Topic == events.Library && !emit(events.Snapshots, affected) {
+					if (c.Topic == events.Library || c.Topic == events.Favorites) && !emit(events.Snapshots, affected) {
 						return
 					}
 				case events.Reset:

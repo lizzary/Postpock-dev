@@ -11,6 +11,8 @@ import (
 	"sync"
 
 	ort "github.com/yalue/onnxruntime_go"
+
+	"postpock/internal/host"
 )
 
 // The Go binding has a single process-wide allocator and DLL handle.
@@ -28,6 +30,11 @@ func acquireRuntime(path string) (string, error) {
 		return "", err
 	}
 	if environment.users == 0 {
+		h, err := host.PreloadDLL(path)
+		if err != nil {
+			return "", err
+		}
+		defer h.Release()
 		ort.SetSharedLibraryPath(path)
 		if err := ort.InitializeEnvironment(ort.WithLogLevelError()); err != nil {
 			return "", err
@@ -55,7 +62,7 @@ type graph struct {
 	inputs, outputs []ort.InputOutputInfo
 }
 
-func openGraph(ctx context.Context, path string, threads int, joint bool, names ...string) (*graph, error) {
+func openGraph(ctx context.Context, path string, threads int, cuda bool, modelID string, names ...string) (*graph, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -70,7 +77,19 @@ func openGraph(ctx context.Context, path string, threads int, joint bool, names 
 	if err := o.SetInterOpNumThreads(1); err != nil {
 		return nil, err
 	}
-	if joint {
+	if cuda {
+		// Higher CUDA fusion levels move this FP16 graph below the required
+		// 0.999 CPU agreement on a multilingual query (see TestGPUModels).
+		if modelID == "qwen3_4b" {
+			if err := o.SetGraphOptimizationLevel(ort.GraphOptimizationLevelEnableBasic); err != nil {
+				return nil, err
+			}
+		}
+		if err := enableCUDA(o); err != nil {
+			return nil, err
+		}
+	}
+	if modelID == "siglip2_224" {
 		// ORT 1.26 leaves an invalid cast in the joint SigLIP FP16 graph.
 		if err := o.AddSessionConfigEntry("optimization.disable_specified_optimizers", "SimplifiedLayerNormFusion"); err != nil {
 			return nil, err
@@ -109,29 +128,29 @@ func openGraph(ctx context.Context, path string, threads int, joint bool, names 
 }
 
 type feed struct {
-	batch, length, edge  int
-	ids, mask, positions []int64
-	pixels               []float32
+	Batch, Length, Edge  int
+	IDs, Mask, Positions []int64
+	Pixels               []float32
 }
 
 func (f feed) value(p ort.InputOutputInfo) (ort.Value, error) {
 	var values []int64
 	switch p.Name {
 	case "input_ids", "text":
-		values = f.ids
+		values = f.IDs
 	case "attention_mask":
-		values = f.mask
+		values = f.Mask
 	case "position_ids":
-		values = f.positions
+		values = f.Positions
 	case "pixel_values", "image":
-		side := int64(f.edge)
-		return ort.NewTensor(ort.Shape{1, 3, side, side}, f.pixels)
+		side := int64(f.Edge)
+		return ort.NewTensor(ort.Shape{1, 3, side, side}, f.Pixels)
 	default:
 		d := p.Dimensions
 		if !strings.HasPrefix(p.Name, "past_key_values.") || len(d) != 4 || d[1] <= 0 || d[3] <= 0 {
 			return nil, fmt.Errorf("unsupported model input %s", p.Name)
 		}
-		shape := ort.Shape{int64(f.batch), d[1], 0, d[3]}
+		shape := ort.Shape{int64(f.Batch), d[1], 0, d[3]}
 		switch p.DataType {
 		case ort.TensorElementDataTypeFloat:
 			return ort.NewEmptyTensor[float32](shape)
@@ -141,7 +160,7 @@ func (f feed) value(p ort.InputOutputInfo) (ort.Value, error) {
 		}
 		return nil, fmt.Errorf("unsupported cache type %s", p.DataType)
 	}
-	shape := ort.Shape{int64(f.batch), int64(f.length)}
+	shape := ort.Shape{int64(f.Batch), int64(f.Length)}
 	switch p.DataType {
 	case ort.TensorElementDataTypeInt64:
 		return ort.NewTensor(shape, values)
@@ -161,9 +180,9 @@ func (f feed) output(p ort.InputOutputInfo) (ort.Value, error) {
 	if len(shape) != 2 && len(shape) != 3 {
 		return nil, fmt.Errorf("invalid embedding dimensions %v", shape)
 	}
-	shape[0] = int64(f.batch)
+	shape[0] = int64(f.Batch)
 	if len(shape) == 3 {
-		shape[1] = int64(f.length)
+		shape[1] = int64(f.Length)
 	}
 	if err := shape.Validate(); err != nil {
 		return nil, err

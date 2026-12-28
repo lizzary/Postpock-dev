@@ -84,7 +84,7 @@ func (a *API) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, &problem{status: 403, Code: "forbidden", Message: "Host or origin is not allowed."})
 		return
 	}
-	if dataPath(r.URL.Path) {
+	if dataPath(r.URL.Path) && !mcpPath(r.URL.Path) {
 		public := r.Method == "POST" && r.URL.Path == "/api/session" ||
 			(r.Method == "GET" || r.Method == "HEAD") && r.URL.Path == "/api/access"
 		token := sessionID(r)
@@ -113,7 +113,7 @@ func (a *API) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 func validOrigin(r *http.Request) bool {
 	origins := r.Header.Values("Origin")
 	if len(origins) == 0 {
-		return r.Method == "GET" || r.Method == "HEAD" || r.Method == "OPTIONS"
+		return r.Method == "GET" || r.Method == "HEAD" || r.Method == "OPTIONS" || mcpPath(r.URL.Path)
 	}
 	return len(origins) == 1 && strings.EqualFold(origins[0], "http://"+r.Host)
 }

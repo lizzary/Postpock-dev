@@ -151,7 +151,7 @@ func (v savedViews) validate(owner string, platforms, authors map[string]bool) e
 			if scope != "author:"+owner && scope != "export:author:"+owner && scope != "media:author:"+owner {
 				return invalid("scope")
 			}
-		} else if scope != "home" && scope != "media" && scope != "export:home" {
+		} else if scope != "home" && scope != "media" && scope != "favorites" && scope != "export:home" {
 			if id, ok := strings.CutPrefix(scope, "media:platform:"); !ok || !platforms[id] {
 				return invalid("scope")
 			}
@@ -218,12 +218,29 @@ func (p savedPost) validate(files []filestore.File) error {
 		return err
 	}
 	byID := map[string]filestore.File{}
+	eligible := map[string]bool{}
 	for i, file := range edit.post.Files {
 		saved := p.Article.Files[i]
 		if saved.ID != file.ID || saved.Role != file.Role || saved.Position != file.Position || value(saved.ImagePosition) != value(file.ImagePosition) || file.Alt != saved.Alt {
 			return invalid("files")
 		}
 		byID[file.ID] = file.File
+		eligible[file.ID] = favoriteFile(file.Role)
+	}
+	seen := map[string]bool{}
+	for _, fav := range p.Article.Favorites {
+		if seen[fav.ID] || fav.BatchOrder < 0 || fav.Position != nil && *fav.Position < 0 ||
+			fav.AddedAt <= 0 || time.UnixMilli(fav.AddedAt).Year() > 9999 {
+			return invalid("favorites")
+		}
+		if fav.FileID == nil {
+			if fav.ID != f.ID {
+				return invalid("favorites")
+			}
+		} else if *fav.FileID != fav.ID || !eligible[fav.ID] {
+			return invalid("favorites")
+		}
+		seen[fav.ID] = true
 	}
 	keys := map[string]bool{}
 	for _, key := range p.Article.Keys {

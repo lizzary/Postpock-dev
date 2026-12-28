@@ -34,12 +34,14 @@ func (m *material) article(ctx context.Context, tx *sql.Tx, p library.Post) erro
 	}
 	m.parts = []segment{{field: store.FieldTitle, text: m.author + "\n" + p.Title + "\n" + p.Subtitle},
 		{field: store.FieldBody, text: p.Body.Text()}}
-	names := []string{}
 	kept := map[string]bool{}
 	for _, f := range p.Files {
 		kept[f.ID] = true
+		if f.Alt != "" {
+			m.parts = append(m.parts, segment{field: store.FieldBody, file: f.ID, text: f.Alt})
+		}
 		if f.Role == "attachment" {
-			names = append(names, f.Filename())
+			m.parts = append(m.parts, segment{field: store.FieldFilename, file: f.ID, text: f.Filename()})
 		}
 	}
 	if len(p.Files) > 0 {
@@ -63,9 +65,6 @@ func (m *material) article(ctx context.Context, tx *sql.Tx, p library.Post) erro
 		if err := rows.Err(); err != nil {
 			return err
 		}
-	}
-	if len(names) > 0 {
-		m.parts = append(m.parts, segment{field: store.FieldFilename, text: strings.Join(names, "\n")})
 	}
 	return nil
 }
@@ -167,7 +166,7 @@ func (s *Service) infer(ctx context.Context, m *material, loading func()) error 
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if errors.Is(err, models.ErrGone) || errors.Is(err, models.ErrMemory) || errors.Is(err, models.ErrRuntime) {
+	if errors.Is(err, models.ErrGone) || errors.Is(err, models.ErrMemory) || errors.Is(err, models.ErrRuntime) || errors.Is(err, models.ErrGPU) {
 		return err
 	}
 	if err != nil {

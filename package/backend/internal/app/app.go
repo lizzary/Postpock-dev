@@ -71,6 +71,7 @@ func Run(dir, version string, noTUI bool) (err error) {
 	}()
 	a.log.Logger().Info("Starting PostPock", "version", version, "no_tui", noTUI, "logMode", console != nil)
 	refreshLibrary := make(chan struct{}, 1)
+	refreshSize := make(chan struct{}, 1)
 	a.bus.OnChange(func(c events.Change) {
 		switch c.Topic {
 		case events.Library, events.Settings, events.Reset, events.Connections:
@@ -121,8 +122,8 @@ func Run(dir, version string, noTUI bool) (err error) {
 		if forced {
 			return
 		}
-		a.step(tui.StepClose)
-		err = errors.Join(err, dbs.close())
+		a.step(tui.StepEngines)
+		err = errors.Join(err, dbs.close(func() { a.step(tui.StepClose) }))
 	}()
 	path, err := filepath.Abs(resolve(dir, cfg.Database.Path))
 	if err != nil {
@@ -141,6 +142,10 @@ func Run(dir, version string, noTUI bool) (err error) {
 	}
 	a.step(tui.StepModules)
 	a.refreshLibrary(ctx, dbs)
+	sizing, cancelSize := context.WithCancel(ctx)
+	var sizes sync.WaitGroup
+	sizes.Go(func() { a.measureSize(sizing, refreshSize) })
+	defer func() { cancelSize(); sizes.Wait() }()
 	a.step(tui.StepListen)
 	ln, err := httpapi.Listen(cfg.Server.Port, cfg.Server.LAN)
 	if err != nil {
@@ -178,10 +183,18 @@ func Run(dir, version string, noTUI bool) (err error) {
 			continue
 		case <-refreshLibrary:
 			a.refreshLibrary(ctx, dbs)
+			select {
+			case refreshSize <- struct{}{}:
+			default:
+			}
 			continue
 		case <-refresh.C:
 			api.RefreshNetwork()
 			a.refreshWeb()
+			select {
+			case refreshSize <- struct{}{}:
+			default:
+			}
 			continue
 		case <-a.quit:
 		case <-signals:

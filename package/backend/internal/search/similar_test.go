@@ -25,7 +25,7 @@ const similarFixture = `
     INSERT INTO notes(file_id,position,data) VALUES(1,1,'{"text":"beautiful 天空"}');
     INSERT INTO text_chunks(post_id,file_id,field,position,text,hash)
         VALUES(1,NULL,1,1,'Artist 猫の絵','a'),(1,NULL,2,2,'body','b'),
-          (1,1,3,3,'beautiful 天空','c'),(1,NULL,4,4,'朝日.png','d'),(2,NULL,1,1,'Other Moon','e'),
+          (1,1,3,3,'beautiful 天空','c'),(1,2,4,4,'朝日.png','d'),(2,NULL,1,1,'Other Moon','e'),
           (3,NULL,1,1,'Writer 夏日','f'),(4,NULL,1,1,'Writer 川','g');
     INSERT INTO fts_posts(rowid,title,body,notes) SELECT pk,title,'','' FROM posts;
     INSERT INTO vec_qwen3_06b_int8(rowid,vector,author_id,field) VALUES

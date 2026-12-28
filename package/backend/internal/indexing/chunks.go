@@ -16,7 +16,7 @@ import (
 
 type segment struct {
 	field int
-	file  string // notes are article text, but media searches need their owner
+	file  string // A caption, note or filename belongs to one specific file.
 	text  string
 }
 

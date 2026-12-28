@@ -121,7 +121,7 @@ func queryFixture(t *testing.T) (searchSession, *queryEncoder, *ingest.Service) 
 	files := ingest.New(lib, &filestore.Processor{Root: root, Media: media.New(dir), Tasks: queue, Log: slog.Default()}, gate)
 	t.Cleanup(files.Close)
 	encoder := &queryEncoder{}
-	return searchSession{queryDatabase{Services{Library: lib, Files: files}, gate}, encoder, &search.Cache{}, 0}, encoder, files
+	return searchSession{dbs: queryDatabase{Services{Library: lib, Files: files}, gate}, models: encoder, cache: &search.Cache{}}, encoder, files
 }
 
 type queryFrame struct {

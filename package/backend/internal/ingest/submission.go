@@ -15,6 +15,7 @@ import (
 	"postpock/internal/indexing"
 	"postpock/internal/library"
 	"postpock/internal/media"
+	"postpock/internal/models"
 	"postpock/internal/store"
 	"postpock/internal/tasks"
 	"postpock/internal/workspace"
@@ -159,6 +160,10 @@ func (s *Service) enqueue(b *submission, e *library.Edit, author library.Author,
 		Type: "ingest", AuthorID: author.ID, Author: author.Name, PostID: b.PostID, Unit: "files", Total: int64(len(b.Files)), OnCancel: cancel,
 		Run: func(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
 			err := s.run(ctx, t, b, e, recovering)
+			saved := tasks.Result{"saved": 1, "files": int64(len(b.Files))}
+			if errors.Is(err, models.ErrGPU) {
+				return saved, tasks.Fail("gpuUnavailable", err)
+			}
 			if err != nil {
 				if errors.Is(err, library.ErrNotFound) {
 					s.discard(b)
@@ -167,7 +172,7 @@ func (s *Service) enqueue(b *submission, e *library.Edit, author library.Author,
 				}
 				return nil, taskError(err)
 			}
-			return tasks.Result{"saved": 1, "files": int64(len(b.Files))}, nil
+			return saved, nil
 		},
 	})
 }

@@ -28,7 +28,7 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 		if home.Platforms, err = platforms(ctx, tx); err != nil {
 			return err
 		}
-		if home.Authors, err = authors(ctx, tx, ""); err != nil {
+		if home.Authors, err = authors(ctx, tx, "", ""); err != nil {
 			return err
 		}
 		if home.View, err = view(ctx, tx, "home"); err != nil {

@@ -181,6 +181,63 @@ func waitJob(t *testing.T, s *Service, id, state string) tasks.View {
 	return tasks.View{}
 }
 
+type unavailableGPU struct{ *fakeProvider }
+
+func (unavailableGPU) Encode(context.Context, models.Spec, models.Input) ([]float32, error) {
+	return nil, models.ErrGPU
+}
+
+func TestGPUFailureStopsIndex(t *testing.T) {
+	s, lib, provider := testIndex(t)
+	s.models = unavailableGPU{provider}
+	p := create(t, lib, "GPU")
+	job, err := s.Submit(t.Context(), Request{PostIDs: []string{p.ID}})
+	check(t, err)
+	v := waitJob(t, s, job.TaskID, tasks.Failed)
+	if v.Error != "gpuUnavailable" || s.Queued(p.ID) || len(provider.calls) != 0 {
+		t.Fatal(v)
+	}
+}
+
+func TestGPUFailureStillCommitsUpload(t *testing.T) {
+	s, lib, provider := testIndex(t)
+	s.models = unavailableGPU{provider}
+	_, err := s.Update(t.Context(), Patch{OnCreate: &Options{Text: true}})
+	check(t, err)
+	id := "post_" + ulid.Make().String()
+	edit, err := lib.PreparePost(t.Context(), id, testAuthor, library.NewPost{Title: "Unsaved draft"}.Patch(), nil)
+	check(t, err)
+	job, err := s.queue.Submit(tasks.Job{Type: "ingest", Run: func(ctx context.Context, task *tasks.Task) (tasks.Result, error) {
+		err := s.Ingest(ctx, task, edit, nil, nil, func() error {
+			_, err := lib.SavePost(ctx, edit, "")
+			return err
+		})
+		if errors.Is(err, models.ErrGPU) {
+			return nil, tasks.Fail("gpuUnavailable", err)
+		}
+		return nil, err
+	}})
+	check(t, err)
+	if v := waitJob(t, s, job, tasks.Failed); v.Error != "gpuUnavailable" {
+		t.Fatal(v)
+	}
+	p, err := lib.Post(t.Context(), id)
+	check(t, err)
+	if p.Title != "Unsaved draft" {
+		t.Fatal(p.Title)
+	}
+	check(t, lib.Read(t.Context(), func(tx *sql.Tx) error {
+		var reason string
+		if err := tx.QueryRow("SELECT reason FROM index_entries WHERE status='failed'").Scan(&reason); err != nil {
+			return err
+		}
+		if reason != "gpuUnavailable" {
+			t.Fatal(reason)
+		}
+		return nil
+	}))
+}
+
 func TestChunkBoundaries(t *testing.T) {
 	s := &Service{models: &fakeProvider{}}
 	prefix := strings.Repeat("a", 210)

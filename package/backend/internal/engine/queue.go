@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-// CPU is shared by the two model kinds. Each call borrows it for at most
+// A device may serve both model kinds. Each call borrows it for at most
 // one inference. A waiting search always runs before the next index item,
 // including when the search and index use different kinds.
 type priorityQueue struct {

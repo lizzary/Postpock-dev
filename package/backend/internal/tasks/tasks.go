@@ -60,6 +60,7 @@ type Author struct {
 // queued, OnCancel runs instead. ErrStopped distinguishes an interrupted
 // operation from a user cancellation, which may require different cleanup.
 type Job struct {
+	OwnerID                                           string // Optional credential ID, never exposed to web clients.
 	Type, Platform, AuthorID, Author, Subject, PostID string
 	Authors                                           []Author
 	Unit                                              string
@@ -71,6 +72,7 @@ type Job struct {
 }
 
 type View struct {
+	OwnerID      string     `json:"-"`
 	ID           string     `json:"id"`
 	Type         string     `json:"type"`
 	State        string     `json:"state"`
@@ -206,7 +208,7 @@ func (s *Scheduler) Submit(j Job) (string, error) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	t := &Task{
 		s: s, job: j, lane: key, ctx: ctx, cancel: cancel, finished: make(chan struct{}),
-		view: View{ID: id, Type: j.Type, State: Queued, Cancelable: true,
+		view: View{ID: id, OwnerID: j.OwnerID, Type: j.Type, State: Queued, Cancelable: true,
 			Platform: j.Platform, AuthorID: j.AuthorID, Author: j.Author, Subject: j.Subject, PostID: j.PostID,
 			Authors: slices.Clone(j.Authors), Unit: j.Unit, Total: j.Total},
 	}

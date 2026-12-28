@@ -23,6 +23,7 @@ type SnapshotRecord struct {
 	Data                                 []byte
 	Files                                []filestore.File
 	unchanged                            bool
+	favoritesOnly                        bool
 	lastViewedAt                         *int64
 	documents                            map[string]*filestore.Document
 }
@@ -91,7 +92,14 @@ type savedPost struct {
 			Value  string                       `json:"value"`
 			Labels map[string]map[string]string `json:"labels"`
 		} `json:"post_keys"`
-		Files []savedFile `json:"files"`
+		Files     []savedFile `json:"files"`
+		Favorites []struct {
+			ID         string  `json:"id"`
+			FileID     *string `json:"file_id"`
+			AddedAt    int64   `json:"added_at"`
+			BatchOrder int     `json:"batch_order"`
+			Position   *int    `json:"position"`
+		} `json:"favorites"`
 		Notes []struct {
 			FileID   string `json:"file_id"`
 			Position int    `json:"position"`

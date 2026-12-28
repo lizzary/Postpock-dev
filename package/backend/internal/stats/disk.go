@@ -64,6 +64,19 @@ func originals(ctx context.Context, tx *sql.Tx) (map[string]bool, error) {
 	return live, rows.Err()
 }
 
+// DirectorySize is the terminal's total, without joining individual files
+// against SQLite. It opens an independent handle for the duration of the walk.
+func DirectorySize(ctx context.Context, path string) (int64, error) {
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	var disk Disk
+	err = disk.measure(ctx, root, nil)
+	return disk.Total, err
+}
+
 // Files awaiting undo remain under media/. Count only actual live originals,
 // so those files and abandoned temporary copies are charged to Other.
 func (d *Disk) measure(ctx context.Context, root *os.Root, live map[string]bool) error {
@@ -78,7 +91,7 @@ func (d *Disk) measure(ctx context.Context, root *os.Root, live map[string]bool)
 		if err != nil {
 			return err
 		}
-		if name == "history" && entry.IsDir() {
+		if live != nil && name == "history" && entry.IsDir() {
 			return fs.SkipDir
 		}
 		if !entry.Type().IsRegular() {
