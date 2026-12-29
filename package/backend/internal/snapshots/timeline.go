@@ -90,6 +90,9 @@ func timeline(ctx context.Context, tx *sql.Tx) ([]Snapshot, error) {
 
 func (s *Service) List(ctx context.Context) (Timeline, error) {
 	var out Timeline
+	if err := s.ensure(ctx); err != nil {
+		return out, err
+	}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
 		if out.Snapshots, err = timeline(ctx, tx); err != nil {
@@ -106,7 +109,7 @@ func (s *Service) List(ctx context.Context) (Timeline, error) {
 		if err != nil {
 			return err
 		}
-		live, err := working(ctx, tx, nil)
+		live, err := working(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -249,9 +252,24 @@ func refreshTimeline(ctx context.Context, tx *sql.Tx, repo *git.Repository) erro
 	return updateHead(repo, list)
 }
 
+// The first snapshot operation reconciles refs. A failed attempt is
+// retryable without reopening the live database.
+func (s *Service) ensure(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ready {
+		return nil
+	}
+	if err := s.reconcile(ctx); err != nil {
+		return fmt.Errorf("reconcile snapshots: %w", err)
+	}
+	s.ready = true
+	return nil
+}
+
 // The repository is authoritative. Rebuild the SQLite projection even when
 // history was copied from another machine or a ref changed before a crash.
-func (s *Service) Reconcile(ctx context.Context) error {
+func (s *Service) reconcile(ctx context.Context) error {
 	repo, err := s.repository(false)
 	var all []Snapshot
 	if err == nil {
@@ -290,16 +308,29 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	} else if !errors.Is(err, git.ErrRepositoryNotExists) {
 		return err
 	}
-	var loading, anchor string
+	var anchor string
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
-		var err error
-		if loading, err = getState(ctx, tx, "snapshotLoading"); err != nil {
-			return err
+		if repo == nil {
+			var existing bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM snapshots)").Scan(&existing); err != nil {
+				return err
+			}
+			if existing {
+				return fmt.Errorf("%w: missing snapshot repository", errCorrupt)
+			}
+			entries, err := fs.ReadDir(s.root.FS(), "history")
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if len(entries) > 0 {
+				return fmt.Errorf("%w: unrecognized snapshot repository", errCorrupt)
+			}
 		}
+		var err error
 		anchor, err = getState(ctx, tx, "snapshotAnchor")
 		return err
 	})
-	if err != nil {
+	if err != nil || repo == nil {
 		return err
 	}
 	var base catalog
@@ -316,8 +347,8 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			}
 			break
 		}
-	} else {
-		anchor = ""
+	} else if anchor != "" {
+		return fmt.Errorf("%w: missing snapshot anchor %s", errCorrupt, anchor)
 	}
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM snapshots"); err != nil {
@@ -333,11 +364,6 @@ func (s *Service) Reconcile(ctx context.Context) error {
 				return err
 			}
 		}
-		if repo == nil {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM snapshot_objects"); err != nil {
-				return err
-			}
-		}
 		if err := remember(ctx, tx, files); err != nil {
 			return err
 		}
@@ -346,18 +372,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		}
 		return setBaseline(ctx, tx, current, base)
 	})
-	if err != nil {
-		return err
-	}
-	if loading != "" {
-		for _, x := range all {
-			if x.ID == loading {
-				return s.restore(ctx, repo, x, nil)
-			}
-		}
-		return fmt.Errorf("interrupted load %s: %w", loading, errCorrupt)
-	}
-	return nil
+	return err
 }
 
 var ErrLast = errors.New("confirmation required for final snapshot")
@@ -365,6 +380,9 @@ var ErrLast = errors.New("confirmation required for final snapshot")
 // Keep the actual anchor even when it is hidden. The effective baseline is
 // the closest visible snapshot at or before it; undo needs no separate stack.
 func (s *Service) Visibility(ctx context.Context, id string, hide, confirm bool) (bool, error) {
+	if err := s.ensure(ctx); err != nil {
+		return false, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var x Snapshot

@@ -274,7 +274,7 @@ func openCleanupRoot(parent *os.Root, name string) (*os.Root, error) {
 
 // Prepare only runs after the file has been verified as a PostPock DB.
 func (d *Directory) Prepare() error {
-	for _, dir := range []string{"media", "cache", "cache/thumbs", "history"} {
+	for _, dir := range []string{"media", "cache", "cache/thumbs"} {
 		if err := ensureDirectory(d.Root, dir); err != nil {
 			return err
 		}

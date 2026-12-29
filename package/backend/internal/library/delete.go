@@ -67,7 +67,7 @@ func (s *Service) Deletion(ctx context.Context, kind, id string) (Impact, error)
 		}
 
 		// A page preference or a note can change without a content revision.
-		// Compare the same canonical manifests used for the working diff.
+		// Compare the same row digests used for the working diff.
 		rows, err := tx.QueryContext(ctx, "SELECT id,digest FROM snapshot_baseline")
 		if err != nil {
 			return err
@@ -92,13 +92,9 @@ func (s *Service) Deletion(ctx context.Context, kind, id string) (Impact, error)
 		}
 		err = SnapshotRecords(ctx, tx, func(r SnapshotRecord) error {
 			switch r.Kind {
-			case "library":
-				if kind == "platform" {
-					for _, p := range SnapshotPlatforms(r) {
-						if p.ID == id {
-							match(p)
-						}
-					}
+			case "platform":
+				if kind == "platform" && r.ID == id {
+					match(r)
 				}
 			case "author":
 				if kind == "author" && r.ID == id || kind == "platform" && r.PlatformID == id {

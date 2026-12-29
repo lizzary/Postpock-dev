@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"postpock/internal/host"
 	"postpock/internal/library"
@@ -27,10 +29,13 @@ type Archived struct {
 func (s *Service) Inspect(ctx context.Context, path string) ([]Archived, error) {
 	commits, err := inspectArchive(ctx, path)
 	if err != nil {
+		if errors.Is(err, errInvalidArchive) {
+			return nil, fmt.Errorf("%w: %w", library.InvalidField("path"), err)
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, library.ErrNotFound
 		}
-		if errors.Is(err, errInvalidArchive) || errors.Is(err, host.ErrPath) || errors.Is(err, host.ErrNetwork) {
+		if errors.Is(err, host.ErrPath) || errors.Is(err, host.ErrNetwork) {
 			return nil, library.InvalidField("path")
 		}
 		return nil, err
@@ -40,8 +45,11 @@ func (s *Service) Inspect(ctx context.Context, path string) ([]Archived, error) 
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		for _, co := range commits {
 			x, err := parseCommit(co)
-			if err != nil || seen[x.ID] {
-				return library.InvalidField("path")
+			if err != nil {
+				return fmt.Errorf("%w: %w", library.InvalidField("path"), err)
+			}
+			if seen[x.ID] {
+				return fmt.Errorf("%w: duplicate snapshot %s", library.InvalidField("path"), x.ID)
 			}
 			seen[x.ID] = true
 			var exists bool
@@ -62,6 +70,9 @@ func (s *Service) Transfer(ctx context.Context, in ArchiveRequest, importing boo
 	}
 	if len(in.IDs) == 0 && (!importing || in.IDs != nil) {
 		return Accepted{}, library.InvalidField("ids")
+	}
+	if err := s.ensure(ctx); err != nil {
+		return Accepted{}, err
 	}
 	kind := "export"
 	var list []Snapshot
@@ -112,6 +123,15 @@ func (s *Service) Transfer(ctx context.Context, in ArchiveRequest, importing boo
 				return nil, err
 			}
 		} else {
+			repo, err := s.repository(false)
+			if err != nil {
+				return nil, err
+			}
+			for _, hash := range hashes {
+				if _, _, err := readCatalog(ctx, repo, plumbing.NewHash(hash)); err != nil {
+					return nil, fmt.Errorf("%w: export %s: %w", errCorrupt, hash, err)
+				}
+			}
 			path, err := exportArchive(ctx, s.history, in.Path, hashes, progress, t.Commit)
 			if err != nil {
 				return nil, err
@@ -131,6 +151,9 @@ func (s *Service) importSnapshots(ctx context.Context, t *tasks.Task, path strin
 	if err != nil {
 		return err
 	}
+	if storage, ok := repo.Storer.(*filesystem.Storage); ok {
+		storage.Reindex()
+	}
 	items := make([]Snapshot, 0, len(commits))
 	files := objects{}
 	for _, co := range commits {
@@ -140,7 +163,7 @@ func (s *Service) importSnapshots(ctx context.Context, t *tasks.Task, path strin
 		}
 		c, media, err := readCatalog(ctx, repo, x.hash)
 		if err != nil {
-			return errors.Join(errCorrupt, err)
+			return err
 		}
 		var authors, posts int
 		for _, r := range c {

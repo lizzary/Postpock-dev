@@ -15,10 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-git/go-billy/v5/osfs"
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/cache"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"postpock/internal/host"
 )
@@ -60,10 +63,18 @@ func archiveFixture(t *testing.T) (history string, ids []string, media plumbing.
 	media = blob(bytes.Repeat([]byte("movie"), 1<<17))
 	subtree := tree(object.TreeEntry{Name: "sample.mp4", Mode: filemode.Regular, Hash: media})
 	var parents []plumbing.Hash
+	filename := filepath.Join(t.TempDir(), "snapshot.db")
 	for i, msg := range []string{"one", "two", "three"} {
+		if err := os.WriteFile(filename, []byte(msg), 0600); err != nil {
+			t.Fatal(err)
+		}
+		db, err := writeDatabase(t.Context(), repo, filename)
+		if err != nil {
+			t.Fatal(err)
+		}
 		root := tree(
 			object.TreeEntry{Name: "authors", Mode: filemode.Dir, Hash: subtree},
-			object.TreeEntry{Name: "library.json", Mode: filemode.Regular, Hash: blob([]byte(msg))},
+			object.TreeEntry{Name: "snapshot.db", Mode: filemode.Regular, Hash: db},
 		)
 		sig := object.Signature{Name: "PostPock", Email: "app@example.com", When: time.Unix(1700000000+int64(i), 0)}
 		commit := object.Commit{Author: sig, Committer: sig, Message: msg, TreeHash: root, ParentHashes: parents}
@@ -105,6 +116,9 @@ func TestArchiveSelectionAndRestoreShallowHistory(t *testing.T) {
 	if _, err := repo.CommitObject(plumbing.NewHash(ids[0])); !errors.Is(err, plumbing.ErrObjectNotFound) {
 		t.Fatalf("omitted parent present: %v", err)
 	}
+	if packs, err := databasePacks(t.Context(), os.DirFS(target)); err != nil || len(packs) != 2 {
+		t.Fatalf("wanted two selected database packs, got %d, %v", len(packs), err)
+	}
 	if err := syncShallow(repo, selected); err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +129,9 @@ func TestArchiveSelectionAndRestoreShallowHistory(t *testing.T) {
 	if err != nil || len(all) != 3 {
 		t.Fatalf("reimport: %v %v", all, err)
 	}
+	if packs, err := databasePacks(t.Context(), os.DirFS(target)); err != nil || len(packs) != 3 {
+		t.Fatalf("wanted three distinct database packs, got %d, %v", len(packs), err)
+	}
 	if err := syncShallow(repo, all); err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +140,96 @@ func TestArchiveSelectionAndRestoreShallowHistory(t *testing.T) {
 	}
 	if _, err := repo.Head(); !errors.Is(err, plumbing.ErrReferenceNotFound) {
 		t.Fatalf("import must not publish refs: %v", err)
+	}
+}
+
+func TestPackedDatabaseRoundTrip(t *testing.T) {
+	history, _ := archiveRepo(t)
+	storage := filesystem.NewStorageWithOptions(osfs.New(history, osfs.WithBoundOS()), cache.NewObjectLRUDefault(), filesystem.Options{LargeObjectThreshold: 64 << 10})
+	repo, err := git.Open(storage, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "snapshot.db")
+	data := bytes.Repeat([]byte("SQLite format 3\x00"), 1<<16)
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	want := plumbing.ComputeHash(plumbing.BlobObject, data)
+	for range 2 {
+		h, err := writeDatabase(t.Context(), repo, file)
+		if err != nil || h != want {
+			t.Fatalf("write: %s %v", h, err)
+		}
+		blob, err := repo.BlobObject(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := blob.Reader()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(r)
+		if err = errors.Join(err, r.Close()); err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("read: %v", err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(history, archiveObjectPath(want))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("loose database: %v", err)
+	}
+	packs, err := databasePacks(t.Context(), os.DirFS(history))
+	if err != nil || len(packs) != 1 {
+		t.Fatalf("pack count %d, err %v", len(packs), err)
+	}
+	info, err := os.Stat(filepath.Join(history, packs[want].base()+".pack"))
+	if err != nil || info.Size() >= int64(len(data)) {
+		t.Fatalf("compression: %v %v", info, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := writeDatabase(ctx, repo, file); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation: %v", err)
+	}
+	if files, err := os.ReadDir(filepath.Join(history, "objects", "pack")); err != nil || len(files) != 2 {
+		t.Fatalf("unexpected pack directory entries: %v %v", files, err)
+	}
+	if err := os.Truncate(filepath.Join(history, packs[want].base()+".pack"), 24); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeDatabase(t.Context(), repo, file); !errors.Is(err, errInvalidArchive) {
+		t.Fatalf("reused corrupt database: %v", err)
+	}
+}
+
+func TestArchiveRejectsCorruptDatabasePack(t *testing.T) {
+	history, ids, _ := archiveFixture(t)
+	file, err := exportArchive(t.Context(), history, t.TempDir(), ids[:1], nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packs, err := databasePacks(t.Context(), os.DirFS(history))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := packs[plumbing.ComputeHash(plumbing.BlobObject, []byte("one"))]
+	for _, ext := range []string{".pack", ".idx"} {
+		name := p.base() + ext
+		data, err := os.ReadFile(filepath.Join(history, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range [][]byte{data[:len(data)-1], append(data, 1)} {
+			changed := rewriteArchive(t, file, name, bad)
+			empty, _ := archiveRepo(t)
+			for _, dst := range []string{empty, history} {
+				if _, err := importArchive(t.Context(), dst, changed, nil, nil); !errors.Is(err, errInvalidArchive) {
+					t.Fatalf("accepted corrupt %s: %v", name, err)
+				}
+			}
+			if packs, err := databasePacks(t.Context(), os.DirFS(empty)); err != nil || len(packs) > 0 {
+				t.Fatalf("partial database import: %v %v", packs, err)
+			}
+		}
 	}
 }
 
@@ -165,7 +272,7 @@ func TestArchiveGitClone(t *testing.T) {
 		clone := filepath.Join(t.TempDir(), "clone")
 		run(dir, "clone", "--no-local", "--quiet", dir, clone)
 		run(clone, "fsck", "--strict", "--full")
-		if data, err := os.ReadFile(filepath.Join(clone, "library.json")); err != nil || string(data) != "three" {
+		if data, err := os.ReadFile(filepath.Join(clone, "snapshot.db")); err != nil || string(data) != "three" {
 			t.Fatalf("checkout: %q %v", data, err)
 		}
 	}

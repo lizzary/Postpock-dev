@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"postpock"
 	"postpock/internal/events"
 	"postpock/internal/snapshots"
 	"postpock/internal/tasks"
@@ -159,10 +160,32 @@ func TestSnapshotPortableArchiveAndDelete(t *testing.T) {
 	}
 	if git, err := exec.LookPath("git"); err == nil {
 		history := filepath.Join(c.dbs.active.dir.Path, "history")
-		for _, args := range [][]string{{"-C", history, "fsck", "--strict", "--full"}, {"clone", "--no-local", history, filepath.Join(t.TempDir(), "copy")}} {
+		clone := filepath.Join(t.TempDir(), "copy")
+		for _, args := range [][]string{{"-C", history, "fsck", "--strict", "--full"}, {"clone", "--no-local", history, clone}} {
 			if out, err := exec.CommandContext(t.Context(), git, args...).CombinedOutput(); err != nil {
 				t.Fatalf("git: %v %s", err, out)
 			}
+		}
+		tree, err := exec.CommandContext(t.Context(), git, "-C", history, "ls-tree", "-r", "--name-only", "HEAD").Output()
+		if err != nil || len(strings.Fields(string(tree))) != 2 || !strings.Contains(string(tree), "snapshot.db") || !strings.Contains(string(tree), file) {
+			t.Fatalf("unexpected tree %s: %v", tree, err)
+		}
+		blob, err := exec.CommandContext(t.Context(), git, "-C", history, "rev-parse", "HEAD:snapshot.db").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash := strings.TrimSpace(string(blob))
+		if _, err := os.Stat(filepath.Join(history, "objects", hash[:2], hash[2:])); !os.IsNotExist(err) {
+			t.Fatal("database stored loose", err)
+		}
+		db, err := sql.Open("sqlite3", filepath.Join(clone, "snapshot.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		var version, title string
+		if err := db.QueryRow("SELECT version,title FROM snapshot_meta,posts WHERE id=?", post.ID).Scan(&version, &title); err != nil || title != "Archived" || version != postpock.Version() {
+			t.Fatal(version, title, err)
 		}
 	}
 	exported := c.snapshotJob(t, "POST snapshots/export", fmt.Sprintf(`{"path":%q,"ids":[%q]}`, dir, saved))
@@ -424,4 +447,83 @@ func TestSnapshotHandledFailureDoesNotReplay(t *testing.T) {
 	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, original), 200)
 	c.call(t, "GET authors/"+live, "", 200, "After failed load")
 	c.call(t, "GET authors/"+a, "", 404)
+}
+
+func TestBrokenSnapshotDoesNotBlockLibrary(t *testing.T) {
+	c := client(t)
+	author := field(t, c.call(t, "POST authors", `{"name":"Current author","platformId":"x"}`, 200), "id")
+	post := field(t, c.saved(t, "POST authors/"+author+"/posts", `{"title":"Archived"}`), "id")
+	c.snapshotJob(t, "POST snapshots", `{"name":"Saved"}`)
+	id := c.current(t)
+	c.call(t, "PATCH posts/"+post, `{"revision":1,"title":"Live edit"}`, 200)
+	home := c.dbs.active.dir.Path
+	packs, err := filepath.Glob(filepath.Join(home, "history", "objects", "pack", "*.pack"))
+	if err != nil || len(packs) != 1 {
+		t.Fatal(packs, err)
+	}
+	pack := packs[0]
+	if err := os.Rename(pack, pack+".away"); err != nil {
+		t.Fatal(err)
+	}
+	c.call(t, "GET snapshots/"+id+"/changes", "", 422, `"code":"checksum"`, "missing snapshot.db pack")
+	job := c.call(t, "POST snapshots/"+id+"/load", "{}", 202)
+	v := waitTask(t, c, field(t, job, "taskId"), tasks.Failed)
+	if v.Error != "checksum" || !strings.Contains(v.Message, "missing snapshot.db pack") {
+		t.Fatal(v)
+	}
+	// Simulate a process exit followed by a missing database pack.
+	if err := c.dbs.active.db.Write(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.Exec("INSERT INTO app_state VALUES('snapshotLoading',?)", id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reopen := func() {
+		t.Helper()
+		for _, dir := range []string{filepath.Join(c.ProgramDir, "other"), home} {
+			c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, dir), 200)
+		}
+	}
+	reopen()
+	c.call(t, "GET posts/"+post, "", 200, "Live edit")
+	c.call(t, "GET snapshots", "", 422, "missing snapshot.db pack")
+	c.call(t, "GET stats/overview", "", 200)
+	c.call(t, "PATCH posts/"+post, `{"revision":2,"title":"Edit after failure"}`, 200)
+	if err := os.Rename(pack+".away", pack); err != nil {
+		t.Fatal(err)
+	}
+	if c.current(t) != id {
+		t.Fatal("repair not picked up")
+	}
+	reopen()
+	c.call(t, "GET posts/"+post, "", 200, "Edit after failure")
+	if len(c.timeline(t).Working.Content) != 1 {
+		t.Fatal("failed restore replayed")
+	}
+	c.snapshotJob(t, "POST snapshots/"+id+"/load", "{}")
+	c.call(t, "GET posts/"+post, "", 200, "Archived")
+}
+
+func TestUnusableHistoryDoesNotBlockStartup(t *testing.T) {
+	base := t.TempDir()
+	path := filepath.Join(base, "data")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// First initialize the library, then make history unusable while it is closed.
+	t.Run("initialize", func(t *testing.T) {
+		c := openClient(t, base, path)
+		c.call(t, "POST authors", `{"name":"Existing","platformId":"x"}`, 200)
+	})
+	if err := os.WriteFile(filepath.Join(path, "history"), []byte("unrelated file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := openClient(t, base, path)
+	if c.dbs.problem != nil {
+		t.Fatal(c.dbs.problem)
+	}
+	c.call(t, "GET authors", "", 200, "Existing")
+	c.call(t, "GET snapshots", "", 422, "snapshot repository")
+	c.call(t, "POST authors", `{"name":"New","platformId":"x"}`, 200)
+	c.call(t, "GET stats/overview", "", 200)
 }

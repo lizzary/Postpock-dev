@@ -1,16 +1,13 @@
 package library
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
-	"reflect"
 	"time"
 
 	"postpock/internal/content"
@@ -31,7 +28,6 @@ func (s *Service) RestoreMedia(ctx context.Context, records []SnapshotRecord, op
 	for i := range records {
 		r := &records[i]
 		r.unchanged = false
-		r.favoritesOnly = false
 		r.documents = nil
 		r.lastViewedAt = nil
 		total += int64(len(r.Files))
@@ -60,19 +56,12 @@ func (s *Service) RestoreMedia(ctx context.Context, records []SnapshotRecord, op
 		}
 		return SnapshotRecords(ctx, tx, func(live SnapshotRecord) error {
 			if target := byID[live.ID]; target != nil {
-				target.unchanged = bytes.Equal(live.Data, target.Data)
-				// Changing only favorite membership or order must not discard
-				// text extraction, rowids or the article's vector index.
-				if !target.unchanged && live.Kind == "post" {
-					var current, wanted savedPost
-					if err := json.Unmarshal(live.Data, &current); err != nil {
-						return err
-					}
-					if err := json.Unmarshal(target.Data, &wanted); err != nil {
-						return err
-					}
-					current.Article.Favorites = wanted.Article.Favorites
-					target.favoritesOnly = reflect.DeepEqual(current, wanted)
+				// Favorites are restored separately so changing their membership
+				// or order can never discard an otherwise identical article's index.
+				if live.Kind == "post" {
+					target.unchanged = live.ContentDigest() == target.ContentDigest()
+				} else {
+					target.unchanged = live.Digest() == target.Digest()
 				}
 			}
 			return nil
@@ -111,7 +100,7 @@ func (s *Service) RestoreMedia(ctx context.Context, records []SnapshotRecord, op
 					return fmt.Errorf("restore %s: %w", f.ID, err)
 				}
 			}
-			if !r.unchanged && !r.favoritesOnly && f.Kind == "attachment" && doctext.Supported(f.Filename()) {
+			if !r.unchanged && f.Kind == "attachment" && doctext.Supported(f.Filename()) {
 				src, err := filestore.Open(s.root, name)
 				if err != nil {
 					return err

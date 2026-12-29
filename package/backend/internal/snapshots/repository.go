@@ -12,7 +12,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -41,7 +40,7 @@ func (s *Service) repository(create bool) (*git.Repository, error) {
 	}
 	actual, err := host.LocalPath(s.history)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: open snapshot repository: %w", errCorrupt, err)
 	}
 	if !strings.EqualFold(filepath.Clean(actual), s.history) {
 		return nil, host.ErrPath
@@ -61,20 +60,14 @@ func (s *Service) repository(create bool) (*git.Repository, error) {
 	return repo, err
 }
 
-func manifestName(e entry) string {
-	switch e.Kind {
-	case "author":
-		return "authors/" + e.ID + "/author.json"
-	case "post":
-		return "authors/" + e.AuthorID + "/posts/" + e.ID + "/post.json"
-	default:
-		return "library.json"
-	}
-}
+const databaseName = "snapshot.db"
+
 func mediaName(e entry, f filestore.File) string {
-	dir := path.Dir(manifestName(e))
+	dir := "authors/" + e.AuthorID
 	if e.Kind == "author" {
 		dir += "/profile"
+	} else {
+		dir += "/posts/" + e.ID
 	}
 	return dir + "/" + f.DiskName()
 }
@@ -161,8 +154,7 @@ func (s *Service) writeMedia(ctx context.Context, e entry, f filestore.File, pro
 	return id, nil
 }
 
-// A Git tree is built bottom-up. Reusing a hash avoids touching unchanged
-// manifests and subtrees, including all the originals of unselected authors.
+// A Git tree is built bottom-up and reuses unchanged media subtrees.
 type treeNode struct {
 	dirs  map[string]*treeNode
 	files []object.TreeEntry
@@ -208,35 +200,17 @@ func (n *treeNode) save(ctx context.Context, repo *git.Repository) (plumbing.Has
 	}
 	return put(repo, obj)
 }
-func makeTree(ctx context.Context, repo *git.Repository, c catalog, files objects) (plumbing.Hash, error) {
+func makeTree(ctx context.Context, repo *git.Repository, filename string, c catalog, files objects) (plumbing.Hash, error) {
+	h, err := writeDatabase(ctx, repo, filename)
+	if err != nil {
+		return plumbing.ZeroHash, fmt.Errorf("pack snapshot.db: %w", err)
+	}
 	var root treeNode
+	root.add(databaseName, h)
 	for _, e := range c {
 		if err := ctx.Err(); err != nil {
 			return plumbing.ZeroHash, err
 		}
-		if e.Kind == "platform" {
-			continue
-		}
-		h := plumbing.NewHash(e.hash)
-		if err := repo.Storer.HasEncodedObject(h); err != nil {
-			if len(e.Data) == 0 {
-				return plumbing.ZeroHash, errCorrupt
-			}
-			obj := repo.Storer.NewEncodedObject()
-			obj.SetType(plumbing.BlobObject)
-			w, err := obj.Writer()
-			if err != nil {
-				return plumbing.ZeroHash, err
-			}
-			_, err = w.Write(e.Data)
-			if err = errors.Join(err, w.Close()); err != nil {
-				return plumbing.ZeroHash, err
-			}
-			if _, err = repo.Storer.SetEncodedObject(obj); err != nil {
-				return plumbing.ZeroHash, err
-			}
-		}
-		root.add(manifestName(e), h)
 		for _, f := range e.Files {
 			root.add(mediaName(e, f), files[f.ID])
 		}
@@ -264,7 +238,7 @@ func openBlob(repo *git.Repository, id plumbing.Hash, size int64) (io.ReadCloser
 	if err != nil {
 		return nil, err
 	}
-	if blob.Size < 0 || size >= 0 && blob.Size != size || size < 0 && blob.Size > 64<<20 {
+	if size < 0 || blob.Size != size {
 		return nil, errCorrupt
 	}
 	return checkedReader(blob, id)
@@ -280,19 +254,6 @@ func checkedReader(blob *object.Blob, id plumbing.Hash) (io.ReadCloser, error) {
 	return &checkedBlob{r, h, id}, nil
 }
 
-func readManifest(repo *git.Repository, h plumbing.Hash) (library.SnapshotRecord, error) {
-	r, err := openBlob(repo, h, -1)
-	if err != nil {
-		return library.SnapshotRecord{}, err
-	}
-	defer r.Close()
-	raw, err := io.ReadAll(io.LimitReader(r, (64<<20)+1))
-	if err != nil || len(raw) > 64<<20 {
-		return library.SnapshotRecord{}, errCorrupt
-	}
-	return library.ParseSnapshot(raw)
-}
-
 func (c catalog) records() []library.SnapshotRecord {
 	records := make([]library.SnapshotRecord, 0, len(c))
 	for _, e := range c {
@@ -303,17 +264,126 @@ func (c catalog) records() []library.SnapshotRecord {
 	return records
 }
 
-// Walk only regular files at the specified paths. No checkout, symlinks,
-// submodules, extra files, or names supplied by an archive reach the OS.
+type snapshotDB struct {
+	catalog  catalog
+	files    objects
+	filename string
+}
+
+func (db snapshotDB) close() { _ = os.Remove(db.filename) }
+
 func readCatalog(ctx context.Context, repo *git.Repository, commit plumbing.Hash) (catalog, objects, error) {
-	co, err := repo.CommitObject(commit)
+	db, err := readSnapshot(ctx, repo, commit)
 	if err != nil {
 		return nil, nil, err
 	}
-	if co.Hash != commit {
-		return nil, nil, errCorrupt
-	}
+	defer db.close()
+	return db.catalog, db.files, nil
+}
+
+func databaseCatalog(ctx context.Context, filename string) (catalog, error) {
 	c := catalog{}
+	err := library.ReadSnapshot(ctx, filename, func(r library.SnapshotRecord) error { c.add(r); return ctx.Err() })
+	return c, err
+}
+
+func readSnapshot(ctx context.Context, repo *git.Repository, commit plumbing.Hash) (snapshotDB, error) {
+	db, err := openSnapshot(ctx, repo, commit)
+	if err != nil {
+		return snapshotDB{}, fmt.Errorf("%w: commit %s: %w", errCorrupt, commit, err)
+	}
+	return db, nil
+}
+
+func openSnapshot(ctx context.Context, repo *git.Repository, commit plumbing.Hash) (snapshotDB, error) {
+	var db snapshotDB
+	co, err := repo.CommitObject(commit)
+	if err != nil {
+		return db, err
+	}
+	if co.Hash != commit {
+		return db, errCorrupt
+	}
+	paths, err := treeFiles(ctx, repo, co.TreeHash)
+	if err != nil {
+		return db, err
+	}
+	h, ok := paths[databaseName]
+	if !ok {
+		return db, errors.New("missing snapshot.db")
+	}
+	delete(paths, databaseName)
+	// Stream the verified blob straight to an isolated file, even when the
+	// database is much larger than the object cache.
+	storage, ok := repo.Storer.(*filesystem.Storage)
+	if !ok {
+		return db, errors.New("snapshot database requires filesystem storage")
+	}
+	history := storage.Filesystem().Root()
+	root, err := os.OpenRoot(history)
+	if err != nil {
+		return db, err
+	}
+	defer root.Close()
+	packs, err := databasePacks(ctx, root.FS())
+	if err != nil {
+		return db, err
+	}
+	pack, ok := packs[h]
+	if !ok {
+		return db, fmt.Errorf("missing snapshot.db pack for %s", h)
+	}
+	tmp, err := os.CreateTemp(filepath.Join(filepath.Dir(history), "temp"), "snapshot_*.db")
+	if err != nil {
+		return db, err
+	}
+	db.filename = tmp.Name()
+	success := false
+	defer func() {
+		if !success {
+			db.close()
+		}
+	}()
+	err = pack.stream(ctx, root.FS(), io.Discard, tmp)
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		return db, fmt.Errorf("read snapshot.db: %w", err)
+	}
+	db.catalog, err = databaseCatalog(ctx, db.filename)
+	if err != nil {
+		return db, fmt.Errorf("read snapshot.db: %w", err)
+	}
+	db.files = objects{}
+	for _, e := range db.catalog {
+		for _, f := range e.Files {
+			if err := ctx.Err(); err != nil {
+				return db, err
+			}
+			name := mediaName(e, f)
+			id, ok := paths[name]
+			if !ok {
+				return db, fmt.Errorf("missing original %s", name)
+			}
+			obj, err := repo.Storer.EncodedObject(plumbing.BlobObject, id)
+			if err != nil {
+				return db, fmt.Errorf("read original %s: %w", name, err)
+			}
+			if obj.Size() != f.Size {
+				return db, fmt.Errorf("incorrect size for %s", name)
+			}
+			db.files[f.ID] = id
+			delete(paths, name)
+		}
+	}
+	for name := range paths {
+		return db, fmt.Errorf("unexpected snapshot file %q", name)
+	}
+	success = true
+	return db, nil
+}
+
+// Walk only regular files at the specified paths. No checkout, symlinks,
+// submodules, extra files, or names supplied by an archive reach the OS.
+func treeFiles(ctx context.Context, repo *git.Repository, tree plumbing.Hash) (map[string]plumbing.Hash, error) {
 	paths := map[string]plumbing.Hash{}
 	trees := map[plumbing.Hash]bool{}
 	var walk func(string, plumbing.Hash, int) error
@@ -348,51 +418,15 @@ func readCatalog(ctx context.Context, repo *git.Repository, commit plumbing.Hash
 					return err
 				}
 			case filemode.Regular:
-				if f.Name == "library.json" || f.Name == "author.json" || f.Name == "post.json" {
-					rec, err := readManifest(repo, f.Hash)
-					if err != nil {
-						return fmt.Errorf("%w: manifest %s: %w", errCorrupt, name, err)
-					}
-					if _, duplicate := c[rec.ID]; duplicate || manifestName(entry{SnapshotRecord: rec}) != name {
-						return errCorrupt
-					}
-					c.add(rec)
-				} else {
-					paths[name] = f.Hash
-				}
+				paths[name] = f.Hash
 			default:
 				return errCorrupt
 			}
 		}
 		return nil
 	}
-	if err := walk("", co.TreeHash, 0); err != nil {
-		return nil, nil, err
+	if err := walk("", tree, 0); err != nil {
+		return nil, err
 	}
-	if err := library.ValidateSnapshot(c.records()); err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", errCorrupt, err)
-	}
-	files := objects{}
-	for _, e := range c {
-		for _, f := range e.Files {
-			if err := ctx.Err(); err != nil {
-				return nil, nil, err
-			}
-			name := mediaName(e, f)
-			id, ok := paths[name]
-			if !ok {
-				return nil, nil, errCorrupt
-			}
-			obj, err := repo.Storer.EncodedObject(plumbing.BlobObject, id)
-			if err != nil || obj.Size() != f.Size {
-				return nil, nil, errCorrupt
-			}
-			files[f.ID] = id
-			delete(paths, name)
-		}
-	}
-	if len(paths) > 0 {
-		return nil, nil, errCorrupt
-	}
-	return c, files, nil
+	return paths, nil
 }

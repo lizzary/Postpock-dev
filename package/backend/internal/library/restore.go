@@ -12,9 +12,7 @@ import (
 	"postpock/internal/store"
 )
 
-// Both directions use the same explicit columns. The article is separate from
-// the derived indexes, which don't belong in a snapshot. Integer keys remain
-// reserved while deleted, so every file, chunk and virtual row keeps its ID.
+// Undo reserves integer keys so every file, chunk and virtual row keeps its ID.
 type savedTable struct {
 	name, columns, filter string
 }
@@ -44,28 +42,12 @@ var indexTables = func() []savedTable {
 	return tables
 }()
 
-// Only undo needs the local integer keys. A snapshot can travel to another
-// database, so the only cross-row reference it needs is the public file ID.
-func packTables(tables []savedTable, portable bool) string {
+func packTables(tables []savedTable) string {
 	var entries []string
 	for _, t := range tables {
 		var fields []string
 		for col := range strings.SplitSeq(t.columns, ",") {
 			value := col
-			if portable {
-				switch col {
-				case "pk", "post_id", "author_id", "title_key", "last_viewed_at":
-					continue
-				case "file_id":
-					value = "(SELECT id FROM files WHERE pk=file_id)"
-				case "data", "labels":
-					value = "json(" + col + ")"
-				case "sample_hash":
-					col = "sampleHash"
-				case "duration_ms":
-					col = "durationMs"
-				}
-			}
 			switch col {
 			case "vector":
 				value = "hex(vector)"
@@ -85,8 +67,8 @@ func packTables(tables []savedTable, portable bool) string {
 
 var archivePostsSQL = `INSERT INTO deleted_posts(token,post_id,author_id,expires_at,data)
     SELECT ?1,p.id,p.author_id,?2,json_object(
-        'article',` + packTables(articleTables, false) + `,
-        'indexes',` + packTables(indexTables, false) + `,
+        'article',` + packTables(articleTables) + `,
+        'indexes',` + packTables(indexTables) + `,
         'authorName',a.name,'status',c.status,'reason',c.reason)
     FROM posts p JOIN authors a ON a.pk=p.author_id
     LEFT JOIN checklist_items c ON c.author_id=p.author_id AND c.remote_id=p.remote_id

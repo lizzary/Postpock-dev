@@ -74,7 +74,7 @@ func archiveObjectPath(hash plumbing.Hash) string {
 // Walk only selected commits and their trees, never their parents. Each
 // object is transferred once even when many snapshots share a subtree.
 func transferArchive(ctx context.Context, ids []string, progress func(int64, int64),
-	copyObject func(plumbing.Hash, plumbing.ObjectType) (*plumbing.MemoryObject, error),
+	copyObject func(plumbing.Hash, plumbing.ObjectType, bool) (*plumbing.MemoryObject, error),
 ) ([]*object.Commit, error) {
 	if len(ids) == 0 {
 		return nil, errInvalidArchive
@@ -102,12 +102,14 @@ func transferArchive(ctx context.Context, ids []string, progress func(int64, int
 		}
 	}
 	var commits []*object.Commit
+	roots := make(map[plumbing.Hash]bool)
+	databases := make(map[plumbing.Hash]bool)
 	for i := 0; i < len(pending); i++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		h := pending[i]
-		obj, err := copyObject(h, seen[h])
+		obj, err := copyObject(h, seen[h], databases[h])
 		if err != nil {
 			return nil, fmt.Errorf("transfer Git object %s: %w", h, err)
 		}
@@ -118,11 +120,13 @@ func transferArchive(ctx context.Context, ids []string, progress func(int64, int
 				return nil, errInvalidArchive
 			}
 			commits = append(commits, c)
+			roots[c.TreeHash] = true
 		case plumbing.TreeObject:
 			tree, err := object.DecodeTree(nil, obj)
 			if err != nil {
 				return nil, fmt.Errorf("%w: %w", errInvalidArchive, err)
 			}
+			hasDatabase := false
 			for _, e := range tree.Entries {
 				if !filepath.IsLocal(e.Name) || e.Name == "." || strings.ContainsAny(e.Name, "/\\:") || strings.EqualFold(e.Name, ".git") {
 					return nil, errInvalidArchive
@@ -133,9 +137,19 @@ func transferArchive(ctx context.Context, ids []string, progress func(int64, int
 				} else if e.Mode != filemode.Regular {
 					return nil, errInvalidArchive
 				}
+				if roots[h] && e.Name == "snapshot.db" {
+					if hasDatabase || kind != plumbing.BlobObject {
+						return nil, errInvalidArchive
+					}
+					hasDatabase = true
+					databases[e.Hash] = true
+				}
 				if err := add(e.Hash, kind); err != nil {
 					return nil, err
 				}
+			}
+			if roots[h] && !hasDatabase {
+				return nil, fmt.Errorf("%w: snapshot.db missing from tree %s", errInvalidArchive, h)
 			}
 		}
 		if progress != nil {
@@ -265,12 +279,39 @@ func exportArchive(ctx context.Context, history, dir string, ids []string, progr
 		return "", err
 	}
 	defer root.Close()
+	packs, err := databasePacks(ctx, root.FS())
+	if err != nil {
+		return "", err
+	}
 	f, err := newArchiveFile(dir)
 	if err != nil {
 		return "", err
 	}
 	w := zip.NewWriter(f)
-	commits, err := transferArchive(ctx, ids, progress, func(h plumbing.Hash, kind plumbing.ObjectType) (*plumbing.MemoryObject, error) {
+	commits, err := transferArchive(ctx, ids, progress, func(h plumbing.Hash, kind plumbing.ObjectType, database bool) (*plumbing.MemoryObject, error) {
+		if database {
+			p, ok := packs[h]
+			if !ok {
+				return nil, fmt.Errorf("%w: missing snapshot.db pack", errInvalidArchive)
+			}
+			dst, err := w.CreateHeader(&zip.FileHeader{Name: p.base() + ".pack", Method: zip.Store})
+			if err != nil {
+				return nil, err
+			}
+			if err := p.copy(ctx, root.FS(), dst); err != nil {
+				return nil, err
+			}
+			idx, err := p.index()
+			if err != nil {
+				return nil, err
+			}
+			dst, err = w.CreateHeader(&zip.FileHeader{Name: p.base() + ".idx", Method: zip.Store})
+			if err != nil {
+				return nil, err
+			}
+			_, err = dst.Write(idx)
+			return nil, err
+		}
 		name := archiveObjectPath(h)
 		src, err := root.Open(name)
 		if err != nil {

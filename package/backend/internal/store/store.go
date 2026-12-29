@@ -60,6 +60,7 @@ func init() {
 }
 
 type DB struct {
+	uri    string
 	reader *sql.DB
 	writer *sql.DB
 }
@@ -85,7 +86,7 @@ func Open(ctx context.Context, path string, parallelism int) (*DB, error) {
 	// SQLite's URI parser unchanged.
 	uri := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(path)}
 	dsn := uri.String() + "?_busy_timeout=5000&_foreign_keys=on"
-	db := new(DB)
+	db := &DB{uri: uri.String()}
 	if err := db.open(ctx, dsn, fresh, max(4, parallelism)); err != nil {
 		_ = db.Close()
 		if fresh {

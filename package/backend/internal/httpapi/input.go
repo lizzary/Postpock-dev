@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"postpock/internal/access"
@@ -61,6 +62,8 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 401, Code: "unauthorized", Message: "A valid session or password is required."}
 	case errors.Is(err, access.ErrPasswordLength):
 		p = &problem{status: 400, Code: "invalid", Message: "Password must contain 4 to 128 characters.", Fields: []string{"password"}}
+	case snapshots.ErrorCode(err) != "":
+		p = &problem{status: 422, Code: snapshots.ErrorCode(err), Message: err.Error()}
 	case errors.As(err, &field):
 		p = invalid(string(field))
 	case errors.As(err, &setting):
@@ -101,6 +104,9 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		w.(*response).cause = err
 		p = &problem{status: 500, Code: "internal", Message: "Internal server error."}
+		if r.URL.Path == "/api/snapshots" || strings.HasPrefix(r.URL.Path, "/api/snapshots/") {
+			p.Message = err.Error()
+		}
 	}
 	w.(*response).code = p.Code
 	writeJSON(w, r, p.status, p)

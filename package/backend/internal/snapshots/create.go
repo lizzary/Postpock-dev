@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -91,9 +93,6 @@ func (s *Service) scan(ctx context.Context) (plan, error) {
 		if p.base, err = baseline(ctx, tx); err != nil {
 			return err
 		}
-		if p.live, err = working(ctx, tx, p.base); err != nil {
-			return err
-		}
 		list, err := timeline(ctx, tx)
 		if err != nil {
 			return err
@@ -127,52 +126,25 @@ func (s *Service) scan(ctx context.Context) (plan, error) {
 	return p, err
 }
 
-// Deleted authors are library-wide changes. A newly added author outside
-// the selection must also be omitted from the saved order and preferences.
-func (p *plan) selectAuthors(repo *git.Repository, ids []string) error {
-	if ids == nil {
-		return nil
+func (s *Service) build(ctx context.Context, p *plan, repo *git.Repository, ids []string, filename string) error {
+	var previous string
+	if ids != nil && !p.current.IsZero() {
+		base, err := readSnapshot(ctx, repo, p.current)
+		if err != nil {
+			return err
+		}
+		defer base.close()
+		previous = base.filename
+		maps.Copy(p.files, base.files)
 	}
-	selected, keep := map[string]bool{}, map[string]bool{}
-	for _, id := range ids {
-		if p.live[id].Kind != "author" {
-			return library.InvalidField("authorIds")
-		}
-		selected[id] = true
+	if err := library.BuildSnapshot(ctx, s.db, filename, previous, ids); err != nil {
+		return fmt.Errorf("build snapshot.db: %w", err)
 	}
-	for id, item := range p.live {
-		if item.Kind == "author" && (selected[id] || p.base[id].Kind == "author") {
-			keep[id] = true
-		}
-		if item.AuthorID != "" && !selected[item.AuthorID] {
-			delete(p.live, id)
-		}
+	c, err := databaseCatalog(ctx, filename)
+	if err != nil {
+		return fmt.Errorf("verify new snapshot.db: %w", err)
 	}
-	for id, item := range p.base {
-		if !keep[item.AuthorID] || selected[item.AuthorID] {
-			continue
-		}
-		if item.Kind == "author" {
-			if p.live[item.PlatformID].Kind != "platform" {
-				return library.ErrConflict
-			}
-			r, err := readManifest(repo, plumbing.NewHash(item.hash))
-			if err != nil {
-				return err
-			}
-			item.SnapshotRecord = r
-		}
-		p.live[id] = item
-	}
-	for _, item := range p.live {
-		if item.Kind == "library" || item.Kind == "author" {
-			r, err := library.FilterSnapshot(item.SnapshotRecord, keep)
-			if err != nil {
-				return err
-			}
-			p.live.add(r)
-		}
-	}
+	p.live = c
 	return nil
 }
 
@@ -236,102 +208,108 @@ func newSnapshot(name string, p plan, changes Counts) Snapshot {
 	return x
 }
 
+var errRetry = errors.New("snapshot inputs changed")
+
 func (s *Service) create(ctx context.Context, t *tasks.Task, in CreateRequest, loading bool, after func() error) error {
+	if err := s.ensure(ctx); err != nil {
+		return err
+	}
+	for {
+		err := s.createAttempt(ctx, t, in, loading, after)
+		if err != errRetry {
+			return err
+		}
+	}
+}
+
+func (s *Service) createAttempt(ctx context.Context, t *tasks.Task, in CreateRequest, loading bool, after func() error) error {
 	exclusive := s.gate.Publish
 	if loading {
 		exclusive = s.gate.Switch
 	}
-	retry := errors.New("snapshot inputs changed")
-	for {
-		rev := s.bus.Revision()
-		t.Progress("scanning", 0, 0)
-		p, err := s.scan(ctx)
+	rev := s.bus.Revision()
+	t.Progress("scanning", 0, 0)
+	p, err := s.scan(ctx)
+	if err != nil {
+		return err
+	}
+	var repo *git.Repository
+	if len(p.base) > 0 {
+		repo, err = s.repository(false)
 		if err != nil {
-			return err
-		}
-		var repo *git.Repository
-		if len(p.base) > 0 {
-			repo, err = s.repository(false)
-			if err != nil {
-				return err
-			}
-		}
-		if err = p.selectAuthors(repo, in.AuthorIDs); err != nil {
-			return err
-		}
-		if in.AuthorIDs != nil {
-			var headers []library.SnapshotRecord
-			for _, e := range p.live {
-				if e.Kind == "library" || e.Kind == "author" {
-					headers = append(headers, e.SnapshotRecord)
-				}
-			}
-			if err := library.ValidateSnapshot(headers); err != nil {
-				return err
-			}
-		}
-		delta := compare(p.base, p.live).Counts
-		if delta == (Counts{}) {
-			if !loading {
-				return tasks.Fail("nothing", errors.New("no changes to save"))
-			}
-			err = exclusive(ctx, func() error {
-				if s.bus.Revision() != rev {
-					return retry
-				}
-				return after()
-			})
-			if err == retry {
-				continue
-			}
-			return err
-		}
-		if repo == nil {
-			repo, err = s.repository(true)
-			if err != nil {
-				return err
-			}
-		}
-		if err = s.originals(ctx, t, repo, p); err != nil {
-			if errors.Is(err, os.ErrNotExist) && s.bus.Revision() != rev {
-				continue
-			}
-			return err
-		}
-		tree, err := makeTree(ctx, repo, p.live, p.files)
-		if err != nil {
-			return err
-		}
-		if !p.previous.hash.IsZero() && p.previous.hash != p.current {
-			previous, _, err := readCatalog(ctx, repo, p.previous.hash)
-			if err != nil {
-				return err
-			}
-			delta = compare(previous, p.live).Counts
-		}
-		x := newSnapshot(in.Name, p, delta)
-		err = exclusive(ctx, func() error {
-			if rev != s.bus.Revision() {
-				return retry
-			}
-			if !loading {
-				if err := t.Commit(); err != nil {
-					return err
-				}
-			}
-			if err := s.publish(context.WithoutCancel(ctx), repo, x, tree, p); err != nil {
-				return err
-			}
-			s.changed()
-			if after != nil {
-				return after()
-			}
-			return nil
-		})
-		if err != retry {
 			return err
 		}
 	}
+	tmp, err := os.CreateTemp(filepath.Join(s.root.Name(), "temp"), "snapshot_*.db")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := s.build(ctx, &p, repo, in.AuthorIDs, tmp.Name()); err != nil {
+		if s.bus.Revision() != rev {
+			return errRetry
+		}
+		return err
+	}
+	delta := compare(p.base, p.live).Counts
+	if delta == (Counts{}) {
+		if !loading {
+			return tasks.Fail("nothing", errors.New("no changes to save"))
+		}
+		err = exclusive(ctx, func() error {
+			if s.bus.Revision() != rev {
+				return errRetry
+			}
+			return after()
+		})
+		return err
+	}
+	if repo == nil {
+		repo, err = s.repository(true)
+		if err != nil {
+			return err
+		}
+	}
+	if err = s.originals(ctx, t, repo, p); err != nil {
+		if errors.Is(err, os.ErrNotExist) && s.bus.Revision() != rev {
+			return errRetry
+		}
+		return err
+	}
+	tree, err := makeTree(ctx, repo, tmp.Name(), p.live, p.files)
+	if err != nil {
+		return err
+	}
+	if !p.previous.hash.IsZero() && p.previous.hash != p.current {
+		previous, _, err := readCatalog(ctx, repo, p.previous.hash)
+		if err != nil {
+			return err
+		}
+		delta = compare(previous, p.live).Counts
+	}
+	x := newSnapshot(in.Name, p, delta)
+	err = exclusive(ctx, func() error {
+		if rev != s.bus.Revision() {
+			return errRetry
+		}
+		if !loading {
+			if err := t.Commit(); err != nil {
+				return err
+			}
+		}
+		if err := s.publish(context.WithoutCancel(ctx), repo, x, tree, p); err != nil {
+			return err
+		}
+		s.changed()
+		if after != nil {
+			return after()
+		}
+		return nil
+	})
+	return err
 }
 
 func (s *Service) publish(ctx context.Context, repo *git.Repository, x Snapshot, tree plumbing.Hash, p plan) error {

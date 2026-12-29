@@ -160,7 +160,14 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 	d := &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, m.tasks, m.gate), connections: connections, syncer: syncer, index: index, models: m.models}
 	d.snapshots = snapshots.New(db, dir.Root, lib, m.gate, m.tasks, m.bus, m.log)
 	d.keys = access.NewKeys(db, m.bus)
-	d.stats = stats.New(db, dir.Root, m.bus, d.snapshots.Size)
+	d.stats = stats.New(db, dir.Root, m.bus, func(ctx context.Context) (int64, error) {
+		n, err := d.snapshots.Size(ctx)
+		if err != nil && ctx.Err() == nil {
+			m.log.Warn("Measure snapshot storage", "error", err)
+			return 0, nil
+		}
+		return n, err
+	})
 	if err := m.models.Bind(ctx, db); err != nil {
 		return nil, errors.Join(err, d.disconnect())
 	}
@@ -171,9 +178,7 @@ func (d *database) prepare(ctx context.Context) error {
 	if err := d.dir.Prepare(); err != nil {
 		return fmt.Errorf("prepare library folders: %w", err)
 	}
-	if err := d.snapshots.Reconcile(ctx); err != nil {
-		return fmt.Errorf("recover snapshots: %w", err)
-	}
+	d.snapshots.RecoverInterrupted(ctx)
 	return d.library.PurgeExpired(ctx)
 }
 
@@ -288,12 +293,6 @@ func (m *databases) Switch(ctx context.Context, path string) error {
 			if old != nil {
 				// A disconnected client cannot cancel recovery of the original DB.
 				restored, reopenErr := m.open(context.WithoutCancel(ctx), old.dir, nil)
-				if reopenErr == nil {
-					if reopenErr = restored.snapshots.Reconcile(context.WithoutCancel(ctx)); reopenErr != nil {
-						reopenErr = errors.Join(reopenErr, restored.disconnect())
-						restored = nil
-					}
-				}
 				m.active = restored
 				if reopenErr != nil {
 					m.status(old.dir.Path, reopenErr)

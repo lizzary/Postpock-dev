@@ -22,6 +22,8 @@ import (
 type snapshotArchive struct {
 	ids     []string
 	objects map[plumbing.Hash]*zip.File
+	zip     *zip.Reader
+	packs   map[plumbing.Hash]databasePack
 }
 
 func openArchive(ctx context.Context, filename string) (*os.File, *snapshotArchive, error) {
@@ -61,7 +63,8 @@ func indexArchive(ctx context.Context, f *os.File) (*snapshotArchive, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidArchive, err)
 	}
-	ar := &snapshotArchive{objects: make(map[plumbing.Hash]*zip.File)}
+	ar := &snapshotArchive{objects: make(map[plumbing.Hash]*zip.File), zip: r}
+	packFiles := 0
 	seen := make(map[string]bool)
 	for _, e := range r.File {
 		if err := ctx.Err(); err != nil {
@@ -73,6 +76,8 @@ func indexArchive(ctx context.Context, f *os.File) (*snapshotArchive, error) {
 		seen[e.Name] = true
 		switch {
 		case e.Name == "config", e.Name == "HEAD", e.Name == "shallow":
+		case strings.HasPrefix(e.Name, "objects/pack/pack-"):
+			packFiles++
 		case strings.HasPrefix(e.Name, "objects/"):
 			h := plumbing.NewHash(strings.ReplaceAll(strings.TrimPrefix(e.Name, "objects/"), "/", ""))
 			if h.IsZero() || e.Name != archiveObjectPath(h) {
@@ -100,6 +105,21 @@ func indexArchive(ctx context.Context, f *os.File) (*snapshotArchive, error) {
 	}
 	if len(ar.ids) == 0 || !seen["HEAD"] || !seen["config"] {
 		return nil, errInvalidArchive
+	}
+	ar.packs, err = databasePacks(ctx, r)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidArchive, err)
+	}
+	if len(ar.packs) == 0 {
+		return nil, fmt.Errorf("%w: missing snapshot.db pack", errInvalidArchive)
+	}
+	if packFiles != len(ar.packs)*2 {
+		return nil, errInvalidArchive
+	}
+	for hash, p := range ar.packs {
+		if ar.objects[hash] != nil || !seen[p.base()+".pack"] || !seen[p.base()+".idx"] {
+			return nil, errInvalidArchive
+		}
 	}
 	slices.Sort(ar.ids)
 	return ar, nil
@@ -164,16 +184,50 @@ func importArchive(ctx context.Context, history, filename string, ids []string, 
 		return nil, err
 	}
 	defer root.Close()
+	repo, err := root.OpenRoot(filepath.Base(history))
+	if err != nil {
+		return nil, err
+	}
+	defer repo.Close()
+	local, err := databasePacks(ctx, repo.FS())
+	if err != nil {
+		return nil, err
+	}
 	stage := "temp/snapshot-" + ulid.Make().String()
 	if err := root.MkdirAll(stage, 0700); err != nil {
 		return nil, err
 	}
 	defer root.RemoveAll(stage)
 	var staged []plumbing.Hash
+	var pending []databasePack
 	visited := 0
 	target := func(h plumbing.Hash) string { return filepath.Base(history) + "/" + archiveObjectPath(h) }
-	commits, err := transferArchive(ctx, ids, progress, func(h plumbing.Hash, kind plumbing.ObjectType) (*plumbing.MemoryObject, error) {
+	commits, err := transferArchive(ctx, ids, progress, func(h plumbing.Hash, kind plumbing.ObjectType, database bool) (*plumbing.MemoryObject, error) {
 		visited++
+		if database {
+			p, ok := ar.packs[h]
+			if !ok {
+				return nil, fmt.Errorf("%w: missing snapshot.db pack", errInvalidArchive)
+			}
+			if existing, ok := local[h]; ok {
+				if err := p.copy(ctx, ar.zip, io.Discard); err != nil {
+					return nil, err
+				}
+				return nil, existing.copy(ctx, repo.FS(), io.Discard)
+			}
+			dst, err := root.OpenFile(stage+"/"+h.String(), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			if err != nil {
+				return nil, err
+			}
+			if err = p.copy(ctx, ar.zip, dst); err == nil {
+				err = dst.Sync()
+			}
+			if err = errors.Join(err, dst.Close()); err != nil {
+				return nil, err
+			}
+			pending = append(pending, p)
+			return nil, nil
+		}
 		if info, err := root.Lstat(target(h)); err == nil {
 			if !info.Mode().IsRegular() {
 				return nil, host.ErrPath
@@ -197,8 +251,19 @@ func importArchive(ctx context.Context, history, filename string, ids []string, 
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) == len(ar.ids) && visited != len(ar.objects) {
+	if len(ids) == len(ar.ids) && visited != len(ar.objects)+len(ar.packs) {
 		return nil, errInvalidArchive
+	}
+	if err := repo.MkdirAll("objects/pack", 0700); err != nil {
+		return nil, err
+	}
+	for _, p := range pending {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := p.install(root, stage+"/"+p.blob.String(), filepath.Base(history)+"/"); err != nil {
+			return nil, err
+		}
 	}
 	dirs := make(map[string]bool)
 	for _, h := range slices.Backward(staged) {

@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"hash/crc32"
 	"io"
 	"os"
 	"path"
+	"path/filepath"
+	"postpock"
+	"postpock/internal/store"
 	"reflect"
 	"strings"
 	"testing"
@@ -27,29 +31,31 @@ func TestMain(m *testing.M) {
 func snapshotRecords(t *testing.T, s *Service) []SnapshotRecord {
 	t.Helper()
 	var records []SnapshotRecord
-	err := s.Read(t.Context(), func(tx *sql.Tx) error {
-		return SnapshotRecords(t.Context(), tx, func(r SnapshotRecord) error {
-			p, err := ParseSnapshot(r.Data)
-			if err != nil {
-				return err
-			}
-			if !reflect.DeepEqual(r, p) {
-				t.Fatalf("parse changed %q", r.ID)
-			}
-			records = append(records, p)
-			return nil
-		})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(records) == 0 {
-		t.Fatal("missing catalog")
-	}
-	if err := ValidateSnapshot(records); err != nil {
+	if err := s.Read(t.Context(), func(tx *sql.Tx) error {
+		return SnapshotRecords(t.Context(), tx, func(r SnapshotRecord) error { records = append(records, r); return nil })
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return records
+}
+
+func buildSnapshot(t *testing.T, s *Service, ids []string) (string, []SnapshotRecord) {
+	t.Helper()
+	filename := filepath.Join(t.TempDir(), "测试 % # snapshot.db")
+	if err := os.WriteFile(filename, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := BuildSnapshot(t.Context(), s.db, filename, "", ids); err != nil {
+		t.Fatal(err)
+	}
+	var records []SnapshotRecord
+	if err := ReadSnapshot(t.Context(), filename, func(r SnapshotRecord) error { records = append(records, r); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if ids == nil && !reflect.DeepEqual(records, snapshotRecords(t, s)) {
+		t.Fatal("snapshot and live digests differ")
+	}
+	return filename, records
 }
 
 func snapshotFile(t *testing.T, s *Service, author, post, name, kind, text string) filestore.File {
@@ -88,7 +94,7 @@ func snapshotFile(t *testing.T, s *Service, author, post, name, kind, text strin
 func TestSnapshotRestoreContentsAndIndexes(t *testing.T) {
 	ctx := t.Context()
 	s := testLibrary(t)
-	if records := snapshotRecords(t, s); len(records) != 1 || !EmptySnapshot(records[0]) {
+	if _, records := buildSnapshot(t, s, nil); len(records) != 5 || !records[0].Empty {
 		t.Fatal("default catalog")
 	}
 	platform, err := s.CreatePlatform(ctx, PlatformInput{Name: new("Another")})
@@ -150,16 +156,35 @@ func TestSnapshotRestoreContentsAndIndexes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	before := snapshotRecords(t, s)
-	if len(before) != 5 {
-		t.Fatalf("record count %d", len(before))
+	filename, before := buildSnapshot(t, s, nil)
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, record := range before {
-		for _, secret := range []string{"privateAccount", "privateSetting", "privateToken", "extractable document body", "last_viewed_at", `"pk":`} {
-			if bytes.Contains(record.Data, []byte(secret)) {
-				t.Fatalf("unexpected %q in %s", secret, record.ID)
-			}
+	for _, secret := range []string{"privateAccount", "privateSetting", "privateToken", "extractable document body", "last_viewed_at", "file_texts", "fts_posts", "index_entries", "connections", "mcp_keys", "vec_qwen", "app_state"} {
+		if bytes.Contains(data, []byte(secret)) {
+			t.Fatalf("unexpected %q in snapshot", secret)
 		}
+	}
+	if err := store.ReadSnapshot(ctx, filename, func(tx *sql.Tx) error {
+		var v, original, copied string
+		if err := tx.QueryRow("SELECT version FROM snapshot_meta").Scan(&v); err != nil || v != postpock.Version() {
+			t.Fatal(v, err)
+		}
+		if err := s.Read(ctx, func(live *sql.Tx) error {
+			return live.QueryRow("SELECT body FROM posts WHERE id=?", post.ID).Scan(&original)
+		}); err != nil {
+			return err
+		}
+		if err := tx.QueryRow("SELECT body FROM posts WHERE id=?", post.ID).Scan(&copied); err != nil {
+			return err
+		}
+		if original != copied {
+			t.Fatal("body changed during SQL copy")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	if err = s.RecordView(ctx, post.ID); err != nil {
 		t.Fatal(err)
@@ -202,7 +227,7 @@ func TestSnapshotRestoreContentsAndIndexes(t *testing.T) {
 		if err != nil || opens != len(blobs) || processed != int64(len(blobs)) {
 			t.Fatal("restore originals", err, opens)
 		}
-		if err := target.db.Write(ctx, func(tx *sql.Tx) error { return RestoreSnapshot(ctx, tx, records) }); err != nil {
+		if err := target.db.RestoreSnapshot(ctx, filename, func(tx *sql.Tx) error { return RestoreSnapshot(ctx, tx, records) }); err != nil {
 			t.Fatal(err)
 		}
 		if err := target.SweepSnapshot(ctx); err != nil {
@@ -210,7 +235,7 @@ func TestSnapshotRestoreContentsAndIndexes(t *testing.T) {
 		}
 		got := snapshotRecords(t, target)
 		if !reflect.DeepEqual(before, got) {
-			t.Fatal("restored manifests differ")
+			t.Fatal("restored rows differ")
 		}
 		media, err := target.MediaItems(ctx, []string{image.ID, audio.ID})
 		if err != nil || len(media) != 2 || !reflect.DeepEqual(media[0].Notes, imageNotes) || media[1].DurationMS != 1234 {
@@ -244,14 +269,14 @@ func TestIgnoreMarkersStayLocalThroughRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	archiveOriginal(t, s, post, "saved")
-	records := snapshotRecords(t, s)
+	filename, records := buildSnapshot(t, s, nil)
 	if _, err := s.DeletePosts(ctx, []string{post.ID}); err != nil {
 		t.Fatal(err)
 	}
 	// The second author is absent from the snapshot. Only the first author's
 	// unsaved entry should still be ignored after restoring the saved post.
 	testAuthor(t, s)
-	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+	if err := s.db.RestoreSnapshot(ctx, filename, func(tx *sql.Tx) error {
 		_, err := tx.Exec(`INSERT INTO checklists SELECT pk,1000 FROM authors;
 			INSERT INTO app_state SELECT 'checkGap:'||pk,'500' FROM authors;
 			WITH ids(id) AS (VALUES('saved'),('pending'))
@@ -284,26 +309,23 @@ func TestSnapshotSelectionValidationAndFailedRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	keep := map[string]bool{a.ID: true}
-	var selected []SnapshotRecord
-	for _, r := range snapshotRecords(t, s) {
+	filename, selected := buildSnapshot(t, s, []string{a.ID})
+	for _, r := range selected {
 		if r.ID == b.ID {
-			continue
+			t.Fatal("unselected author included")
 		}
-		rec, err := FilterSnapshot(r, keep)
-		if err != nil || bytes.Contains(rec.Data, []byte(b.ID)) {
-			t.Fatalf("filtered author referenced: %s %v", rec.Data, err)
-		}
-		selected = append(selected, rec)
 	}
-	if err := ValidateSnapshot(selected); err != nil {
+	if err := store.ReadSnapshot(ctx, filename, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRow("SELECT count(*) FROM view_prefs WHERE instr(value,?)>0", b.ID).Scan(&n); err != nil {
+			return err
+		}
+		if n != 0 {
+			t.Fatal("excluded author referenced in settings")
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
-	}
-	if err := ValidateSnapshot(selected[:1]); err == nil {
-		t.Fatal("missing author accepted")
-	}
-	if _, err := ParseSnapshot(append(selected[0].Data, '!')); err == nil {
-		t.Fatal("trailing garbage accepted")
 	}
 	f := snapshotFile(t, s, a.ID, "", "avatar.png", "image", "valid")
 	name, _ := f.Path(a.ID, "")
@@ -326,7 +348,7 @@ func TestSnapshotRestoreEditedPostKeepsViewWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	records := snapshotRecords(t, s)
+	filename, records := buildSnapshot(t, s, nil)
 	if err = s.SaveView(ctx, "home", json.RawMessage(`{"test":true}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +361,7 @@ func TestSnapshotRestoreEditedPostKeepsViewWindow(t *testing.T) {
 	if err = s.RestoreMedia(ctx, records, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.db.Write(ctx, func(tx *sql.Tx) error { return RestoreSnapshot(ctx, tx, records) }); err != nil {
+	if err = s.db.RestoreSnapshot(ctx, filename, func(tx *sql.Tx) error { return RestoreSnapshot(ctx, tx, records) }); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.RecordView(ctx, p.ID); err != nil {
@@ -360,7 +382,58 @@ func TestSnapshotCanonicalViews(t *testing.T) {
 	}
 	a := save(`{"columns":3, "other":{"value":1234567890123456789,"enabled":true}}`)
 	b := save(`{"other":{"enabled":true,"value":1234567890123456789},"columns":3}`)
-	if a.Digest() != b.Digest() || !bytes.Contains(a.Data, []byte("1234567890123456789")) {
+	if a.Digest() != b.Digest() || a.Digest() == save(`{"columns":3,"other":{"value":1234567890123456788,"enabled":true}}`).Digest() {
 		t.Fatal("preference key order or precision changed")
+	}
+}
+func TestSnapshotVersion(t *testing.T) {
+	for _, tc := range []struct {
+		version, minimum string
+		reject           bool
+	}{
+		{"0.0.0", "", false},
+		{"", "", true},
+		{"invalid", "", true},
+		{"1.9.0", "1.10.0", true},
+		{"1.10.0-rc.2", "1.10.0", true},
+		{"1.10.0", "1.10.0", false},
+		{"1.10.0", "1.9.0", false},
+	} {
+		err := checkSnapshotVersion(tc.version, tc.minimum)
+		if tc.reject && !errors.Is(err, ErrSnapshotVersion) || !tc.reject && err != nil {
+			t.Fatalf("snapshot %q, minimum %q: %v", tc.version, tc.minimum, err)
+		}
+	}
+	s := testLibrary(t)
+	testAuthor(t, s)
+	path, _ := buildSnapshot(t, s, nil)
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Read an older, structurally compatible database through the production
+	// entry point so a routine program update cannot invalidate backups.
+	if minSnapshotVersion == "" {
+		if _, err := db.Exec("UPDATE snapshot_meta SET version='0.0.0'"); err != nil {
+			t.Fatal(err)
+		}
+		if err := ReadSnapshot(t.Context(), path, func(SnapshotRecord) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct{ query, reason string }{
+		{"UPDATE snapshot_meta SET version='invalid'", "invalid snapshot version"},
+		{"UPDATE snapshot_meta SET version='" + postpock.Version() + "'; CREATE TABLE extra(id INTEGER)", "schema"},
+		{"DROP TABLE extra; UPDATE authors SET platform_id='missing'", "reference"},
+		{"UPDATE authors SET platform_id='x',name=''", "validate"},
+	} {
+		if _, err := db.Exec(tt.query); err != nil {
+			t.Fatal(err)
+		}
+		err := ReadSnapshot(t.Context(), path, func(SnapshotRecord) error { return nil })
+		if err == nil || !strings.Contains(err.Error(), tt.reason) {
+			t.Fatal(tt.query, err)
+		}
 	}
 }

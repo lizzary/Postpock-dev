@@ -37,6 +37,7 @@ type Service struct {
 	history string
 	log     *slog.Logger
 	mu      sync.Mutex // submission and visibility changes, always inside the workspace gate
+	ready   bool       // guarded by mu
 	sizeMu  sync.Mutex
 	bytes   int64
 }
@@ -72,8 +73,8 @@ func (s *Service) submit(kind, subject, unit string, run func(context.Context, *
 		switch {
 		case host.DiskFull(err), store.DiskFull(err):
 			code = "diskFull"
-		case errors.Is(err, errInvalidArchive), errors.Is(err, errCorrupt), errors.Is(err, plumbing.ErrObjectNotFound), errors.Is(err, library.ErrSnapshotChecksum):
-			code = "checksum"
+		case ErrorCode(err) != "":
+			code = ErrorCode(err)
 		case errors.Is(err, library.ErrNotFound), errors.Is(err, os.ErrNotExist):
 			code = "notFound"
 		case errors.Is(err, host.ErrPath), errors.Is(err, host.ErrNetwork), errors.As(err, &invalid):
@@ -90,6 +91,17 @@ func (s *Service) submit(kind, subject, unit string, run func(context.Context, *
 		return nil, tasks.Fail(code, err)
 	}})
 	return Accepted{id}, err
+}
+
+// ErrorCode is shared by task failures and synchronous snapshot reads.
+func ErrorCode(err error) string {
+	switch {
+	case errors.Is(err, library.ErrSnapshotVersion):
+		return "snapshotVersion"
+	case errors.Is(err, errInvalidArchive), errors.Is(err, errCorrupt), errors.Is(err, plumbing.ErrObjectNotFound), errors.Is(err, library.ErrSnapshotChecksum):
+		return "checksum"
+	}
+	return ""
 }
 
 func validName(v string) bool {
@@ -111,6 +123,9 @@ func (s *Service) lookup(ctx context.Context, id string) (Snapshot, error) {
 }
 
 func (s *Service) Load(ctx context.Context, id string, save bool) (Accepted, error) {
+	if err := s.ensure(ctx); err != nil {
+		return Accepted{}, err
+	}
 	x, err := s.lookup(ctx, id)
 	if err != nil {
 		return Accepted{}, err
@@ -141,23 +156,60 @@ func (s *Service) Load(ctx context.Context, id string, save bool) (Accepted, err
 	})
 }
 
-// A process exit before the library and baseline commit leaves a durable
-// marker. Reopening the library resumes that operation before accepting work.
+// Only an interrupted load needs attention before new edits can start.
+// An ordinary startup never opens history. Do not leave a failed replay
+// armed to overwrite edits on a subsequent restart.
+func (s *Service) RecoverInterrupted(ctx context.Context) {
+	var id string
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		id, err = getState(ctx, tx, "snapshotLoading")
+		return err
+	})
+	if err != nil {
+		s.log.Error("Read interrupted snapshot load", "error", err)
+		return
+	}
+	if id == "" {
+		return
+	}
+	x, err := s.lookup(ctx, id)
+	if err == nil {
+		var repo *git.Repository
+		repo, err = s.repository(false)
+		if err == nil {
+			err = s.restore(ctx, repo, x, nil)
+		}
+	}
+	if err != nil {
+		s.log.Error("Resume interrupted snapshot load", "snapshot", id, "error", errors.Join(err, s.clearLoading(ctx)))
+	}
+}
+
+func (s *Service) clearLoading(ctx context.Context) error {
+	return s.db.Write(context.WithoutCancel(ctx), func(tx *sql.Tx) error {
+		_, err := tx.Exec("DELETE FROM app_state WHERE key='snapshotLoading'")
+		return err
+	})
+}
+
 func (s *Service) restore(ctx context.Context, repo *git.Repository, x Snapshot, t *tasks.Task) (result error) {
 	if t != nil {
 		t.Progress("verifying", 0, 0)
-		if err := t.CancelOthers(ctx); err != nil {
-			return err
-		}
 	}
-	c, files, err := readCatalog(ctx, repo, x.hash)
+	db, err := readSnapshot(ctx, repo, x.hash)
 	if err != nil {
-		return errors.Join(errCorrupt, err)
+		return err
 	}
+	defer db.close()
+	c, files := db.catalog, db.files
 	if err := s.checkFiles(ctx, c); err != nil {
 		return err
 	}
 	if t != nil {
+		if err := t.CancelOthers(ctx); err != nil {
+			return err
+		}
 		if err := t.Commit(); err != nil {
 			return err
 		}
@@ -168,11 +220,7 @@ func (s *Service) restore(ctx context.Context, repo *git.Repository, x Snapshot,
 		// must not replay over edits made after this request returns.
 		defer func() {
 			if result != nil {
-				cleanup := s.db.Write(context.WithoutCancel(ctx), func(tx *sql.Tx) error {
-					_, err := tx.Exec("DELETE FROM app_state WHERE key='snapshotLoading'")
-					return err
-				})
-				result = errors.Join(result, cleanup)
+				result = errors.Join(result, s.clearLoading(ctx))
 			}
 		}()
 	}
@@ -188,7 +236,7 @@ func (s *Service) restore(ctx context.Context, repo *git.Repository, x Snapshot,
 	}, progress); err != nil {
 		return err
 	}
-	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+	if err := s.db.RestoreSnapshot(ctx, db.filename, func(tx *sql.Tx) error {
 		if err := library.RestoreSnapshot(ctx, tx, records); err != nil {
 			return err
 		}

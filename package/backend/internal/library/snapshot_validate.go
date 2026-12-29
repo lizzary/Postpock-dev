@@ -1,8 +1,11 @@
 package library
 
 import (
+	"context"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -21,246 +24,340 @@ func validSnapshotID(id, kind string) bool {
 	return err == nil && u.String() == raw
 }
 
-// ValidateSnapshot runs before the load marker is committed. In particular,
-// check uniqueness and foreign keys now so malformed imports cannot cause an
-// endless retry of a database constraint failure at startup.
-func ValidateSnapshot(records []SnapshotRecord) error {
-	var c savedCatalog
-	authors := map[string]bool{}
-	ids := map[string]bool{}
-	for _, r := range records {
-		if ids[r.ID] {
-			return invalid("duplicateId")
-		}
-		ids[r.ID] = true
-		switch r.Kind {
-		case "library":
-			if err := json.Unmarshal(r.Data, &c); err != nil {
-				return err
-			}
-		case "author", "post":
-			if !validSnapshotID(r.ID, r.Kind) || r.Revision < 1 {
-				return invalid("id")
-			}
-			if r.Kind == "author" {
-				authors[r.ID] = true
-			}
-		default:
-			return invalid("kind")
-		}
-		for _, f := range r.Files {
-			if ids[f.ID] || !f.Valid() || f.Width < 0 || f.Height < 0 || f.DurationMS < 0 || strings.ContainsAny(f.MIME, "\r\n") {
-				return invalid("file")
-			}
-			switch f.Kind {
-			case "image", "video", "audio", "attachment":
-			default:
-				return invalid("fileKind")
-			}
-			if _, err := hex.DecodeString(f.SampleHash); len(f.SampleHash) != 32 || err != nil || f.SampleHash != strings.ToLower(f.SampleHash) {
-				return invalid("sampleHash")
-			}
-			if _, err := filestore.New(f.Filename()); err != nil {
-				return err
-			}
-			ids[f.ID] = true
-		}
-	}
+// The snapshot schema and foreign keys have already been checked. Validate
+// the remaining business rules before installing any originals.
+func validateSnapshot(ctx context.Context, tx *sql.Tx) error {
 	platforms := map[string]bool{}
-	if c.Kind != "library" || len(c.Order) != len(authors) || !validList(c.Order, authors) {
-		return invalid("authorOrder")
-	}
 	builtins := []string{"fanbox", "x", "fantia", "patreon"}
-	for i, p := range c.Platforms {
-		if platforms[p.ID] || p.Position != i || p.Revision < 1 || p.Builtin != slices.Contains(builtins, p.ID) || !p.Builtin && !validSnapshotID(p.ID, "platform") {
+	err := checkSnapshotRows(ctx, tx, `SELECT id,name,color,nullif(icon,''),nullif(url,''),nullif(author_url,''),position,builtin,revision
+		FROM platforms ORDER BY position`, func(rows *sql.Rows) error {
+		var p Platform
+		var revision int64
+		if err := rows.Scan(&p.ID, &p.Name, &p.Color, &p.Icon, &p.URL, &p.AuthorURL, &p.Position, &p.Builtin, &revision); err != nil {
+			return err
+		}
+		if p.Position != len(platforms) || revision < 1 || p.Builtin != slices.Contains(builtins, p.ID) || !p.Builtin && !validSnapshotID(p.ID, "platform") {
 			return invalid("platform")
 		}
 		platforms[p.ID] = true
-		info := Platform{Name: p.Name, Color: p.Color, Icon: optionalText(p.Icon), URL: optionalText(p.URL), AuthorURL: optionalText(p.AuthorURL)}
-		if err := info.apply(PlatformInput{}); err != nil {
-			return err
-		}
+		return p.apply(PlatformInput{})
+	})
+	if err != nil {
+		return err
 	}
 	for _, id := range builtins {
 		if !platforms[id] {
 			return invalid("platform")
 		}
 	}
-	if err := c.Views.validate("", platforms, authors); err != nil {
+
+	authors := map[string]bool{}
+	pictures := map[profileSlot]string{}
+	err = checkSnapshotRows(ctx, tx, `SELECT id,platform_id,name,url,crop,avatar,header,cover,position,revision,remote_id,edited
+		FROM authors ORDER BY position`, func(rows *sql.Rows) error {
+		var a AuthorInput
+		var id string
+		var position int
+		var revision int64
+		var remote *string
+		var raw []byte
+		if err := rows.Scan(&id, &a.PlatformID, &a.Name, &a.URL, &a.Crop, &a.Avatar, &a.Header, &a.Cover, &position, &revision, &remote, &raw); err != nil {
+			return err
+		}
+		if !validSnapshotID(id, "author") || revision < 1 || remote != nil && *remote == "" {
+			return invalid("author")
+		}
+		if position != len(authors)+1 {
+			return invalid("authorOrder")
+		}
+		if err := a.validate(); err != nil {
+			return err
+		}
+		var edited []string
+		if json.Unmarshal(raw, &edited) != nil || edited == nil {
+			return invalid("edited")
+		}
+		for role, ref := range a.Pictures() {
+			if strings.HasPrefix(*ref, "upload_") {
+				return invalid("profile")
+			}
+			if strings.HasPrefix(*ref, "file_") {
+				pictures[profileSlot{id, role}] = *ref
+			}
+		}
+		authors[id] = true
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 
-	seen := map[[2]string]bool{}
-	for _, r := range records {
-		var remoteID *string
-		var parent string
-		switch r.Kind {
-		case "author":
-			var a savedAuthor
-			if err := json.Unmarshal(r.Data, &a); err != nil {
-				return err
-			}
-			if !platforms[a.PlatformID] {
-				return invalid("platformId")
-			}
-			if err := a.validate(); err != nil {
-				return err
-			}
-			if err := a.Views.validate(a.ID, platforms, authors); err != nil {
-				return err
-			}
-			parent, remoteID = a.PlatformID, a.RemoteID
-		case "post":
-			var p savedPost
-			if err := json.Unmarshal(r.Data, &p); err != nil {
-				return err
-			}
-			if !authors[p.AuthorID] || len(p.Article.Posts) != 1 {
-				return invalid("post")
-			}
-			if err := p.validate(r.Files); err != nil {
-				return err
-			}
-			parent, remoteID = p.AuthorID, p.Article.Posts[0].RemoteID
+	err = checkSnapshotRows(ctx, tx, "SELECT scope,value FROM view_prefs", func(rows *sql.Rows) error {
+		var scope string
+		var raw []byte
+		if err := rows.Scan(&scope, &raw); err != nil {
+			return err
 		}
-		if remoteID != nil {
-			key := [2]string{parent, *remoteID}
-			if seen[key] || *remoteID == "" {
-				return invalid("remoteId")
-			}
-			seen[key] = true
-		}
-	}
-	return nil
-}
-
-func validList(ids []string, allowed map[string]bool) bool {
-	seen := map[string]bool{}
-	for _, id := range ids {
-		if !allowed[id] || seen[id] {
-			return false
-		}
-		seen[id] = true
-	}
-	return ids != nil
-}
-
-func (v savedViews) validate(owner string, platforms, authors map[string]bool) error {
-	for scope, raw := range v {
-		if owner != "" {
-			if scope != "author:"+owner && scope != "export:author:"+owner && scope != "media:author:"+owner {
-				return invalid("scope")
-			}
-		} else if scope != "home" && scope != "media" && scope != "favorites" && scope != "export:home" {
-			if id, ok := strings.CutPrefix(scope, "media:platform:"); !ok || !platforms[id] {
-				return invalid("scope")
-			}
-		}
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(raw, &fields) != nil || fields == nil {
-			return invalid("view")
-		}
-		for _, key := range authorLists {
-			if val, ok := fields[key]; ok {
-				var ids []string
-				if json.Unmarshal(val, &ids) != nil || !validList(ids, authors) {
-					return invalid(key)
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func (a savedAuthor) validate() error {
-	input := AuthorInput{Name: &a.Name, PlatformID: &a.PlatformID, Crop: &a.Crop, Avatar: &a.Avatar, Header: &a.Header, Cover: &a.Cover, URL: &a.URL}
-	if err := input.validate(); err != nil {
+		return validateSnapshotView(scope, raw, platforms, authors)
+	})
+	if err != nil {
 		return err
 	}
-	pictures := input.Pictures()
-	for _, f := range a.Files {
-		ref := pictures[f.Role]
-		if ref == nil || *ref != f.ID || f.Kind != "image" {
-			return invalid("profile")
-		}
-		delete(pictures, f.Role)
-	}
-	for _, ref := range pictures {
-		if strings.HasPrefix(*ref, "file_") || strings.HasPrefix(*ref, "upload_") {
-			return invalid("profile")
-		}
-	}
-	return nil
-}
-
-func (p savedPost) validate(files []filestore.File) error {
-	f := p.Article.Posts[0]
-	if strings.TrimSpace(f.Title) == "" || f.TextRevision < 1 || f.Body == nil || f.SourceURL != nil && !website(*f.SourceURL) {
-		return invalid("post")
-	}
-	for _, ms := range []int64{f.Published, f.Archived} {
-		if y := time.UnixMilli(ms).Year(); y < 1 || y > 9999 {
-			return invalid("date")
-		}
-	}
-	edit := Edit{bodyFiles: map[string]bool{}}
-	edit.post.Body = f.Body
-	if f.Cover != nil {
-		edit.post.explicitCover = *f.Cover
-	}
-	for _, file := range files {
-		edit.bodyFiles[file.ID] = true
-	}
-	if _, err := f.Body.Encode(edit.bodyFiles); err != nil {
+	if err := validateSnapshotPosts(ctx, tx, pictures); err != nil {
 		return err
 	}
-	if err := edit.arrange(files); err != nil {
+	if err := validateSnapshotNotes(ctx, tx); err != nil {
 		return err
 	}
-	byID := map[string]filestore.File{}
-	eligible := map[string]bool{}
-	for i, file := range edit.post.Files {
-		saved := p.Article.Files[i]
-		if saved.ID != file.ID || saved.Role != file.Role || saved.Position != file.Position || value(saved.ImagePosition) != value(file.ImagePosition) || file.Alt != saved.Alt {
-			return invalid("files")
+	if err := checkSnapshotRows(ctx, tx, "SELECT kind,key,labels FROM post_keys", func(rows *sql.Rows) error {
+		var kind, key string
+		var raw []byte
+		if err := rows.Scan(&kind, &key, &raw); err != nil {
+			return err
 		}
-		byID[file.ID] = file.File
-		eligible[file.ID] = favoriteFile(file.Role)
-	}
-	seen := map[string]bool{}
-	for _, fav := range p.Article.Favorites {
-		if seen[fav.ID] || fav.BatchOrder < 0 || fav.Position != nil && *fav.Position < 0 ||
-			fav.AddedAt <= 0 || time.UnixMilli(fav.AddedAt).Year() > 9999 {
-			return invalid("favorites")
-		}
-		if fav.FileID == nil {
-			if fav.ID != f.ID {
-				return invalid("favorites")
-			}
-		} else if *fav.FileID != fav.ID || !eligible[fav.ID] {
-			return invalid("favorites")
-		}
-		seen[fav.ID] = true
-	}
-	keys := map[string]bool{}
-	for _, key := range p.Article.Keys {
-		if key.Key == "" || keys[key.Key] || key.Kind != "aggregate" && key.Kind != "data" {
+		var labels map[string]map[string]string
+		if key == "" || kind != "aggregate" && kind != "data" || raw != nil && json.Unmarshal(raw, &labels) != nil {
 			return invalid("keys")
 		}
-		keys[key.Key] = true
+		return nil
+	}); err != nil {
+		return err
 	}
-	notes := map[string][]Note{}
-	for _, note := range p.Article.Notes {
-		if byID[note.FileID].ID == "" || note.Position != len(notes[note.FileID])+1 {
-			return invalid("notes")
+	return checkSnapshotRows(ctx, tx, `SELECT v.id,v.post_id,v.file_id,v.added_at,v.batch_order,v.position,coalesce(f.role,'')
+		FROM favorites v LEFT JOIN files f ON f.id=v.file_id AND f.post_id=v.post_id`, func(rows *sql.Rows) error {
+		var id, post, role string
+		var file *string
+		var added, batch int64
+		var position *int
+		if err := rows.Scan(&id, &post, &file, &added, &batch, &position, &role); err != nil {
+			return err
 		}
-		notes[note.FileID] = append(notes[note.FileID], note.Data)
+		if batch < 0 || value(position) < 0 || added <= 0 || time.UnixMilli(added).Year() > 9999 ||
+			file == nil && id != post || file != nil && (id != *file || !favoriteFile(role)) {
+			return invalid("favorites")
+		}
+		return nil
+	})
+}
+
+func checkSnapshotRows(ctx context.Context, tx *sql.Tx, query string, check func(*sql.Rows) error) error {
+	rows, err := tx.QueryContext(ctx, query)
+	if err != nil {
+		return err
 	}
-	for id, list := range notes {
-		file := byID[id]
-		if _, err := cleanNotes(list, file.Kind, file.DurationMS); err != nil {
+	defer rows.Close()
+	for rows.Next() {
+		if err := check(rows); err != nil {
 			return err
 		}
 	}
+	return rows.Err()
+}
+
+func validateSnapshotView(scope string, raw []byte, platforms, authors map[string]bool) error {
+	switch scope {
+	case "home", "media", "favorites", "export:home":
+	default:
+		if id, ok := strings.CutPrefix(scope, "media:platform:"); ok {
+			if !platforms[id] {
+				return invalid("scope")
+			}
+		} else if prefix, id, ok := strings.Cut(scope, "author:"); !ok || !authors[id] || prefix != "" && prefix != "media:" && prefix != "export:" {
+			return invalid("scope")
+		}
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || fields == nil {
+		return invalid("view")
+	}
+	for _, key := range authorLists {
+		if list, ok := fields[key]; ok {
+			var ids []string
+			if json.Unmarshal(list, &ids) != nil || ids == nil {
+				return invalid(key)
+			}
+			seen := map[string]bool{}
+			for _, id := range ids {
+				if !authors[id] || seen[id] {
+					return invalid(key)
+				}
+				seen[id] = true
+			}
+		}
+	}
 	return nil
+}
+
+type profileSlot struct{ author, role string }
+
+// Merge the two ordered scans so that neither a per-article query nor a
+// second in-memory copy of all originals is needed. Profiles sort first.
+func validateSnapshotPosts(ctx context.Context, tx *sql.Tx, pictures map[profileSlot]string) error {
+	files, err := tx.QueryContext(ctx, `SELECT author_id,coalesce(post_id,''),id,name,extension,size,kind,mime,
+		coalesce(width,0),coalesce(height,0),coalesce(duration_ms,0),sample_hash,crc32,role,coalesce(position,0),image_position,alt
+		FROM files ORDER BY post_id,position`)
+	if err != nil {
+		return err
+	}
+	defer files.Close()
+	var owner, post string
+	var f File
+	next := func() error {
+		if !files.Next() {
+			f = File{}
+			post = ""
+			return files.Err()
+		}
+		if err := files.Scan(&owner, &post, &f.ID, &f.Name, &f.Extension, &f.Size, &f.Kind, &f.MIME,
+			&f.Width, &f.Height, &f.DurationMS, &f.SampleHash, &f.CRC32, &f.Role, &f.Position, &f.ImagePosition, &f.Alt); err != nil {
+			return err
+		}
+		if !f.Valid() || f.Width < 0 || f.Height < 0 || f.DurationMS < 0 || strings.ContainsAny(f.MIME, "\r\n") {
+			return invalid("file")
+		}
+		switch f.Kind {
+		case "image", "video", "audio", "attachment":
+		default:
+			return invalid("fileKind")
+		}
+		if len(f.SampleHash) != 32 || f.SampleHash != strings.ToLower(f.SampleHash) {
+			return invalid("sampleHash")
+		}
+		if _, err := hex.DecodeString(f.SampleHash); err != nil {
+			return invalid("sampleHash")
+		}
+		_, err := filestore.New(f.Filename())
+		return err
+	}
+	if err := next(); err != nil {
+		return err
+	}
+	for f.ID != "" && post == "" {
+		slot := profileSlot{owner, f.Role}
+		if pictures[slot] != f.ID || f.Kind != "image" || f.Position != 0 || f.ImagePosition != nil {
+			return invalid("profile")
+		}
+		delete(pictures, slot)
+		if err := next(); err != nil {
+			return err
+		}
+	}
+	if len(pictures) != 0 {
+		return invalid("profile")
+	}
+
+	err = checkSnapshotRows(ctx, tx, `SELECT id,author_id,remote_id,title,published_at,archived_at,source_url,coalesce(cover_id,''),
+		revision,text_revision,body FROM posts ORDER BY id`, func(rows *sql.Rows) error {
+		var id, author, title, cover string
+		var remote, source *string
+		var published, archived, revision, textRevision int64
+		var body []byte
+		if err := rows.Scan(&id, &author, &remote, &title, &published, &archived, &source, &cover, &revision, &textRevision, &body); err != nil {
+			return err
+		}
+		if !validSnapshotID(id, "post") || revision < 1 || textRevision < 1 || strings.TrimSpace(title) == "" ||
+			remote != nil && *remote == "" || source != nil && !website(*source) {
+			return invalid("post")
+		}
+		for _, ms := range []int64{published, archived} {
+			if y := time.UnixMilli(ms).Year(); y < 1 || y > 9999 {
+				return invalid("date")
+			}
+		}
+		var saved []File
+		for post == id {
+			if owner != author {
+				return invalid("fileAuthor")
+			}
+			saved = append(saved, f)
+			if err := next(); err != nil {
+				return err
+			}
+		}
+		if err := validateSnapshotBody(body, cover, saved); err != nil {
+			return fmt.Errorf("snapshot post %s: %w", id, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if f.ID != "" {
+		return invalid("filePost")
+	}
+	return nil
+}
+
+func validateSnapshotBody(body []byte, cover string, saved []File) error {
+	edit := Edit{bodyFiles: make(map[string]bool, len(saved))}
+	edit.post.explicitCover = cover
+	if len(body) > 2<<20 || json.Unmarshal(body, &edit.post.Body) != nil || edit.post.Body == nil {
+		return invalid("body")
+	}
+	originals := make([]filestore.File, len(saved))
+	for i, file := range saved {
+		edit.bodyFiles[file.ID] = true
+		originals[i] = file.File
+	}
+	if _, err := edit.post.Body.Encode(edit.bodyFiles); err != nil {
+		return err
+	}
+	if err := edit.arrange(originals); err != nil {
+		return err
+	}
+	for i, file := range edit.post.Files {
+		s := saved[i]
+		if s.ID != file.ID || s.Role != file.Role || s.Position != file.Position || s.Alt != file.Alt ||
+			(s.ImagePosition == nil) != (file.ImagePosition == nil) || value(s.ImagePosition) != value(file.ImagePosition) {
+			return invalid("files")
+		}
+	}
+	return nil
+}
+
+func validateSnapshotNotes(ctx context.Context, tx *sql.Tx) error {
+	var previous, kind string
+	var duration int64
+	var notes []Note
+	flush := func() error {
+		if len(notes) == 0 {
+			return nil
+		}
+		cleaned, err := cleanNotes(notes, kind, duration)
+		if err != nil {
+			return err
+		}
+		if len(cleaned) != len(notes) {
+			return invalid("notes")
+		}
+		notes = nil
+		return nil
+	}
+	err := checkSnapshotRows(ctx, tx, `SELECT n.file_id,n.position,n.data,f.kind,coalesce(f.duration_ms,0),f.post_id IS NOT NULL
+		FROM notes n JOIN files f ON f.id=n.file_id ORDER BY n.file_id,n.position`, func(rows *sql.Rows) error {
+		var id, fileKind string
+		var position int
+		var raw []byte
+		var ms int64
+		var article bool
+		if err := rows.Scan(&id, &position, &raw, &fileKind, &ms, &article); err != nil {
+			return err
+		}
+		if previous != id {
+			if err := flush(); err != nil {
+				return err
+			}
+			previous, kind, duration = id, fileKind, ms
+		}
+		var note Note
+		if !article || position != len(notes)+1 || json.Unmarshal(raw, &note) != nil {
+			return invalid("notes")
+		}
+		notes = append(notes, note)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return flush()
 }

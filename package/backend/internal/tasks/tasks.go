@@ -97,6 +97,7 @@ type View struct {
 	MissingBytes int64      `json:"missingBytes,omitempty"`
 	Listed       int        `json:"listed,omitempty"`
 	Error        string     `json:"error,omitempty"`
+	Message      string     `json:"message,omitempty"`
 }
 
 type Scheduler struct {
@@ -361,6 +362,9 @@ func (t *Task) finish(result Result, err error) {
 		v.State = Canceled
 	case err != nil:
 		v.State, v.Error = Failed, "internal"
+		if t.lane == "snapshot" {
+			v.Message = err.Error()
+		}
 		var f *failure
 		if errors.As(err, &f) {
 			v.Error = f.code

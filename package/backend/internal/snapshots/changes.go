@@ -28,27 +28,11 @@ type baselineDetail struct {
 
 func (c catalog) add(r library.SnapshotRecord) {
 	c[r.ID] = entry{r, r.Digest()}
-	if r.Kind == "library" {
-		for _, p := range library.SnapshotPlatforms(r) {
-			c.add(p)
-		}
-	}
 }
 
-func working(ctx context.Context, tx *sql.Tx, saveAgainst catalog) (catalog, error) {
+func working(ctx context.Context, tx *sql.Tx) (catalog, error) {
 	c := catalog{}
-	err := library.SnapshotRecords(ctx, tx, func(r library.SnapshotRecord) error {
-		c.add(r)
-		// Keep bodies only when a create task actually needs a new blob.
-		if r.Kind == "post" {
-			e := c[r.ID]
-			if saveAgainst == nil || saveAgainst[r.ID].hash == e.hash {
-				e.Data = nil
-				c[r.ID] = e
-			}
-		}
-		return ctx.Err()
-	})
+	err := library.SnapshotRecords(ctx, tx, func(r library.SnapshotRecord) error { c.add(r); return ctx.Err() })
 	return c, err
 }
 
@@ -206,7 +190,7 @@ func compare(before, after catalog) Changes {
 	for id, item := range after {
 		prev, found := before[id]
 		if !found {
-			if len(before) == 0 && (item.Kind == "platform" && item.Revision == 1 && !strings.HasPrefix(id, "platform_") || item.Kind == "library" && library.EmptySnapshot(item.SnapshotRecord)) {
+			if len(before) == 0 && (item.Kind == "platform" && item.Revision == 1 && !strings.HasPrefix(id, "platform_") || item.Kind == "library" && item.Empty) {
 				continue
 			}
 			visit("added", item)
@@ -265,6 +249,9 @@ func (c *Changes) livePosts(ctx context.Context, tx *sql.Tx) error {
 
 func (s *Service) Changes(ctx context.Context, id string) (Changes, error) {
 	var out Changes
+	if err := s.ensure(ctx); err != nil {
+		return out, err
+	}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		var before, after catalog
 		if id == "working" {
@@ -272,7 +259,7 @@ func (s *Service) Changes(ctx context.Context, id string) (Changes, error) {
 			if err != nil {
 				return err
 			}
-			live, err := working(ctx, tx, nil)
+			live, err := working(ctx, tx)
 			if err != nil {
 				return err
 			}

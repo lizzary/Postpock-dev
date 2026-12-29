@@ -41,6 +41,9 @@ func (s *Service) previewBlob(ctx context.Context, id, fileID string) (io.ReadCl
 	}
 	// Once opened the handle owns the read. Serialize lookup with hiding a
 	// ref or clearing history, but don't hold the lock while decoding.
+	if err := s.ensure(ctx); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var commit, hash string
@@ -65,7 +68,10 @@ func (s *Service) previewBlob(ctx context.Context, id, fileID string) (io.ReadCl
 		return nil, err
 	}
 	x, err := parseCommit(co)
-	if err != nil || x.ID != id || !slices.Contains(x.Previews, fileID) {
+	if err != nil {
+		return nil, err
+	}
+	if x.ID != id || !slices.Contains(x.Previews, fileID) {
 		return nil, library.ErrNotFound
 	}
 	h := plumbing.NewHash(hash)
