@@ -31,7 +31,7 @@ const HEADINGS = 52;             // px of the posts' toolbar that are scrolled a
 /** The page of posts each author was left on; back / forward reopens it (a fresh visit starts at page 1). */
 const lastPage = new Map();
 onDataEvent((topic) => { if (topic === 'reset') lastPage.clear(); });
-const TASK_ICON = { export: 'export', snapshot: 'snapshot', index: 'index' };
+const TASK_ICON = { export: 'export', index: 'index' };
 
 export function AuthorPage({ id }) {
   const t = useT();

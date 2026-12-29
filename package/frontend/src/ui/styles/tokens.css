@@ -83,7 +83,6 @@
   --shadow-3: 0 2px 6px rgba(52, 41, 25, 0.06), 0 28px 70px -20px rgba(52, 41, 25, 0.34);
   --scrim: rgba(28, 30, 38, 0.32);
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px rgba(59, 91, 155, 0.42);
-  --grain-opacity: 0.5;
 
   --r-1: 3px;
   --r-2: 5px;
@@ -181,5 +180,4 @@
   --shadow-3: 0 0 0 1px rgba(232, 227, 214, 0.06), 0 30px 80px -20px rgba(0, 0, 0, 0.8);
   --scrim: rgba(4, 6, 10, 0.6);
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px rgba(148, 172, 222, 0.5);
-  --grain-opacity: 0.32;
 }

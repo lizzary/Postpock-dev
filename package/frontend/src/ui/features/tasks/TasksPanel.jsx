@@ -10,8 +10,8 @@ import s from './TasksPanel.module.css';
 
 const TYPE_ICON = {
   ingest: 'edit', 'snapshot-create': 'snapshot', 'snapshot-load': 'snapshot', 'gpu-install': 'download', 'gpu-check': 'gpu', 'gpu-remove': 'trash',
-  'status-check': 'refresh', sync: 'sync', 'update-check': 'layers', export: 'export', snapshot: 'snapshot', 'snapshot-export': 'export', 'snapshot-import': 'import',
-  index: 'index', 'model-download': 'download', 'gpu-download': 'download',
+  'status-check': 'refresh', sync: 'sync', 'update-check': 'layers', export: 'export', 'snapshot-export': 'export', 'snapshot-import': 'import',
+  index: 'index', 'model-download': 'download',
 };
 const INDEX_STAGES = new Set(['loading-model', 'indexing-text', 'indexing-images']);
 
