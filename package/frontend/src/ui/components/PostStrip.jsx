@@ -8,9 +8,10 @@ const published = (item) => item.publishedAt ? Date.parse(item.publishedAt) : -I
 /**
  * Every post of an author on one line, oldest → newest, each in the colour of its status. Drag along it to pick a
  * stretch of time (Alt to unpick).
- * items: [{ key, title, publishedAt, status, modified (drawn as a dashed line) }] · isOn(key) · onRange(keys, on) · label(item): its status in words
+ * items: [{ key, title, publishedAt, status, modified (drawn as a dashed line) }] · isOn(key) · isOff(item): it is only there to show where the others are ·
+ * onRange(keys, on) · label(item): its status in words
  */
-export function PostStrip({ items, isOn, onRange, label }) {
+export function PostStrip({ items, isOn, isOff, onRange, label }) {
   const fmt = useFormat();
   const ref = useRef(null);
   const [drag, setDrag] = useState(null);
@@ -47,7 +48,7 @@ export function PostStrip({ items, isOn, onRange, label }) {
       onPointerMove={(e) => { if (!sorted.length) return; const to = at(e); setHover(to); if (drag) setDrag((d) => ({ ...d, b: to.i })); }}
       onPointerLeave={() => setHover(null)} onPointerCancel={() => { setDrag(null); setHover(null); }}
       onPointerUp={() => { if (drag) onRange(sorted.slice(lo, hi + 1).map((i) => i.key), !drag.off); setDrag(null); }}>
-      {marks.map(({ item, on, from, to }) => <span key={item.key} data-status={item.status} data-modified={!!item.modified} data-on={on} data-range={to > lo && from <= hi} />)}
+      {marks.map(({ item, on, from, to }) => <span key={item.key} data-status={item.status} data-modified={!!item.modified} data-on={on} data-off={isOff?.(item)} data-range={to > lo && from <= hi} />)}
       {tip && (
         <Portal>
           <div className={s.tip} style={{ '--x': `${hover.x}px`, top: hover.y }} aria-hidden="true">

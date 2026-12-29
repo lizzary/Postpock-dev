@@ -12,9 +12,11 @@ const parseDay = (k) => (k ? new Date(`${k}T00:00`) : null);
  * A month view.
  *   mode 'single': value = 'YYYY-MM-DD'
  *   mode 'range' : value = { from, to } — the first click picks a day, the second extends it to a range
+ *   openEnd      : in a range `to` may be missing, for "up to today": that is what the first click means then
  *   marks        : { 'YYYY-MM-DD': count } drawn as small dots (activity)
+ * The name of the month leads to all months of the year, for what is far away.
  */
-export function Calendar({ mode = 'single', value, onChange, marks, month: monthProp, onMonthChange, maxDay }) {
+export function Calendar({ mode = 'single', value, onChange, marks, month: monthProp, onMonthChange, maxDay, openEnd }) {
   const lang = useLang();
   const fmt = useFormat();
   const initial = parseDay(mode === 'range' ? value?.to ?? value?.from : value) ?? new Date();
@@ -23,6 +25,7 @@ export function Calendar({ mode = 'single', value, onChange, marks, month: month
   const setMonth = (m) => { setMonthState(m); onMonthChange?.(m); };
   const [anchor, setAnchor] = useState(null);       // first click of a range in progress
   const [hover, setHover] = useState(null);
+  const [byYear, setByYear] = useState(false);
   const today = dayKey(new Date());
 
   const weekdays = useMemo(() => {
@@ -38,28 +41,30 @@ export function Calendar({ mode = 'single', value, onChange, marks, month: month
 
   let from = null, to = null;
   if (mode === 'range') {
-    if (anchor) { const h = hover ?? anchor; [from, to] = anchor <= h ? [anchor, h] : [h, anchor]; }
-    else if (value?.from) { from = value.from; to = value.to ?? value.from; }
+    if (anchor) { const h = hover && hover !== anchor ? hover : openEnd ? today : anchor; [from, to] = anchor <= h ? [anchor, h] : [h, anchor]; }
+    else if (value?.from) { from = value.from; to = value.to ?? (openEnd ? today : value.from); }
   } else if (value) { from = to = value; }
 
   const pick = (k) => {
     if (maxDay && k > maxDay) return;
     if (mode === 'single') { onChange(k); return; }
-    if (!anchor) { setAnchor(k); onChange({ from: k, to: k }); return; }
+    if (!anchor) { setAnchor(k); onChange(openEnd ? { from: k } : { from: k, to: k }); return; }
     const [a, b] = anchor <= k ? [anchor, k] : [k, anchor];
     setAnchor(null); setHover(null);
     onChange({ from: a, to: b });
   };
 
   const maxMark = marks ? Math.max(1, ...Object.values(marks)) : 1;
+  const unit = byYear ? 'year' : 'month', step = byYear ? 12 : 1;
   return (
     <div className={s.cal} onPointerLeave={() => setHover(null)}>
       <div className={s.head}>
-        <button type="button" className={s.nav} onClick={() => setMonth(addMonths(month, -1))} aria-label="previous month"><Icon name="chevron-left" size={16} /></button>
-        <span className={s.month}>{fmt.month(month)}</span>
-        <button type="button" className={s.nav} onClick={() => setMonth(addMonths(month, 1))} aria-label="next month"><Icon name="chevron-right" size={16} /></button>
+        <button type="button" className={s.nav} onClick={() => setMonth(addMonths(month, -step))} aria-label={`previous ${unit}`}><Icon name="chevron-left" size={16} /></button>
+        <button type="button" className={s.month} aria-expanded={byYear} onClick={() => setByYear((v) => !v)}>{byYear ? fmt.year(month) : fmt.month(month)}<Icon name="chevron-down" size={13} /></button>
+        <button type="button" className={s.nav} onClick={() => setMonth(addMonths(month, step))} aria-label={`next ${unit}`}><Icon name="chevron-right" size={16} /></button>
       </div>
-      <div className={s.grid} role="grid">
+      {byYear && <Months month={month} marks={marks} maxDay={maxDay} onPick={(m) => { setMonth(m); setByYear(false); }} />}
+      <div className={s.grid} role="grid" hidden={byYear}>
         {weekdays.map((w, i) => <span key={i} className={s.wd}>{w}</span>)}
         {days.map((d) => {
           const k = dayKey(d);
@@ -77,6 +82,23 @@ export function Calendar({ mode = 'single', value, onChange, marks, month: month
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function Months({ month, marks, maxDay, onPick }) {
+  const fmt = useFormat();
+  const active = useMemo(() => new Set(Object.keys(marks ?? {}).map((day) => day.slice(0, 7))), [marks]);
+  return (
+    <div className={s.months}>
+      {Array.from({ length: 12 }, (_, i) => {
+        const first = new Date(month.getFullYear(), i, 1), k = dayKey(first);
+        return (
+          <button key={i} type="button" className={s.oneMonth} aria-current={i === month.getMonth() ? 'date' : undefined} disabled={!!maxDay && k > maxDay} onClick={() => onPick(first)}>
+            {fmt.monthShort(first)}{active.has(k.slice(0, 7)) && <span className={s.mark} />}
+          </button>
+        );
+      })}
     </div>
   );
 }

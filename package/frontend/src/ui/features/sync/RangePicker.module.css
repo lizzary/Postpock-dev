@@ -1,0 +1,30 @@
+.frame { container-type: inline-size; }
+.tray { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: var(--r-3); background: var(--field); isolation: isolate; }
+.presets { display: contents; }
+.slip { position: absolute; top: 0; left: 0; z-index: -1; border-radius: calc(var(--r-3) - 2px); background: var(--bg-raised); box-shadow: var(--shadow-1), 0 0 0 1px var(--line); transition: transform 420ms var(--ease-out), width 420ms var(--ease-out), height 420ms var(--ease-out); }
+.range { display: flex; align-items: center; gap: 7px; min-width: 0; height: 30px; padding: 0 9px; border-radius: calc(var(--r-3) - 2px); font-size: 13px; font-weight: 520; color: var(--ink-2); transition: color var(--dur-2), opacity var(--dur-2); }
+.range > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.range:hover:not(:disabled), .range[data-on='true'] { color: var(--ink); }
+.range:disabled:not([data-on='true']) { opacity: 0.4; }
+/* the dates are longer than the name of any other */
+.own { grid-column: 1 / -1; }
+.more { flex-shrink: 0; margin-left: auto; color: var(--ink-3); }
+.moon { flex-shrink: 0; color: var(--ink-4); transition: color var(--dur-3); }
+.range:hover:not(:disabled) .moon { color: var(--ink-3); }
+.range[data-on='true'] .moon { color: var(--star); }
+
+.dates { padding: 12px; border-radius: var(--r-3); }
+.dates:focus-visible { box-shadow: none; }
+.done { padding: 0 16px 16px; }
+.done > button { width: 100%; height: 48px; }
+
+@media (pointer: coarse) { .range { height: 42px; padding: 0 11px; gap: 9px; font-size: 14.5px; } .moon { width: 17px; height: 17px; } }
+/* where the pane is as wide as the window they are all in one row */
+@container (min-width: 690px) {
+  .tray { grid-template-columns: repeat(4, max-content) minmax(0, 1fr); }
+  .range { gap: 7px; padding: 0 9px; font-size: 14px; }
+  .own { grid-column: auto; }
+}
+@media (max-width: 700px) { .dates { padding: 4px 16px 14px; } }
+@media (max-width: 350px) { .range { gap: 6px; padding: 0 7px; font-size: 13.5px; } }
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) { .range { height: 36px; } }

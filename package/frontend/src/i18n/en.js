@@ -149,6 +149,14 @@ export default {
     listAdded: { one: '{n} new author', other: '{n} new authors' }, listRemoved: '{n} no longer on the list', newAuthor: 'New', notSaved: 'Not in your library',
     addAuthors: 'Add to library ({n})', addedAuthors: { one: 'Added {n} author', other: 'Added {n} authors' }, reasons: { gone: 'Deleted or missing', noAccess: 'No access for this account' },
     neverChecked: 'Never checked', checkedAt: 'Checked {date}', connect: 'Connect',
+    range: {
+      last: 'Since last sync', choose: 'Choose dates', since: 'Since {date}',
+      means: {
+        last: 'What was posted after each author was last checked', unread: { one: '{n} author was never checked, so all of their posts are read', other: '{n} authors were never checked, so all of their posts are read' },
+        all: 'Reads every post again, so older ones that were removed or became available are noticed too',
+      },
+      found: { one: '{n} new post', other: '{n} new posts' }, foundNone: 'No new posts since the last sync', none: 'No posts from these dates', only: 'Only posts from the dates that were checked',
+    },
     notConnected: '{platform} is not connected', statuses: { all: 'All', synced: 'Synced', unsynced: 'Not synced', expired: 'Unavailable', updated: 'Updated', only: 'Hidden on platform', ignored: 'Ignored' },
     means: {
       unsynced: 'On the platform, but not saved in your library yet.', synced: 'Saved in your library, and the same as on the platform when last checked.', updated: 'Saved in your library, but changed on the platform since. Syncing gets the new version.',
@@ -156,7 +164,7 @@ export default {
     },
     filter: 'Filter titles', selected: '{n} selected', syncN: { one: 'Sync {n} post', other: 'Sync {n} posts' }, updateN: { one: 'Check {n} for updates', other: 'Check {n} for updates' },
     selectStatus: 'Select all {status}', submittedSync: { one: 'Sync started for {n} post', other: 'Sync started for {n} posts' }, submittedUpdate: { one: 'Update check started for {n} post', other: 'Update check started for {n} posts' }, nothing: 'None of the selected posts can be processed',
-    pickHint: 'Choose authors, then check the sync status of their posts', emptyList: 'Check the post sync status to list everything these authors have posted', connectFirst: 'Connect a platform to see the authors you follow',
+    pickHint: 'Choose authors, then check the sync status of their posts', emptyList: 'Check the post sync status to list what these authors have posted', connectFirst: 'Connect a platform to see the authors you follow',
     noPosts: 'The last check found no posts by the selected authors', noneInFilter: 'No posts match these filters', authorProgress: '{done} of {total} authors', unsyncedN: '{n} new', expandAll: 'Expand all', collapseAll: 'Collapse all',
     modified: 'Modified', modifiedHere: 'Locally modified', substatuses: { synced: 'Locally modified, no update needed', updated: 'Locally modified, update available', only: 'Locally modified, no longer visible on the platform' },
     ignore: 'Ignore', ignoreThis: 'Ignore this post', ignoreN: { one: 'Ignore {n}', other: 'Ignore {n}' }, ignored: 'Ignored “{name}”', ignoredN: { one: 'Ignored {n} post', other: 'Ignored {n} posts' }, ignoreAll: { one: 'Ignore the {n} post not synced', other: 'Ignore all {n} posts not synced' },

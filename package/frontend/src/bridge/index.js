@@ -268,6 +268,7 @@ export function useChecklists(authorIds) {
   return query;
 }
 export const usePendingIgnores = () => useLive(api.sync.pending);
+export const { CHECK_RANGES, daysOf, isWithin } = api;
 export const syncActions = { refreshAuthors: api.sync.refreshAuthors, addAuthors: api.sync.addAuthors, checkStatus: api.sync.checkStatus, submit: api.sync.submit, ignore: api.sync.ignore };
 
 // ------------------------------------------------------------------ export

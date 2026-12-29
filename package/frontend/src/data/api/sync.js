@@ -168,7 +168,9 @@ async function enqueue(path, body) {
 export const sync = {
   scope, addAuthors, checklists, ignore, pending, acknowledge,
   refreshAuthors: (id) => request(accountPath(id) + '/refresh', { method: 'POST' }).catch(() => null),
-  checkStatus: (authorIds) => enqueue('checks', { authorIds }),
+  // Without a range the service reads an author's whole history. Both days
+  // count, and they are days of publication in the library's time zone.
+  checkStatus: (authorIds, { sinceLastSync, from, to } = {}) => enqueue('checks', { authorIds, sinceLastSync, from, to }),
   async submit(type, selected) {
     // A just-unignored row is immediately selectable. Let its write reach
     // the service first, and never submit a queued action to a new library.

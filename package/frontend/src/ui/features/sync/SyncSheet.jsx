@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { syncActions, useChecklists, useSyncScope, useTasks } from '../../../bridge/index.js';
+import { daysOf, isWithin, syncActions, useChecklists, useSyncScope, useTasks } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { errorText } from '../../../i18n/errors.js';
 import { about } from '../../lib/about.js';
-import { useFormat } from '../../lib/format.js';
+import { dayKey, useFormat } from '../../lib/format.js';
 import { calm } from '../../lib/motion.js';
 import { useSmall } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -18,6 +18,7 @@ import { AuthorSelector } from '../../components/AuthorSelector.jsx';
 import { useTaskText } from '../tasks/TasksPanel.jsx';
 import { AuthorMark, RefreshAuthors, useAuthorListNews } from './AuthorList.jsx';
 import { Checklist } from './Checklist.jsx';
+import { RangePicker } from './RangePicker.jsx';
 import s from './SyncSheet.module.css';
 
 const isNew = (a) => !a.inLibrary;
@@ -27,7 +28,9 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
   const t = useT();
   const { data: scopeData, error, refetch } = useSyncScope(open);
   const [chosen, setChosen] = useState(new Set());
+  const [range, setRange] = useState('last');
   const [checkIds, setCheckIds] = useState([]);
+  const [asked, setAsked] = useState(null);           // what these checks are about, and how it was before them, see runCheck
   const [busy, setBusy] = useState(false);
   const tasks = useTasks();
   const checks = tasks.filter((task) => checkIds.includes(task.id));
@@ -43,6 +46,7 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
     inited.current = nonce;
     const initial = scopeData.authors.filter((a) => scope === 'author' ? a.id === authorId : a.checkedAt);
     setChosen(new Set(initial.map((a) => a.id)));
+    setRange('last');
     setCheckIds([]);
     // from an author's page to the list of their posts, if there is one
     if (scope === 'author' && initial[0]?.checkedAt) setStep('list');
@@ -52,7 +56,8 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
   const connected = (pid) => platforms.find((p) => p.id === pid)?.connection === 'connected';
   const selected = useMemo(() => (scopeData?.authors ?? []).filter((a) => chosen.has(a.id)), [scopeData, chosen]);
   const pending = selected.filter(isNew);
-  const checkable = selected.filter((a) => a.inLibrary && connected(a.platformId)).map((a) => a.id);
+  const due = selected.filter((a) => a.inLibrary && connected(a.platformId)), checkable = due.map((a) => a.id);
+  const lists = useChecklists(selected.filter((a) => a.inLibrary).map((a) => a.id));
   const complete = !running && checks.length === checkIds.length && checks.some((task) => task.state === 'done');
   useEffect(() => { if (complete && open) setStep('list'); }, [complete]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -72,9 +77,11 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
   const runCheck = async (ids = checkable) => {
     if (busy || running || !ids.length) return;
     if (ids.some((id) => !chosen.has(id))) setChosen(new Set([...chosen, ...ids]));
+    const days = daysOf(range, dayKey(new Date()));
     setBusy(true);
     setCheckIds([]);
-    try { setCheckIds((await syncActions.checkStatus(ids)).taskIds); }
+    setAsked({ range, days, before: new Map(scopeData.authors.filter((a) => ids.includes(a.id)).map((a) => [a.id, a])) });
+    try { setCheckIds((await syncActions.checkStatus(ids, range === 'last' ? { sinceLastSync: true } : days ?? {})).taskIds); }
     catch { /* The shared client announces failures. */ }
     finally { setBusy(false); }
   };
@@ -96,15 +103,15 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
         )}
         <div className={s.main} data-step={step}>
           {!scopeData && error ? <aside className={s.scope}><Retry error={error} onRetry={refetch} /></aside> :
-            <ScopePane data={scopeData} chosen={chosen} setChosen={setChosen} onCheck={runCheck} checkable={checkable.length} checks={checks} onClose={onClose}
-              busy={busy || running} pending={pending.length} onAdd={add} />}
+            <ScopePane data={scopeData} chosen={chosen} setChosen={setChosen} onCheck={runCheck} due={due} checks={checks} onClose={onClose}
+              range={range} setRange={setRange} lists={lists.data} busy={busy || running} pending={pending.length} onAdd={add} />}
           {!scopeData ? (
             <section className={s.listPane}>
               {narrow && (error ? <Retry error={error} onRetry={refetch} /> : <Loading />)}
             </section>
           ) : (
-            <ChecklistPane selected={selected} nobody={scopeData.authors.length === 0} onCheck={runCheck} checkable={checkable.length} platforms={platforms}
-              busy={busy || running} pending={pending.length} onAdd={add} completed={complete ? checks : null} />
+            <ChecklistPane query={lists} selected={selected} nobody={scopeData.authors.length === 0} onCheck={runCheck} checkable={checkable.length} platforms={platforms}
+              busy={busy || running} pending={pending.length} onAdd={add} completed={complete ? checks : null} asked={asked} />
           )}
         </div>
       </div>
@@ -123,8 +130,9 @@ function Retry({ error, onRetry }) {
 }
 
 /** The same picker presents local authors and the connected account's directory. */
-function ScopePane({ data, chosen, setChosen, onCheck, checkable, checks, onClose, busy, pending, onAdd }) {
+function ScopePane({ data, chosen, setChosen, onCheck, due, checks, onClose, range, setRange, lists, busy, pending, onAdd }) {
   const t = useT();
+  const checkable = due.length;
   const fmt = useFormat();
   const text = useTaskText();
   const [connectFor, setConnectFor] = useState(null);
@@ -193,6 +201,7 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checks, onClos
           </span>
         )} />
       <div className={s.scopeFoot}>
+        {data.authors.some((a) => a.inLibrary) && <RangePicker value={range} onChange={setRange} authors={due} lists={lists} disabled={busy && !pending} reading={checks.some(isActive)} />}
         {checks.map((task) => isActive(task) ? (
           <div className={s.checking} key={task.id}>
             <div className={s.checkingHead}>
@@ -216,40 +225,55 @@ function ScopePane({ data, chosen, setChosen, onCheck, checkable, checks, onClos
 }
 
 /** nobody: there is no author at all, neither in the library nor on a list: no platform was connected yet */
-function ChecklistPane({ selected, nobody, onCheck, checkable, platforms, busy, pending, onAdd, completed }) {
+function ChecklistPane({ query, selected, nobody, onCheck, checkable, platforms, busy, pending, onAdd, completed, asked }) {
   const t = useT();
-  const authorIds = selected.filter((a) => a.inLibrary).map((a) => a.id);
-  const { data: lists, loading, settled, error, refetch } = useChecklists(authorIds);
+  const { data: lists, loading, settled, error, refetch } = query;
   const [connect, setConnect] = useState(null);
   const anchor = useRef(null);
   const [show, setShow] = useState(null);
-  const announced = useRef(null);
+  const [period, setPeriod] = useState(null);          // the last check, if it was about certain days
+  const last = useRef(null);                           // the last one that is done: { asked, lists: as they were then, told }
   const text = useTaskText();
   const checked = useMemo(() => {
     const authors = new Map(selected.map((a) => [a.id, a]));
     return (lists ?? []).filter((l) => l.checkedAt && authors.has(l.authorId))
       .map((l) => ({ ...l, author: authors.get(l.authorId) }));
   }, [lists, selected]);
+  // What came of a check is told once the lists have been read again after it, whatever they said while it was running.
   useEffect(() => {
-    if (!completed || loading || !settled || error || announced.current === completed[0].id) return;
-    announced.current = completed[0].id;
+    if (!completed) return;
+    if (last.current?.asked !== asked) { last.current = { asked, lists }; refetch(); return; }
+    if (last.current.told || loading || !settled || error || lists === last.current.lists) return;
+    last.current.told = true;
     const ids = new Set();
+    let failed = false;
     for (const task of completed) {
       if (task.state === 'failed') toast(text.error(task), { tone: 'warn' });
-      if (task.state !== 'done') continue;
-      if (task.result?.failed) toast(text.result(task), { tone: 'warn' });
+      if (task.state !== 'done') { failed = true; continue; }
+      if (task.result?.failed) { failed = true; toast(text.result(task), { tone: 'warn' }); }
       for (const author of task.authors) ids.add(author.id);
+    }
+    const read = checked.filter((l) => ids.has(l.authorId));
+    const { range, days, before } = asked;
+    setPeriod(days ? asked : null);
+    if (range === 'last') {
+      // Older posts were not read again, so only additions are news.
+      const known = (l) => Object.values(before.get(l.authorId)?.counts ?? {}).reduce((sum, n) => sum + n, 0);
+      const n = read.reduce((sum, l) => sum + Math.max(0, l.items.length - known(l)), 0);
+      if (n) setShow({ filter: 'unsynced', n: Date.now() });
+      if (n || (read.length && !failed)) toast(n ? t('sync.range.found', { n }) : t('sync.range.foundNone'), { tone: 'ok', icon: 'refresh' });
+      return;
     }
     // The task counts hidden posts as synced. Read the flag from the checklist
     // for the completed authors so that a retained copy isn't called deleted.
-    const n = checked.reduce((sum, l) => sum + (ids.has(l.authorId) ? l.items.filter((i) => i.hidden).length : 0), 0);
+    const n = read.reduce((sum, l) => sum + l.items.filter((i) => i.hidden && (!days || isWithin(days, i.publishedAt))).length, 0);
     if (n) toast(t('sync.removed', { n }), { icon: 'cloud-off', duration: 9000, action: { label: t('connections.show'), onClick: () => setShow({ filter: 'only', n: Date.now() }) } });
-  }, [checked, completed, loading, settled, error, text, t]);
+  });
 
   if (nobody) return <section className={s.listPane}><div className={s.first}><h3>{t('sync.connectFirst')}</h3><ConnectBoard /></div></section>;
   if (!selected.length) return <section className={s.listPane}><div className={s.center}><Empty title={t('sync.pickHint')} /></div></section>;
   if (error) return <section className={s.listPane}><Retry error={error} onRetry={refetch} /></section>;
-  if (authorIds.length && !settled && !checked.length) return <section className={s.listPane}><Loading /></section>;
+  if (selected.some((a) => a.inLibrary) && !settled && !checked.length) return <section className={s.listPane}><Loading /></section>;
   if (!checked.length && pending) return (
     <section className={s.listPane}><div className={s.center}>
       <Empty title={t('sync.notSaved')} action={<Button variant="primary" icon="user-plus" disabled={busy} onClick={() => onAdd()}>{t('sync.addAuthors', { n: pending })}</Button>} />
@@ -275,5 +299,5 @@ function ChecklistPane({ selected, nobody, onCheck, checkable, platforms, busy, 
       </section>
     );
   }
-  return <Checklist lists={checked} platforms={platforms} show={show} onCheck={onCheck} canCheck={(a) => platforms.find((p) => p.id === a.platformId)?.connection === 'connected'} />;
+  return <Checklist lists={checked} platforms={platforms} show={show} period={period} onCheck={onCheck} canCheck={(a) => platforms.find((p) => p.id === a.platformId)?.connection === 'connected'} />;
 }

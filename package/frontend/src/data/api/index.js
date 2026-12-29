@@ -18,6 +18,7 @@ export { indexing } from './indexing.js';
 export { backup } from './backup.js';
 export { stats } from './stats.js';
 export { search } from './search.js';
+export { CHECK_RANGES, daysOf, isWithin } from '../domain/checkRange.js';
 export { FILE_KINDS, kindOfExt } from '../domain/fileKinds.js';
 export { NOTE_LIMITS } from '../domain/media.js';
 export { FAVORITE_KINDS, favoriteKind, nameOf } from '../domain/favorites.js';

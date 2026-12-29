@@ -10,6 +10,7 @@ export function makeFormat(lang, t) {
   const loc = lang === 'zh-CN' ? 'zh-CN' : 'en';
   const dLong = new Intl.DateTimeFormat(loc, { year: 'numeric', month: 'long', day: 'numeric' });
   const dShort = new Intl.DateTimeFormat(loc, { month: 'short', day: 'numeric' });
+  const dMedium = new Intl.DateTimeFormat(loc, { year: 'numeric', month: 'short', day: 'numeric' });
   const dMonth = new Intl.DateTimeFormat(loc, { year: 'numeric', month: 'long' });
   const dMonthShort = new Intl.DateTimeFormat(loc, { month: 'short' });
   const dYear = new Intl.DateTimeFormat(loc, { year: 'numeric' });
@@ -28,6 +29,11 @@ export function makeFormat(lang, t) {
     date: (iso) => (iso ? dLong.format(calendarDate(iso)) : ''),
     /** Short when it is this year. */
     dateSmart,
+    /** From one day to another, or a single one, in as few letters as possible. The years only when they are not this one. */
+    range: (from, to) => {
+      const days = [from, to].map(calendarDate);
+      return (days.every((d) => d.getFullYear() === thisYear) ? dShort : dMedium).formatRange(...days);
+    },
     month: (d) => dMonth.format(d),
     monthShort: (d) => dMonthShort.format(d),
     year: (d) => dYear.format(d),

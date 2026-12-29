@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { emit } from '../src/data/api/events.js';
 import { sync } from '../src/data/api/sync.js';
+import { daysOf } from '../src/data/domain/checkRange.js';
 
 test('a directory is reread after refresh even when the account count stayed the same', async (t) => {
   t.after(() => emit('reset'));
@@ -35,6 +36,26 @@ test('a directory is reread after refresh even when the account count stayed the
   assert.equal(reads, before + 1);
   emit('reset');
   assert.deepEqual((await sync.scope()).authors, []);
+});
+
+test('a check asks for everything unless it is given a range, and never sends an open end', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+    if (url === '/api/tasks') return Response.json([]);
+    calls.push([url, JSON.parse(body)]);
+    return Response.json({ taskIds: ['a'] }, { status: 202 });
+  });
+  const authorIds = ['one', 'two'];
+  await sync.checkStatus(authorIds);
+  await sync.checkStatus(authorIds, { sinceLastSync: true });
+  await sync.checkStatus(authorIds, daysOf('d7', '2026-12-28'));
+  await sync.checkStatus(authorIds, { from: '2025-03-03', to: '2025-03-12' });
+  assert.deepEqual(calls, [
+    ['/api/sync/checks', { authorIds }],
+    ['/api/sync/checks', { authorIds, sinceLastSync: true }],
+    ['/api/sync/checks', { authorIds, from: '2026-12-22' }],
+    ['/api/sync/checks', { authorIds, from: '2025-03-03', to: '2025-03-12' }],
+  ]);
 });
 
 test('the two submission endpoints share identities, but only confirmed sync can send overwrite', async (t) => {

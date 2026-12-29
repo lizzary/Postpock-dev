@@ -291,6 +291,7 @@ test('phone: add from a directory, monitor both checks and only overwrite confir
       sheet.getByRole('button', { name: /检查文章同步状态.*3/ }).tap(),
     ]);
     assert.deepEqual(checking.postDataJSON().authorIds.sort(), [id, 'author_x', 'author_fanbox'].sort());
+    assert.equal(checking.postDataJSON().sinceLastSync, true);
     await snapshot.finished();
     const first = { type: 'status-check', id: 'first', platform: 'x', state: 'done', done: 2, total: 2 };
     const second = { type: 'status-check', id: 'second', platform: 'fanbox', state: 'active', stage: 'listing', listed: 7, done: 0, total: 1 };

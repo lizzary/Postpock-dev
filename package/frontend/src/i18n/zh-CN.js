@@ -149,6 +149,14 @@ export default {
     listAdded: '新增 {n} 位作者', listRemoved: '{n} 位已不在名单中', newAuthor: '新增', notSaved: '尚未加入文章库',
     addAuthors: '加入文章库（{n}）', addedAuthors: '已加入 {n} 位作者', reasons: { gone: '已删除或不存在', noAccess: '当前账号无权查看' },
     neverChecked: '尚未检查', checkedAt: '{date}检查', connect: '去连接',
+    range: {
+      last: '上次同步以来', choose: '选择日期', since: '{date}以来',
+      means: {
+        last: '每位作者上次检查之后发布的文章', unread: '其中 {n} 位尚未检查，会读取全部文章',
+        all: '重新读取全部文章，旧文章被删除或变为可见时也能发现',
+      },
+      found: '发现 {n} 篇新文章', foundNone: '上次同步以来没有新文章', none: '这段时间没有文章', only: '只显示所检查日期内的文章',
+    },
     notConnected: '{platform} 未连接', statuses: { all: '全部', synced: '已同步', unsynced: '未同步', expired: '无法获取', updated: '有更新', only: '平台上已不可见', ignored: '已忽略' },
     means: {
       unsynced: '平台上有，但还没有保存到库中。', synced: '已保存到库中，上次检查时与平台上的内容一致。', updated: '已保存到库中，但平台上的内容后来有改动，再次同步即可更新。',
@@ -156,7 +164,7 @@ export default {
     },
     filter: '筛选标题', selected: '已选 {n} 篇', syncN: '同步 {n} 篇', updateN: '检查更新 {n} 篇',
     selectStatus: '选中全部{status}', submittedSync: '已提交同步任务，共 {n} 篇', submittedUpdate: '已提交更新检查，共 {n} 篇', nothing: '所选文章中没有可以处理的条目',
-    pickHint: '先选择作者，再检查他们的文章同步状态', emptyList: '检查文章同步状态后，这里会列出所选作者的全部文章', connectFirst: '连接平台后，就能看到你关注的作者',
+    pickHint: '先选择作者，再检查他们的文章同步状态', emptyList: '检查文章同步状态后，这里会列出所选作者的文章', connectFirst: '连接平台后，就能看到你关注的作者',
     noPosts: '上次检查时没有找到所选作者的文章', noneInFilter: '没有符合筛选条件的文章', authorProgress: '{done}/{total} 位作者', unsyncedN: '{n} 未同步', expandAll: '全部展开', collapseAll: '全部收起',
     modified: '已修改', modifiedHere: '本地已修改', substatuses: { synced: '本地已修改，无需更新', updated: '本地已修改，有可用更新', only: '本地已修改，平台上已不可见' },
     ignore: '忽略', ignoreThis: '忽略这篇文章', ignoreN: '忽略 {n} 篇', ignored: '已忽略「{name}」', ignoredN: '已忽略 {n} 篇文章', ignoreAll: '忽略全部 {n} 篇未同步的文章',

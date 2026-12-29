@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isWithin } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
@@ -17,11 +18,13 @@ import { AuthorSelector } from '../../components/AuthorSelector.jsx';
 import { PostStrip } from '../../components/PostStrip.jsx';
 import { AddOptionsButton } from '../indexing/AddOptions.jsx';
 import { OverwriteDialog } from './OverwriteDialog.jsx';
+import { useRangeName } from './RangePicker.jsx';
 import { NOW_AND_THEN, STATUSES, belongsTo, canIgnore, canSync, canUpdate, modifiedOf, useChanged, useIgnoring, useStatusCounts, useStatusName, useSyncSubmit } from './syncHooks.js';
 import s from './SyncSheet.module.css';
 
 const tickState = (n, total) => (n === 0 ? 'off' : n === total ? 'on' : 'mixed');
 const FEW = 400;                 // rows that can still be measured one by one when the others close a gap
+const FEW_ENOUGH = 100;          // posts of a period that are shown without unfolding their authors first
 const BATCH = 32;
 
 // The scrolling ancestor changes between desktop, tablet and phone. Observe
@@ -66,9 +69,10 @@ function Rows({ watch, items, children }) {
  * Built for many authors: groups fold away (their header still shows counts and the timeline), an author filter narrows
  * the list, and bulk tools work at every level — author ticks, shift-click ranges, press-and-drag, timeline drags. What can be done with
  * a post, with all that are picked and with an author is in the menu of the right mouse button too.
+ * period: { range, days }, when the last check was about certain days: then their posts are listed and nothing else, until the others are wanted as well
  * onCheck(author ids): check the posts of these authors again, canCheck(author)
  */
-export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
+export function Checklist({ lists: read, platforms, show, period, onCheck, canCheck }) {
   const t = useT();
   const fmt = useFormat();
   const narrow = useSmall(), tight = useSlim() || narrow;
@@ -79,7 +83,11 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
   const [selected, setSelected] = useState(() => new Set());
   const setMany = (keys, on) => setSelected((cur) => { const n = new Set(cur); for (const k of keys) (on ? n.add(k) : n.delete(k)); return n; });
   const leaving = useRef(null);
-  const { lists, ignore } = useIgnoring(read, (items, on) => { leaving.current(items, on); setMany(items.map((i) => i.key), false); });
+  const { lists: every, ignore } = useIgnoring(read, (items, on) => { leaving.current(items, on); setMany(items.map((i) => i.key), false); });
+  const [mixed, setMixed] = useState(null);               // the period for which the other posts are listed as well
+  const days = period && period !== mixed ? period.days : null;
+  const lists = useMemo(() => (days ? every.map((l) => ({ ...l, items: l.items.filter((i) => isWithin(days, i.publishedAt)), all: l.items })) : every), [every, days]);
+  const nameOf = useRangeName();
   const counts = useStatusCounts(lists);
   const statusName = useStatusName(), changed = useChanged();
   const [picked, setFilter] = useState(counts.unsynced ? 'unsynced' : 'all');
@@ -89,6 +97,13 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
   const [query, setQuery] = useState('');
   const [focus, setFocus] = useState([]);
   const [open, setOpen] = useState(() => new Set(lists.length <= 3 ? lists.map((l) => l.author.id) : []));
+  // of a new period what is still to be synced is listed, and as long as that is little nobody has to be unfolded for it
+  useLayoutEffect(() => {
+    if (!period) return;
+    const posts = every.flatMap((l) => l.items.filter((i) => isWithin(period.days, i.publishedAt)));
+    setFilter(posts.some((i) => i.status === 'unsynced') ? 'unsynced' : 'all');
+    if (posts.length <= FEW_ENOUGH) setOpen((cur) => new Set([...cur, ...posts.map((i) => i.authorId)]));
+  }, [period]); // eslint-disable-line react-hooks/exhaustive-deps
   const [picking, setPicking] = useState(false);
   const [asking, setAsking] = useState(null);             // the posts that are to be synced, while it is asked whether the modified ones may be overwritten
   const focusBtn = useRef(null);
@@ -101,8 +116,8 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
     return lists.filter((l) => !focus.length || focus.includes(l.author.id)).map((l) => {
       const shown = l.items.filter((i) => matches(i) && (!q || i.title.toLowerCase().includes(q)));
       return { ...l, shown, keys: shown.map((i) => i.key), unsynced: l.items.filter((i) => i.status === 'unsynced') };
-    }).filter((g) => g.shown.length || (filter === 'all' && !q));
-  }, [lists, focus, filter, q]);
+    }).filter((g) => g.shown.length || (filter === 'all' && !q && !days));
+  }, [lists, focus, filter, q, days]);
   const reveal = narrowed && groups.length <= 6;
   const isOpen = (id) => open.has(id) || reveal;
   const allOpen = groups.length > 0 && groups.every((g) => isOpen(g.author.id));
@@ -248,6 +263,11 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
           })}
         </div>
         <div className={s.filters}>
+          {period && (
+            <Tooltip label={t('sync.range.only')}>
+              <Chip icon="calendar" selected={!!days} className={s.period} onClick={() => setMixed(days ? period : null)}>{nameOf(period.range)}</Chip>
+            </Tooltip>
+          )}
           {['all', 'unsynced', 'synced', 'updated'].map(chip)}
           {/* what is not on both sides any more, or not wanted: where there is no room beside the others they go on a line of their own together */}
           <span className={s.rest}>{['only', 'expired', 'ignored'].filter((st) => counts[st] > 0 || !NOW_AND_THEN.has(st)).map(chip)}</span>
@@ -283,7 +303,7 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
                   {un > 0 && <span className={s.badge}>{t('sync.unsyncedN', { n: un })}</span>}
                   <span>{filter === 'all' && !q ? g.items.length : `${g.shown.length}/${g.items.length}`}</span>
                 </span>
-                <PostStrip items={g.items} isOn={(key) => selected.has(key)} onRange={setMany} label={statusName} />
+                <PostStrip items={g.all ?? g.items} isOn={(key) => selected.has(key) && byKey.has(key)} isOff={days ? (i) => !isWithin(days, i.publishedAt) : undefined} onRange={(keys, on) => setMany(keys.filter((k) => byKey.has(k)), on)} label={statusName} />
               </header>
               {opened && (
                 <div className={s.rows}>
@@ -314,7 +334,7 @@ export function Checklist({ lists: read, platforms, show, onCheck, canCheck }) {
             </section>
           );
         })}
-        {!counts.all && <div className={s.noneHere}>{t('sync.noPosts')}</div>}
+        {!counts.all && <div className={s.noneHere}>{t(days ? 'sync.range.none' : 'sync.noPosts')}</div>}
       </div>
 
       <footer ref={bar} className={s.actions} data-active={chosen.length > 0}>
