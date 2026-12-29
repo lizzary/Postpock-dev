@@ -27,7 +27,8 @@ type Folder struct {
 }
 
 type PreviewFile struct {
-	FileID string `json:"fileId"`
+	FileID string `json:"fileId,omitempty"`
+	PostID string `json:"postId,omitempty"`
 	Name   string `json:"name"`
 	Size   int64  `json:"size"`
 }
@@ -37,11 +38,12 @@ func folder(name string) *Folder {
 }
 
 func Preview(ctx context.Context, lib *library.Service, req Request, lang string, now time.Time) (Tree, error) {
+	req.preview = true
 	entries, err := Plan(ctx, lib, req, lang, now)
 	if err != nil {
 		return Tree{}, err
 	}
-	tree := Tree{Time: req.timestamp(now), Files: len(entries), Root: folder("")}
+	tree := Tree{Time: req.timestamp(now), Root: folder("")}
 	if req.Limit == 0 {
 		req.Limit = 5
 	}
@@ -52,8 +54,10 @@ func Preview(ctx context.Context, lib *library.Service, req Request, lang string
 		d := tree.Root
 		path := e.Name
 		for {
-			d.Count++
-			d.Bytes += e.Size
+			if !e.IsDir() {
+				d.Count++
+				d.Bytes += e.Size
+			}
 			name, rest, dir := strings.Cut(path, "/")
 			if !dir {
 				break
@@ -66,12 +70,19 @@ func Preview(ctx context.Context, lib *library.Service, req Request, lang string
 			}
 			d, path = d.children[name], rest
 		}
+		if e.IsDir() {
+			continue
+		}
 		if len(d.Files) < req.Limit {
-			d.Files = append(d.Files, PreviewFile{e.FileID, path, e.Size})
+			f := PreviewFile{Name: path, Size: e.Size, FileID: e.FileID}
+			if ResolveMode(req.Mode) == ModePosts && !strings.HasPrefix(e.Name, assetDir+"/") {
+				f.PostID, f.FileID = e.FileID, ""
+			}
+			d.Files = append(d.Files, f)
 		} else {
 			d.Remaining++
 		}
 	}
-	tree.Bytes = tree.Root.Bytes
+	tree.Files, tree.Bytes = tree.Root.Count, tree.Root.Bytes
 	return tree, nil
 }

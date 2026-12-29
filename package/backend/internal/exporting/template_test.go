@@ -15,7 +15,7 @@ func key(s string) Part     { return Part{Key: s} }
 
 func testTemplate(t *testing.T, parts ...Part) template {
 	t.Helper()
-	result, err := compile(parts, standardKeys("zh-CN"), nil)
+	result, err := compile(parts, standardKeys("zh-CN", ModeFiles), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestTemplateProblems(t *testing.T) {
 		{[]Part{literal("safe"), {Text: "x", Key: "role"}, {}}, Problems{{0, "invalidPart"}, {0, "invalidPart"}}},
 		{[]Part{key("name"), literal("?\u0000")}, Problems{{0, "illegalCharacter"}}},
 	} {
-		_, err := compile(tc.in, standardKeys("en"), nil)
+		_, err := compile(tc.in, standardKeys("en", ModeFiles), nil)
 		var got Problems
 		if !errors.As(err, &got) || !slices.Equal(got, tc.want) {
 			t.Errorf("%v: %#v want %#v", tc.in, got, tc.want)
@@ -117,7 +117,7 @@ func TestBuiltinKeys(t *testing.T) {
 		"archivedYear": "2026", "archivedMonth": "02", "archivedDay": "03", "archivedYearMonth": "2026-02",
 		"archivedMonthDay": "02-03", "archivedDate": "2026-02-03", "exportDate": "2026-12-28", "exportTime": "2026-12-28_09-01-05",
 	}
-	for _, k := range standardKeys("en") {
+	for _, k := range standardKeys("en", ModeFiles) {
 		if got := f.value(k.ID, "en"); got == "" || got != want[k.ID] {
 			t.Errorf("%s: got %q, want %q", k.ID, got, want[k.ID])
 		}

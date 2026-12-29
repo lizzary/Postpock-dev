@@ -19,21 +19,35 @@ type memoryFile struct{ io.ReadSeeker }
 func (memoryFile) Close() error { return nil }
 
 func TestSeekAndRead(t *testing.T) {
-	contents := []string{"第一个\n", "", strings.Repeat("xyz", 123)}
-	names := []string{"中文/海の絵.txt", "a/空.txt", "last.bin"}
+	contents := []string{"第一个\n", "", "", "# 文章\n", "", strings.Repeat("xyz", 123)}
+	entries := []Entry{
+		{Name: "中文/海の絵.txt", FileID: "first"},
+		{Name: "a/空.txt", FileID: "empty"},
+		{Name: "access/"},
+		{Name: "中文/文章.md"},
+		{Name: "empty.md"},
+		{Name: "last.bin", FileID: "last"},
+	}
 	when := time.Date(2025, 12, 3, 13, 14, 15, 0, time.Local)
-	var entries []Entry
 	originals := make(map[string]string)
 	for i, s := range contents {
-		name := names[i]
-		entries = append(entries, Entry{name, name, int64(len(s)), crc32.ChecksumIEEE([]byte(s)), when})
-		originals[name] = s
+		e := &entries[i]
+		e.Modified = when
+		if e.FileID != "" {
+			e.Size, e.CRC32 = int64(len(s)), crc32.ChecksumIEEE([]byte(s))
+			originals[e.FileID] = s
+		} else if !e.IsDir() {
+			e.SetData([]byte(s))
+		}
 	}
 	a, err := New(entries)
 	if err != nil {
 		t.Fatal(err)
 	}
 	open := func(id string) (io.ReadSeekCloser, error) {
+		if _, ok := originals[id]; !ok {
+			t.Fatalf("opening generated entry %q", id)
+		}
 		return memoryFile{strings.NewReader(originals[id])}, nil
 	}
 	reader := a.Reader(open)
@@ -43,11 +57,14 @@ func TestSeekAndRead(t *testing.T) {
 		t.Fatal(err, len(data), a.Size())
 	}
 	z, err := zip.NewReader(bytes.NewReader(data), a.Size())
-	if err != nil || len(z.File) != len(names) {
+	if err != nil || len(z.File) != len(entries) {
 		t.Fatal(err, z)
 	}
 	for i, f := range z.File {
-		if f.Name != names[i] || f.Flags&(1<<11) == 0 || f.Method != zip.Store || !f.Modified.Equal(when) {
+		if f.Name != entries[i].Name || f.Flags&(1<<11) == 0 || f.Method != zip.Store || !f.Modified.Equal(when) {
+			t.Fatal(f.FileHeader)
+		}
+		if f.FileInfo().IsDir() != entries[i].IsDir() || (f.ExternalAttrs&0x10 != 0) != entries[i].IsDir() {
 			t.Fatal(f.FileHeader)
 		}
 		rc, err := f.Open()
@@ -95,9 +112,18 @@ func TestMissingAndShortOriginals(t *testing.T) {
 			t.Fatal(n, err)
 		}
 	}
-	for _, e := range []Entry{{Name: "/x"}, {Name: "a/../x"}, {Name: "..\\x"}, {Name: "."}, {Name: strings.Repeat("x", 65536)}, {Name: "x", Size: math.MaxInt64}} {
+}
+
+func TestInvalidEntries(t *testing.T) {
+	for _, e := range []Entry{
+		{Name: "/x"}, {Name: "a/../x"}, {Name: "..\\x"}, {Name: "."},
+		{Name: strings.Repeat("x", 65536)}, {Name: "x", Size: math.MaxInt64},
+		{Name: "/"}, {Name: "./"}, {Name: "a//"}, {Name: "a/../"},
+		{Name: "a/", FileID: "file"}, {Name: "a/", Data: []byte{}}, {Name: "a/", Size: 1},
+		{Name: "a/", CRC32: 1}, {Name: "a.md", Data: []byte("x"), Size: 2},
+	} {
 		if _, err := New([]Entry{e}); err == nil {
-			t.Fatal("invalid entry accepted")
+			t.Fatalf("invalid entry accepted: %+v", e)
 		}
 	}
 }

@@ -13,8 +13,28 @@ import (
 	"postpock/internal/zipstream"
 )
 
+const (
+	ModeFiles = "files"
+	ModePosts = "posts"
+)
+
+// ResolveMode applies the same default before selecting content, checking
+// permissions and recording the task's download requirements.
+func ResolveMode(mode string) string {
+	if mode == "" {
+		return ModePosts
+	}
+	return mode
+}
+
+func validMode(mode string) bool {
+	return mode == ModeFiles || ResolveMode(mode) == ModePosts
+}
+
 type Request struct {
 	keyID      string     // Server-owned. Never bind this field from a client's JSON.
+	preview    bool       // A preview needs the rendered size, but needn't retain the text.
+	Mode       string     `json:"mode,omitempty"`
 	AuthorIDs  []string   `json:"authorIds"`
 	From       string     `json:"from,omitempty"`
 	To         string     `json:"to,omitempty"`
@@ -38,6 +58,9 @@ func (r Request) timestamp(now time.Time) time.Time {
 }
 
 func (r Request) prepare(ctx context.Context, tx *sql.Tx, lang string, values bool) (template, catalog, error) {
+	if !validMode(r.Mode) {
+		return nil, catalog{}, library.InvalidField("mode")
+	}
 	if len(r.AuthorIDs) == 0 {
 		return nil, catalog{}, library.InvalidField("authorIds")
 	}
@@ -48,7 +71,8 @@ func (r Request) prepare(ctx context.Context, tx *sql.Tx, lang string, values bo
 		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM mcp_keys k
 			JOIN mcp_key_authors m ON m.key_id=k.pk JOIN authors a ON a.pk=m.author_id
 			WHERE k.id=? AND EXISTS(SELECT 1 FROM json_each(k.permissions) WHERE value='export')
-			AND `+selectedAuthors, r.keyID, jsonList(r.AuthorIDs)).Scan(&count)
+			AND (NOT ? OR EXISTS(SELECT 1 FROM json_each(k.permissions) WHERE value='post.read'))
+			AND `+selectedAuthors, r.keyID, ResolveMode(r.Mode) == ModePosts, jsonList(r.AuthorIDs)).Scan(&count)
 		if err != nil {
 			return nil, catalog{}, err
 		}
@@ -90,7 +114,7 @@ func (r Request) prepare(ctx context.Context, tx *sql.Tx, lang string, values bo
 			break
 		}
 	}
-	keys, err := readKeys(ctx, tx, r.AuthorIDs, lang, custom, values)
+	keys, err := r.readKeys(ctx, tx, lang, custom, values)
 	if err != nil {
 		return nil, catalog{}, err
 	}
@@ -103,33 +127,44 @@ const source = `SELECT f.id,f.name,f.extension,f.kind,f.role,f.size,f.crc32,
     p.pk,coalesce(p.remote_id,p.id),p.title,p.published_at,p.archived_at,a.name,coalesce(nullif(a.handle,''),a.id)
     FROM files f JOIN posts p ON p.pk=f.post_id JOIN authors a ON a.pk=p.author_id `
 
+const postOrder = " ORDER BY coalesce(a.position,a.pk),p.published_at,p.id"
+
 func Plan(ctx context.Context, lib *library.Service, req Request, lang string, now time.Time) ([]zipstream.Entry, error) {
+	req.Mode = ResolveMode(req.Mode)
 	var entries []zipstream.Entry
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
 		t, keys, err := req.prepare(ctx, tx, lang, true)
 		if err != nil {
 			return err
 		}
-		query := source + "WHERE " + library.ArticleFileSQL + " AND " + selectedAuthors
+		filter := " WHERE " + selectedAuthors
 		args := []any{jsonList(req.AuthorIDs)}
 		if req.PostIDs != nil {
-			query += " AND p.id IN (SELECT value FROM json_each(?))"
+			filter += " AND p.id IN (SELECT value FROM json_each(?))"
 			args = append(args, jsonList(req.PostIDs))
 		} else {
 			if req.From != "" {
-				query += " AND local_date(p.published_at)>=?"
+				filter += " AND local_date(p.published_at)>=?"
 				args = append(args, req.From)
 			}
 			if req.To != "" {
-				query += " AND local_date(p.published_at)<=?"
+				filter += " AND local_date(p.published_at)<=?"
 				args = append(args, req.To)
 			}
 		}
 		if req.Extensions != nil {
-			query += " AND lower(f.extension) IN (SELECT lower(value) FROM json_each(?))"
+			extension := "lower(f.extension)"
+			if req.Mode == ModePosts {
+				extension = "'md'"
+			}
+			filter += " AND " + extension + " IN (SELECT lower(value) FROM json_each(?))"
 			args = append(args, jsonList(req.Extensions))
 		}
-		query += " ORDER BY coalesce(a.position,a.pk),p.published_at,p.id,f.position,f.pk"
+		if req.Mode == ModePosts {
+			entries, err = req.planPosts(ctx, tx, filter, args, t, keys, lang, req.timestamp(now))
+			return err
+		}
+		query := source + filter + " AND " + library.ArticleFileSQL + postOrder + ",f.position,f.pk"
 		rows, err := tx.QueryContext(ctx, query, args...)
 		if err != nil {
 			return err

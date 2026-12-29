@@ -39,11 +39,16 @@ func fixture(t *testing.T) *library.Service {
 		start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.Local)
 		_, err = tx.Exec(`
             INSERT INTO posts(pk,id,author_id,title,remote_id,published_at,archived_at,title_key,body,language) VALUES
-                (1,'p1',1,'春/秋','100',?1,?2,'','[]','zh'),
-                (2,'p2',1,'Wind',NULL,?2,?2,'','[]','en'),
-                (3,'p3',2,'Earth',NULL,?1,?2,'','[]','en'),
-                (4,'p4',3,'Water',NULL,?1,?2,'','[]','en'),
-                (5,'p5',1,'No files',NULL,?1,?2,'','[]','en')`, start.UnixMilli(), start.AddDate(0, 0, 1).UnixMilli())
+                (1,'p1',1,'春/秋','100',?1,?2,'','[
+                    {"type":"image","fileId":"f1"},{"type":"image","fileId":"f2"},{"type":"image","fileId":"f3"},
+                    {"type":"file","fileId":"f4"},{"type":"image","fileId":"f5"},
+                    {"type":"linkCard","link":{"url":"https://example.org"},"fileId":"link"},
+                    {"type":"linkCard","link":{"postId":"p5"}}]','zh'),
+                (2,'p2',1,'Wind',NULL,?2,?2,'','[{"type":"audio","fileId":"audio"}]','en'),
+                (3,'p3',2,'Earth',NULL,?1,?2,'','[{"type":"video","fileId":"video"}]','en'),
+                (4,'p4',3,'Water',NULL,?1,?2,'','[{"type":"file","fileId":"attachment"}]','en'),
+                (5,'p5',1,'No files',NULL,?1,?2,'','[{"type":"paragraph","runs":[{"text":"Back","link":{"postId":"p1"}}]}]','en');
+            UPDATE posts SET cover_id='f6' WHERE id='p1';`, start.UnixMilli(), start.AddDate(0, 0, 1).UnixMilli())
 		if err != nil {
 			return err
 		}
@@ -75,7 +80,7 @@ func fixture(t *testing.T) *library.Service {
 
 func TestOptionsAndDay(t *testing.T) {
 	ctx, lib := t.Context(), fixture(t)
-	in := OptionsRequest{AuthorIDs: []string{"a"}}
+	in := OptionsRequest{Mode: ModeFiles, AuthorIDs: []string{"a"}}
 	opt, err := Options(ctx, lib, in, "zh-CN")
 	if err != nil || len(opt.Authors) != 3 || !opt.CustomAvailable || opt.CustomReason != nil ||
 		!slices.Equal(opt.Extensions, []Extension{{"mp3", 1}, {"png", 6}}) ||
@@ -108,7 +113,7 @@ func TestOptionsAndDay(t *testing.T) {
 func TestPreviewAndPlanAreIdentical(t *testing.T) {
 	ctx, lib := t.Context(), fixture(t)
 	now := time.Date(2026, 12, 28, 23, 59, 59, 900, time.Local)
-	req := Request{AuthorIDs: []string{"a", "b"}, From: "2026-01-01", To: "2026-01-01", Template: []Part{
+	req := Request{Mode: ModeFiles, AuthorIDs: []string{"a", "b"}, From: "2026-01-01", To: "2026-01-01", Template: []Part{
 		key("authorName"), literal("/"), key("postTitle"), literal("/"), key("custom:plan"), literal("-"), key("exportTime")}}
 	if _, err := check(ctx, lib, req); err != nil {
 		t.Fatal(err)
@@ -155,6 +160,7 @@ func TestPreviewAndPlanAreIdentical(t *testing.T) {
 func TestSelectionAndDownloads(t *testing.T) {
 	ctx, lib := t.Context(), fixture(t)
 	req := Request{
+		Mode:      ModeFiles,
 		AuthorIDs: []string{"a", "b"}, From: "2026-01-01", To: "2026-01-01", PostIDs: []string{"p1", "p3"},
 		Extensions: []string{"PNG"}, Template: []Part{key("authorId"), literal("/"), key("postId"), literal("/"), key("role"), key("exportPosition")},
 	}

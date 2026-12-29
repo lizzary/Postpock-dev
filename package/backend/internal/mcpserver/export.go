@@ -12,21 +12,33 @@ import (
 )
 
 type selection struct {
-	AuthorIDs  []string `json:"authorIds" jsonschema:"One or more accessible authors."`
-	From       string   `json:"from,omitempty" jsonschema:"First publication day, YYYY-MM-DD."`
-	To         string   `json:"to,omitempty" jsonschema:"Last publication day, YYYY-MM-DD."`
-	PostIDs    []string `json:"postIds,omitempty" jsonschema:"Optional selection when from and to are the same day."`
-	Extensions []string `json:"extensions,omitempty"`
+	Mode       string           `json:"mode,omitempty" jsonschema:"posts (default, Markdown and all attachments, requires post.read) or files (originals only)."`
+	AuthorIDs  []string         `json:"authorIds" jsonschema:"One or more accessible authors."`
+	From       string           `json:"from,omitempty" jsonschema:"First publication day, YYYY-MM-DD."`
+	To         string           `json:"to,omitempty" jsonschema:"Last publication day, YYYY-MM-DD."`
+	PostIDs    []string         `json:"postIds,omitempty" jsonschema:"Optional selection when from and to are the same day."`
+	Extensions []string         `json:"extensions,omitempty" jsonschema:"File extensions without a dot. In posts mode only md applies."`
+	Template   []exporting.Part `json:"template,omitempty" jsonschema:"Path parts, each with either text or a key. Defaults to authorName/postTitle for posts and authorName/postTitle/name for files."`
 }
 
 func exportPosts(ctx context.Context, o Scope, in selection) (any, error) {
+	in.Mode = exporting.ResolveMode(in.Mode)
+	if in.Mode == exporting.ModePosts && !o.Key.Can(access.PostRead) {
+		return nil, library.ErrNotFound
+	}
 	for _, id := range in.AuthorIDs {
 		if !o.Key.Allows(id) {
 			return nil, library.ErrNotFound
 		}
 	}
-	req := exporting.Request{AuthorIDs: in.AuthorIDs, From: in.From, To: in.To, PostIDs: in.PostIDs, Extensions: in.Extensions,
-		Template: []exporting.Part{{Key: "authorName"}, {Text: "/"}, {Key: "postTitle"}, {Text: "/"}, {Key: "name"}}}
+	if in.Template == nil {
+		in.Template = []exporting.Part{{Key: "authorName"}, {Text: "/"}, {Key: "postTitle"}}
+		if in.Mode != exporting.ModePosts {
+			in.Template = append(in.Template, exporting.Part{Text: "/"}, exporting.Part{Key: "name"})
+		}
+	}
+	req := exporting.Request{Mode: in.Mode, AuthorIDs: in.AuthorIDs, From: in.From, To: in.To,
+		PostIDs: in.PostIDs, Extensions: in.Extensions, Template: in.Template}
 	return o.Exports.SubmitForKey(ctx, req, o.Language, o.Key.ID)
 }
 
@@ -56,6 +68,9 @@ func (o Scope) export(id string, now time.Time) (result, error) {
 	for _, v := range o.Tasks.List() {
 		if v.Type != "export" || v.ID != id || v.OwnerID != o.Key.ID {
 			continue
+		}
+		if v.ExportMode == exporting.ModePosts && !o.Key.Can(access.PostRead) {
+			return result{}, library.ErrNotFound
 		}
 		if v.AuthorID != "" && !o.Key.Allows(v.AuthorID) {
 			return result{}, library.ErrNotFound

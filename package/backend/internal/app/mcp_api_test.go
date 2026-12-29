@@ -149,7 +149,8 @@ func TestMCPScopeBeforeCountSortAndWrite(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(`INSERT INTO fts_posts(rowid,title,body,notes) SELECT pk,title,'','' FROM posts WHERE id LIKE 'hidden_%'`)
+		_, err = tx.Exec(`INSERT INTO fts_posts(rowid,title,body,notes) SELECT pk,title,'','' FROM posts WHERE id LIKE 'hidden_%';
+			INSERT INTO post_keys(post_id,kind,key,value) SELECT pk,'data','private','secret' FROM posts WHERE id=?`, target)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -169,6 +170,14 @@ func TestMCPScopeBeforeCountSortAndWrite(t *testing.T) {
 	if strings.Contains(got, target) || strings.Contains(got, "private") || !strings.Contains(got, post) {
 		t.Fatal(got)
 	}
+	id := field(t, m.tool(t, "export_posts", fmt.Sprintf(`{"mode":"posts","authorIds":[%q]}`, visible), false), "taskId")
+	waitTask(t, c, id, tasks.Done)
+	link := field(t, m.tool(t, "get_export", fmt.Sprintf(`{"taskId":%q}`, id), false), "url")
+	md := postArchive(t, m.download(t, link, 200), 1)["Topic public/topic public.md"]
+	if !strings.Contains(md, "topic public") || strings.Contains(md, target) || strings.Contains(md, "private") {
+		t.Fatal(md)
+	}
+	m.tool(t, "export_posts", fmt.Sprintf(`{"mode":"posts","authorIds":[%q],"template":[{"key":"custom:private"}]}`, visible), true)
 	for tool, args := range map[string]string{
 		"get_author": byID(hidden), "delete_author": byID(hidden), "get_post": byID(target), "delete_post": byID(target),
 		"list_posts":          fmt.Sprintf(`{"authorId":%q}`, hidden),
@@ -243,6 +252,18 @@ func TestMCPWritesAndFutureScope(t *testing.T) {
 	}
 }
 
+func (m mcpClient) download(t *testing.T, link string, status int) []byte {
+	t.Helper()
+	r := httptest.NewRequest("GET", link, nil)
+	r.Header.Set("Authorization", "Bearer "+m.secret)
+	w := httptest.NewRecorder()
+	m.ServeHTTP(w, r)
+	if w.Code != status {
+		t.Fatalf("download: %d want %d", w.Code, status)
+	}
+	return w.Body.Bytes()
+}
+
 func TestMCPExport(t *testing.T) {
 	c := client(t)
 	post, _ := exportFixture(t, c)
@@ -250,7 +271,7 @@ func TestMCPExport(t *testing.T) {
 	input := fmt.Sprintf(`{"name":"download","permissions":["export"],"authorIds":[%q]}`, post.AuthorID)
 	m := issueKey(t, c, input)
 	other := issueKey(t, c, input)
-	id := field(t, m.tool(t, "export_posts", fmt.Sprintf(`{"authorIds":[%q]}`, post.AuthorID), false), "taskId")
+	id := field(t, m.tool(t, "export_posts", fmt.Sprintf(`{"mode":"files","authorIds":[%q]}`, post.AuthorID), false), "taskId")
 	waitTask(t, c, id, tasks.Done)
 	args := fmt.Sprintf(`{"taskId":%q}`, id)
 	other.tool(t, "get_export", args, true)
@@ -259,23 +280,39 @@ func TestMCPExport(t *testing.T) {
 	if !strings.HasPrefix(link, testOrigin+"/mcp/exports/") || strings.Contains(link, m.secret) || field(t, result, "expiresAt") == "" {
 		t.Fatal("invalid download link")
 	}
-	get := func(secret string, status int) []byte {
-		t.Helper()
-		r := httptest.NewRequest("GET", link, nil)
-		r.Header.Set("Authorization", "Bearer "+secret)
-		w := httptest.NewRecorder()
-		c.ServeHTTP(w, r)
-		if w.Code != status {
-			t.Fatalf("download: %d want %d", w.Code, status)
-		}
-		return w.Body.Bytes()
-	}
-	get("", 401)
-	get(other.secret, 404)
-	checkArchive(t, get(m.secret, 200), []string{"作者/夏／秋/空の色.bin", "作者/夏／秋/图.bin"}, []string{"blue", "green"})
+	mcpClient{libraryClient: c}.download(t, link, 401)
+	other.download(t, link, 404)
+	checkArchive(t, m.download(t, link, 200), []string{"作者/夏／秋/空の色.bin", "作者/夏／秋/图.bin"}, []string{"blue", "green"})
 	c.call(t, "PATCH mcp/keys/"+m.keyID, `{"authorIds":[]}`, 200)
-	get(m.secret, 404)
+	m.download(t, link, 404)
 	m.tool(t, "get_export", args, true)
+}
+
+func TestMCPMarkdownExportRequiresPostRead(t *testing.T) {
+	c := client(t)
+	post, _ := exportFixture(t, c)
+	c.call(t, "PUT access/mcp", `{"enabled":true}`, 200)
+	m := issueKey(t, c, fmt.Sprintf(`{"name":"reader","permissions":["export","post.read"],"authorIds":[%q]}`, post.AuthorID))
+	var args, link string
+	for _, tc := range []struct{ options, name string }{
+		{"", "作者/夏／秋.md"},
+		{`,"mode":"posts","template":[{"text":"posts/"},{"key":"postTitle"}]`, "posts/夏／秋.md"},
+	} {
+		input := fmt.Sprintf(`{"authorIds":[%q]%s}`, post.AuthorID, tc.options)
+		id := field(t, m.tool(t, "export_posts", input, false), "taskId")
+		waitTask(t, c, id, tasks.Done)
+		args = fmt.Sprintf(`{"taskId":%q}`, id)
+		link = field(t, m.tool(t, "get_export", args, false), "url")
+		files := postArchive(t, m.download(t, link, 200), 3)
+		if !strings.Contains(files[tc.name], post.Title) || files["access/空の色.bin"] != "blue" || files["access/图.bin"] != "green" {
+			t.Fatal(files)
+		}
+	}
+	c.call(t, "PATCH mcp/keys/"+m.keyID, `{"permissions":["export"]}`, 200)
+	m.download(t, link, 404)
+	m.tool(t, "get_export", args, true)
+	m.tool(t, "export_posts", fmt.Sprintf(`{"mode":"posts","authorIds":[%q]}`, post.AuthorID), true)
+	m.tool(t, "export_posts", fmt.Sprintf(`{"authorIds":[%q]}`, post.AuthorID), true)
 }
 
 func TestMCPRevokedDuringRequestAndWorkspaceSwitch(t *testing.T) {
@@ -335,10 +372,15 @@ func TestMCPRechecksQueuedExport(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	id := field(t, m.tool(t, "export_posts", fmt.Sprintf(`{"authorIds":[%q]}`, post.AuthorID), false), "taskId")
+	id := field(t, m.tool(t, "export_posts", fmt.Sprintf(`{"mode":"files","authorIds":[%q]}`, post.AuthorID), false), "taskId")
+	reader := issueKey(t, c, fmt.Sprintf(`{"name":"reader","permissions":["export","post.read"],"authorIds":[%q]}`, post.AuthorID))
+	markdown := field(t, reader.tool(t, "export_posts", fmt.Sprintf(`{"authorIds":[%q]}`, post.AuthorID), false), "taskId")
 	c.call(t, "PATCH mcp/keys/"+m.keyID, `{"authorIds":[]}`, 200)
+	c.call(t, "PATCH mcp/keys/"+reader.keyID, `{"permissions":["export"]}`, 200)
 	release()
-	if v := waitTask(t, c, id, tasks.Failed); v.Error != "notFound" {
-		t.Fatal(v)
+	for _, taskID := range []string{id, markdown} {
+		if v := waitTask(t, c, taskID, tasks.Failed); v.Error != "notFound" {
+			t.Fatal(v)
+		}
 	}
 }

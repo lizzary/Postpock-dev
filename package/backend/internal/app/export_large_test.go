@@ -31,7 +31,7 @@ func TestExportZIP64(t *testing.T) {
 	}
 	small := c.upload(t, "中文.txt", "读到末尾", "attachment")
 	c.saved(t, "POST authors/"+author+"/posts", fmt.Sprintf(`{"title":"花火","body":[{"type":"file","fileId":%q},{"type":"file","fileId":%q}]}`, huge.ID, small))
-	job := c.call(t, "POST exports", fmt.Sprintf(`{"authorIds":[%q],"template":[{"key":"name"}]}`, author), 202)
+	job := c.call(t, "POST exports", fmt.Sprintf(`{"mode":"files","authorIds":[%q],"template":[{"key":"name"}]}`, author), 202)
 	id := field(t, job, "taskId")
 	total := waitTask(t, c, id, tasks.Done).Result["bytes"]
 	if total <= size {

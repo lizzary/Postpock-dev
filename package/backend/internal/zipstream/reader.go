@@ -101,8 +101,11 @@ func (r *Reader) read(p []byte) (int, error) {
 	r.buf = a.header(r.buf[:0], i, false)
 	rel := pos - a.offsets[i].local
 	start := rel - int64(len(r.buf))
-	if start < 0 && e.Size > 0 {
+	if start < 0 && (e.Size > 0 || e.Data != nil || e.IsDir()) {
 		return copy(p, r.buf[rel:]), nil
+	}
+	if e.Data != nil {
+		return copy(p, e.Data[start:]), nil
 	}
 	f, err := r.open(e.FileID)
 	if err != nil {

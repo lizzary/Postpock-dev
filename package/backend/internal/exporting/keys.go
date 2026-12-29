@@ -56,12 +56,12 @@ var builtins = []field{
 
 func roleLabel(role, lang string) string {
 	if lang == "en" {
-		return map[string]string{"image": "Body image", "video": "Video", "audio": "Audio", "attachment": "Attachment", "cover": "Cover"}[role]
+		return map[string]string{"image": "Body image", "video": "Video", "audio": "Audio", "attachment": "Attachment", "cover": "Cover", "post": "Post"}[role]
 	}
-	return map[string]string{"image": "正文图片", "video": "视频", "audio": "音频", "attachment": "附件", "cover": "封面"}[role]
+	return map[string]string{"image": "正文图片", "video": "视频", "audio": "音频", "attachment": "附件", "cover": "封面", "post": "文章"}[role]
 }
 
-func standardKeys(lang string) []Key {
+func standardKeys(lang, mode string) []Key {
 	keys := make([]Key, 0, len(builtins))
 	for _, f := range builtins {
 		label := f.zh
@@ -70,7 +70,11 @@ func standardKeys(lang string) []Key {
 		}
 		k := Key{f.id, label, f.kind, []Value{}}
 		if f.id == "role" {
-			for _, role := range []string{"cover", "image", "attachment", "audio", "video"} {
+			roles := []string{"cover", "image", "attachment", "audio", "video"}
+			if mode == ModePosts {
+				roles = []string{"post"}
+			}
+			for _, role := range roles {
 				k.Values = append(k.Values, Value{role, roleLabel(role, lang)})
 			}
 		}
@@ -94,10 +98,16 @@ type catalog struct {
 	values map[int64]map[string]string
 }
 
-func (c *catalog) load(ctx context.Context, tx *sql.Tx, platform int64, lang string, retainValues bool) error {
-	rows, err := tx.QueryContext(ctx, `SELECT k.key,k.kind,k.value,k.labels,k.post_id
+func (c *catalog) load(ctx context.Context, tx *sql.Tx, platform int64, lang string, retainValues bool, scope []string) error {
+	query := `SELECT k.key,k.kind,k.value,k.labels,k.post_id
         FROM post_keys k JOIN posts p ON p.pk=k.post_id JOIN authors a ON a.pk=p.author_id
-        WHERE a.platform_id=? ORDER BY k.key,k.value,k.post_id`, platform)
+        WHERE a.platform_id=?`
+	args := []any{platform}
+	if scope != nil {
+		query += " AND " + selectedAuthors
+		args = append(args, jsonList(scope))
+	}
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY k.key,k.value,k.post_id", args...)
 	if err != nil {
 		return err
 	}

@@ -30,7 +30,7 @@ func exportFixture(t *testing.T, c *libraryClient) (library.Post, string) {
 	if len(p.Files) != 2 {
 		t.Fatal(p)
 	}
-	return p, fmt.Sprintf(`{"authorIds":[%q],"template":[{"key":"authorName"},{"text":"/"},{"key":"postTitle"},{"text":"/"},{"key":"exportTime"}]}`, a)
+	return p, fmt.Sprintf(`{"mode":"files","authorIds":[%q],"template":[{"key":"authorName"},{"text":"/"},{"key":"postTitle"},{"text":"/"},{"key":"exportTime"}]}`, a)
 }
 
 func checkArchive(t *testing.T, data []byte, names, contents []string) {
@@ -63,7 +63,7 @@ func TestExportAPI(t *testing.T) {
 	post, req := exportFixture(t, c)
 	author := post.AuthorID
 	day := post.PublishedAt.Format("2006-01-02")
-	c.call(t, "POST exports/options", `{"authorIds":["`+author+`"]}`, 200, `"extension":"bin","count":2`, day, `"customAvailable":true`)
+	c.call(t, "POST exports/options", `{"mode":"files","authorIds":["`+author+`"]}`, 200, `"extension":"bin","count":2`, day, `"customAvailable":true`)
 	c.call(t, "POST exports/day-posts", `{"day":"`+day+`"}`, 200, post.ID)
 	c.call(t, "POST exports/day-posts", `{"day":"bad"}`, 400)
 	c.call(t, "POST exports/options", `{"unknown":false}`, 400)

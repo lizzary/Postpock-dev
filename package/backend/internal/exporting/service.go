@@ -44,13 +44,14 @@ func (s *Service) Submit(ctx context.Context, req Request, lang string) (Accepte
 }
 
 func (s *Service) SubmitForKey(ctx context.Context, req Request, lang, keyID string) (Accepted, error) {
+	req.Mode = ResolveMode(req.Mode)
 	req.keyID = keyID
 	authors, err := check(ctx, s.lib, req)
 	if err != nil {
 		return Accepted{}, err
 	}
 	now := time.Now()
-	job := tasks.Job{Type: "export", Unit: "files", OwnerID: keyID}
+	job := tasks.Job{Type: "export", Unit: "files", OwnerID: keyID, ExportMode: req.Mode}
 	job.Run = func(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
 		t.Progress("planning", 0, 0)
 		entries, err := s.plan(ctx, req, lang, now)
@@ -64,10 +65,16 @@ func (s *Service) SubmitForKey(ctx context.Context, req Request, lang, keyID str
 			}
 			return nil, err
 		}
-		if len(entries) == 0 {
+		var files int64
+		for _, e := range entries {
+			if !e.IsDir() {
+				files++
+			}
+		}
+		if files == 0 {
 			return nil, tasks.Fail("notFound", errors.New("no files in export selection"))
 		}
-		if err := s.verify(ctx, t, entries); err != nil {
+		if err := s.verify(ctx, t, entries, files); err != nil {
 			return nil, err
 		}
 		archive, err := zipstream.New(entries)
@@ -80,7 +87,7 @@ func (s *Service) SubmitForKey(ctx context.Context, req Request, lang, keyID str
 		t.SetDownload(func(ctx context.Context) io.ReadSeekCloser {
 			return s.reader(ctx, archive)
 		})
-		return tasks.Result{"files": int64(len(entries)), "bytes": archive.Size()}, nil
+		return tasks.Result{"files": files, "bytes": archive.Size()}, nil
 	}
 	if len(authors) == 1 {
 		job.AuthorID, job.Author = authors[0].ID, authors[0].Name
@@ -126,10 +133,13 @@ func (s *Service) plan(ctx context.Context, req Request, lang string, now time.T
 	return Plan(ctx, s.lib, req, lang, now)
 }
 
-func (s *Service) verify(ctx context.Context, t *tasks.Task, entries []zipstream.Entry) error {
-	total := int64(len(entries))
+func (s *Service) verify(ctx context.Context, t *tasks.Task, entries []zipstream.Entry, total int64) error {
+	var done int64
 	t.Progress("verifying", 0, total)
-	for i, e := range entries {
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -139,12 +149,16 @@ func (s *Service) verify(ctx context.Context, t *tasks.Task, entries []zipstream
 			}
 			return err
 		}
-		t.Progress("verifying", int64(i+1), total)
+		done++
+		t.Progress("verifying", done, total)
 	}
 	return nil
 }
 
 func (s *Service) verifyFile(ctx context.Context, e zipstream.Entry) error {
+	if e.Data != nil {
+		return nil
+	}
 	release, err := s.gate.EnterTask(ctx)
 	if err != nil {
 		return err

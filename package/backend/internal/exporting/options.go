@@ -10,6 +10,7 @@ import (
 )
 
 type OptionsRequest struct {
+	Mode      string   `json:"mode,omitempty"`
 	AuthorIDs []string `json:"authorIds"`
 	Home      bool     `json:"home"`
 }
@@ -42,6 +43,7 @@ type Day struct {
 }
 
 type DayRequest struct {
+	Mode      string   `json:"mode,omitempty"`
 	AuthorIDs []string `json:"authorIds"`
 	Day       string   `json:"day"`
 }
@@ -83,9 +85,9 @@ func authorPlatform(ctx context.Context, tx *sql.Tx, ids []string) (int64, error
 	return platform, nil
 }
 
-func readKeys(ctx context.Context, tx *sql.Tx, ids []string, lang string, custom, retainValues bool) (catalog, error) {
-	c := catalog{keys: standardKeys(lang)}
-	platform, err := authorPlatform(ctx, tx, ids)
+func (r Request) readKeys(ctx context.Context, tx *sql.Tx, lang string, custom, retainValues bool) (catalog, error) {
+	c := catalog{keys: standardKeys(lang, r.Mode)}
+	platform, err := authorPlatform(ctx, tx, r.AuthorIDs)
 	if err != nil {
 		return c, err
 	}
@@ -95,15 +97,25 @@ func readKeys(ctx context.Context, tx *sql.Tx, ids []string, lang string, custom
 	case platform == -1:
 		c.reason = new("mixedPlatforms")
 	case custom:
-		err = c.load(ctx, tx, platform, lang, retainValues)
+		var scope []string
+		if r.keyID != "" {
+			// An MCP template must not discover other authors' keys or translations.
+			scope = r.AuthorIDs
+		}
+		err = c.load(ctx, tx, platform, lang, retainValues, scope)
 	}
 	return c, err
 }
 
 func Options(ctx context.Context, lib *library.Service, req OptionsRequest, lang string) (Choices, error) {
+	req.Mode = ResolveMode(req.Mode)
+	if !validMode(req.Mode) {
+		return Choices{}, library.InvalidField("mode")
+	}
 	out := Choices{Authors: []Author{}, Extensions: []Extension{}, Days: []Day{}}
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
-		keys, err := readKeys(ctx, tx, req.AuthorIDs, lang, true, false)
+		r := Request{Mode: req.Mode, AuthorIDs: req.AuthorIDs}
+		keys, err := r.readKeys(ctx, tx, lang, true, false)
 		if err != nil {
 			return err
 		}
@@ -151,8 +163,12 @@ func Options(ctx context.Context, lib *library.Service, req OptionsRequest, lang
 		if req.Home {
 			filter, args = "", nil
 		}
-		rows, err = tx.QueryContext(ctx, `SELECT lower(f.extension),count(*) FROM files f
-            JOIN authors a ON a.pk=f.author_id AND `+library.ArticleFileSQL+filter+" GROUP BY 1 ORDER BY 1", args...)
+		extensions := `SELECT lower(f.extension),count(*) FROM files f
+            JOIN authors a ON a.pk=f.author_id AND ` + library.ArticleFileSQL
+		if req.Mode == ModePosts {
+			extensions = "SELECT 'md',count(*) FROM posts p JOIN authors a ON a.pk=p.author_id"
+		}
+		rows, err = tx.QueryContext(ctx, extensions+filter+" GROUP BY 1 ORDER BY 1", args...)
 		if err != nil {
 			return err
 		}
@@ -170,6 +186,9 @@ func Options(ctx context.Context, lib *library.Service, req OptionsRequest, lang
 }
 
 func DayPosts(ctx context.Context, lib *library.Service, req DayRequest) ([]Post, error) {
+	if !validMode(req.Mode) {
+		return nil, library.InvalidField("mode")
+	}
 	if !validDate(req.Day) {
 		return nil, library.InvalidField("day")
 	}

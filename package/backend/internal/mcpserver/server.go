@@ -49,7 +49,7 @@ func Handler(version string, key access.Key, acquire Acquire, log *slog.Logger, 
 	s.catalog()
 	s.posts()
 	add(s, "search", "Search permitted platforms, authors and posts by keyword. Quotes group a phrase.", "search", searchLibrary)
-	add(s, "export_posts", "Create a ZIP export of post files. Poll get_export for the download URL.", access.Export, exportPosts)
+	add(s, "export_posts", "Export files or Markdown posts with attachments in a ZIP. Poll get_export for the download URL.", access.Export, exportPosts)
 	add(s, "get_export", "Check a ZIP export. Download the archive using the same Bearer key within 15 minutes of completion.", access.Export, exportStatus)
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.Server },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBody, PropagateRequestCancellation: true})
