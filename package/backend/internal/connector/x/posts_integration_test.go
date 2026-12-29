@@ -41,7 +41,7 @@ func TestBrowserTimelineAndFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer browser.Close()
-	var navigations, details, retries atomic.Int32
+	var navigations, nextPages, details, retries atomic.Int32
 	page, err := browser.NewPage()
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +65,7 @@ func TestBrowserTimelineAndFallback(t *testing.T) {
 				opts.Headers = map[string]string{"retry-after": "1"}
 				opts.Body = "{}"
 			} else if strings.Contains(u.Query().Get("variables"), "next") {
+				nextPages.Add(1)
 				bad := rawTweet("104", "broken", `,"extended_entities":{"media":[{"type":"video","id_str":"5"}]}`)
 				opts.Body = originalsFixture(postEntry(rawTweet("101", "first", ""))+","+postEntry(rawTweet("102", "second", ""))+","+postEntry(bad)+",", "0|done")
 			} else {
@@ -98,11 +99,11 @@ func TestBrowserTimelineAndFallback(t *testing.T) {
 	var waits []time.Time
 	ctx = site.WithWaitReporter(ctx, func(at time.Time) { waits = append(waits, at) })
 	limit := &site.Limiter{}
-	list, err := (Platform{}).Posts(ctx, page, poster, limit, func(n int) { counts = append(counts, n) })
+	list, err := (Platform{}).Posts(ctx, page, poster, site.PostRange{}, limit, func(n int) { counts = append(counts, n) })
 	if err != nil || len(list) != 3 || list[0].Title != "first" || list[1].Title != "second" || !slices.Equal(counts, []int{1, 3}) {
 		t.Fatalf("list=%+v progress=%v err=%v", list, counts, err)
 	}
-	batch := (Platform{}).OpenBatch(poster, []string{"101", "102", "103", "104"})
+	batch := (Platform{}).OpenBatch(poster, []string{"101", "102", "103", "104"}, site.PostRange{})
 	for _, id := range []string{"102", "101", "103", "104", "101"} {
 		if id == "104" {
 			if _, err := batch.Read(ctx, page, id, limit); !errors.Is(err, site.ErrIncomplete) {
@@ -119,5 +120,17 @@ func TestBrowserTimelineAndFallback(t *testing.T) {
 	}
 	if navigations.Load() != 3 || details.Load() != 1 || retries.Load() != 1 || page.ListenerCount("response") != 0 {
 		t.Fatalf("timeline %d detail %d retries %d listeners %d", navigations.Load(), details.Load(), retries.Load(), page.ListenerCount("response"))
+	}
+	// The first page is older than the hint. Keep 101 and go straight to
+	// the individual page for missing 103 without requesting another cursor.
+	before := nextPages.Load()
+	batch = (Platform{}).OpenBatch(poster, []string{"101", "103"}, site.PostRange{From: list[0].PublishedAt.Add(time.Second)})
+	for _, id := range []string{"103", "101"} {
+		if d, err := batch.Read(ctx, page, id, limit); err != nil || d.ID != id {
+			t.Fatalf("bounded batch %s: %+v, %v", id, d, err)
+		}
+	}
+	if nextPages.Load() != before || details.Load() != 2 {
+		t.Fatalf("next page requests %d, detail reads %d", nextPages.Load()-before, details.Load())
 	}
 }

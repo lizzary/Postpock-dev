@@ -195,18 +195,20 @@ func (s *Service) Checklists(ctx context.Context, ids []string) ([]Checklist, er
 
 type author struct {
 	connector.Author
-	local, platform       string
-	revision              int64
-	first, avatar, header bool
+	local, platform string
+	revision        int64
+	through         *int64
+	avatar, header  bool
 }
 
 func lookupAuthor(ctx context.Context, tx *sql.Tx, id string) (author, error) {
 	a := author{local: id}
-	err := tx.QueryRowContext(ctx, `SELECT pl.id,a.name,a.handle,coalesce(a.remote_id,''),a.revision,c.author_id IS NULL,
+	err := tx.QueryRowContext(ctx, `SELECT pl.id,a.name,a.handle,coalesce(a.remote_id,''),a.revision,coalesce(gap.value,c.checked_at),
   a.avatar='' AND 'avatar' NOT IN (SELECT value FROM json_each(a.edited)),
   a.header='' AND 'header' NOT IN (SELECT value FROM json_each(a.edited))
   FROM authors a JOIN platforms pl ON a.platform_id=pl.pk LEFT JOIN checklists c ON c.author_id=a.pk
-  WHERE a.id=? AND a.handle<>''`, id).Scan(&a.platform, &a.Name, &a.Handle, &a.ID, &a.revision, &a.first, &a.avatar, &a.header)
+  LEFT JOIN app_state gap ON gap.key='checkGap:'||c.author_id
+  WHERE a.id=? AND a.handle<>''`, id).Scan(&a.platform, &a.Name, &a.Handle, &a.ID, &a.revision, &a.through, &a.avatar, &a.header)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = library.ErrNotFound
 	}
@@ -225,10 +227,11 @@ type work struct {
 	version                      int
 	modified, ignored            bool
 	updated                      int64
+	published                    *int64
 }
 
 const itemQuery = `SELECT i.status,coalesce(i.reason,''),coalesce(p.id,''),coalesce(p.source_hash,''),coalesce(p.local_modified,0),
- coalesce(p.parser_version,0),coalesce(p.source_updated_at,0),ig.key IS NOT NULL
+ coalesce(p.parser_version,0),coalesce(p.source_updated_at,0),ig.key IS NOT NULL,i.published_at
  FROM checklist_items i JOIN authors a ON a.pk=i.author_id JOIN platforms pl ON pl.pk=a.platform_id
  LEFT JOIN posts p ON p.author_id=i.author_id AND p.remote_id=i.remote_id` + ignoredJoin + `
  WHERE a.id=? AND i.remote_id=? AND pl.id=? AND a.handle=?`
@@ -237,7 +240,7 @@ func (w *work) read(ctx context.Context, stmt *sql.Stmt, a author) error {
 	if strings.TrimSpace(w.RemoteID) == "" {
 		return library.InvalidField("items")
 	}
-	err := stmt.QueryRowContext(ctx, a.local, w.RemoteID, a.platform, a.Handle).Scan(&w.status, &w.reason, &w.postID, &w.hash, &w.modified, &w.version, &w.updated, &w.ignored)
+	err := stmt.QueryRowContext(ctx, a.local, w.RemoteID, a.platform, a.Handle).Scan(&w.status, &w.reason, &w.postID, &w.hash, &w.modified, &w.version, &w.updated, &w.ignored, &w.published)
 	if errors.Is(err, sql.ErrNoRows) {
 		return library.ErrNotFound
 	}

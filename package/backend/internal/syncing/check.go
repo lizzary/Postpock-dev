@@ -58,11 +58,11 @@ func (j *run) check(ctx context.Context) error {
 	return nil
 }
 
-func (j *run) list(ctx context.Context, a author, progress func(int)) ([]connector.Post, error) {
+func (j *run) list(ctx context.Context, a author, span connector.PostRange, progress func(int)) ([]connector.Post, error) {
 	var list []connector.Post
 	err := j.read(ctx, func(ctx context.Context, page pw.Page) error {
 		var err error
-		list, err = j.Posts(ctx, page, a.Author, &j.limit, progress)
+		list, err = j.Posts(ctx, page, a.Author, span, &j.limit, progress)
 		return err
 	})
 	return list, err
@@ -92,7 +92,8 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 		return nil, err
 	}
 	var profile connector.Profile
-	if a.first {
+	first := a.through == nil
+	if first {
 		err = j.read(ctx, func(ctx context.Context, page pw.Page) error {
 			var err error
 			profile, err = j.Profile(ctx, page, a.Handle)
@@ -106,7 +107,9 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 		}
 		a.ID = profile.ID
 	}
-	posts, err := j.list(ctx, a, func(n int) { j.progress("listing", n) })
+	started := time.Now()
+	span, through := j.period.resolve(a.through, started)
+	posts, err := j.list(ctx, a, span, func(n int) { j.progress("listing", n) })
 	if err != nil {
 		return nil, err
 	}
@@ -158,32 +161,30 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 		if err != nil {
 			return err
 		}
-		if a.first {
+		if first {
 			if err := library.FillProfile(ctx, tx, a.local, a.revision, profile, pictures); err != nil {
 				return err
 			}
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO checklists(author_id,checked_at) VALUES(?,?)
-    ON CONFLICT(author_id) DO UPDATE SET checked_at=excluded.checked_at`, pk, time.Now().UnixMilli()); err != nil {
+		if err := saveCheckpoint(ctx, tx, pk, started, through); err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, replaceItems, pk, data); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `DELETE FROM checklist_items WHERE author_id=? AND remote_id NOT IN
-   (SELECT json_extract(value,'$.id') FROM json_each(?))`, pk, data); err != nil {
-			return err
-		}
-		if !j.Info().LimitedHistory {
-			// Only an exhaustive listing can establish that a saved article disappeared.
-			if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO checklist_items(author_id,remote_id,status,reason,title,published_at,source_url,source_updated_at)
-    SELECT author_id,remote_id,'synced','gone',title,published_at,source_url,source_updated_at
-    FROM posts WHERE author_id=? AND remote_id IS NOT NULL`, pk); err != nil {
+		query := `SELECT iif(ig.key IS NULL,i.status,'ignored'),count(*)
+			FROM checklist_items i` + ignoredJoin + `WHERE i.author_id=?`
+		args := []any{pk}
+		if span == (connector.PostRange{}) {
+			if err := reconcileHistory(ctx, tx, pk, data, j.Info().LimitedHistory); err != nil {
 				return err
 			}
+		} else {
+			// Count the posts inspected by this task. Scope still counts the whole checklist.
+			query += ` AND i.remote_id IN (SELECT value->>'id' FROM json_each(?))`
+			args = append(args, data)
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT iif(ig.key IS NULL,i.status,'ignored'),count(*)
-			FROM checklist_items i`+ignoredJoin+`WHERE i.author_id=? GROUP BY 1`, pk)
+		rows, err := tx.QueryContext(ctx, query+" GROUP BY 1", args...)
 		if err != nil {
 			return err
 		}
@@ -202,12 +203,26 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 		return nil, err
 	}
 	staged.committed = true
-	if a.first {
+	if first {
 		j.bus.Publish(events.Change{Topic: events.Library, AuthorIDs: []string{a.local}})
 		j.bus.Publish(events.Change{Topic: events.Stats, AuthorIDs: []string{a.local}})
 	}
 	j.changed(a.local)
 	return counts, nil
+}
+
+// Only a full refresh can replace unseen rows. Even then, a platform with a
+// limited timeline cannot establish that a missing saved article disappeared.
+func reconcileHistory(ctx context.Context, tx *sql.Tx, pk int64, data string, limited bool) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM checklist_items WHERE author_id=? AND remote_id NOT IN
+		(SELECT value->>'id' FROM json_each(?))`, pk, data)
+	if err != nil || limited {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO checklist_items(author_id,remote_id,status,reason,title,published_at,source_url,source_updated_at)
+		SELECT author_id,remote_id,'synced','gone',title,published_at,source_url,source_updated_at
+		FROM posts WHERE author_id=? AND remote_id IS NOT NULL`, pk)
+	return err
 }
 
 func (j *run) changed(id string) {

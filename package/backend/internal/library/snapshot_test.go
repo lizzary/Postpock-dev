@@ -252,7 +252,9 @@ func TestIgnoreMarkersStayLocalThroughRestore(t *testing.T) {
 	// unsaved entry should still be ignored after restoring the saved post.
 	testAuthor(t, s)
 	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`WITH ids(id) AS (VALUES('saved'),('pending'))
+		_, err := tx.Exec(`INSERT INTO checklists SELECT pk,1000 FROM authors;
+			INSERT INTO app_state SELECT 'checkGap:'||pk,'500' FROM authors;
+			WITH ids(id) AS (VALUES('saved'),('pending'))
 			INSERT INTO app_state SELECT 'ignored:'||a.pk||':'||ids.id,a.pk||':'||a.platform_id
 			FROM authors a CROSS JOIN ids`)
 		if err != nil {
@@ -263,6 +265,7 @@ func TestIgnoreMarkersStayLocalThroughRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRecordCount(t, s, 1, "app_state WHERE key GLOB 'ignored:*'", "app_state WHERE key GLOB 'ignored:*:pending'")
+	assertRecordCount(t, s, 0, "app_state WHERE key GLOB 'checkGap:*'")
 	if !reflect.DeepEqual(records, snapshotRecords(t, s)) {
 		t.Fatal("local ignore markers changed snapshot contents")
 	}

@@ -18,11 +18,12 @@ var ErrKeepLocal = errors.New("local changes require explicit consent")
 // IgnoredPostKeySQL identifies a checklist item (alias i) within this library.
 const IgnoredPostKeySQL = `'ignored:'||i.author_id||':'||i.remote_id`
 
-// The stored owner pair also invalidates a preference when an author moves
-// to another platform, even if that platform uses the same remote IDs.
-func pruneIgnored(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM app_state WHERE key GLOB 'ignored:*'
-		AND value NOT IN (SELECT pk||':'||platform_id FROM authors)`)
+// Ignore preferences follow the author/platform pair. An unfinished date
+// range belongs to a specific checklist and is discarded along with it.
+func pruneSyncState(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM app_state
+		WHERE (key GLOB 'ignored:*' AND value NOT IN (SELECT pk||':'||platform_id FROM authors))
+		OR (key GLOB 'checkGap:*' AND key NOT IN (SELECT 'checkGap:'||author_id FROM checklists))`)
 	return err
 }
 

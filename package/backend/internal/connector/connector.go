@@ -17,6 +17,7 @@ type (
 	Author         = site.Author
 	Profile        = site.Profile
 	Post           = site.Post
+	PostRange      = site.PostRange
 	File           = site.File
 	Batch          = site.Batch
 	Draft          = site.Draft
@@ -44,8 +45,9 @@ type Platform interface {
 	Account(context.Context, pw.Page) (Account, error)
 	Authors(context.Context, pw.Page, *Account, func(int)) ([]Author, error)
 	Profile(context.Context, pw.Page, string) (Profile, error)
-	Posts(context.Context, pw.Page, Author, *Limiter, func(int)) ([]Post, error)
-	OpenBatch(Author, []string) Batch
+	Posts(context.Context, pw.Page, Author, PostRange, *Limiter, func(int)) ([]Post, error)
+	// 范围只用于提前结束时间线浏览，未在范围内找到的编号仍要单独读取。
+	OpenBatch(Author, []string, PostRange) Batch
 	PostID(rawURL string) (string, bool)
 }
 

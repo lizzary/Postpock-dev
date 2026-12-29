@@ -60,8 +60,11 @@ func New(db *store.DB, lib *library.Service, p *filestore.Processor, prefs *sett
 }
 
 type Scope struct {
-	PlatformIDs []string `json:"platformIds"`
-	AuthorIDs   []string `json:"authorIds"`
+	PlatformIDs   []string `json:"platformIds"`
+	AuthorIDs     []string `json:"authorIds"`
+	SinceLastSync bool     `json:"sinceLastSync"`
+	From          *string  `json:"from"`
+	To            *string  `json:"to"`
 }
 
 type Accepted struct {
@@ -69,6 +72,10 @@ type Accepted struct {
 }
 
 func (s *Service) Checks(ctx context.Context, in Scope) (Accepted, error) {
+	period, err := in.checkRange(time.Local)
+	if err != nil {
+		return Accepted{}, err
+	}
 	ids := slices.Clone(in.AuthorIDs)
 	if len(in.PlatformIDs) > 0 {
 		list, err := s.Scope(ctx)
@@ -93,7 +100,7 @@ func (s *Service) Checks(ctx context.Context, in Scope) (Accepted, error) {
 	if len(ids) == 0 {
 		return Accepted{}, library.InvalidField("authorIds")
 	}
-	return s.submit(ctx, "status-check", ids, nil)
+	return s.submit(ctx, "status-check", ids, nil, period)
 }
 
 func (s *Service) Submit(ctx context.Context, items []Selection, update bool) (Accepted, error) {
@@ -116,12 +123,12 @@ func (s *Service) Submit(ctx context.Context, items []Selection, update bool) (A
 		}
 		seen[v.AuthorID][v.RemoteID] = true
 	}
-	return s.submit(ctx, kind, ids, items)
+	return s.submit(ctx, kind, ids, items, checkRange{})
 }
 
 // Validate the complete request before enqueueing any platform. Remember the
 // local post ID so a queued update cannot recreate a deleted article.
-func (s *Service) submit(ctx context.Context, kind string, ids []string, items []Selection) (Accepted, error) {
+func (s *Service) submit(ctx context.Context, kind string, ids []string, items []Selection, period checkRange) (Accepted, error) {
 	byID := make(map[string]author)
 	groups := make(map[string]*run)
 	included := make(map[string]bool)
@@ -130,7 +137,7 @@ func (s *Service) submit(ctx context.Context, kind string, ids []string, items [
 	include := func(a author) *run {
 		j := groups[a.platform]
 		if j == nil {
-			j = &run{Service: s, site: s.sites[a.platform], kind: kind, counts: tasks.Result{}}
+			j = &run{Service: s, site: s.sites[a.platform], kind: kind, period: period, counts: tasks.Result{}}
 			groups[a.platform] = j
 			jobs = append(jobs, j)
 		}
@@ -202,6 +209,7 @@ type run struct {
 	*Service
 	*site
 	kind    string
+	period  checkRange
 	authors []author
 	items   []work
 	session session

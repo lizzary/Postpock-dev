@@ -116,15 +116,15 @@ func TestBrowserPosts(t *testing.T) {
 	if err != nil || profile.ID != "18" || profile.AvatarURL != "https://pixiv.pximg.net/a.png" || profile.HeaderURL != "https://pixiv.pximg.net/b.jpeg" {
 		t.Fatalf("profile mismatch, error=%v", err)
 	}
-	list, err := p.Posts(t.Context(), newPage(t, t.Context(), session), profile.Author, &limit, nil)
+	list, err := p.Posts(t.Context(), newPage(t, t.Context(), session), profile.Author, site.PostRange{}, &limit, nil)
 	if err != nil || len(list) != 2 || list[0].ID != "42" || list[1].Reason != "noAccess" || reads.Load() != 0 {
 		t.Fatalf("list count=%d error=%v", len(list), err)
 	}
-	_, err = p.Posts(t.Context(), newPage(t, t.Context(), session), site.Author{Handle: "private"}, &limit, nil)
+	_, err = p.Posts(t.Context(), newPage(t, t.Context(), session), site.Author{Handle: "private"}, site.PostRange{}, &limit, nil)
 	if !errors.Is(err, site.ErrNetwork) || strings.Contains(err.Error(), "must-not-appear") {
 		t.Fatal("transport error was not sanitized")
 	}
-	batch := p.OpenBatch(profile.Author, []string{"42", "1", "2", "3", "4", "5", "6", "7"})
+	batch := p.OpenBatch(profile.Author, []string{"42", "1", "2", "3", "4", "5", "6", "7"}, site.PostRange{})
 	var waits []time.Time
 	ctx := site.WithWaitReporter(t.Context(), func(until time.Time) { waits = append(waits, until) })
 	page := newPage(t, ctx, session)
@@ -173,7 +173,7 @@ func TestFanboxPublic(t *testing.T) {
 	}
 	t.Log("public profile verified")
 	var limit site.Limiter
-	list, err := p.Posts(ctx, newPage(t, ctx, session), profile.Author, &limit, func(int) {
+	list, err := p.Posts(ctx, newPage(t, ctx, session), profile.Author, site.PostRange{}, &limit, func(int) {
 		limit.Until(time.Now().Add(500 * time.Millisecond))
 	})
 	if err != nil {
@@ -184,7 +184,7 @@ func TestFanboxPublic(t *testing.T) {
 		if item.Reason != "" || item.Plan != "0" {
 			continue
 		}
-		batch := p.OpenBatch(profile.Author, []string{item.ID})
+		batch := p.OpenBatch(profile.Author, []string{item.ID}, site.PostRange{})
 		d, err := batch.Read(ctx, newPage(t, ctx, session), item.ID, &limit)
 		if err != nil {
 			t.Fatalf("post read: %v", err)

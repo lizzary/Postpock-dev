@@ -21,6 +21,7 @@ type tweetResult struct {
 }
 
 type tweet struct {
+	pinned bool
 	Type   string `json:"__typename"`
 	Reason string
 	ID     string `json:"rest_id"`

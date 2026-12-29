@@ -136,7 +136,7 @@ func RestoreSnapshot(ctx context.Context, tx *sql.Tx, records []SnapshotRecord) 
 			return fmt.Errorf("restore post %s: %w", r.ID, err)
 		}
 	}
-	if err := pruneIgnored(ctx, tx); err != nil {
+	if err := pruneSyncState(ctx, tx); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM app_state WHERE key GLOB 'removed:*' OR key IN

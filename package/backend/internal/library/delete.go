@@ -169,7 +169,7 @@ func (s *Service) deleteCatalog(ctx context.Context, kind, id string, emptyOnly 
 		if _, err := tx.ExecContext(ctx, "DELETE FROM authors WHERE "+where, pk); err != nil {
 			return err
 		}
-		if err := pruneIgnored(ctx, tx); err != nil {
+		if err := pruneSyncState(ctx, tx); err != nil {
 			return err
 		}
 		if kind == "platform" {

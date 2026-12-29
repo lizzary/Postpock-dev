@@ -14,6 +14,23 @@ type Post struct {
 	PublishedAt, UpdatedAt       time.Time
 }
 
+// PostRange 按发布时间筛选，包含 From，不包含 Until。零值表示该端不限。
+type PostRange struct {
+	From, Until time.Time
+}
+
+// Before 仅在发布时间已知时才能判断是否翻过了起点。
+func (r PostRange) Before(at time.Time) bool {
+	return !r.From.IsZero() && !at.IsZero() && at.Before(r.From)
+}
+
+func (r PostRange) Contains(at time.Time) bool {
+	if at.IsZero() {
+		return r.From.IsZero() && r.Until.IsZero()
+	}
+	return !r.Before(at) && (r.Until.IsZero() || at.Before(r.Until))
+}
+
 // Draft 的正文和封面使用来源标识，保存前再替换为本地文件 ID。
 type Draft struct {
 	Post

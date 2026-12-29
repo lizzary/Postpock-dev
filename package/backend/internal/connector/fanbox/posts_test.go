@@ -40,7 +40,7 @@ func TestPosts(t *testing.T) {
 		}
 		var calls []string
 		var counts []int
-		list, err := posts(t.Context(), artist, func(url string) (json.RawMessage, error) {
+		list, err := posts(t.Context(), artist, site.PostRange{}, func(url string) (json.RawMessage, error) {
 			calls = append(calls, url)
 			return json.RawMessage(data[url]), nil
 		}, func(n int) { counts = append(counts, n) })
@@ -55,10 +55,38 @@ func TestPosts(t *testing.T) {
 		}
 	}
 	for _, s := range []string{`[]`, `{"pageUrls":[]}`} {
-		list, err := posts(t.Context(), artist, func(string) (json.RawMessage, error) { return json.RawMessage(s), nil }, nil)
+		list, err := posts(t.Context(), artist, site.PostRange{}, func(string) (json.RawMessage, error) { return json.RawMessage(s), nil }, nil)
 		if err != nil || list == nil || len(list) != 0 {
 			t.Fatalf("empty list %+v, %v", list, err)
 		}
+	}
+}
+
+func TestPostsPublicationRange(t *testing.T) {
+	const third = pageOne + "&maxId=2"
+	const fourth = pageOne + "&maxId=0"
+	from := time.Date(2026, time.January, 19, 12, 0, 1, 0, time.UTC)
+	span := site.PostRange{From: from, Until: from.Add(time.Second)}
+	newer := strings.NewReplacer(`"42"`, `"43"`, "21:00:01", "21:00:02").Replace(metadata)
+	sameTime := strings.Replace(metadata, `"42"`, `"2"`, 1)
+	var counts []int
+	list, err := posts(t.Context(), artist, span, func(target string) (json.RawMessage, error) {
+		switch target {
+		case paginate:
+			return fmt.Appendf(nil, `[%q,%q,%q,%q]`, pageOne, pageTwo, third, fourth), nil
+		case pageOne:
+			return json.RawMessage(`[{` + newer + `}]`), nil
+		case pageTwo:
+			return json.RawMessage(`[{` + metadata + `}]`), nil
+		case third:
+			return json.RawMessage(`[{` + metadata + `},{` + sameTime + `},` + hidden + `]`), nil
+		default:
+			t.Fatalf("requested page after crossing the lower bound: %s", target)
+			return nil, nil
+		}
+	}, func(n int) { counts = append(counts, n) })
+	if err != nil || len(list) != 2 || list[0].ID != "42" || list[1].ID != "2" || !slices.Equal(counts, []int{0, 1, 2}) {
+		t.Fatalf("posts=%+v counts=%v err=%v", list, counts, err)
 	}
 }
 
@@ -71,7 +99,7 @@ func TestInvalidCheckpoint(t *testing.T) {
 		`["https://api.fanbox.cc/post.listCreator?userId=18&userId=19"]`,
 		`["https://api.fanbox.cc/post.listCreator#extra"]`,
 	} {
-		list, err := posts(t.Context(), artist, func(target string) (json.RawMessage, error) {
+		list, err := posts(t.Context(), artist, site.PostRange{}, func(target string) (json.RawMessage, error) {
 			if target != paginate {
 				t.Fatalf("followed %s", target)
 			}
@@ -87,7 +115,7 @@ func TestInvalidCheckpoint(t *testing.T) {
 		`[{` + strings.Replace(metadata, `"userId":18`, `"userId":19`, 1) + `}]`,
 		`[{` + strings.Replace(metadata, `"isRestricted"`, `"unknown"`, 1) + `}]`,
 	} {
-		list, err := posts(t.Context(), artist, func(target string) (json.RawMessage, error) {
+		list, err := posts(t.Context(), artist, site.PostRange{}, func(target string) (json.RawMessage, error) {
 			switch target {
 			case paginate:
 				return fmt.Appendf(nil, `[%q,%q]`, pageOne, pageTwo), nil
@@ -102,7 +130,7 @@ func TestInvalidCheckpoint(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	list, err := posts(ctx, artist, func(target string) (json.RawMessage, error) {
+	list, err := posts(ctx, artist, site.PostRange{}, func(target string) (json.RawMessage, error) {
 		if target == paginate {
 			return fmt.Appendf(nil, `[%q,%q]`, pageOne, pageTwo), nil
 		}
@@ -114,7 +142,7 @@ func TestInvalidCheckpoint(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || list != nil {
 		t.Fatal("canceled list returned")
 	}
-	if _, err := (Platform{}).OpenBatch(artist, []string{"42"}).Read(ctx, nil, "42", nil); !errors.Is(err, context.Canceled) {
+	if _, err := (Platform{}).OpenBatch(artist, []string{"42"}, site.PostRange{}).Read(ctx, nil, "42", nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }

@@ -206,6 +206,12 @@ func TestSyncAPIDisconnectedTasks(t *testing.T) {
 	before := c.call(t, bothLists, "", 200)
 	for _, tc := range []struct{ route, body, kind, unit string }{
 		{"checks", `{"platformIds":["fanbox","x"],"authorIds":["author_fanbox"]}`, "status-check", "authors"},
+		{"checks", `{"authorIds":["author_fanbox","author_x"],"sinceLastSync":true}`, "status-check", "authors"},
+		{"checks", `{"platformIds":["fanbox","x"],"sinceLastSync":true}`, "status-check", "authors"},
+		{"checks", `{"authorIds":["author_fanbox","author_x"],"from":"2026-12-22"}`, "status-check", "authors"},
+		{"checks", `{"platformIds":["fanbox","x"],"from":"2026-11-29"}`, "status-check", "authors"},
+		{"checks", `{"authorIds":["author_fanbox","author_x"],"from":"2025-03-03","to":"2025-03-12"}`, "status-check", "authors"},
+		{"checks", `{"platformIds":["fanbox","x"],"from":"2024-02-29","to":"2024-02-29"}`, "status-check", "authors"},
 		{"runs", `{"items":[{"authorId":"author_fanbox","remoteId":"42","overwrite":true},{"authorId":"author_x","remoteId":"42"}]}`, "sync", "posts"},
 		{"updates", `{"items":[{"authorId":"author_x","remoteId":"42"},{"authorId":"author_fanbox","remoteId":"42"}]}`, "update-check", "posts"},
 	} {
@@ -249,6 +255,15 @@ func TestSyncAPIValidationAndAccess(t *testing.T) {
 		{"POST sync/checks", `{}`},
 		{"POST sync/checks", `{"platformIds":["patreon"]}`},
 		{"POST sync/checks", `{"authorIds":["author_local"]}`},
+		{"POST sync/checks", `{"authorIds":["author_x"],"from":""}`},
+		{"POST sync/checks", `{"authorIds":["author_x"],"from":"2026-02-29"}`},
+		{"POST sync/checks", `{"authorIds":["author_x"],"from":"2026-03-01T00:00:00Z"}`},
+		{"POST sync/checks", `{"authorIds":["author_x"],"to":"2026-03-01"}`},
+		{"POST sync/checks", `{"authorIds":["author_x"],"from":"2026-03-01","to":""}`},
+		{"POST sync/checks", `{"authorIds":["author_x"],"from":"2026-03-01","to":"2026-04-31"}`},
+		{"POST sync/checks", `{"authorIds":["author_x"],"from":"2026-03-01","to":"2026-02-28"}`},
+		{"POST sync/checks", `{"platformIds":["fanbox","x"],"sinceLastSync":true,"from":"2026-03-01"}`},
+		{"POST sync/checks", `{"authorIds":["author_x"],"sinceLastSync":true,"from":"2026-03-01","to":"2026-03-08"}`},
 		{"POST sync/runs", `{"items":[]}`},
 		{"POST sync/runs", `{"items":[{"authorId":"author_x","remoteId":"42","url":"https://elsewhere.test/"}]}`},
 		{"POST sync/runs", `{"items":[{"authorId":"author_x","remoteId":"42"},{"authorId":"author_x","remoteId":"42"}]}`},

@@ -62,13 +62,13 @@ func unpack(body json.RawMessage, key string, dst any) error {
 	return nil
 }
 
-func (Platform) Posts(ctx context.Context, page pw.Page, author site.Author, limit *site.Limiter, progress func(int)) ([]site.Post, error) {
-	return posts(ctx, author, func(target string) (json.RawMessage, error) {
+func (Platform) Posts(ctx context.Context, page pw.Page, author site.Author, span site.PostRange, limit *site.Limiter, progress func(int)) ([]site.Post, error) {
+	return posts(ctx, author, span, func(target string) (json.RawMessage, error) {
 		return read(ctx, page, target, limit)
 	}, progress)
 }
 
-func posts(ctx context.Context, author site.Author, fetch func(string) (json.RawMessage, error), progress func(int)) ([]site.Post, error) {
+func posts(ctx context.Context, author site.Author, span site.PostRange, fetch func(string) (json.RawMessage, error), progress func(int)) ([]site.Post, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -120,13 +120,17 @@ func posts(ctx context.Context, author site.Author, fetch func(string) (json.Raw
 			if err != nil {
 				return nil, err
 			}
-			if !seenPost[p.ID] {
+			if span.Contains(p.PublishedAt) && !seenPost[p.ID] {
 				seenPost[p.ID] = true
 				result = append(result, p)
 			}
 		}
 		if progress != nil {
 			progress(len(result))
+		}
+		// Fanbox lists newest first. Posts at the lower bound may span pages.
+		if len(entries) > 0 && span.Before(entries[len(entries)-1].PublishedDatetime) {
+			break
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -139,7 +143,7 @@ func posts(ctx context.Context, author site.Author, fetch func(string) (json.Raw
 // can read individual posts on separate pages without sharing page state.
 type batch struct{ author site.Author }
 
-func (Platform) OpenBatch(author site.Author, _ []string) site.Batch {
+func (Platform) OpenBatch(author site.Author, _ []string, _ site.PostRange) site.Batch {
 	return batch{author}
 }
 

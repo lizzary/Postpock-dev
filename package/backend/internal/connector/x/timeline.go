@@ -117,9 +117,11 @@ func (t *timeline) posts(author, detail string) (tweetPage, error) {
 	// 任何非游标条目时接受这种结尾，过滤掉转发或回复不等于读到末尾。
 	cursorOnly, top := true, false
 	for _, ins := range t.Instructions {
-		if cmp.Or(ins.Type, ins.Typename) == "TimelineTerminateTimeline" && strings.EqualFold(ins.Direction, "Bottom") {
+		kind := cmp.Or(ins.Type, ins.Typename)
+		if kind == "TimelineTerminateTimeline" && strings.EqualFold(ins.Direction, "Bottom") {
 			p.last = true
 		}
+		start := len(p.tweets)
 		cursorOnly = cursorOnly && ins.Entry == nil
 		if err := p.add(ins.Entry, author, detail, ""); err != nil {
 			return tweetPage{}, err
@@ -135,6 +137,11 @@ func (t *timeline) posts(author, detail string) (tweetPage, error) {
 				if err := p.add(&group[i], author, detail, ""); err != nil {
 					return tweetPage{}, err
 				}
+			}
+		}
+		if kind == "TimelinePinEntry" {
+			for _, tweet := range p.tweets[start:] {
+				tweet.pinned = true
 			}
 		}
 	}

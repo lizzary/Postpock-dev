@@ -64,7 +64,7 @@ func TestIgnoreBatchAndUndo(t *testing.T) {
 // A limited listing can temporarily omit an unsaved post, then include it again.
 type emptyListing struct{ connector.Platform }
 
-func (emptyListing) Posts(context.Context, pw.Page, connector.Author, *connector.Limiter, func(int)) ([]connector.Post, error) {
+func (emptyListing) Posts(context.Context, pw.Page, connector.Author, connector.PostRange, *connector.Limiter, func(int)) ([]connector.Post, error) {
 	return nil, nil
 }
 

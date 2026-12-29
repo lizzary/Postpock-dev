@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"sync"
+	"time"
 
 	pw "github.com/mxschmitt/playwright-go"
 	"postpock/internal/connect"
@@ -133,15 +134,25 @@ func (j *run) batches(ctx context.Context, items []article) error {
 			continue
 		}
 		ids := make([]string, 0, len(indexes))
+		var span connector.PostRange
 		fast := false
 		for _, i := range indexes {
-			ids = append(ids, items[i].RemoteID)
-			fast = fast || (items[i].updated != 0 && items[i].version >= j.Info().ParserVersion)
+			item := &items[i]
+			ids = append(ids, item.RemoteID)
+			fast = fast || (item.updated != 0 && item.version >= j.Info().ParserVersion)
+			if item.published != nil {
+				at := time.UnixMilli(*item.published)
+				if span.From.IsZero() || at.Before(span.From) {
+					span.From = at
+				}
+			}
 		}
-		batch := j.OpenBatch(a.Author, ids)
+		batch := j.OpenBatch(a.Author, ids, span)
 		fresh := map[string]*connector.Post{}
 		if j.kind == "update-check" && fast {
-			posts, err := j.list(ctx, a, func(int) {})
+			// A date-limited selection should not trigger a second full scan.
+			// A missing or rescheduled post still takes the single-post path.
+			posts, err := j.list(ctx, a, span, nil)
 			if fatal(err) || ctx.Err() != nil {
 				return err
 			}

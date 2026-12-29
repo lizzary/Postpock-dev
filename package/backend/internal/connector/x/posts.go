@@ -13,25 +13,33 @@ import (
 	"postpock/internal/connector/internal/site"
 )
 
-func (Platform) Posts(ctx context.Context, page pw.Page, author site.Author, limit *site.Limiter, progress func(int)) ([]site.Post, error) {
+func (Platform) Posts(ctx context.Context, page pw.Page, author site.Author, span site.PostRange, limit *site.Limiter, progress func(int)) ([]site.Post, error) {
+	return listPosts(author, span, progress, func(visit visitPage) error {
+		return browse(ctx, page, author, "", limit, visit)
+	})
+}
+
+func listPosts(author site.Author, span site.PostRange, progress func(int), scan func(visitPage) error) ([]site.Post, error) {
 	list := []site.Post{}
-	seen := map[string]bool{}
-	err := browse(ctx, page, author, "", limit, func(tweets []*tweet) (bool, error) {
+	seen := map[string]time.Time{}
+	err := scan(func(tweets []*tweet) (bool, error) {
 		for _, t := range tweets {
-			if seen[t.ID] {
+			if _, known := seen[t.ID]; known {
 				continue
 			}
 			p, err := t.post(author)
 			if err != nil {
 				return false, err
 			}
-			seen[p.ID] = true
-			list = append(list, p)
+			seen[p.ID] = p.PublishedAt
+			if span.Contains(p.PublishedAt) {
+				list = append(list, p)
+			}
 		}
 		if progress != nil {
 			progress(len(list))
 		}
-		return false, nil
+		return olderPage(span, tweets, seen), nil
 	})
 	if err != nil {
 		return nil, err
@@ -39,23 +47,51 @@ func (Platform) Posts(ctx context.Context, page pw.Page, author site.Author, lim
 	return list, nil
 }
 
+// 置顶帖和串文父帖可能很旧。只有一整页普通推文都早于下界才能停止，
+// 仅含置顶、转发或他人回复的页面没有可用的时间依据。
+func olderPage(span site.PostRange, tweets []*tweet, published map[string]time.Time) bool {
+	if span.From.IsZero() {
+		return false
+	}
+	found := false
+	for _, t := range tweets {
+		if t.pinned {
+			continue
+		}
+		at, known := published[t.ID]
+		if !known {
+			var err error
+			at, err = t.published()
+			if err != nil {
+				return false
+			}
+		}
+		if !span.Before(at) {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
 // 同一作者只扫描一次时间线，只缓存选中的推文。切换浏览器或网络重试
 // 后，已经找到的仍然可用。缺失或解析失败的文章单独打开。
 type tweetBatch struct {
 	author   site.Author
+	span     site.PostRange
 	gate     chan struct{}
 	selected map[string]*tweet
 	pending  map[string]bool
 }
 
-func (Platform) OpenBatch(author site.Author, ids []string) site.Batch {
+func (Platform) OpenBatch(author site.Author, ids []string, span site.PostRange) site.Batch {
 	selected := make(map[string]*tweet, len(ids))
 	pending := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		selected[id] = nil
 		pending[id] = true
 	}
-	return &tweetBatch{author: author, gate: make(chan struct{}, 1), selected: selected, pending: pending}
+	return &tweetBatch{author: author, span: span, gate: make(chan struct{}, 1), selected: selected, pending: pending}
 }
 
 func (b *tweetBatch) cached(ctx context.Context, page pw.Page, id string, limit *site.Limiter) (site.Draft, bool, error) {
@@ -76,7 +112,8 @@ func (b *tweetBatch) cached(ctx context.Context, page pw.Page, id string, limit 
 					delete(b.pending, t.ID)
 				}
 			}
-			return len(b.pending) == 0, nil
+			// 日期只限制翻页。即使发布时间已变，也应保留选中的推文。
+			return len(b.pending) == 0 || olderPage(b.span, tweets, nil), nil
 		})
 		if err != nil {
 			return site.Draft{}, false, err

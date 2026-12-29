@@ -43,6 +43,7 @@ func TestMain(m *testing.M) {
 // download channel, workspace, scheduler, SQLite and indexes are real.
 type platformServer struct {
 	count                                             int
+	published                                         []time.Time
 	pictures, document, profile                       atomic.Bool
 	version, asset, denied, read, downloads, attempts atomic.Int32
 	failList, failRead, failFile                      atomic.Int32
@@ -147,6 +148,9 @@ func (s *platformServer) record(i int, detail bool) map[string]any {
 	m := map[string]any{"id": strconv.Itoa(i), "creatorId": "artist", "user": map[string]any{"userId": "81"},
 		"title": fmt.Sprintf("Original %d v%d", i, v), "type": "article", "feeRequired": 300, "isRestricted": int32(i) == s.denied.Load(),
 		"publishedDatetime": "2026-01-02T03:04:05Z", "updatedDatetime": time.Unix(1700000000+int64(v), 0).UTC()}
+	if len(s.published) > 0 {
+		m["publishedDatetime"] = s.published[i-1]
+	}
 	if detail {
 		blocks := []any{map[string]any{"type": "p", "text": "first paragraph"}}
 		body := map[string]any{}
@@ -247,7 +251,11 @@ func must(t *testing.T, err error) {
 
 func setup(t *testing.T, n int) *fixture {
 	t.Helper()
-	remote := &platformServer{count: n}
+	return setupServer(t, &platformServer{count: n})
+}
+
+func setupServer(t *testing.T, remote *platformServer) *fixture {
+	t.Helper()
 	srv := httptest.NewServer(remote)
 	t.Cleanup(srv.Close)
 	address, err := url.Parse(srv.URL)

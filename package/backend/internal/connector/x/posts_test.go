@@ -94,6 +94,46 @@ func TestTimelineFiltersAndPagination(t *testing.T) {
 	}
 }
 
+func TestTimelinePublicationRange(t *testing.T) {
+	from := time.Date(2025, time.November, 11, 15, 43, 21, 0, time.UTC)
+	span := site.PostRange{From: from, Until: from.Add(time.Second)}
+	older := func(id string) string {
+		return strings.Replace(rawTweet(id, "old", ""), "15:43:21", "15:43:20", 1)
+	}
+	pin := timelineEvent("", "a", "")
+	res := pin.res.(postResponse)
+	res.body = strings.Replace(res.body, `"instructions":[`, `"instructions":[{"__typename":"TimelinePinEntry","entry":`+postEntry(older("100"))+`},`, 1)
+	pin.res = res
+	repost := rawTweet("101", "repost", `,"retweeted_status_id_str":"10"`)
+	newer := strings.Replace(rawTweet("102", "new", ""), "15:43:21", "15:43:22", 1)
+	child := rawTweet("104", "reply", `,"in_reply_to_status_id_str":"103","in_reply_to_user_id_str":"42"`)
+	thread := `{"entryId":"profile-conversation-104","content":{"items":[` + postEntry(older("103")) + "," + postEntry(child) + `]}},`
+	duplicate := `{"rest_id":"104","legacy":{"user_id_str":"42"}}`
+	events := []response{
+		pin,
+		timelineEvent("a", "b", postEntry(repost)+","),
+		timelineEvent("b", "c", postEntry(newer)+","),
+		timelineEvent("c", "d", thread),
+		timelineEvent("d", "e", postEntry(duplicate)+","+postEntry(rawTweet("105", "first", ""))+","),
+		timelineEvent("e", "f", postEntry(older("106"))+","),
+		timelineEvent("f", "0|done", ""),
+	}
+	s := stream{events: make(chan response, len(events))}
+	for _, e := range events {
+		s.events <- e
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	var counts []int
+	list, err := listPosts(poster, span, func(n int) { counts = append(counts, n) }, func(visit visitPage) error {
+		return collectPosts(ctx, s, nil, poster, "", &site.Limiter{}, visit, func() error { return nil })
+	})
+	if err != nil || len(list) != 2 || list[0].ID != "104" || list[1].ID != "105" ||
+		!slices.Equal(counts, []int{0, 0, 0, 1, 2, 2}) || len(s.events) != 1 {
+		t.Fatalf("posts=%+v counts=%v remaining=%d err=%v", list, counts, len(s.events), err)
+	}
+}
+
 func TestRateAndPlatformErrors(t *testing.T) {
 	future := time.Now().Add(20 * time.Minute).Truncate(time.Second)
 	reset := strconv.FormatInt(future.Unix(), 10)
@@ -154,8 +194,19 @@ func TestTimelineWithScreenNameAndCursorOnlyEnd(t *testing.T) {
 	}
 }
 
+func TestBatchPageCutoff(t *testing.T) {
+	span := site.PostRange{From: time.Date(2025, 11, 11, 15, 43, 21, 0, time.UTC)}
+	old := &tweet{Legacy: &tweetFields{Created: span.From.Add(-time.Second).Format(time.RubyDate)}}
+	boundary := &tweet{Legacy: &tweetFields{Created: span.From.Format(time.RubyDate)}}
+	unknown := &tweet{Legacy: &tweetFields{}}
+	if !olderPage(span, []*tweet{old}, nil) || olderPage(site.PostRange{}, []*tweet{old}, nil) ||
+		olderPage(span, []*tweet{old, boundary}, nil) || olderPage(span, []*tweet{old, unknown}, nil) {
+		t.Fatal("only stop when every ordinary tweet is known to predate the lower bound")
+	}
+}
+
 func TestBatchCacheAndCancellation(t *testing.T) {
-	b := (Platform{}).OpenBatch(poster, []string{"101", "101"}).(*tweetBatch)
+	b := (Platform{}).OpenBatch(poster, []string{"101", "101"}, site.PostRange{}).(*tweetBatch)
 	p := timelineEvent("", "0|done", postEntry(rawTweet("101", "cached", ""))+",")
 	data, err := p.read()
 	if err != nil {
@@ -185,10 +236,10 @@ func TestBatchCacheAndCancellation(t *testing.T) {
 	if _, err := b.Read(ctx, nil, "101", nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if _, err := (Platform{}).Posts(ctx, nil, poster, nil, nil); !errors.Is(err, context.Canceled) {
+	if _, err := (Platform{}).Posts(ctx, nil, poster, site.PostRange{}, nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if _, err := (Platform{}).Posts(t.Context(), nil, site.Author{ID: "42", Handle: "../../evil"}, nil, nil); !errors.Is(err, site.ErrIncomplete) {
+	if _, err := (Platform{}).Posts(t.Context(), nil, site.Author{ID: "42", Handle: "../../evil"}, site.PostRange{}, nil, nil); !errors.Is(err, site.ErrIncomplete) {
 		t.Fatal(err)
 	}
 }
@@ -213,7 +264,7 @@ func TestConversationIdentifiesFocalPost(t *testing.T) {
 }
 
 func TestBrokenCachedDraftIsEvictedForRetry(t *testing.T) {
-	b := (Platform{}).OpenBatch(poster, []string{"101", "102", "103"}).(*tweetBatch)
+	b := (Platform{}).OpenBatch(poster, []string{"101", "102", "103"}, site.PostRange{}).(*tweetBatch)
 	bad := postEntry(rawTweet("101", "broken", `,"extended_entities":{"media":[{"type":"video","id_str":"5"}]}`))
 	p, err := timelineEvent("", "more", bad+","+postEntry(rawTweet("102", "cached", ""))+",").read()
 	if err != nil {
