@@ -48,6 +48,8 @@ func Handler(version string, key access.Key, acquire Acquire, log *slog.Logger, 
 	}
 	s.catalog()
 	s.posts()
+	add(s, "import_posts", "Import one or more local Markdown files and their referenced files as new posts. Use absolute paths on the PostPock computer. Poll get_import with the returned taskId.", access.PostCreate, importPosts)
+	add(s, "get_import", "Check your Markdown import. Results follow the input order and contain a new postId or a failure reason.", access.PostCreate, importStatus)
 	add(s, "search", "Search permitted platforms, authors and posts by keyword. Quotes group a phrase.", "search", searchLibrary)
 	add(s, "export_posts", "Export files or Markdown posts with attachments in a ZIP. Poll get_export for the download URL.", access.Export, exportPosts)
 	add(s, "get_export", "Check a ZIP export. Download the archive using the same Bearer key within 15 minutes of completion.", access.Export, exportStatus)
@@ -66,9 +68,9 @@ func add[T any](s *server, name, description, permission string, run func(contex
 	if !permitted(s.key, permission) {
 		return
 	}
-	read := strings.HasSuffix(permission, ".read") || name == "search" || name == "get_export"
+	read := strings.HasSuffix(permission, ".read") || name == "search" || name == "get_export" || name == "get_import"
 	tool := &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{
-		ReadOnlyHint: read, DestructiveHint: new(strings.HasSuffix(permission, ".delete")), OpenWorldHint: new(false),
+		ReadOnlyHint: read, DestructiveHint: new(strings.HasSuffix(permission, ".delete")), OpenWorldHint: new(name == "import_posts"),
 	}}
 	switch name {
 	case "create_post":

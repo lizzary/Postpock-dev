@@ -123,7 +123,7 @@ func (a *API) endpoint(f endpoint) http.HandlerFunc {
 		}
 		status := http.StatusOK
 		switch result.(type) {
-		case ingest.Accepted, exporting.Accepted, connect.Accepted, syncing.Accepted, models.Accepted, indexing.Accepted, snapshots.Accepted:
+		case ingest.Accepted, ingest.ImportAccepted, exporting.Accepted, connect.Accepted, syncing.Accepted, models.Accepted, indexing.Accepted, snapshots.Accepted:
 			status = http.StatusAccepted
 		}
 		writeJSON(w, r, status, result)

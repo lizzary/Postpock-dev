@@ -42,7 +42,7 @@ func exportPosts(ctx context.Context, o Scope, in selection) (any, error) {
 	return o.Exports.SubmitForKey(ctx, req, o.Language, o.Key.ID)
 }
 
-type exportID struct {
+type taskID struct {
 	TaskID string `json:"taskId"`
 }
 
@@ -55,7 +55,7 @@ type result struct {
 	ExpiresAt *time.Time   `json:"expiresAt,omitempty"`
 }
 
-func exportStatus(_ context.Context, o Scope, in exportID) (any, error) {
+func exportStatus(_ context.Context, o Scope, in taskID) (any, error) {
 	return o.export(in.TaskID, time.Now())
 }
 

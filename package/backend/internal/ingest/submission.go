@@ -228,7 +228,7 @@ func (s *Service) run(ctx context.Context, t *tasks.Task, b *submission, e *libr
 		if err := t.Commit(); err != nil {
 			return err
 		}
-		return s.commit(ctx, b, e)
+		return s.commit(ctx, b, e, b.ID)
 	}
 	if s.Index != nil && !recovering {
 		return s.Index.Ingest(ctx, t, e, b.Files, b.staged, commit)
@@ -238,7 +238,7 @@ func (s *Service) run(ctx context.Context, t *tasks.Task, b *submission, e *libr
 
 // Undo only the files this submission installed. Keeping a failed edit
 // staged preserves the user's text and files without replacing a newer edit.
-func (s *Service) commit(ctx context.Context, b *submission, e *library.Edit) (err error) {
+func (s *Service) commit(ctx context.Context, b *submission, e *library.Edit, receipt string) (err error) {
 	// Deletion may have completed while a document worker was running.
 	// Avoid recreating directories for a missing author. The transaction
 	// also checks the target to cover a deletion during the move.
@@ -264,7 +264,7 @@ func (s *Service) commit(ctx context.Context, b *submission, e *library.Edit) (e
 		}
 		installed[dst] = src
 	}
-	if _, err = s.lib.SavePost(ctx, e, b.ID); err != nil {
+	if _, err = s.lib.SavePost(ctx, e, receipt); err != nil {
 		return err
 	}
 	if e.RetryTextIndex {
@@ -274,8 +274,8 @@ func (s *Service) commit(ctx context.Context, b *submission, e *library.Edit) (e
 			s.log.Warn("Resubmit changed article for indexing", "postId", b.PostID, "error", retryErr)
 		}
 	}
-	if s.clear(b) {
-		if err := s.lib.ForgetReceipt(ctx, b.ID); err != nil {
+	if s.clear(b) && receipt != "" {
+		if err := s.lib.ForgetReceipt(ctx, receipt); err != nil {
 			s.log.Warn("Remove submission receipt", "error", err)
 		}
 	}

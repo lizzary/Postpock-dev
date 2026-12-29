@@ -54,6 +54,7 @@ type Edit struct {
 	WriteIndex     func(context.Context, *sql.Tx) error
 	RetryTextIndex bool
 	source         *Source
+	importTarget   *ImportTarget
 }
 
 func (e *Edit) AuthorID() string { return e.post.AuthorID }
@@ -189,6 +190,11 @@ func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, 
 	}
 	titleKey := content.TitleKey(p.Title)
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		if e.importTarget != nil {
+			if err := e.importTarget.Check(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if e.source != nil {
 			if err := e.checkSource(ctx, tx); err != nil {
 				return err
@@ -196,11 +202,11 @@ func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, 
 		}
 		if p.pk == 0 {
 			err := tx.QueryRowContext(ctx, `INSERT INTO posts
-                (id,author_id,title,subtitle,title_key,published_at,archived_at,body,language,cover_id)
-                SELECT ?,pk,?,?,?,?,?,?,?,? FROM authors WHERE id=?
+                (id,author_id,title,subtitle,title_key,published_at,archived_at,body,language,cover_id,source_url)
+                SELECT ?,pk,?,?,?,?,?,?,?,?,? FROM authors WHERE id=?
                 RETURNING pk,revision,text_revision`,
 				p.ID, p.Title, p.Subtitle, titleKey, p.PublishedAt.UnixMilli(), p.ArchivedAt.UnixMilli(),
-				p.bodyJSON, p.Language, p.ExplicitCoverID, p.AuthorID).Scan(&p.pk, &p.Revision, &p.TextRevision)
+				p.bodyJSON, p.Language, p.ExplicitCoverID, p.SourceURL, p.AuthorID).Scan(&p.pk, &p.Revision, &p.TextRevision)
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"postpock/internal/ingest"
 	"postpock/internal/library"
 	"postpock/internal/settings"
 	"postpock/internal/workspace"
@@ -91,6 +92,9 @@ func (a *API) databaseRoutes() {
 
 	noBody(a, "GET /api/authors/{id}/posts", postList, "page", "pageSize", "sort", "order", "idsOnly")
 	route(a, "POST /api/authors/{id}/posts", func(o operation, in library.NewPost) (any, error) { return o.Files.Create(o, o.id, in) })
+	route(a, "POST /api/posts/import", func(o operation, in ingest.ImportRequest) (any, error) {
+		return o.Files.Import(o, in, "")
+	})
 	noBody(a, "GET /api/posts/{id}", func(o operation) (any, error) { return o.Library.Post(o, o.id) })
 	route(a, "PATCH /api/posts/{id}", func(o operation, in library.PostPatch) (any, error) {
 		p, accepted, err := o.Files.Update(o, o.id, in)

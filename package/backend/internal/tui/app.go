@@ -179,7 +179,7 @@ const ModelIdle = 5 * time.Minute
 // Task is one background task, with the tasks module's own names for its type, stage and error.
 type Task struct {
 	ID       string
-	Type     string // status-check, sync, update-check, ingest, index, export, model-download, gpu-check, gpu-install, gpu-remove, snapshot-create, snapshot-load, snapshot-export or snapshot-import
+	Type     string // status-check, sync, update-check, ingest, import, index, export, model-download, gpu-check, gpu-install, gpu-remove, snapshot-create, snapshot-load, snapshot-export or snapshot-import
 	State    TaskState
 	Stage    string   // such as connecting, listing, comparing, trial, downloading, waiting
 	Platform string   // the platform's name, for tasks about one platform

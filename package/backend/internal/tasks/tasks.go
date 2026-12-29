@@ -45,6 +45,12 @@ func Fail(code string, err error) error { return &failure{code, err} }
 
 type Result map[string]int64
 
+// Import results follow the submitted paths. No host paths are published.
+type ImportResult struct {
+	PostID string `json:"postId,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
 type Issue struct {
 	AuthorID string `json:"authorId"`
 	RemoteID string `json:"remoteId,omitempty"`
@@ -73,33 +79,34 @@ type Job struct {
 }
 
 type View struct {
-	OwnerID      string     `json:"-"`
-	ExportMode   string     `json:"exportMode,omitempty"`
-	ID           string     `json:"id"`
-	Type         string     `json:"type"`
-	State        string     `json:"state"`
-	Stage        string     `json:"stage"`
-	Platform     string     `json:"platform,omitempty"`
-	AuthorID     string     `json:"authorId,omitempty"`
-	Author       string     `json:"author,omitempty"`
-	Authors      []Author   `json:"authors,omitempty"`
-	PostID       string     `json:"postId,omitempty"`
-	Subject      string     `json:"subject,omitempty"`
-	Path         string     `json:"path,omitempty"`
-	Done         int64      `json:"done"`
-	Total        int64      `json:"total"`
-	Unit         string     `json:"unit"`
-	Queue        int        `json:"queue"`
-	Cancelable   bool       `json:"cancelable"`
-	Started      *time.Time `json:"started"`
-	Finished     *time.Time `json:"finished"`
-	Result       Result     `json:"result"`
-	Issues       []Issue    `json:"issues,omitempty"`
-	ResumeAt     *time.Time `json:"resumeAt,omitempty"`
-	MissingBytes int64      `json:"missingBytes,omitempty"`
-	Listed       int        `json:"listed,omitempty"`
-	Error        string     `json:"error,omitempty"`
-	Message      string     `json:"message,omitempty"`
+	OwnerID      string         `json:"-"`
+	ExportMode   string         `json:"exportMode,omitempty"`
+	ID           string         `json:"id"`
+	Type         string         `json:"type"`
+	State        string         `json:"state"`
+	Stage        string         `json:"stage"`
+	Platform     string         `json:"platform,omitempty"`
+	AuthorID     string         `json:"authorId,omitempty"`
+	Author       string         `json:"author,omitempty"`
+	Authors      []Author       `json:"authors,omitempty"`
+	PostID       string         `json:"postId,omitempty"`
+	Subject      string         `json:"subject,omitempty"`
+	Path         string         `json:"path,omitempty"`
+	Done         int64          `json:"done"`
+	Total        int64          `json:"total"`
+	Unit         string         `json:"unit"`
+	Queue        int            `json:"queue"`
+	Cancelable   bool           `json:"cancelable"`
+	Started      *time.Time     `json:"started"`
+	Finished     *time.Time     `json:"finished"`
+	Result       Result         `json:"result"`
+	Issues       []Issue        `json:"issues,omitempty"`
+	Imports      []ImportResult `json:"imports,omitempty"`
+	ResumeAt     *time.Time     `json:"resumeAt,omitempty"`
+	MissingBytes int64          `json:"missingBytes,omitempty"`
+	Listed       int            `json:"listed,omitempty"`
+	Error        string         `json:"error,omitempty"`
+	Message      string         `json:"message,omitempty"`
 }
 
 type Scheduler struct {
@@ -176,6 +183,8 @@ func lane(j Job) (string, int, error) {
 	switch j.Type {
 	case "ingest", "export":
 		return j.Type, 2, nil
+	case "import":
+		return "ingest", 2, nil
 	case "model-download":
 		return "download", 2, nil
 	case "index":
@@ -259,6 +268,14 @@ func (t *Task) execute() {
 
 func (t *Task) Progress(stage string, done, total int64) {
 	t.SyncProgress(stage, done, total, 0, nil)
+}
+
+func (t *Task) ReportImport(item ImportResult) {
+	t.s.mu.Lock()
+	t.view.Imports = append(t.view.Imports, item)
+	t.view.Done = int64(len(t.view.Imports))
+	t.s.mu.Unlock()
+	t.s.changed(true)
 }
 
 func (t *Task) SyncProgress(stage string, done, total int64, listed int, resume *time.Time) {

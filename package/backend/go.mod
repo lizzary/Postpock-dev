@@ -19,6 +19,7 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/tsawler/tabula v1.6.14
 	github.com/yalue/onnxruntime_go v1.31.0
+	github.com/yuin/goldmark v1.8.6
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0
 	golang.org/x/mod v0.43.0

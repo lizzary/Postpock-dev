@@ -82,6 +82,41 @@ func (s *Service) staged(ctx context.Context, e *library.Edit, files []filestore
 	return append(pending, images...), nil
 }
 
+// An import can be retried from the original Markdown. Unlike an editor
+// submission it must abort on an indexing error or cancellation.
+func (s *Service) Import(ctx context.Context, e *library.Edit, files []filestore.File, path func(filestore.File) string, commit func() error) error {
+	items, err := s.staged(ctx, e, files, path)
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return commit()
+	}
+	var used []models.Spec
+	for _, m := range items {
+		if err := s.infer(ctx, m, func() {}); err != nil {
+			return err
+		}
+		if m.reason != "" {
+			return errors.New(m.reason)
+		}
+		if len(used) == 0 || used[len(used)-1].Kind != m.spec.Kind {
+			used = append(used, m.spec)
+		}
+	}
+	return s.models.WithCurrent(used, func() error {
+		e.WriteIndex = func(ctx context.Context, tx *sql.Tx) error {
+			for _, m := range items {
+				if err := m.save(ctx, tx); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		return commit()
+	})
+}
+
 func (s *Service) Ingest(ctx context.Context, t *tasks.Task, e *library.Edit, files []filestore.File, path func(filestore.File) string, commit func() error) error {
 	items, err := s.staged(ctx, e, files, path)
 	if err != nil {

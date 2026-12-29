@@ -78,25 +78,40 @@ func (p *Processor) InspectDownload(ctx context.Context, path string, f *File) e
 // Preview runs with a compute slot already held. Profile uploads acquire
 // that slot before entering the shared workspace gate.
 func (p *Processor) Preview(ctx context.Context, name string, f File) error {
+	return p.preview(ctx, name, f, false)
+}
+
+func (p *Processor) preview(ctx context.Context, name string, f File, strict bool) error {
 	src, err := Open(p.Root, name)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
 	if err = p.Media.Prepare(ctx, p.Root, src, f.ID, f.Info); err != nil && !errors.Is(err, media.ErrNoPreview) && ctx.Err() == nil {
+		if strict {
+			return err
+		}
 		p.Log.Warn("Prepare preview", "fileId", f.ID, "error", err)
 	}
 	return ctx.Err()
 }
 
 func (p *Processor) Prepare(ctx context.Context, path string, f File) (*Document, error) {
+	return p.prepare(ctx, path, f, false)
+}
+
+func (p *Processor) PrepareImport(ctx context.Context, path string, f File) (*Document, error) {
+	return p.prepare(ctx, path, f, true)
+}
+
+func (p *Processor) prepare(ctx context.Context, path string, f File, strict bool) (*Document, error) {
 	if f.Kind == "image" || f.Kind == "video" {
 		release, err := p.Tasks.Compute(ctx)
 		if err != nil {
 			return nil, err
 		}
 		defer release()
-		return nil, p.Preview(ctx, path, f)
+		return nil, p.preview(ctx, path, f, strict)
 	}
 	if f.Kind != "attachment" || !doctext.Supported(f.Filename()) {
 		return nil, nil
