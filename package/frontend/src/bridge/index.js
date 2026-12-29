@@ -307,11 +307,11 @@ export function useExportPlan(scope, config) {
   // must remain empty, since omitting the filter would export the whole day.
   const chosen = config?.dayPosts && posts ? new Set(config.dayPosts) : null;
   const dayPosts = chosen ? posts.filter((p) => chosen.has(p.id)).map((p) => p.id) : null;
-  const localErrors = config ? api.exporter.validate(config.template) : [];
+  const localErrors = config ? api.exporter.validate(config) : [];
   const valid = ready && config?.authorIds.length && !localErrors.length && (!single || (posts && !day.loading && !day.error));
   const preview = useExportPreview(valid ? { ...config, dayPosts } : null);
   return {
-    options, platforms, keys: options && { ...options.keys, platform },
+    options, platforms, keys: options && config && { ...options.keys[config.mode], platform },
     posts, dayPosts, loadingDay: !!single && day.loading && !posts,
     plan: preview.data?.request ? preview.data : null, planning: preview.loading,
     problems: preview.data?.errors ?? localErrors, error: preview.error,
@@ -324,6 +324,9 @@ export const exportActions = {
   saveConfig: api.exporter.saveConfig,
   filterText: api.exporter.filterText,
 };
+
+// ------------------------------------------------------------------ import
+export const importActions = { find: api.importing.find, start: api.importing.start, failures: api.importing.failures };
 
 /** Re-run an effect whenever the data layer announces a topic (e.g. to reset state after a database switch). */
 export function useDataEvent(topic, fn) {

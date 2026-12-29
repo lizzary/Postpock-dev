@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useT } from '../../../i18n/index.jsx';
+import { FILE_ICON } from '../../lib/files.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { IconButton } from '../../components/controls.jsx';
 import s from './TreePreview.module.css';
 
-const FILE_ICON = { cover: 'image', image: 'image', video: 'video', audio: 'audio', attachment: 'file' };
-
-/** What the archive of an export will hold, as a tree that opens and closes like the real one. */
-export function TreePreview({ plan, loading, maxPerDir, onMaxPerDir }) {
+/** What the archive of an export will hold, as a tree that opens and closes like the real one. none: what to say when that is nothing */
+export function TreePreview({ plan, loading, none, maxPerDir, onMaxPerDir }) {
   const t = useT();
   const fmt = useFormat();
   const [open, setOpen] = useState(() => new Set(['']));
@@ -37,15 +36,15 @@ export function TreePreview({ plan, loading, maxPerDir, onMaxPerDir }) {
         <button type="button" className={s.row} onClick={() => toggle(node.path)} aria-expanded={isOpen}>
           <Icon name="chevron-right" size={14} className={`${s.chev} ${isOpen ? s.chevOpen : ''}`} />
           <Icon name={!node.path ? 'archive' : isOpen ? 'folder-open' : 'folder'} size={17} className={s.folder} />
-          <span className={s.name}>{node.name}</span>
+          <span className={s.name}>{node.name}{node.attachments && <span className={s.tag}>{t('export.attachments')}</span>}</span>
           <span className={`${s.meta} num`}>{t('export.summary', { files: fmt.number(node.count), size: fmt.bytes(node.bytes) })}</span>
         </button>
         {isOpen && (
           <ul className={s.children}>
             {node.dirs.map((d) => renderDir(d, depth + 1))}
             {node.files.map((f, i) => (
-              <li key={`${node.path}/${f.name}`} className={s.file} style={{ '--d': depth + 1, '--k': i }}>
-                <Icon name={FILE_ICON[f.resource] ?? 'file'} size={15} className={s.fileIcon} />
+              <li key={`${node.path}/${f.name}`} className={s.file} data-kind={f.kind} style={{ '--d': depth + 1, '--k': i }}>
+                <Icon name={f.kind === 'post' ? 'page' : FILE_ICON[f.kind]} size={15} className={s.fileIcon} />
                 <span className={s.name}>{f.name}</span>
                 <span className={`${s.meta} num`}>{fmt.bytes(f.size)}</span>
               </li>
@@ -75,7 +74,7 @@ export function TreePreview({ plan, loading, maxPerDir, onMaxPerDir }) {
       </div>
       <div className={s.body}>
         {plan && plan.files > 0 ? <ul className={s.rootList}>{renderDir(plan.root, 0)}</ul>
-          : plan && <div className={s.none}><Icon name="folder" size={22} />{t('export.noFiles')}</div>}
+          : plan && <div className={s.none}><Icon name="folder" size={22} />{none}</div>}
       </div>
     </div>
   );

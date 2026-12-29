@@ -43,7 +43,7 @@ export function BottomBar({ route }) {
         </button>
       </nav>
       <Drawer open={shown === 'more'} onClose={close} label={t('common.more')} headed><More entries={entries} tasks={tasks} onShow={setShown} onClose={close} current={route.name} /></Drawer>
-      <Drawer open={shown === 'tasks'} onClose={close} label={t('tasks.title')} headed><TasksPanel /></Drawer>
+      <Drawer open={shown === 'tasks'} onClose={close} label={t('tasks.title')} headed><TasksPanel onLeave={close} /></Drawer>
       <Drawer open={shown === 'connections'} onClose={close} label={t('connections.title')} headed><ConnectionsPanel /></Drawer>
       <Drawer open={shown === 'server'} onClose={close} label={t('server.title')} headed><ServerPanel onSettings={() => { close(); entries.settings('access'); }} /></Drawer>
       <IndexReminder docked />

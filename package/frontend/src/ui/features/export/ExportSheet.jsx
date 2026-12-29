@@ -4,6 +4,7 @@ import { useT } from '../../../i18n/index.jsx';
 import { errorText } from '../../../i18n/errors.js';
 import { FILE_ICON, downloadExport } from '../../lib/files.js';
 import { dayKey, useFormat } from '../../lib/format.js';
+import { useKept } from '../../lib/useKept.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Checkbox, IconButton, Tick } from '../../components/controls.jsx';
 import { Calendar } from '../../components/calendar.jsx';
@@ -11,15 +12,24 @@ import { Popover, Sheet } from '../../components/overlay.jsx';
 import { Spinner, toast } from '../../components/feedback.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
+import { ModeField } from './ModeField.jsx';
 import { TemplateInput } from './TemplateInput.jsx';
 import { TreePreview } from './TreePreview.jsx';
 import s from './ExportSheet.module.css';
 
-const DEFAULT_TEMPLATE = [
-  { type: 'key', kind: 'agg', id: 'authorName' }, { type: 'text', text: '/' },
-  { type: 'key', kind: 'agg', id: 'publishedDate', fmt: 'publishedYearMonth' }, { type: 'text', text: '/' },
-  { type: 'key', kind: 'data', id: 'postTitle' }, { type: 'text', text: '_' }, { type: 'key', kind: 'data', id: 'position' },
-];
+/** To begin with, posts lie in the folder of their author by date, and files in one for every month. */
+const DEFAULTS = {
+  mode: 'posts', dates: { mode: 'all' }, dayPosts: null, fileTypes: null, maxPerDir: 5,
+  postTemplate: [
+    { type: 'key', kind: 'agg', id: 'authorName' }, { type: 'text', text: '/' },
+    { type: 'key', kind: 'data', id: 'publishedDate' }, { type: 'text', text: '_' }, { type: 'key', kind: 'data', id: 'postTitle' },
+  ],
+  template: [
+    { type: 'key', kind: 'agg', id: 'authorName' }, { type: 'text', text: '/' },
+    { type: 'key', kind: 'agg', id: 'publishedDate', fmt: 'publishedYearMonth' }, { type: 'text', text: '/' },
+    { type: 'key', kind: 'data', id: 'postTitle' }, { type: 'text', text: '_' }, { type: 'key', kind: 'data', id: 'position' },
+  ],
+};
 const PRESETS = ['today', 'd7', 'd30', 'month', 'year', 'all'];
 function presetRange(key) {
   const now = new Date(), today = dayKey(now);
@@ -50,7 +60,7 @@ function ExportForm({ open, onClose, scope = 'home', authorId, postId, postDay }
   // each opening: the page's last configuration; the author page always includes its author; a post selects itself
   useEffect(() => {
     if (!open || cfg || last.loading || (!last.settled && !last.error)) return;
-    const base = { authorIds: scope === 'home' ? [] : [authorId], dates: { mode: 'all' }, dayPosts: null, fileTypes: null, template: DEFAULT_TEMPLATE, maxPerDir: 5, ...last.data };
+    const base = { ...DEFAULTS, authorIds: scope === 'home' ? [] : [authorId], ...last.data };
     if (scope !== 'home' && !base.authorIds.includes(authorId)) base.authorIds = [authorId, ...base.authorIds];
     if (postId && postDay) Object.assign(base, { dates: { mode: 'range', from: postDay, to: postDay }, dayPosts: [postId] });
     setCfg(base);
@@ -61,12 +71,17 @@ function ExportForm({ open, onClose, scope = 'home', authorId, postId, postDay }
     setCfg(next);
     exportActions.saveConfig(scopeKey, next);
   };
-  const { options, platforms, keys, posts, dayPosts, loadingDay, plan, planning, problems, error } = useExportPlan(scope, open ? cfg : null);
+  // closed it asks for nothing more, and goes with what it had
+  const { options, platforms, keys, posts, dayPosts, loadingDay, plan, planning, problems, error } = useKept(useExportPlan(scope, open ? cfg : null), !open);
   const allTypes = options?.fileTypes.map((f) => f.ext) ?? [];
   const errors = problems.map((code) => t('export.errors.' + code));
   if (error?.code === 'invalid') errors.push(errorText(t, error));
   const canStart = plan?.files > 0 && !starting;
-  const example = cfg?.fileTypes?.find((ext) => allTypes.includes(ext)) ?? allTypes[0];
+  const asPosts = cfg?.mode === 'posts', template = asPosts ? 'postTemplate' : 'template';
+  const example = asPosts ? 'md' : cfg?.fileTypes?.find((ext) => allTypes.includes(ext)) ?? allTypes[0];
+  const inside = plan && (asPosts
+    ? [t('author.postCount', { n: fmt.number(plan.posts) }), plan.files > plan.posts && t('export.attachmentCount', { n: fmt.number(plan.files - plan.posts) }), fmt.bytes(plan.bytes)].filter(Boolean).join(' · ')
+    : t('export.summary', { files: fmt.number(plan.files), size: fmt.bytes(plan.bytes) }));
 
   const start = async () => {
     if (!canStart) return;
@@ -74,7 +89,7 @@ function ExportForm({ open, onClose, scope = 'home', authorId, postId, postDay }
     try {
       const { taskId } = await exportActions.start(plan);
       exportActions.saveConfig(scopeKey, { ...cfg, dayPosts });
-      toast(t('export.started', { n: fmt.number(plan.files) }), { tone: 'ok', icon: 'archive' });
+      toast(asPosts ? t('export.startedPosts', { n: fmt.number(plan.posts) }) : t('export.started', { n: fmt.number(plan.files) }), { tone: 'ok', icon: 'archive' });
       onClose();
       downloadExport(taskId);
     } catch { /* The request client reports submission errors. */ }
@@ -92,6 +107,7 @@ function ExportForm({ open, onClose, scope = 'home', authorId, postId, postDay }
         {!cfg ? <div className={s.wait}><Spinner size={22} /></div> : (
           <div className={s.main}>
             <div className={s.config}>
+              <ModeField value={cfg.mode} onChange={(mode) => set({ mode })} />
               <Section n={1} title={t('export.authors')}>
                 <AuthorsField ids={cfg.authorIds} options={options?.authors ?? []} platforms={platforms} onChange={(authorIds) => set({ authorIds, dayPosts: null })} />
               </Section>
@@ -100,29 +116,31 @@ function ExportForm({ open, onClose, scope = 'home', authorId, postId, postDay }
                   {loadingDay ? <Spinner size={16} /> : posts && <DayPosts posts={posts} selected={dayPosts} set={set} />}
                 </DatesField>
               </Section>
-              <Section n={3} title={t('export.fileTypes')} aside={allTypes.length > 0 && (
-                <span className={s.miniActions}>
-                  <button type="button" onClick={() => set({ fileTypes: null })}>{t('common.selectAll')}</button>
-                  <button type="button" onClick={() => set({ fileTypes: [] })}>{t('common.selectNone')}</button>
-                </span>
-              )}>
-                <TypesField types={options?.fileTypes ?? []} value={cfg.fileTypes} onChange={(fileTypes) => set({ fileTypes })} />
-              </Section>
+              {!asPosts && (
+                <Section n={3} title={t('export.fileTypes')} aside={allTypes.length > 0 && (
+                  <span className={s.miniActions}>
+                    <button type="button" onClick={() => set({ fileTypes: null })}>{t('common.selectAll')}</button>
+                    <button type="button" onClick={() => set({ fileTypes: [] })}>{t('common.selectNone')}</button>
+                  </span>
+                )}>
+                  <TypesField types={options?.fileTypes ?? []} value={cfg.fileTypes} onChange={(fileTypes) => set({ fileTypes })} />
+                </Section>
+              )}
             </div>
 
             <div className={s.result}>
               <div className={s.nameBlock}>
-                <div className={s.nameHead}><span className={s.step}>4</span>{t('export.fileName')}</div>
-                <TemplateInput value={cfg.template} onChange={(template) => set({ template })} catalog={keys} suffix={example && '.' + example} invalid={errors.length > 0} />
+                <div className={s.nameHead}><span className={s.step}>{asPosts ? 3 : 4}</span>{t('export.fileName')}</div>
+                <TemplateInput key={template} value={cfg[template]} onChange={(next) => set({ [template]: next })} catalog={keys} suffix={example && '.' + example} invalid={errors.length > 0} />
                 {errors.length > 0 && <ul className={s.errors}>{errors.map((message) => <li key={message}><Icon name="alert" size={14} />{message}</li>)}</ul>}
               </div>
-              <TreePreview plan={plan} loading={planning} maxPerDir={cfg.maxPerDir} onMaxPerDir={(maxPerDir) => set({ maxPerDir })} />
+              <TreePreview plan={plan} loading={planning} none={t(asPosts ? 'export.noPosts' : 'export.noFiles')} maxPerDir={cfg.maxPerDir} onMaxPerDir={(maxPerDir) => set({ maxPerDir })} />
             </div>
           </div>
         )}
         <footer className={s.foot}>
           <div className={s.summary}>
-            {plan && <span className="num">{t('export.summary', { files: fmt.number(plan.files), size: fmt.bytes(plan.bytes) })}</span>}
+            {inside && <span className="num">{inside}</span>}
           </div>
           <Button variant="ghost" className={s.cancel} onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" icon="download" disabled={!canStart} loading={starting} onClick={start}>{t('export.start')}</Button>

@@ -85,7 +85,7 @@
 }
 .task[data-state='queued'] { background: var(--field); }
 .taskIcon { color: var(--star-ink); }
-.task[data-state='running']:not([data-type='index']) .taskIcon { animation: turn 2.4s linear infinite; }
+.task[data-state='running']:not([data-type='index'], [data-type='import']) .taskIcon { animation: turn 2.4s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .taskName { font-weight: 600; }
 .taskStage { color: var(--ink-2); }
@@ -236,6 +236,7 @@
   .toMultimedia { gap: 8px; min-height: 44px; }
   .tools { gap: 8px; padding: 6px 0 8px; }
   .sort { flex: 1; }
+  .add, .add:hover:not(:disabled) { background: var(--primary); color: var(--on-primary); }
 
   .double { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 12px; }
   .double .cover { aspect-ratio: 3 / 2; }

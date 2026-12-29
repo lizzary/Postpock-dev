@@ -61,7 +61,7 @@ func TestExportPostsAPI(t *testing.T) {
 	}
 	var preview exporting.Tree
 	raw := c.call(t, "POST exports/preview", req, 200, `"postId":"`+p.ID+`"`, "夏／秋.md", "access", "card.png")
-	if err := json.Unmarshal([]byte(raw), &preview); err != nil || preview.Files != 4 || preview.Directories != 2 {
+	if err := json.Unmarshal([]byte(raw), &preview); err != nil || preview.Posts != 1 || preview.Files != 4 || preview.Directories != 2 {
 		t.Fatal(err, raw)
 	}
 	// A request without mode must preview and download the same complete post.
@@ -71,7 +71,7 @@ func TestExportPostsAPI(t *testing.T) {
 	task := waitTask(t, c, id, tasks.Done)
 	path := "/api/exports/" + id + "/archive"
 	data := c.fetch(t, path, "", 200).Body.Bytes()
-	if task.ExportMode != "posts" || task.Result["files"] != 4 || task.Result["bytes"] != int64(len(data)) {
+	if task.ExportMode != "posts" || task.Result["posts"] != 1 || task.Result["files"] != 4 || task.Result["bytes"] != int64(len(data)) {
 		t.Fatal(task)
 	}
 	files := postArchive(t, data, 4)

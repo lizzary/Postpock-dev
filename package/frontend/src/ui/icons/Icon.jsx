@@ -55,6 +55,7 @@ const I = {
   video: '<rect x="3.5" y="5" width="17" height="14" rx="2.2"/><path d="M10.4 9.3v5.4a.5.5 0 0 0 .8.4l4-2.7a.5.5 0 0 0 0-.8l-4-2.7a.5.5 0 0 0-.8.4Z"/>',
   audio: '<path d="M4 10.5v3"/><path d="M8 7.5v9"/><path d="M12 4.5v15"/><path d="M16 8.5v7"/><path d="M20 11v2"/>',
   file: '<path d="M13.5 3.5H7.2a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9.6a2 2 0 0 0 2-2V8.8Z"/><path d="M13.5 3.5v5.3h5.3"/>',
+  page: '<path d="M13.5 3.5H7.2a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9.6a2 2 0 0 0 2-2V8.8Z"/><path d="M13.5 3.5v5.3h5.3"/><path d="M8.6 12.8h6.8"/><path d="M8.6 16.4h4.4"/>',
   archive: '<rect x="3.5" y="4.5" width="17" height="4.5" rx="1.4"/><path d="M5 9v8.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/>',
   link: '<path d="M10.2 13.8a4 4 0 0 0 5.6 0l2.9-2.9a4 4 0 0 0-5.6-5.6l-1 1"/><path d="M13.8 10.2a4 4 0 0 0-5.6 0l-2.9 2.9a4 4 0 0 0 5.6 5.6l1-1"/>',
   'link-card': '<rect x="3.5" y="5" width="17" height="14" rx="2.2"/><rect x="6.5" y="8" width="5" height="8" rx="1"/><path d="M14.5 9.5h3"/><path d="M14.5 12.5h3"/><path d="M14.5 15.5h2"/>',

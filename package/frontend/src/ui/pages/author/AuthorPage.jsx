@@ -15,6 +15,7 @@ import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton, Segmented, Select, Tick } from '../../components/controls.jsx';
 import { Empty, ProgressBar, StatusDot } from '../../components/feedback.jsx';
 import { Avatar, Pagination, Picture } from '../../components/media.jsx';
+import { Menu } from '../../components/Menu.jsx';
 import { useEscape } from '../../components/overlay.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { SelectionBar } from '../../components/SelectionBar.jsx';
@@ -31,7 +32,7 @@ const HEADINGS = 52;             // px of the posts' toolbar that are scrolled a
 /** The page of posts each author was left on; back / forward reopens it (a fresh visit starts at page 1). */
 const lastPage = new Map();
 onDataEvent((topic) => { if (topic === 'reset') lastPage.clear(); });
-const TASK_ICON = { export: 'export', index: 'index' };
+const TASK_ICON = { export: 'export', import: 'import', index: 'index' };
 
 export function AuthorPage({ id }) {
   const t = useT();
@@ -52,7 +53,7 @@ export function AuthorPage({ id }) {
   if (!author) return <NotFound title={t('author.notFound')} />;
 
   const remove = () => open('delete', { author, onBusy: setDeleting, onDeleted: () => leave(paths.home()) });
-  const menu = about({ type: 'author', here: true, author, platform: author.platform, remove, also: [[{ icon: 'plus', label: t('author.addPost'), onClick: () => open('addPost', { authorId: id }) }]] });
+  const menu = about({ type: 'author', here: true, author, platform: author.platform, remove, also: [[{ icon: 'plus', label: t('author.addPost'), onClick: () => open('addPost', { authorId: id }) }, { icon: 'import', label: t('import.title'), onClick: () => open('import', { author }) }]] });
   return (
     <div className={s.page} {...menu}>
       <div ref={banner} className={s.banner}>
@@ -211,6 +212,7 @@ function Posts({ author, deleting }) {
   const subject = (post) => (picked.size > 1 && picked.has(post.id)
     ? { type: 'several', ids: [...picked], looks: data.items.filter((p) => picked.has(p.id)).map((p) => p.cover?.url).filter(Boolean), also: [[{ icon: 'trash', label: t('common.delete'), danger: true, onClick: () => remove(picked) }]] }
     : { type: 'post', post: { id: post.id, title: post.title, cover: post.cover?.url ?? null, publishedAt: post.publishedAt }, author, also: [[{ icon: 'select', label: t('multimedia.select'), onClick: () => setMany([post.id], true) }], [{ icon: 'trash', label: t('deletion.post'), danger: true, onClick: () => remove([post.id]) }]] });
+  const add = () => open('addPost', { authorId: author.id }), bringIn = () => open('import', { author });
   const sortOptions = ['published-desc', 'published-asc', 'archived-desc', 'title'].map((v) => ({ value: v, label: t(`author.sort.${v}`) }));
 
   return (
@@ -226,14 +228,20 @@ function Posts({ author, deleting }) {
           <Segmented size="sm" iconOnly label={t('author.layout.label')} value={columns} onChange={(v) => setView({ columns: v })}
             options={[{ value: 1, label: t('author.layout.single'), icon: 'cols-1' }, { value: 2, label: t('author.layout.double'), icon: 'cols-2' }]} />
           {data.total > 0 && <IconButton icon="select" size="sm" label={t('author.select')} active={selecting} onClick={() => (selecting ? stopSelecting() : setChoosing(true))} />}
-          <Button variant="primary" size="sm" icon="plus" aria-label={t('author.addPost')} onClick={() => open('addPost', { authorId: author.id })}>{narrow ? null : t('author.addPost')}</Button>
+          {narrow ? <Menu icon="plus" size="sm" headed label={t('author.addPost')} className={s.add} items={[{ icon: 'edit', label: t('author.addPost'), onClick: add }, { icon: 'import', label: t('import.title'), onClick: bringIn }]} /> : (
+            <>
+              <Button size="sm" icon="import" onClick={bringIn}>{t('import.action')}</Button>
+              <Button variant="primary" size="sm" icon="plus" onClick={add}>{t('author.addPost')}</Button>
+            </>
+          )}
         </div>
       </header>
 
       {data.total === 0
         ? <Empty title={t('author.emptyTitle')} action={<>
             <Button icon="sync" onClick={() => open('sync', { scope: 'author', authorId: author.id })}>{t('bar.sync')}</Button>
-            <Button variant="primary" icon="plus" onClick={() => open('addPost', { authorId: author.id })}>{t('author.addPost')}</Button>
+            <Button icon="import" onClick={bringIn}>{t('import.action')}</Button>
+            <Button variant="primary" icon="plus" onClick={add}>{t('author.addPost')}</Button>
           </>}>{t('author.emptyBody')}</Empty>
         : (
           <div ref={grid} className={`${s.grid} ${columns === 1 ? s.single : s.double} ${pending ? s.pending : ''}`} key={`${page}-${sort}`} data-quiet={quiet} data-selecting={selecting}>

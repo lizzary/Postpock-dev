@@ -24,7 +24,7 @@ function inspect(rows) {
     if (task.state === 'queued' || task.state === 'active') continue;
     watching.delete(id);
     if (task.state === 'done' || task.result?.saved) job.resolve(task);
-    else job.reject(new ApiError(0, { code: task.error || task.state }));
+    else job.reject(new ApiError(0, { code: task.error || task.state, data: task }));
   }
 }
 
@@ -57,7 +57,8 @@ export async function readTasks() {
   }
   accept(rows);
 }
-function watch(id, progress) {
+/** Like waitTask, but it is left to the caller to say what went wrong. The error has the task as its details. */
+export function watch(id, progress) {
   let job = watching.get(id);
   if (!job) {
     job = Promise.withResolvers();

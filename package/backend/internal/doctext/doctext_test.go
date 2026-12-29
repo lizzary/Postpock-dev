@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -147,6 +148,9 @@ func TestArchiveTypes(t *testing.T) {
 }
 
 func TestExtractionFailures(t *testing.T) {
+	// Some programs write the allocation table of the whole file first.
+	container := append([]byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"), make([]byte, 1<<20)...)
+	protected := slices.Concat(container, []byte(strings.Join(strings.Split("EncryptedPackage", ""), "\x00")+"\x00"))
 	for _, tc := range []struct {
 		name, reason string
 		data         []byte
@@ -154,6 +158,8 @@ func TestExtractionFailures(t *testing.T) {
 		{"unsupported.zip", "", nil},
 		{"broken.docx", "damaged", []byte("not a zip file")},
 		{"broken.pdf", "damaged", []byte("not a PDF")},
+		{"renamed.docx", "damaged", container},
+		{"protected.docx", "encrypted", protected},
 		{"protected.odt", "encrypted", archive(t, map[string]string{"META-INF/manifest.xml": "<manifest:encryption-data/>"})},
 		{"long.txt", "tooLarge", bytes.Repeat([]byte("文"), maxRunes+1)},
 	} {

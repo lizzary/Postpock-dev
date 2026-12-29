@@ -31,6 +31,9 @@
 .meta { flex-shrink: 0; font-size: 12px; color: var(--ink-3); }
 .file { padding-left: calc(29px + var(--d) * 18px); color: var(--ink-2); animation: rowIn 320ms var(--ease-out) both; animation-delay: calc(var(--k, 0) * 22ms); }
 .fileIcon { flex-shrink: 0; color: var(--ink-3); }
+.file[data-kind='post'] { color: var(--ink); }
+.file[data-kind='post'] .fileIcon { color: var(--accent); }
+.tag { margin-left: 9px; padding: 1px 7px; border-radius: var(--r-1); background: var(--field); color: var(--ink-3); font-size: 11.5px; font-weight: 500; }
 .more { color: var(--ink-3); font-style: normal; }
 .children { position: relative; animation: rowIn 260ms var(--ease-out) both; }
 .children::before { content: ''; position: absolute; top: 2px; bottom: 6px; left: calc(14px + var(--d, 0) * 18px); border-left: 1px dashed var(--line-2); }

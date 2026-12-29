@@ -77,11 +77,12 @@ func readArchive(file *os.File, info os.FileInfo, ext string) (string, error) {
 func checkArchive(file *os.File, size int64) error {
 	z, err := zip.NewReader(file, size)
 	if err != nil {
-		// Password-protected OOXML uses an OLE container instead of ZIP.
-		header := make([]byte, min(size, 64<<10))
-		if _, e := file.ReadAt(header, 0); e == nil &&
-			bytes.HasPrefix(header, []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")) &&
-			bytes.Contains(header, []byte("E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e\x00")) {
+		// Password-protected OOXML uses an OLE container instead of ZIP. Its
+		// directory, which names the encrypted package, may be anywhere.
+		data := make([]byte, size)
+		if _, e := file.ReadAt(data, 0); e == nil &&
+			bytes.HasPrefix(data, []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")) &&
+			bytes.Contains(data, []byte("E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e\x00")) {
 			return errEncrypted
 		}
 		return err

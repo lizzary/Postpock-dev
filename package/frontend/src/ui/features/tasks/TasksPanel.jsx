@@ -1,4 +1,5 @@
 import { useConnections, useTasks, taskActions } from '../../../bridge/index.js';
+import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { connectionError, errorText } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
@@ -9,7 +10,7 @@ import { Avatar } from '../../components/media.jsx';
 import s from './TasksPanel.module.css';
 
 const TYPE_ICON = {
-  ingest: 'edit', 'snapshot-create': 'snapshot', 'snapshot-load': 'snapshot', 'gpu-install': 'download', 'gpu-check': 'gpu', 'gpu-remove': 'trash',
+  ingest: 'edit', import: 'import', 'snapshot-create': 'snapshot', 'snapshot-load': 'snapshot', 'gpu-install': 'download', 'gpu-check': 'gpu', 'gpu-remove': 'trash',
   'status-check': 'refresh', sync: 'sync', 'update-check': 'layers', export: 'export', 'snapshot-export': 'export', 'snapshot-import': 'import',
   index: 'index', 'model-download': 'download',
 };
@@ -46,13 +47,15 @@ export function useTaskText() {
         return t('tasks.result.' + task.type, r) + Object.entries(parts)
           .filter(([key]) => r[key]).map(([, label]) => t('tasks.result.' + label, r)).join('');
       }
-      if (task.type === 'export') return t('tasks.result.export', { files: fmt.number(r.files), size: fmt.bytes(r.bytes) });
+      if (task.type === 'export') return r.posts ? `${t('author.postCount', { n: fmt.number(r.posts) })} · ${fmt.bytes(r.bytes)}` : t('tasks.result.export', { files: fmt.number(r.files), size: fmt.bytes(r.bytes) });
+      if (task.type === 'import') return t('tasks.result.import', r) + (r.failed ? t('tasks.result.importFailed', r) : '');
       if (task.type === 'index') return t('tasks.indexed', r) + (r.failed ? t('tasks.result.indexFailed', r) : '');
       if (task.type.startsWith('snapshot-')) return t('tasks.snapshots', { n: r.snapshots });
       if (task.unit === 'bytes') return fmt.bytes(r.bytes ?? task.processed);
       return t('tasks.stages.done');
     },
     error: (task) => {
+      if (task.type === 'import' && task.result?.failed) return t('import.failed', { n: fmt.number(task.result.failed) });
       if (task.missingBytes) return t('tasks.needSpace', { size: fmt.bytes(task.missingBytes) });
       if (task.resumeAt && task.error?.code === 'rateLimited') return t('tasks.resume', { time: fmt.time(task.resumeAt) });
       return reason(task.error?.code, platformName(task.platformId));
@@ -63,9 +66,11 @@ export function useTaskText() {
   };
 }
 
-export function TasksPanel() {
+/** onLeave(): puts away what it is in, before a window is opened from here */
+export function TasksPanel({ onLeave }) {
   const t = useT();
   const fmt = useFormat();
+  const { open } = useOverlays();
   const tasks = useTasks();
   const text = useTaskText();
   const running = tasks.filter((x) => x.state === 'running');
@@ -106,6 +111,7 @@ export function TasksPanel() {
       )}
       {/* Completed export plans can be downloaded again until history is cleared. */}
       {task.archive && <IconButton icon="download" size="sm" label={t('common.download')} className={s.save} onClick={() => save(task.id)} />}
+      {task.finishedAt && task.imports?.some((x) => x.reason) && <IconButton icon="info" size="sm" label={t('import.result')} className={s.save} onClick={() => { onLeave(); open('importResult', { taskId: task.id }); }} />}
     </li>
   );
 

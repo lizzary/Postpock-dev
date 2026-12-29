@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"postpock/internal/filestore"
@@ -20,6 +22,65 @@ import (
 // Markdown can be larger than the structured body (escaping, JSON markers
 // and their readable fallbacks). Originals are streamed separately.
 const maxMarkdown = 16 << 20
+
+// A search answers a click in the file browser. On a whole drive it stops
+// early and says so, instead of keeping the user waiting.
+const (
+	maxFound   = 2000
+	searchTime = 10 * time.Second
+)
+
+type Found struct {
+	Files     []host.FileEntry `json:"files"`
+	Truncated bool             `json:"truncated"`
+}
+
+// FindMarkdown lists the posts in a folder and all folders below it. The
+// originals of an export are left out unless their own folder is searched:
+// a Markdown file among them is an attachment. So are other libraries,
+// which cannot be imported from. Links are not followed.
+func FindMarkdown(ctx context.Context, path string) (Found, error) {
+	found := Found{Files: []host.FileEntry{}}
+	root, err := host.LocalPath(path)
+	if err != nil {
+		return found, err
+	}
+	deadline := time.Now().Add(searchTime)
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			if path == root {
+				return err
+			}
+			return nil // Skip what this user cannot read.
+		}
+		if time.Now().After(deadline) {
+			found.Truncated = true
+			return fs.SkipAll
+		}
+		if d.IsDir() {
+			if path != root && strings.EqualFold(d.Name(), "access") || host.IsDatabase(path) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || !strings.EqualFold(filepath.Ext(path), ".md") {
+			return nil
+		}
+		if len(found.Files) == maxFound {
+			found.Truncated = true
+			return fs.SkipAll
+		}
+		if info, err := d.Info(); err == nil {
+			found.Files = append(found.Files, host.FileEntry{
+				Place: host.Place{Name: d.Name(), Path: path}, Size: info.Size(), ModifiedAt: info.ModTime().Local()})
+		}
+		return nil
+	})
+	return found, err
+}
 
 // Never treat a PostPock database, another author's media or a staged
 // submission as an external source. Check the actual opened file too.

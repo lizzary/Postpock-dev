@@ -1,16 +1,22 @@
 package app
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"postpock/internal/ingest"
 	"postpock/internal/tasks"
 )
 
@@ -96,7 +102,7 @@ func TestImportPartialBatch(t *testing.T) {
 	id := field(t, c.call(t, "POST posts/import", req, 202), "taskId")
 	v := waitTask(t, c, id, tasks.Done)
 	if v.Result["saved"] != 1 || v.Result["failed"] != 1 || v.Result["files"] != 2 || len(v.Imports) != 2 ||
-		v.Imports[0].PostID != "" || v.Imports[0].Reason != "notFound" || v.Imports[1].Reason != "" {
+		v.Imports[0] != (tasks.ImportResult{Name: "bad.md", Reason: "notFound"}) || v.Imports[1].Reason != "" || v.Imports[1].Name != "" {
 		t.Fatalf("unexpected batch result %+v", v)
 	}
 	c.call(t, "GET authors/"+author+"/posts", "", 200, `"total":1`)
@@ -105,6 +111,52 @@ func TestImportPartialBatch(t *testing.T) {
 		c.fetch(t, "/api/files/"+p.Files[1].ID+"/download", "", 200).Body.String() != "outside" {
 		t.Fatal(p)
 	}
+}
+
+func TestImportFindsMarkdown(t *testing.T) {
+	c := client(t)
+	dir := t.TempDir()
+	for _, name := range []string{"b.md", "Alice/2026年10月/春.MD", "Alice/a.md", "Alice/a.txt", "access/notes.md", "Alice/access/sub/x.md"} {
+		importFixtureFile(t, dir, name, "# "+name)
+	}
+	importFixtureFile(t, dir, "library/postpock.db", "")
+	importFixtureFile(t, dir, "library/media/file.md", "# Original")
+	find := func(path string, status int) ingest.Found {
+		t.Helper()
+		var found ingest.Found
+		raw := c.call(t, "GET posts/import/files?path="+url.QueryEscape(path), "", status)
+		if status == 200 {
+			if err := json.Unmarshal([]byte(raw), &found); err != nil {
+				t.Fatal(err, raw)
+			}
+		}
+		return found
+	}
+	names := func(found ingest.Found) []string {
+		var out []string
+		for _, f := range found.Files {
+			name, err := filepath.Rel(dir, f.Path)
+			if err != nil || f.Name != filepath.Base(f.Path) || f.Size != int64(len("# "+filepath.ToSlash(name))) || f.ModifiedAt.IsZero() {
+				t.Fatal(f, err)
+			}
+			out = append(out, filepath.ToSlash(name))
+		}
+		return out
+	}
+	if got := find(dir, 200); got.Truncated || !slices.Equal(names(got), []string{"Alice/2026年10月/春.MD", "Alice/a.md", "b.md"}) {
+		t.Fatal(got)
+	}
+	// Attachments can still be imported by asking for them.
+	if got := find(filepath.Join(dir, "access"), 200); !slices.Equal(names(got), []string{"access/notes.md"}) {
+		t.Fatal(got)
+	}
+	if got := find(filepath.Join(dir, "library"), 200); got.Files == nil || len(got.Files) != 0 {
+		t.Fatal(got)
+	}
+	find(filepath.Join(dir, "missing"), 404)
+	find("relative", 400)
+	find(filepath.Join(dir, "b.md"), 400)
+	c.call(t, "GET posts/import/files", "", 400)
 }
 
 func TestImportLocalReferences(t *testing.T) {
@@ -127,6 +179,90 @@ func TestImportLocalReferences(t *testing.T) {
 	p := decodePost(t, c.call(t, "GET posts/"+v.Imports[3].PostID, "", 200))
 	if p.Title != "article" || len(p.Files) != 1 || p.Files[0].Filename() != "素材 1.txt" {
 		t.Fatal(p)
+	}
+}
+
+func TestImportUnreadableDocuments(t *testing.T) {
+	c := client(t)
+	author := field(t, c.call(t, "POST authors", `{"name":"Alice","platformId":"x"}`, 200), "id")
+	locked, err := os.ReadFile("../../testdata/doctext/password.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The declared size is enough to be refused, nothing is unpacked.
+	var large bytes.Buffer
+	z := zip.NewWriter(&large)
+	if _, err := z.CreateRaw(&zip.FileHeader{Name: "word/document.xml", UncompressedSize64: 1 << 30}); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	files := map[string]string{"locked.pdf": string(locked), "notes.txt": "readable", "broken.docx": "not a document", "large.docx": large.String()}
+	for name, data := range files {
+		importFixtureFile(t, dir, name, data)
+	}
+	paths, err := json.Marshal([]string{
+		importFixtureFile(t, dir, "broken.md", "[a](notes.txt)\n\n[b](broken.docx)"),
+		importFixtureFile(t, dir, "large.md", "[a](large.docx)"),
+		importFixtureFile(t, dir, "locked.md", "[a](locked.pdf)\n\n[b](notes.txt)"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := fmt.Sprintf(`{"platformId":"x","authorId":%q,"paths":%s}`, author, paths)
+	v := waitTask(t, c, field(t, c.call(t, "POST posts/import", req, 202), "taskId"), tasks.Done)
+	if len(v.Imports) != 3 || v.Imports[0] != (tasks.ImportResult{Name: "broken.md", Reason: "unreadableDocument"}) ||
+		v.Imports[1] != (tasks.ImportResult{Name: "large.md", Reason: "unreadableDocument"}) || v.Imports[2].Reason != "" ||
+		v.Result["saved"] != 1 || v.Result["failed"] != 2 || v.Result["files"] != 2 {
+		t.Fatalf("unexpected batch result %+v", v)
+	}
+	c.call(t, "GET authors/"+author+"/posts", "", 200, `"total":1`)
+	p := decodePost(t, c.call(t, "GET posts/"+v.Imports[2].PostID, "", 200))
+	if len(p.Files) != 2 {
+		t.Fatal(p)
+	}
+	for _, f := range p.Files {
+		if data := c.fetch(t, "/api/files/"+f.ID+"/download", "", 200).Body.String(); data != files[f.Filename()] || data == "" {
+			t.Fatalf("%s changed", f.Filename())
+		}
+	}
+	// Only the content of the locked file is left out of the search, and it
+	// is known why. Nothing else came from the posts that failed.
+	var got []string
+	err = c.dbs.active.db.Read(t.Context(), func(tx *sql.Tx) error {
+		rows, err := tx.Query(`SELECT f.name || ':' || d.status || ':' || coalesce(d.reason,'')
+			FROM file_texts d JOIN files f ON f.pk=d.file_id ORDER BY f.position`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				return err
+			}
+			got = append(got, s)
+		}
+		return rows.Err()
+	})
+	if err != nil || !slices.Equal(got, []string{"locked:failed:encrypted", "notes:ready:"}) {
+		t.Fatal(got, err)
+	}
+	kept := 0
+	for _, folder := range []string{"media", "temp/uploads"} {
+		if err := fs.WalkDir(c.dbs.active.dir.Root.FS(), folder, func(_ string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				kept++
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if kept != 2 {
+		t.Fatalf("%d originals on disk", kept)
 	}
 }
 

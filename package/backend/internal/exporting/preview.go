@@ -10,6 +10,7 @@ import (
 
 type Tree struct {
 	Time        time.Time `json:"time"`
+	Posts       int       `json:"posts"` // Markdown documents among the files. Zero when exporting files.
 	Files       int       `json:"files"`
 	Bytes       int64     `json:"bytes"`
 	Directories int       `json:"directories"`
@@ -73,11 +74,12 @@ func Preview(ctx context.Context, lib *library.Service, req Request, lang string
 		if e.IsDir() {
 			continue
 		}
+		f := PreviewFile{Name: path, Size: e.Size, FileID: e.FileID}
+		if ResolveMode(req.Mode) == ModePosts && !strings.HasPrefix(e.Name, assetDir+"/") {
+			f.PostID, f.FileID = e.FileID, ""
+			tree.Posts++
+		}
 		if len(d.Files) < req.Limit {
-			f := PreviewFile{Name: path, Size: e.Size, FileID: e.FileID}
-			if ResolveMode(req.Mode) == ModePosts && !strings.HasPrefix(e.Name, assetDir+"/") {
-				f.PostID, f.FileID = e.FileID, ""
-			}
 			d.Files = append(d.Files, f)
 		} else {
 			d.Remaining++

@@ -54,7 +54,7 @@ func TestPostSelectionAndNames(t *testing.T) {
 	}
 	req.Limit = 1
 	preview, err := Preview(ctx, lib, req, "en", now)
-	if err != nil || preview.Files != 9 || preview.Directories != 3 || preview.Bytes != 699+entries[0].Size+entries[1].Size ||
+	if err != nil || preview.Posts != 2 || preview.Files != 9 || preview.Directories != 3 || preview.Bytes != 699+entries[0].Size+entries[1].Size ||
 		preview.Root.Directories[1].Remaining != 6 || preview.Root.Directories[0].Directories[0].Files[0].PostID != "p1" {
 		t.Fatal(preview, err)
 	}

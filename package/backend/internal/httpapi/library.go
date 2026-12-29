@@ -95,6 +95,7 @@ func (a *API) databaseRoutes() {
 	route(a, "POST /api/posts/import", func(o operation, in ingest.ImportRequest) (any, error) {
 		return o.Files.Import(o, in, "")
 	})
+	a.mux.HandleFunc("GET /api/posts/import/files", a.endpoint(importFiles))
 	noBody(a, "GET /api/posts/{id}", func(o operation) (any, error) { return o.Library.Post(o, o.id) })
 	route(a, "PATCH /api/posts/{id}", func(o operation, in library.PostPatch) (any, error) {
 		p, accepted, err := o.Files.Update(o, o.id, in)
@@ -116,6 +117,16 @@ func (a *API) databaseRoutes() {
 	}, "authorId", "limit")
 	noBody(a, "GET /api/views/{id}", func(o operation) (any, error) { return o.Library.View(o, o.id) })
 	route(a, "PUT /api/views/{id}", func(o operation, in json.RawMessage) (any, error) { return nil, o.Library.SaveView(o, o.id, in) })
+}
+
+// Searching a drive does not involve the library, so it must not hold its gate.
+func importFiles(_ http.ResponseWriter, r *http.Request) (any, error) {
+	q, err := query(r, "path")
+	if err != nil {
+		return nil, err
+	}
+	found, err := ingest.FindMarkdown(r.Context(), q.Get("path"))
+	return found, folderError(err)
 }
 
 func postList(o operation) (any, error) {

@@ -238,6 +238,54 @@ func TestGPUFailureStillCommitsUpload(t *testing.T) {
 	}))
 }
 
+type brokenModel struct{ *fakeProvider }
+
+func (brokenModel) Encode(context.Context, models.Spec, models.Input) ([]float32, error) {
+	return nil, errors.New("inference failed")
+}
+
+func TestImportKeepsProtectedDocument(t *testing.T) {
+	s, lib, provider := testIndex(t)
+	ctx := t.Context()
+	_, err := s.Update(ctx, Patch{OnCreate: &Options{Text: true, Files: true}})
+	check(t, err)
+	run := func() (string, error) {
+		id := "post_" + ulid.Make().String()
+		doc, err := filestore.New("essay.pdf")
+		check(t, err)
+		doc.Kind = "attachment"
+		input := library.NewPost{Title: "Article", Body: content.Body{{Type: "file", FileID: doc.ID}}}
+		files := []filestore.File{doc}
+		edit, err := lib.PreparePost(ctx, id, testAuthor, input.Patch(), files)
+		check(t, err)
+		edit.Documents[doc.ID] = &filestore.Document{Reason: "encrypted"}
+		return id, s.Import(ctx, edit, files, nil, func() error {
+			_, err := lib.SavePost(ctx, edit, "")
+			return err
+		})
+	}
+	id, err := run()
+	check(t, err)
+	files, err := s.Files(ctx, id)
+	check(t, err)
+	if len(files) != 1 || files[0].Status != failed || files[0].Reason != "encrypted" {
+		t.Fatalf("files %+v", files)
+	}
+	posts, err := s.Posts(ctx, "", "", false)
+	check(t, err)
+	if len(posts) != 1 || posts[0].Text.Status != indexed || len(provider.calls) == 0 {
+		t.Fatalf("the post itself is not indexed: %+v", posts)
+	}
+	// A model that fails is another matter: nothing is saved, and the import can be repeated.
+	s.models = brokenModel{provider}
+	if id, err = run(); err == nil || err.Error() != "inference" {
+		t.Fatal(err)
+	}
+	if _, err := lib.Post(ctx, id); !errors.Is(err, library.ErrNotFound) {
+		t.Fatal("saved despite the failure", err)
+	}
+}
+
 func TestChunkBoundaries(t *testing.T) {
 	s := &Service{models: &fakeProvider{}}
 	prefix := strings.Repeat("a", 210)

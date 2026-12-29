@@ -1,0 +1,9 @@
+.sum { font-size: 15px; }
+.list { margin-top: 14px; max-height: min(420px, 50vh); overflow: auto; border-radius: var(--r-3); background: var(--bg); box-shadow: 0 0 0 1px var(--line) inset; }
+.list li { display: flex; gap: 11px; padding: 11px 14px; content-visibility: auto; contain-intrinsic-size: auto 62px; }
+.list li + li { border-top: 1px solid var(--line); }
+.list svg { flex-shrink: 0; margin-top: 2px; color: var(--ink-3); }
+.list div { display: grid; min-width: 0; }
+.list b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 560; }
+.list span { font-size: 13px; color: var(--warn); }
+@media (max-width: 700px) { .list { max-height: none; } }

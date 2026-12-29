@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/oklog/ulid/v2"
@@ -109,7 +110,7 @@ func (s *Service) importBatch(ctx context.Context, t *tasks.Task, d library.Impo
 				return result, ctx.Err()
 			}
 			result["failed"]++
-			t.ReportImport(tasks.ImportResult{Reason: importReason(err)})
+			t.ReportImport(tasks.ImportResult{Name: filepath.Base(paths[i]), Reason: importReason(err)})
 			s.log.Warn("Import post", "index", i, "error", err)
 			continue
 		}
@@ -122,6 +123,8 @@ func (s *Service) importBatch(ctx context.Context, t *tasks.Task, d library.Impo
 	}
 	return result, nil
 }
+
+var errDocument = errors.New("cannot read attached document")
 
 func importReason(err error) string {
 	var field library.InvalidField
@@ -142,6 +145,8 @@ func importReason(err error) string {
 		return "diskFull"
 	case errors.Is(err, io.ErrUnexpectedEOF):
 		return "fileChanged"
+	case errors.Is(err, errDocument):
+		return "unreadableDocument"
 	default:
 		return "importFailed"
 	}
@@ -186,8 +191,10 @@ func (s *Service) importPost(ctx context.Context, d library.ImportTarget, path, 
 			return 0, err
 		}
 		if document != nil {
-			if document.Reason != "" {
-				return 0, fmt.Errorf("extract document: %s", document.Reason)
+			// A password does not mean that anything is wrong with the file. It
+			// is attached like any other, only its content cannot be searched.
+			if document.Reason != "" && document.Reason != "encrypted" {
+				return 0, fmt.Errorf("%w: %s", errDocument, document.Reason)
 			}
 			edit.Documents[f.ID] = document
 		}

@@ -13,6 +13,7 @@ import { StatusDot } from '../components/feedback.jsx';
 import { TasksPanel } from '../features/tasks/TasksPanel.jsx';
 import { ConnectionsPanel } from '../features/connections/ConnectionsPanel.jsx';
 import { useConnectionNews } from '../features/connections/useConnectionNews.js';
+import { useImportNews } from '../features/importing/useImportNews.js';
 import { ServerPanel } from '../features/server/ServerPanel.jsx';
 import { IndexReminder } from '../features/indexing/IndexReminder.jsx';
 import { useEntries } from './entries.js';
@@ -188,6 +189,8 @@ function TasksButton({ art, onlyActive }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useDataEvent('ingest', () => setOpen(true));
+  useDataEvent('import', () => setOpen(true));
+  useImportNews();
   const running = tasks.filter((x) => x.state === 'running');
   const active = running.length + tasks.filter((x) => x.state === 'queued').length;
   const cur = running[0];
@@ -214,7 +217,7 @@ function TasksButton({ art, onlyActive }) {
         )}
       </Tooltip>
       <Popover open={open} onClose={() => setOpen(false)} anchor={ref} placement="bottom-end" label={t('tasks.title')} className={s.panel} headed>
-        <TasksPanel />
+        <TasksPanel onLeave={() => setOpen(false)} />
       </Popover>
     </>
   );

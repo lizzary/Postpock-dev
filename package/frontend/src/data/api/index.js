@@ -13,6 +13,7 @@ export { media, multimediaView } from './media.js';
 export { connections } from './connections.js';
 export { sync } from './sync.js';
 export { exporter } from './exporter.js';
+export { importing } from './importing.js';
 export { tasks } from './tasks.js';
 export { indexing } from './indexing.js';
 export { backup } from './backup.js';

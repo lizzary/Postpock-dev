@@ -65,10 +65,13 @@ func (s *Service) SubmitForKey(ctx context.Context, req Request, lang, keyID str
 			}
 			return nil, err
 		}
-		var files int64
+		var files, posts int64
 		for _, e := range entries {
 			if !e.IsDir() {
 				files++
+			}
+			if e.Data != nil {
+				posts++
 			}
 		}
 		if files == 0 {
@@ -87,7 +90,11 @@ func (s *Service) SubmitForKey(ctx context.Context, req Request, lang, keyID str
 		t.SetDownload(func(ctx context.Context) io.ReadSeekCloser {
 			return s.reader(ctx, archive)
 		})
-		return tasks.Result{"files": files, "bytes": archive.Size()}, nil
+		result := tasks.Result{"files": files, "bytes": archive.Size()}
+		if req.Mode == ModePosts {
+			result["posts"] = posts
+		}
+		return result, nil
 	}
 	if len(authors) == 1 {
 		job.AuthorID, job.Author = authors[0].ID, authors[0].Name

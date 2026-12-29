@@ -76,7 +76,7 @@ func TestExportAPI(t *testing.T) {
 	c.call(t, "GET views/export:home", "", 200, `"exportTime"`)
 	c.call(t, "GET views/export:author:"+author, "", 200, `"extensions":[]`)
 	var preview exporting.Tree
-	raw := c.call(t, "POST exports/preview", req, 200, `"bytes":9`, `"directories":2`)
+	raw := c.call(t, "POST exports/preview", req, 200, `"posts":0`, `"bytes":9`, `"directories":2`)
 	if err := json.Unmarshal([]byte(raw), &preview); err != nil || preview.Files != 2 || preview.Root == nil || len(preview.Root.Directories) != 1 {
 		t.Fatal(err, raw)
 	}
@@ -91,7 +91,7 @@ func TestExportAPI(t *testing.T) {
 	req = strings.TrimSuffix(req, "}") + `,"time":"` + field(t, raw, "time") + `"}`
 	id := field(t, c.call(t, "POST exports", req, 202), "taskId")
 	task := waitTask(t, c, id, tasks.Done)
-	if task.Type != "export" || task.AuthorID != author || task.Done != 2 || task.Total != 2 || task.Result["files"] != 2 {
+	if task.Type != "export" || task.AuthorID != author || task.Done != 2 || task.Total != 2 || task.Result["files"] != 2 || len(task.Result) != 2 {
 		t.Fatal(task)
 	}
 	path := "/api/exports/" + id + "/archive"

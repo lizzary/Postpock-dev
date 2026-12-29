@@ -45,9 +45,11 @@ func Fail(code string, err error) error { return &failure{code, err} }
 
 type Result map[string]int64
 
-// Import results follow the submitted paths. No host paths are published.
+// Import results follow the submitted paths. No host paths are published,
+// only the name of a file that failed: other devices see this task as well.
 type ImportResult struct {
 	PostID string `json:"postId,omitempty"`
+	Name   string `json:"name,omitempty"`
 	Reason string `json:"reason,omitempty"`
 }
 

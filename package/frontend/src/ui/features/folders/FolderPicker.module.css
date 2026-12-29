@@ -21,6 +21,7 @@
 }
 .crumbs { display: flex; align-items: center; padding: 0 6px; overflow: hidden; cursor: text; }
 .crumb { display: inline-flex; align-items: center; min-width: 0; flex-shrink: 1; }
+.crumb:last-child { flex-shrink: 0; max-width: 72%; }        /* where one is matters more than how one got there */
 .crumb button { max-width: 180px; padding: 3px 6px; border-radius: var(--r-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; color: var(--ink-2); }
 .crumb button:hover { background: var(--hover); color: var(--ink); }
 .crumb button[data-last='true'] { color: var(--ink); font-weight: 560; }
@@ -56,7 +57,10 @@
   .place { height: 42px; padding: 0 13px; font-size: 14.5px; }
   .crumbs, .address { height: 42px; }
   .address { font-size: 16px; }
-  .crumb button { min-height: 38px; font-size: 14.5px; }
+  /* a long way is swiped along instead of being squeezed */
+  .crumbs { overflow-x: auto; scrollbar-width: none; }
+  .crumb, .crumb:last-child { flex-shrink: 0; max-width: none; }
+  .crumb button { min-width: 38px; min-height: 38px; font-size: 14.5px; }
   .row { height: 50px; }
   .name { font-size: 15px; }
   .nameInput { height: 40px; font-size: 16px; }

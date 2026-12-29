@@ -9,14 +9,24 @@ test('the editor groups only available keys and uses platform translations and d
     { id: 'publishedYearMonth', kind: 'aggregate', label: 'Year and month' },
     { id: 'custom:plan', kind: 'aggregate', label: 'Subscription' },
     { id: 'custom:link', kind: 'data', label: 'Link' },
+    { id: 'width', kind: 'data', label: 'Image width' },
+    { id: 'position', kind: 'data', label: 'Position in post' },
+    { id: 'exportPosition', kind: 'data', label: 'Export number' },
   ];
-  const result = editorKeys({ keys, customAvailable: true }, 'en');
+  const result = editorKeys({ keys, customAvailable: true }, 'en', 'files');
   assert.deepEqual(result.custom.agg, [keys[2]]);
   assert.deepEqual(result.custom.data, [keys[3]]);
-  assert.deepEqual(result.data[0].keys, [keys[0]]);
+  assert.deepEqual(result.data.find((g) => g.id === 'published').keys, [keys[0]]);
   assert.deepEqual(result.agg[0].keys[0].formats.map((f) => f.id), ['publishedDate', 'publishedYearMonth']);
+  assert.deepEqual(result.data.flatMap((g) => g.keys.map((k) => k.id)), ['width', 'publishedDate', 'position', 'exportPosition']);
+  // What would be the same for every post, or empty, is not offered for them.
+  const posts = editorKeys({ keys, customAvailable: true }, 'en', 'posts');
+  assert.deepEqual(posts.data.flatMap((g) => g.keys.map((k) => k.id)), ['publishedDate', 'exportPosition']);
+  assert.deepEqual([posts.agg, posts.custom], [result.agg, result.custom]);
   assert.deepEqual(exporter.filterText('a?/b*'), { text: 'a/b', removed: 2 });
-  assert.deepEqual(exporter.validate([{ type: 'text', text: 'CON/./a./' }]), ['reserved', 'dotSegment', 'trailingDotOrSpace', 'missingFilename']);
+  const templates = { postTemplate: [{ type: 'text', text: 'ok' }], template: [{ type: 'text', text: 'CON/./a./' }] };
+  assert.deepEqual(exporter.validate({ mode: 'files', ...templates }), ['reserved', 'dotSegment', 'trailingDotOrSpace', 'missingFilename']);
+  assert.deepEqual(exporter.validate({ mode: 'posts', ...templates }), []);
 });
 
 test('export sends the timestamp and filters of the displayed preview, with empty and all distinct', async (t) => {
@@ -29,16 +39,16 @@ test('export sends the timestamp and filters of the displayed preview, with empt
     } : { taskId: 'task_plan' });
   });
   const config = {
-    authorIds: ['a'], dates: { mode: 'range', from: '2026-01-01', to: '2026-01-01' },
+    mode: 'files', authorIds: ['a'], dates: { mode: 'range', from: '2026-01-01', to: '2026-01-01' },
     dayPosts: ['p'], fileTypes: ['png', ''], maxPerDir: 1,
     template: [{ type: 'key', id: 'publishedDate', fmt: 'publishedYearMonth' }, { type: 'text', text: '/' }, { type: 'key', id: 'exportTime' }],
   };
   const plan = await exporter.preview(config);
   assert.equal(plan.root.hidden, 7);
   assert.equal(plan.root.bytes, 9000);
-  assert.equal(plan.root.files[0].resource, 'image');
+  assert.equal(plan.root.files[0].kind, 'image');
   assert.deepEqual(calls[0], ['/api/exports/preview', {
-    authorIds: ['a'], from: '2026-01-01', to: '2026-01-01', postIds: ['p'], extensions: ['png', ''], limit: 1,
+    mode: 'files', authorIds: ['a'], from: '2026-01-01', to: '2026-01-01', postIds: ['p'], extensions: ['png', ''], limit: 1,
     template: [{ key: 'publishedYearMonth' }, { text: '/' }, { key: 'exportTime' }],
   }]);
   await exporter.start(plan);
@@ -54,6 +64,39 @@ test('server template problems are presented once per kind and the plan is not d
   t.mock.method(globalThis, 'fetch', async () => Response.json({
     code: 'invalid', fields: ['template'], data: { problems: [{ code: 'mixedPlatforms' }, { code: 'mixedPlatforms' }, { code: 'unknownKey' }] },
   }, { status: 400 }));
-  const result = await exporter.preview({ dates: { mode: 'all' }, template: [] });
+  const result = await exporter.preview({ mode: 'files', dates: { mode: 'all' }, template: [] });
   assert.deepEqual(result, { errors: ['mixedPlatforms', 'unknownKey'] });
+});
+
+test('posts are exported whole under a template of their own, and their attachments are told apart from a folder with the same name', async (t) => {
+  let sent;
+  const folder = (name, files, directories = []) => ({ name, count: files.length, bytes: 9, remaining: 0, directories, files });
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+    sent = JSON.parse(body);
+    const root = folder('', [], [folder('access(1)', [{ postId: 'post_1', name: 'One.md', size: 4 }], [folder('access', [{ postId: 'post_2', name: 'Two.md', size: 4 }])]), folder('access', [{ fileId: 'file_1', name: 'notes.md', size: 1 }])]);
+    return Response.json({ posts: 2, files: 3, bytes: 9, time: '2026-12-29T09:00:00+08:00', root });
+  });
+  const config = {
+    mode: 'posts', authorIds: ['a'], dates: { mode: 'all' }, dayPosts: null, fileTypes: ['png'], maxPerDir: 5,
+    template: [{ type: 'key', id: 'position' }], postTemplate: [{ type: 'key', id: 'postTitle' }],
+  };
+  const plan = await exporter.preview(config);
+  // The types chosen for files stay in the configuration, but must not leave posts out.
+  assert.deepEqual(sent, { mode: 'posts', authorIds: ['a'], template: [{ key: 'postTitle' }], limit: 5 });
+  assert.deepEqual([plan.posts, plan.files], [2, 3]);
+  const [posts, access] = plan.root.dirs;
+  assert.deepEqual([posts.attachments, posts.dirs[0].attachments, access.attachments], [false, false, true]);
+  assert.deepEqual([posts.files[0].kind, access.files[0].kind], ['post', 'document']);
+});
+
+test('a saved configuration from before posts could be exported keeps its template for files', async (t) => {
+  const template = [{ type: 'key', kind: 'data', id: 'name' }], postTemplate = [{ type: 'key', kind: 'data', id: 'postTitle' }];
+  const old = { authorIds: ['a'], dates: { mode: 'all' }, dayPosts: null, fileTypes: ['png'], template, maxPerDir: 5 };
+  const view = t.mock.method(globalThis, 'fetch', async () => Response.json(old));
+  assert.deepEqual(await exporter.lastConfig('home'), { mode: 'posts', ...old });
+  const saved = { mode: 'files', ...old, postTemplate };
+  view.mock.mockImplementation(async () => Response.json(saved));
+  assert.deepEqual(await exporter.lastConfig('home'), saved);
+  view.mock.mockImplementation(async () => Response.json({ ...saved, mode: 'other', postTemplate: [{}] }));
+  assert.deepEqual(await exporter.lastConfig('home'), { mode: 'posts', ...old });
 });

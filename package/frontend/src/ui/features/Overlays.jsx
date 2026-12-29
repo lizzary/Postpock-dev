@@ -6,6 +6,8 @@ import { deferred, useDeferred, warm } from '../lib/deferred.js';
 const PANELS = {
   search: deferred(() => import('./search/SearchPalette.jsx')),
   export: deferred(() => import('./export/ExportSheet.jsx')),
+  import: deferred(() => import('./importing/ImportDialog.jsx')),
+  importResult: deferred(() => import('./importing/ImportResult.jsx')),
   sync: deferred(() => import('./sync/SyncSheet.jsx')),
   settings: deferred(() => import('./settings/SettingsDialog.jsx')),
   newAuthor: deferred(() => import('./editors/AuthorDialog.jsx')),

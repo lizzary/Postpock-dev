@@ -23,12 +23,17 @@ const formats = [
   ['MonthDay', '月日', 'Month–day'], ['Month', '月', 'Month'], ['Day', '日', 'Day'],
 ];
 
-export function editorKeys({ keys, customAvailable, customReason }, lang) {
+// These tell the files of a post apart. A post itself is one file under its own title, so with them every post would
+// be called the same, or nothing at all.
+const ofFiles = new Set(['name', 'extension', 'role', 'size', 'width', 'height', 'position', 'imagePosition']);
+
+/** mode: what is named with them, 'posts' or 'files' */
+export function editorKeys({ keys, customAvailable, customReason }, lang, mode) {
   const label = (zh, en) => lang === 'en' ? en : zh;
   const catalog = { custom: { enabled: customAvailable, reason: customReason } };
   for (const column of ['agg', 'data']) {
     const kind = column === 'agg' ? 'aggregate' : 'data';
-    const available = keys.filter((k) => k.kind === 'both' || k.kind === kind);
+    const available = keys.filter((k) => (k.kind === 'both' || k.kind === kind) && (mode === 'files' || !ofFiles.has(k.id)));
     const byId = new Map(available.map((key) => [key.id, key]));
     catalog.custom[column] = available.filter((k) => k.id.startsWith('custom:'));
     catalog[column] = groups[column].map(([id, zh, en, ...ids]) => ({
