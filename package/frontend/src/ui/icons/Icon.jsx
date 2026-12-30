@@ -196,10 +196,10 @@ const I = {
   repeat: '<path d="m16.8 3.8 2.8 2.8-2.8 2.8"/><path d="M4.5 11.5V9.6a3 3 0 0 1 3-3h12"/><path d="m7.2 20.2-2.8-2.8 2.8-2.8"/><path d="M19.5 12.5v1.9a3 3 0 0 1-3 3h-12"/>',
   bell: '<path d="M6.2 16.6c1.1-1.1 1.5-2.6 1.5-4.9v-.9a4.3 4.3 0 0 1 8.6 0v.9c0 2.3.4 3.8 1.5 4.9Z"/><path d="M12 6.5V4.6"/><path d="M10.2 19.3a2 2 0 0 0 3.6 0"/>',
   'bell-off': '<path d="M8.2 8.8a4.3 4.3 0 0 0-.5 2v.9c0 2.3-.4 3.8-1.5 4.9h10.2"/><path d="M10 7a4.3 4.3 0 0 1 6.3 3.8v.9c0 .9.1 1.6.2 2.3"/><path d="M12 6.5V4.6"/><path d="M10.2 19.3a2 2 0 0 0 3.6 0"/><path d="m4.5 4.5 15 15"/>',
-  /* favorites: a star that is given, and the pocket they are kept in; the first and the last place in a row */
+  /* favorites: a star that is given, and the bookmark they are found by, whose own star comes last: that is where the given one lands (features/favorites/toss.js); the first and the last place in a row */
   'star-on': '<path d="M12 4.2 14.3 9l5.2.6-3.9 3.6 1 5.2L12 15.8l-4.6 2.6 1-5.2-3.9-3.6 5.2-.6Z" fill="currentColor"/>',
   'star-post': '<path d="M13.5 3.5H7.2a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9.6a2 2 0 0 0 2-2V8.8Z"/><path d="M13.5 3.5v5.3h5.3"/><path d="m12 11 .95 1.95 2.15.28-1.58 1.5.4 2.14L12 15.85l-1.92 1.02.4-2.14-1.58-1.5 2.15-.28Z" stroke-width="1.3"/>',
-  favorites: '<path d="M4.8 12.3h14.4v1.5a7.2 7.2 0 0 1-14.4 0Z"/><path d="m8.7 12.1.8-2.4-3.5-2.8 4.4-.2L12 2.6l1.6 4.1 4.4.2-3.5 2.8.8 2.4"/>',
+  favorites: '<path d="M5.5 5.3a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2V20a.7.7 0 0 1-1.1.6L12 17.2l-5.4 3.4a.7.7 0 0 1-1.1-.6Z"/><path d="m12 6.1 1.05 2.45 2.66.24-2.01 1.76.59 2.61L12 11.79l-2.29 1.37.59-2.61-2.01-1.76 2.66-.24Z" fill="currentColor" stroke-width=".8"/>',
   'to-front': '<path d="M5 5.5v13"/><path d="M19.5 12H9.2"/><path d="m13.2 8-4 4 4 4"/>',
   'to-end': '<path d="M19 5.5v13"/><path d="M4.5 12h10.3"/><path d="m10.8 8 4 4-4 4"/>',
   'new-tab': '<rect x="3.5" y="4.8" width="17" height="14.4" rx="2.2"/><path d="M3.5 9.2h17"/><path d="M12 11.7v5"/><path d="M9.5 14.2h5"/>',

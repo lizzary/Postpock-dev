@@ -1,3 +1,4 @@
+/* what is written on one keeps clear of what is in front of it: --clear, px from its lower edge (see hallLayout.js) */
 /* ------------------------------------------------------------------ a post: a stamp
    Its teeth are cut out of the paper, half a circle at a time. --tooth: from one to the next, --bite: how deep they go */
 .stamp { position: absolute; inset: 0; filter: drop-shadow(0 0 0.6px rgba(52, 41, 25, 0.5)) drop-shadow(0 1.5px 3px rgba(52, 41, 25, 0.16)); transition: filter var(--dur-3) var(--ease-out); }
@@ -6,11 +7,11 @@
 :global(:root[data-theme='dark']) .paper { --stamp: #d8d1c1; }
 .cover { width: 100%; height: 100%; border-radius: 1px; }
 .cover img { transition: opacity 420ms var(--ease-out), transform 900ms var(--ease-out) !important; }
-.counts { position: absolute; left: 13px; bottom: 13px; display: flex; gap: 4px; }
+.counts { position: absolute; left: 13px; bottom: calc(13px + var(--clear, 0px)); display: flex; gap: 4px; }
 .counts > span { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: var(--r-1); background: rgba(14, 18, 30, 0.58); color: #f6f1e4; font-size: 11.5px; font-weight: 560; backdrop-filter: blur(6px); }
 
 /* ------------------------------------------------------------------ a file: a sheet of paper, one corner turned down */
-.sheet { --ear: clamp(16px, 17%, 30px); position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; padding: 12px 13px; border-radius: 4px; clip-path: polygon(0 0, calc(100% - var(--ear)) 0, 100% var(--ear), 100% 100%, 0 100%); }
+.sheet { --ear: clamp(16px, 17%, 30px); position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; padding: 12px 13px calc(12px + var(--clear, 0px)); border-radius: 4px; clip-path: polygon(0 0, calc(100% - var(--ear)) 0, 100% var(--ear), 100% 100%, 0 100%); }
 .sheet::before { content: ''; position: absolute; top: 0; right: 0; width: var(--ear); aspect-ratio: 1; border-bottom-left-radius: 4px; background: color-mix(in srgb, var(--tint) 46%, transparent); }
 .sheet > svg { margin-bottom: auto; opacity: 0.75; }
 .sheet > b { font-size: clamp(19px, 21cqw, 34px); font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; text-transform: uppercase; }

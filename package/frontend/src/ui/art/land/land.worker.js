@@ -1,8 +1,8 @@
 // Paints the pictures of the statistics, the multimedia page, the favorites and the databases away from the pages themselves: one job in, one picture out.
 import { Painter, litCanvas } from '../starry/engine.js';
 import { SHELF, paintBooks, paintShelf } from './books.js';
-import { paintCoat, paintPocket } from './coat.js';
 import { paintField } from './crops.js';
+import { paintHall, paintRow } from './hall.js';
 import { HOUSE, STAR, paintHome, paintLand, paintSky, paintStar, paintWind } from './night.js';
 import { FRAME_ROOM, paintFrame, paintRoom } from './room.js';
 import { STACK_RATIO, paintStack } from './stacks.js';
@@ -41,9 +41,9 @@ const JOBS = {
   shelf: ({ S, w, scale, ...shelf }) => on(S, 0, 0, w, SHELF * scale, (P) => paintShelf(P, { w, scale, ...shelf })),
   study: ({ S, w, h, ...study }) => on(S, 0, 0, w, h, (P) => paintStudy(P, { w, h, ...study })),
   room: ({ S, w, h, ...room }) => on(S, 0, 0, w, h, (P) => paintRoom(P, { w, h, ...room })),
-  coat: ({ S, w, h, ...coat }) => on(S, 0, 0, w, h, (P) => paintCoat(P, { w, h, ...coat })),
-  /** Its front alone, down to h; rim: room around it for the ends of the strokes. */
-  pocket: ({ S, w, h, rim }) => on(S, -rim, -rim, w + 2 * rim, h + rim, (P) => paintPocket(P, { w, h })),
+  hall: ({ S, w, h, ...hall }) => on(S, 0, 0, w, h, (P) => paintHall(P, { w, h, ...hall })),
+  /** The books on its desk alone. x, y: the part of the picture they are in */
+  row: ({ S, x, y, w, h, ...row }) => on(S, x, y, w, h, (P) => paintRow(P, row)),
   /** With room around it for its shadow and its cord. */
   frame: ({ S, w, h, b, ...frame }) => on(S, -b - FRAME_ROOM.side, -b - FRAME_ROOM.top, w + 2 * (b + FRAME_ROOM.side), h + 2 * b + FRAME_ROOM.top + FRAME_ROOM.bottom, (P) => paintFrame(P, { w, h, b, ...frame })),
 };

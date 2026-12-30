@@ -100,7 +100,7 @@ export function TopBar({ route }) {
           <span className={s.divider} />
           <IconButton icon="multimedia" label={t('multimedia.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'multimedia' ? 'page' : undefined} onClick={entries.multimedia} />
           {/* what becomes a favorite goes in here (see features/favorites/toss.js) */}
-          <IconButton icon="favorites" label={t('favorites.title')} tone={art ? 'art' : undefined} className={s.page} data-pocket="" aria-current={route.name === 'favorites' ? 'page' : undefined} onClick={entries.favorites} />
+          <IconButton icon="favorites" label={t('favorites.title')} tone={art ? 'art' : undefined} className={s.page} data-bookmark="" aria-current={route.name === 'favorites' ? 'page' : undefined} onClick={entries.favorites} />
           <IndexButton art={art} onClick={entries.index} />
           <IconButton icon="stats" label={t('stats.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'stats' ? 'page' : undefined} onClick={entries.stats} />
           <ServerButton art={art} />

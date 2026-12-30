@@ -1,0 +1,26 @@
+/* a library at night, in both themes (the rest is that of the room on the multimedia page, see Room.module.css) */
+.hall { user-select: none; }
+/* its shelves in the dark, the light of the window and the desk in plain colours, until they are painted */
+.walls { position: absolute; inset: 0; background: linear-gradient(#5a3a30, #4a302e) 0 100% / 100% var(--desk, 104px) no-repeat, radial-gradient(ellipse 96px 210px at var(--moon, 34%) 34%, #2f5d9a, #213f7c 52%, transparent), linear-gradient(#17193c, #1d1b3a); }
+/* behind the top bar and behind the words */
+.veil { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(rgba(8, 13, 32, 0.62), rgba(8, 13, 32, 0.42) 56px, transparent 120px), radial-gradient(ellipse 420px 300px at calc(max(var(--gutter), (100% - var(--maxw)) / 2) + 130px) 56%, rgba(8, 13, 36, 0.66), rgba(8, 13, 36, 0.44) 46%, transparent); -webkit-mask-image: linear-gradient(#000 calc(100% - 130px), transparent calc(100% - 20px)); mask-image: linear-gradient(#000 calc(100% - 130px), transparent calc(100% - 20px)); }
+
+/* what goes down behind the books does not come out again below them. --desk: how far up the books stand */
+.cards { position: absolute; inset: 0; pointer-events: none; -webkit-mask-image: linear-gradient(#000 calc(100% - var(--desk) - 14px), transparent calc(100% - var(--desk))); mask-image: linear-gradient(#000 calc(100% - var(--desk) - 14px), transparent calc(100% - var(--desk))); }
+.card { position: absolute; display: block; pointer-events: auto; cursor: pointer; border-radius: 3px; color: var(--ink); transition: translate 460ms var(--ease-back), rotate 460ms var(--ease-out); animation: up 760ms var(--ease-back) calc(160ms + var(--i) * 70ms) backwards; }
+@keyframes up { from { translate: 0 var(--sink); } }
+.card[data-media] { overflow: hidden; background: #fbf6ea; box-shadow: 0 0 0 5px #fbf6ea, 0 8px 18px rgba(6, 10, 30, 0.5); cursor: zoom-in; }
+.card[data-type='post'] { filter: drop-shadow(0 7px 9px rgba(6, 10, 30, 0.5)); }
+/* a sheet of paper: it is light in both themes, so what is written on it is dark */
+.card:not([data-media], [data-type='post']) { --ink: #232a37; background: #fbf6ea; clip-path: none; box-shadow: 0 8px 18px rgba(6, 10, 30, 0.4); }
+.card:hover, .card:focus-visible { translate: 0 calc(-1 * var(--up)); rotate: 0deg !important; }
+.card:focus-visible { outline: 3px solid #f6e7b4; outline-offset: 5px; box-shadow: none; }
+.cards[data-sunk='true'] .card { translate: 0 var(--sink); transition: translate 280ms var(--ease-in-out); }
+
+/* the books in front of them */
+.row { position: absolute; z-index: 1; pointer-events: none; }
+.row > * { position: absolute !important; inset: 0; }
+.row > svg { filter: brightness(0.56); }
+
+/* there the words are over the books, not beside them, and the window is to their right */
+@media (max-width: 760px) { .veil { background: linear-gradient(rgba(8, 13, 36, 0.5), transparent 84px), radial-gradient(ellipse 330px 170px at 90px 84px, rgba(8, 13, 36, 0.62), rgba(8, 13, 36, 0.4) 55%, transparent); } }

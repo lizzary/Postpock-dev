@@ -23,8 +23,8 @@ import { isOver } from '../../features/search/SearchProgress.jsx';
 import { usePictureIntake } from '../../features/search/usePicture.js';
 import { likelyWidth } from '../multimedia/plan.js';
 import { ChosenFavorites } from './ChosenFavorites.jsx';
+import { Hall } from './Hall.jsx';
 import { SIZES, arrive, isNarrowed, keep, sizeFor } from './plan.js';
-import { Pocket } from './Pocket.jsx';
 import { Tools } from './Tools.jsx';
 import { Wall } from './Wall.jsx';
 import s from './FavoritesPage.module.css';
@@ -122,7 +122,7 @@ export function FavoritesPage() {
     const ids = () => now.current.all.map((x) => x.id);
     const take = (some) => { for (const id of some) fadeAway(wall.current.querySelector(`[data-favorite="${CSS.escape(id)}"]`), wall.current.closest('main')); now.current.keeping(some, false); };
     const reveal = (id) => { for (const w of walls.current.values()) if (w?.reveal(id)) return; };
-    /** The lightbox goes through all that is shown here; what only looks out of the pocket, through all favorites. */
+    /** The lightbox goes through all that is shown here; what only looks out from behind the books at the top, through all favorites. */
     const view = (id) => {
       const media = (list) => list.filter((x) => x.type === 'file' && x.kind), here = media(now.current.shown), list = here.some((x) => x.id === id) ? here : media(now.current.all);
       open('lightbox', { ids: list.map((x) => x.id), starts: list.flatMap((x, i) => (x.post.id === list[i - 1]?.post.id ? [] : [i])), at: list.findIndex((x) => x.id === id), onMove: reveal });
@@ -143,7 +143,7 @@ export function FavoritesPage() {
   const clear = () => set({ text: '', like: null, kind: null, platforms: [], authors: [] });
   return (
     <div className={s.page} style={{ '--tools-h': `${toolsHeight}px` }} data-quiet={quiet} data-settled={settled} {...intake.dropping} {...about(() => ({ type: 'page', also: all.length ? [[{ icon: 'select', label: t('multimedia.select'), onClick: () => setChoosing(true) }]] : [] }))}>
-      <Pocket ref={art} items={all} on={on} />
+      <Hall ref={art} items={all} on={on} />
       <div ref={top} />
       {(all.length > 0 || narrowed) && (
         <Tools ref={tools} state={state} set={set} setScope={(p, a) => set({ platforms: p, authors: a })} counts={counts} scope={scope} view={view} setView={setView} size={size} ways={found.ways} can={can}

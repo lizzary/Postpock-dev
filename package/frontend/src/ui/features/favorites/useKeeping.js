@@ -7,7 +7,7 @@ import { toss } from './toss.js';
 
 /**
  * → (ids: of posts and files, on: add them, or take them out, from: { x, y }, where that was pressed)
- * For where no star is pressed that shows it by itself. What is added goes into the pocket, or if that cannot be seen a
+ * For where no star is pressed that shows it by itself. What is added goes to the bookmark in the top bar, or if that cannot be seen a
  * message says so; what is taken out can be put back for a while.
  */
 export function useKeeping() {

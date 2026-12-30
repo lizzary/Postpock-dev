@@ -1,8 +1,8 @@
 // Where the books of the primary database lie: a room full of books at night. Between its shelves one looks at a tall window with the moon in it,
-// and in front of that is a desk with a candle. Painted with the brush and the blues of the Starry Night.
+// and in front of that is a desk with a candle. Painted with the brush and the blues of the Starry Night. The library of the favorites page has the
+// same walls, window and light (hall.js).
 import { TAU, arcPts, clamp, dash, fillPoly, hash, hx, lerp, mixC, pal, pick, rng, smoothPath, vnoise } from '../starry/engine.js';
 import { SKY } from '../starry/paint.js';
-import { paintMoon } from './coat.js';
 
 const GLOW = pal(['#f8f2c8', '#f4ecb0', '#fbf6dc']), WARM = hx('#f0b45c'), COOL = hx('#86b2cf'), DARK = hx('#10132c');
 const WALL = pal(['#1b2550', '#202c5c', '#18204a', '#253468']), POSTS = { dark: pal(['#251d33', '#2e2234', '#221b30']), base: pal(['#4a2f36', '#553636', '#432b35']), light: pal(['#8a5a3c', '#7c4d38', '#966443']) };
@@ -12,9 +12,11 @@ const BACKS = pal(['#5e2d3c', '#6d3541', '#4a2745', '#233c68', '#2c4c7c', '#1f33
 const BARS = pal(['#3f5679', '#4a6388', '#364c6e']), BRASS = { dark: pal(['#6b4a1e', '#5a3c1c']), base: pal(['#b8862f', '#c9962f', '#a87828']), light: pal(['#f3d675', '#f7e29a']) };
 const RINGS = [pal(['#fbe88e', '#f6da66', '#fdf2b4']), pal(['#f1d35a', '#e9c64c', '#f6e27a']), pal(['#e2a845', '#d79a42', '#ecbc60']), pal(['#b9783c', '#c98a48', '#a86a3a'])];
 
+const MOON = { body: pal(['#fbe88e', '#f6da66', '#f1d35a', '#eec958']), edge: pal(['#d5a23c', '#c9942f', '#dfb04c']), white: pal(['#fdf6d8', '#fff9e4']), rings: [pal(['#f4e9a4', '#e9e39a', '#f6e27a']), pal(['#c4d49a', '#b8d4b0', '#d9dd96']), pal(['#7fb0c4', '#93bdb4', '#6fa3b8'])] };
+
 const span = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
 /** Places for strokes, each a little out of line, in the order they are put on. */
-function scatter(key, dx, dy, x0, y0, x1, y1) {
+export function scatter(key, dx, dy, x0, y0, x1, y1) {
   const out = [];
   for (let j = -1; y0 + j * dy < y1 + dy; j++) for (let i = -1; x0 + i * dx < x1 + dx; i++) { const R = rng(hash(key, i, j)); out.push({ order: R(), x: x0 + (i + R()) * dx, y: y0 + (j + R()) * dy, R }); }
   return out.sort((a, b) => a.order - b.order);
@@ -54,7 +56,7 @@ export function paintStudy(P, { w, h, edge, pile, candle }) {
 }
 
 // ------------------------------------------------------------------ the wall at the end, and its window
-function paintEnd(P, room, edge, light) {
+export function paintEnd(P, room, edge, light) {
   const { vx, far, left, right, moon, window: { x: mid, half, top, sill, fine } } = room, to = vx + (right - vx) * far;
   for (const { x, y, R } of scatter('end', 7.5, 9, vx + (left - vx) * far, 0, to, edge)) dash(P, [[x + (R() - 0.5) * 2, y - 8], [x, y], [x + (R() - 0.5) * 2, y + 8]], lerp(4.6, 6.6, R()), mixC(pick(WALL, R), COOL, 0.16 * light.cool(x, y) * R()), pick(SKY.mid, R), R, { h: 125 + R() * 20, mix: 0.25 });
   const arch = (wider) => [[mid - half - wider, sill], ...arcPts(mid, top + half, half + wider, Math.PI, TAU, 22), [mid + half + wider, sill]];
@@ -101,6 +103,30 @@ function paintNight(P, { moon, stars, window: { x: mid, half, top, sill, fine } 
   }
 }
 
+/** The moon of the mark: a crescent that is open to the upper right, with rings of its light around it. */
+function paintMoon(P, { x, y, r }) {
+  MOON.rings.forEach((inks, ring) => {
+    const dist = r + 9 + ring * 9.4, n = Math.round((TAU * dist) / 11.5);
+    for (let k = 0; k < n; k++) {
+      const R = rng(hash('moon-halo', ring, k));
+      if (R() < ring * 0.24) continue;                      // it frays towards the dark
+      const from = ((k + R() * 0.4) / n) * TAU + ring * 0.6;
+      dash(P, arcPts(x, y, dist * (1 + (R() - 0.5) * 0.05), from, from + 12.5 / dist, 4), lerp(4.6, 6.2, R()), pick(inks, R), pick(ring < 2 ? SKY.white : SKY.light, R), R, { h: 155, nb: 3, mix: 0.4 });
+    }
+  });
+  // between two circles, from tip to tip: across(t) runs from the outer edge to the inner one, along(s) from one tip to the other
+  const cut = { x: x + r * 0.43, y: y - r * 0.4, r: r * 0.84 }, far = Math.hypot(cut.x - x, cut.y - y), to = Math.atan2(cut.y - y, cut.x - x);
+  const half = Math.acos((far * far + r * r - cut.r * cut.r) / (2 * far * r)), inner = Math.acos((far * far + cut.r * cut.r - r * r) / (2 * far * cut.r));
+  const at = (t, u) => { const a = to + half + u * (TAU - 2 * half), b = to + Math.PI - inner + u * 2 * inner; return [lerp(x + Math.cos(a) * r, cut.x + Math.cos(b) * cut.r, t), lerp(y + Math.sin(a) * r, cut.y + Math.sin(b) * cut.r, t)]; };
+  const edge = (t) => Array.from({ length: 33 }, (_, i) => at(t, i / 32));
+  fillPoly(P, [...edge(0), ...edge(1).reverse()], hx('#e2b944'), 150);
+  const strokes = Array.from({ length: Math.round(r * 4.4) }, (_, k) => { const R = rng(hash('moon', k)); return { order: R(), t: 0.07 + R() * 0.86, u: R(), R }; }).sort((p, q) => p.order - q.order);
+  for (const { t, u, R } of strokes) {
+    const L = lerp(0.03, 0.07, R()), pts = [-1, 0, 1].map((k) => at(t, clamp(u + k * L, 0.01, 0.99)));
+    dash(P, pts, lerp(3, 5.2, R()) * Math.min(1, r / 44), pick(t > 0.7 && R() < 0.5 ? MOON.edge : MOON.body, R), pick(MOON.white, R), R, { h: 180, nb: 3, mix: 0.5 });
+  }
+}
+
 /** What is outside under the sky: hills, a village where a few are still awake, and a cypress. */
 function paintHill(P, { window: { x: mid, half, top, sill, fine } }) {
   const x0 = mid - half, x1 = mid + half, high = sill - top;
@@ -123,7 +149,8 @@ function paintHill(P, { window: { x: mid, half, top, sill, fine } }) {
 }
 
 // ------------------------------------------------------------------ the shelves along both walls
-function paintShelves(P, { vx, vy, far, left, right, top, floor, rows, thick }, w, edge, light) {
+/** Of a room as roomOf gives it. set: which books are on them */
+export function paintShelves(P, { vx, vy, far, left, right, top, floor, rows, thick, set = '' }, w, edge, light) {
   const row = (floor - top) / rows, py = (y, s) => vy + (y - vy) * s;
   for (const [side, wall, inward] of [['left', left, 1], ['right', right, -1]]) {
     // `s`: how large things are at a distance z along the wall: 1 close to us, `far` at its end. It starts where it comes into the picture
@@ -134,7 +161,7 @@ function paintShelves(P, { vx, vy, far, left, right, top, floor, rows, thick }, 
     for (let r = 0; r < rows; r++) {
       const base = top + (r + 1) * row;
       if (py(base, from) < -10 && py(base, far) < -10) continue;
-      paintRow(P, { key: `${side}${r}`, base, row, thick, z0, z1, inward, px, py, sizeAt, edge, light });
+      paintRow(P, { key: `${set}${side}${r}`, base, row, thick, z0, z1, inward, px, py, sizeAt, edge, light });
       // the board they stand on
       for (let t = 0; t < 1;) {
         const R = rng(hash(side, 'board', r, t)), to = Math.min(1, t + lerp(0.1, 0.2, R())), s = (u) => sizeAt(lerp(z0, z1, u * (0.6 + 0.4 * u))), points = [t, (t + to) / 2, to].map((u) => [px(s(u)), py(base - row * 0.03, s(u))]), [x, y] = points[1];
@@ -195,7 +222,7 @@ function paintDesk(P, { w, h, edge, light, pool, deep }) {
 }
 
 /** A candle on its brass plate, with its light around it. x, y: where it stands · tall: how high its flame is over that */
-function paintCandle(P, { x, y, tall }) {
+export function paintCandle(P, { x, y, tall }) {
   const top = y - tall, k = clamp(tall / 84, 0.5, 1.2), far = 74 * k, wash = P.c.createRadialGradient(x, top, 4 * k, x, top, far);
   for (const [at, alpha] of [[0, 0.6], [0.3, 0.34], [0.65, 0.12], [1, 0]]) wash.addColorStop(at, `rgba(246, 190, 92, ${alpha})`);
   P.c.save(); P.c.globalCompositeOperation = 'screen'; P.c.fillStyle = wash; P.c.fillRect(x - far, top - far, 2 * far, 2 * far); P.c.restore();
