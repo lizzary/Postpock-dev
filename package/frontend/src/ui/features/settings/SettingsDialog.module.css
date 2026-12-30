@@ -104,12 +104,9 @@
 .miniNow[data-pending='true'] circle { stroke: var(--star); stroke-dasharray: none; stroke-width: 1.8; }
 .miniNow rect { fill: var(--star-soft); stroke: var(--star); stroke-width: 1; stroke-dasharray: 2 1.5; }
 
-/* the pockets of the libraries, one a little over the other */
-.pockets { display: flex; align-items: center; justify-content: center; }
-.pockets > svg + svg { margin-left: -5px; }
-.pockets > svg { transition: transform 420ms var(--ease-back); }
-.backup:hover .pockets > svg:nth-child(odd) { transform: translateY(-3px); }
-.backup:hover .pockets > svg:nth-child(even) { transform: translateY(2px); }
+/* the databases, side by side */
+.drums { display: flex; align-items: flex-end; justify-content: center; gap: 13px; padding-right: 8px; }
+.drums[data-n='4'] { gap: 9px; }
 .gone { color: var(--warn); }
 
 .keysIcon { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: var(--r-3); background: var(--accent-soft); color: var(--accent); }

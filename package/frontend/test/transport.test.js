@@ -22,7 +22,7 @@ test('the client preserves problem data and distinguishes a wrong password from 
   await assert.rejects(request('/home'), { code: 'unauthorized', status: 401 });
   assert.deepEqual(seen, ['unauthorized']);
   // a folder on a network is not a failed connection, although both are called that
-  for (const [reason, text] of [['access', (dict) => dict.api.access], ['network', (dict) => dict.libraries.reasons.network]]) {
+  for (const [reason, text] of [['access', (dict) => dict.api.access], ['network', (dict) => dict.databases.reasons.network]]) {
     globalThis.fetch.mock.mockImplementation(async () => Response.json({
       code: 'invalid', fields: ['path'], data: { reason }, message: 'Not for display',
     }, { status: 400 }));
@@ -43,7 +43,7 @@ test('a reset discards a late successful response, even if the transport could n
   t.mock.method(globalThis, 'fetch', () => late.promise);
   const pending = request('/home');
   emit('reset');
-  late.resolve(Response.json({ authors: ['old library'] }));
+  late.resolve(Response.json({ authors: ['old database'] }));
   await assert.rejects(pending, { name: 'AbortError' });
 });
 

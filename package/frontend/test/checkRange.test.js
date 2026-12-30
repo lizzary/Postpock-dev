@@ -18,7 +18,7 @@ test('chosen days stay as they are, and two of the ranges are not about days', (
   assert.deepEqual(CHECK_RANGES.map((range) => !!daysOf(range, '2026-12-28')), [false, true, true, false]);
 });
 
-test('both days count, by the date of the library whatever the offset, and without an end up to now', () => {
+test('both days count, by the date of the database whatever the offset, and without an end up to now', () => {
   const days = { from: '2025-03-03', to: '2025-03-12' };
   assert.ok(isWithin(days, '2025-03-03T00:00:00+09:00'));
   assert.ok(isWithin(days, '2025-03-12T23:59:59+09:00'));

@@ -4,7 +4,7 @@ import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { IconButton, Tick } from '../../components/controls.jsx';
-import { LibraryMark } from '../../components/library.jsx';
+import { DatabaseMark } from '../../components/database.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { Wall } from './Wall.jsx';
@@ -29,7 +29,7 @@ export function Section({ section, found, get, width, columns, view, heading, by
       {heading && (
         <header className={s.head} data-month={!!group.month}>
           {selecting && <button type="button" role="checkbox" aria-checked={chosen === group.count ? true : chosen ? 'mixed' : false} aria-label={t('multimedia.selectAuthor')} className={s.tick} onClick={() => on.setMany(whole, chosen !== group.count)}><Tick state={tickState(chosen, group.count)} size={17} /></button>}
-          {author ? <Link to={paths.author(author.id)} className={s.author}><Avatar src={author.avatar} name={author.name} size={28} /><LibraryMark id={author.databaseId} /><span>{author.name}</span></Link> : <h2 className={s.month}>{fmt.month(new Date(`${group.month}-01T12:00`))}</h2>}
+          {author ? <Link to={paths.author(author.id)} className={s.author}><Avatar src={author.avatar} name={author.name} size={28} /><DatabaseMark id={author.databaseId} /><span>{author.name}</span></Link> : <h2 className={s.month}>{fmt.month(new Date(`${group.month}-01T12:00`))}</h2>}
           <span className={`${s.meta} num`}>{author && `${t('multimedia.posts', { n: fmt.number(group.posts) })} · `}{t('multimedia.files', { n: fmt.number(group.count) })}</span>
           {heading.wide && <IconButton icon="filter" size="sm" label={t('multimedia.only')} className={s.only} onClick={on.only(author.id)} />}
           {left != null && <button type="button" className={s.fold} aria-expanded={!folded} onClick={folded ? onUnfold : onFold}>{t(folded ? 'multimedia.unfold' : 'multimedia.fold', { n: fmt.number(left) })}<Icon name={folded ? 'chevron-down' : 'chevron-up'} size={14} /></button>}

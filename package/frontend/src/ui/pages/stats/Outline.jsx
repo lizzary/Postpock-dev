@@ -7,7 +7,7 @@ import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Spinner } from '../../components/feedback.jsx';
 import { Tooltip } from '../../components/overlay.jsx';
-import { LibraryMark } from '../../components/library.jsx';
+import { DatabaseMark } from '../../components/database.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { byKind, kindColour } from './kinds.js';
@@ -90,7 +90,7 @@ function Row({ part, depth, largest, sort, columns }) {
             {look}
             {to ? <Link to={to} className={s.name}>{part.name}</Link> : <span className={s.name}>{part.name}</span>}
             {type === 'platform' && <span className={`${s.also} num`}>{t('home.authors', { n: fmt.number(part.authors) })}</span>}
-            {type === 'author' && <LibraryMark id={part.databaseId} size={13} />}
+            {type === 'author' && <DatabaseMark id={part.databaseId} size={13} />}
             {type === 'author' && <Tooltip label={t('stats.toAuthor')}><Link to={paths.author(part.id)} className={s.page} aria-label={`${part.name}: ${t('stats.toAuthor')}`}><Icon name="arrow-up-right" size={15} /></Link></Tooltip>}
           </span>
         </th>

@@ -1,5 +1,5 @@
 /**
- * Something somebody is used to, rather than a setting of the library: kept in this browser between visits.
+ * Something somebody is used to, rather than a setting of the database: kept in this browser between visits.
  * habit(name, first) → { get, set }; `first` is what it is until it was set.
  */
 export const habit = (name, first) => {

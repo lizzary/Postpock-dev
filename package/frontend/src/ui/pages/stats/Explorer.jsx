@@ -7,7 +7,7 @@ import { hash } from '../../art/starry/engine.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Segmented } from '../../components/controls.jsx';
 import { Empty, Spinner } from '../../components/feedback.jsx';
-import { LibraryMark } from '../../components/library.jsx';
+import { DatabaseMark } from '../../components/database.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { Popover } from '../../components/overlay.jsx';
@@ -75,7 +75,7 @@ function ScopeBar({ space: { platform, author }, measures, measure, setMeasure }
   const steps = [
     { key: 'whole', to: paths.stats(), look: <span className={s.wholeMark}><Icon name="layers" size={13} /></span>, name: t('stats.whole') },
     platform && { key: platform.id, to: paths.stats({ platformId: platform.id }), look: <PlatformMark platform={platform} size={20} />, name: platform.name },
-    author && { key: author.id, to: paths.stats({ authorId: author.id }), look: <Avatar src={author.avatar} name={author.name} size={22} />, name: <>{author.name}<LibraryMark id={author.databaseId} size={13} className={s.inLibrary} /></> },
+    author && { key: author.id, to: paths.stats({ authorId: author.id }), look: <Avatar src={author.avatar} name={author.name} size={22} />, name: <>{author.name}<DatabaseMark id={author.databaseId} size={13} className={s.inDatabase} /></> },
   ].filter(Boolean);
   return (
     <div className={s.bar}>

@@ -4,7 +4,7 @@ import { useT } from '../../../../i18n/index.jsx';
 import { addressOf, linkTarget } from '../../../lib/address.js';
 import { useFormat } from '../../../lib/format.js';
 import { Icon } from '../../../icons/Icon.jsx';
-import { LibraryMark } from '../../../components/library.jsx';
+import { DatabaseMark } from '../../../components/database.jsx';
 import { Picture } from '../../../components/media.jsx';
 import s from './LinkPicker.module.css';
 
@@ -66,7 +66,7 @@ export function LinkPicker({ initial = '', onPick, autoFocus }) {
                   <>
                     <Picture src={row.cover?.url} className={s.cover} />
                     <span className={s.title}>{row.title}</span>
-                    <span className={s.meta}>{row.author.name}<LibraryMark id={row.author.databaseId} size={12} className={s.inLibrary} /> · {fmt.dateSmart(row.publishedAt)}</span>
+                    <span className={s.meta}>{row.author.name}<DatabaseMark id={row.author.databaseId} size={12} className={s.inDatabase} /> · {fmt.dateSmart(row.publishedAt)}</span>
                   </>
                 )}
             </button>

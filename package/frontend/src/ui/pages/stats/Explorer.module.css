@@ -25,7 +25,7 @@
 .panel rect { fill: color-mix(in srgb, var(--ink) 20%, var(--bg)); }
 .panel circle, .panel path { fill: color-mix(in srgb, var(--ink) 52%, var(--bg)); }
 .door[data-open='true'] .panel { transform: translateX(20px); }
-.inLibrary { margin-left: 6px; vertical-align: -1px; }
+.inDatabase { margin-left: 6px; vertical-align: -1px; }
 @media (hover: hover) {
   .look:hover .panel { transform: translateX(5px); }
   .look:hover .door[data-open='true'] .panel { transform: translateX(15px); }

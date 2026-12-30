@@ -18,7 +18,7 @@ function back(day, n) {
 /** The days of a range, { from, to }. Null for 'all', and for 'last', where they differ between authors. today: 'YYYY-MM-DD' */
 export const daysOf = (range, today) => (typeof range === 'object' ? range : LENGTH[range] ? { from: back(today, LENGTH[range] - 1) } : null);
 
-/** Was a post published on these days? publishedAt: a date and time of the library, '' if the platform has not told */
+/** Was a post published on these days? publishedAt: a date and time of the database, '' if the platform has not told */
 export function isWithin({ from, to }, publishedAt) {
   const day = publishedAt.slice(0, 10);
   return day >= from && (!to || day <= to);

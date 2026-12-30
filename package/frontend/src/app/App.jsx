@@ -12,7 +12,7 @@ import { TopBar } from '../ui/layout/TopBar.jsx';
 import { PageErrorBoundary, PageFallback } from '../ui/layout/PageStates.jsx';
 import { Button } from '../ui/components/controls.jsx';
 import { clearToasts, Empty, toast, Toaster } from '../ui/components/feedback.jsx';
-import { Recovery } from '../ui/features/libraries/Recovery.jsx';
+import { Recovery } from '../ui/features/databases/Recovery.jsx';
 import { Overlays } from '../ui/features/Overlays.jsx';
 import { ContextMenu } from '../ui/features/menu/ContextMenu.jsx';
 import { HomePage } from '../ui/pages/home/HomePage.jsx';

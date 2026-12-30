@@ -4,7 +4,7 @@ PostPock for Windows x64
 访问终端显示的地址，输入 /quit 可正常退出。使用 --no_tui 可切换为纯日志模式。
 
 当前版本随附的网页仍使用模拟数据。请通过 HTTP API 验证真实后端。
-首次运行会创建配置、日志和数据库。请用空目录测试，保留已有文章库。
+首次运行会创建配置、日志和数据库。请用空目录测试，保留已有数据库。
 本项目不执行数据库迁移。不要直接覆盖已有安装和数据。
 
 CPU 推理依赖和音视频工具已随包提供。模型、浏览器驱动与可选的 NVIDIA
@@ -18,7 +18,7 @@ Run postpock.exe --no_tui for plain logs or --version for the version.
 This development build includes the existing preview web app. The web app
 still uses simulated data. Test the backend directly through its HTTP API.
 The default database, configuration and logs are created on first launch.
-Do not extract over a working library. Use a new, empty data directory
+Do not extract over a working database. Use a new, empty data directory
 when testing this stage. There are no database migrations.
 
 CPU inference and video tools are bundled. Model files, the browser

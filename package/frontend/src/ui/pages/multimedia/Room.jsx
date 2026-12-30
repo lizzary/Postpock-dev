@@ -7,7 +7,7 @@ import { sway } from '../../lib/motion.js';
 import { Painted } from '../../art/land/Painted.jsx';
 import { FLOOR, FRAME_ROOM, SKIRT } from '../../art/land/room.js';
 import { Button } from '../../components/controls.jsx';
-import { LibraryMark } from '../../components/library.jsx';
+import { DatabaseMark } from '../../components/database.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { useFontReady } from '../home/HomeHero.jsx';
@@ -58,7 +58,7 @@ export function Room({ ref, scope, totals, author, platform, onView, search }) {
   const title = t('multimedia.title'), titleReady = useFontReady('PP WenKai', title);
   const what = ['image', 'video', 'audio'].filter((k) => counts?.[k]).map((k) => t(`multimedia.amount.${k}`, { n: fmt.number(counts[k]) }));
   const says = !what.length ? '\u00a0' : t(counts.authors > 1 ? 'multimedia.has' : 'multimedia.hasOnly', { what: [what.slice(0, -1).join(t('multimedia.and.comma')), what.at(-1)].filter(Boolean).join(t('multimedia.and.last')), authors: t('multimedia.authors', { n: fmt.number(counts.authors) }) });
-  const whose = author ? { mark: <Avatar src={author.avatar} name={author.name} size={24} />, name: author.name, library: author.databaseId } : platform && { mark: <PlatformMark platform={platform} size={22} />, name: platform.name };
+  const whose = author ? { mark: <Avatar src={author.avatar} name={author.name} size={24} />, name: author.name, database: author.databaseId } : platform && { mark: <PlatformMark platform={platform} size={22} />, name: platform.name };
   return (
     <section ref={ref} className={s.room} aria-label={title}>
       <div className={s.scene} aria-hidden="true">
@@ -69,7 +69,7 @@ export function Room({ ref, scope, totals, author, platform, onView, search }) {
       <div ref={words} className={s.words}>
         <div className={s.text}>
           <h1 className={`${s.title} kai`} data-ready={titleReady}>{title}</h1>
-          {whose && <p className={s.whose}>{whose.mark}<span>{whose.name}</span><LibraryMark id={whose.library} /></p>}
+          {whose && <p className={s.whose}>{whose.mark}<span>{whose.name}</span><DatabaseMark id={whose.database} /></p>}
           <p className={`${s.says} num`}>{says}</p>
           {files?.length > 1 && !narrow && <Button tone="art" size="sm" icon="shuffle" className={s.others} onClick={() => { round++; setTurn(round); }}>{t('multimedia.others')}</Button>}
         </div>

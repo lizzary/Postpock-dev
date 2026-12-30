@@ -38,7 +38,7 @@ async function finish({ taskId }) {
   }
 }
 
-test('Go service: preview access follows the current library and ends on discard or reopen', {
+test('Go service: preview access follows the current database and ends on discard or reopen', {
   skip: !process.env.POSTPOCK_TEST_EXE, timeout: 30_000,
 }, (t) => withBackend(t, async ({ dir }) => {
   const other = join(dir, 'other');

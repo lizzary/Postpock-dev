@@ -89,14 +89,19 @@ func TestPrimaryRosterAndLoginSurviveAttachmentChanges(t *testing.T) {
 	b := c.dbs.members[1].db
 	q := "?databaseId=" + b.db.ID
 	c.call(t, "GET connections"+q, "", 200, "Reader", `"stage":"waiting"`)
-	c.call(t, "GET connections/x/authors"+q, "", 200, "artist", `"inLibrary":false`)
+	if data := c.call(t, "GET connections/x/authors"+q, "", 200, "artist", `"inLibrary":false`); strings.Contains(data, "databaseIds") {
+		t.Fatal(data)
+	}
 	data := c.call(t, "POST connections/x/authors/add"+q, `{"ids":["101"]}`, 200)
 	var ids []string
 	if err := json.Unmarshal([]byte(data), &ids); err != nil || len(ids) != 1 {
 		t.Fatal(data)
 	}
 	c.call(t, "GET connections/x/authors"+q, "", 200, ids[0], `"inLibrary":true`)
-	c.call(t, "GET connections/x/authors", "", 200, `"inLibrary":false`)
+	// Not in the primary, but the page still has to know that somebody is saved.
+	saved := fmt.Sprintf(`"databaseIds":[%q]`, b.db.ID)
+	c.call(t, "GET connections/x/authors"+q, "", 200, saved)
+	c.call(t, "GET connections/x/authors", "", 200, `"inLibrary":false`, saved)
 	c.call(t, "GET authors/"+ids[0]+"?databaseId="+primary.db.ID, "", 404)
 	c.call(t, "GET authors/"+ids[0]+q, "", 200, "Creator")
 	c.call(t, "GET platforms/x/deletion"+q, "", 200, `"account":null`)

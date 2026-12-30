@@ -93,25 +93,35 @@ const suspended = new Map();      // key → { status, data, error, promise, fet
 events.subscribe((topic) => {
   for (const [key, e] of suspended) {
     const topics = key.split('|')[0].split(',');
-    if (topic !== 'refresh' && !topics.includes(topic)) continue;
-    // Keep the initial promise stable across a Suspense retry.
-    if (e.status === 'pending') { e.changed = true; continue; }
-    if (!e.listeners.size && !e.ahead) { suspended.delete(key); continue; }
-    refreshPage(key, e);
+    if (topic === 'refresh' || topics.includes(topic)) outdated(key, e);
   }
 });
 
+/** What was read for a page has changed since: a page that is shown gets it anew, and what is only kept is let go. */
+function outdated(full, entry) {
+  // Keep the initial promise stable across a Suspense retry.
+  if (entry.status === 'pending') entry.changed = true;
+  else if (entry.listeners.size || entry.ahead) refreshPage(full, entry);
+  else letGo(full, entry);
+}
+
+// It is not kept up to date any more. A page that was drawn with it but does not listen yet has to read it again.
+function letGo(full, entry) {
+  entry.changed = true;
+  suspended.delete(full);
+}
+
+// entry.refreshing: a promise while it is being read again
 function refreshPage(full, entry) {
   if (entry.refreshing) { entry.changed = true; return; }
   const revision = entry.revision;
-  entry.refreshing = true;
   entry.changed = false;
-  entry.fetcher().then((data) => {
+  entry.refreshing = entry.fetcher().then((data) => {
     if (entry.revision !== revision || suspended.get(full) !== entry) return;
     entry.data = data;
     for (const fn of entry.listeners) fn();
   }, () => {}).finally(() => {
-    entry.refreshing = false;
+    entry.refreshing = null;
     if (entry.changed && suspended.get(full) === entry) refreshPage(full, entry);
   });
 }
@@ -138,7 +148,7 @@ function suspenseEntry(full, fetcher) {
     if (suspended.size > 32) {
       for (const [key, entry] of suspended) {
         if (entry.status !== 'done' || entry.listeners.size || entry.ahead) continue;
-        suspended.delete(key);
+        letGo(key, entry);
         if (suspended.size <= 32) break;
       }
     }
@@ -168,6 +178,16 @@ export function replaceSuspense(key, topics, data) {
   for (const fn of e.listeners) fn();
 }
 
+/** The data of a page is known to have changed, before the event that tells of it is here. Resolves once a page that shows it has the new data. */
+export async function renewSuspense(key, topics) {
+  const full = `${topics.join(',')}|${key}`, entry = suspended.get(full);
+  if (!entry) return;
+  const before = entry.refreshing;
+  outdated(full, entry);
+  await before;                    // that was asked for too early, and is followed by another one
+  await entry.refreshing;
+}
+
 /** useSuspenseQuery(key, fetcher, topics) → data. Suspends until the first load; later refreshes are silent. */
 export function useSuspenseQuery(key, fetcher, topics = []) {
   const full = `${topics.join(',')}|${key}`;
@@ -179,6 +199,8 @@ export function useSuspenseQuery(key, fetcher, topics = []) {
     if (!suspended.has(full)) suspended.set(full, entry);
     entry.listeners.add(rerender);
     entry.ahead = false;
+    // it may have changed after it was drawn, while nobody was listening
+    if (entry.changed) outdated(full, entry);
     return () => {
       entry.listeners.delete(rerender);
       // View changes do not emit library events. Reload their saved state on

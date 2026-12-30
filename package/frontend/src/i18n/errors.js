@@ -11,7 +11,7 @@ export function errorText(t, error, platform = '') {
   const { reason } = details ?? {};
   const keys = [
     // about a folder. A failed connection has the same name
-    reason && (reason === 'network' ? 'libraries.reasons.network' : 'api.' + reason),
+    reason && (reason === 'network' ? 'databases.reasons.network' : 'api.' + reason),
     fields?.includes('password') && code === 'invalid' && 'api.password',
     'api.' + code, 'tasks.errors.' + code, 'api.internal',
   ];

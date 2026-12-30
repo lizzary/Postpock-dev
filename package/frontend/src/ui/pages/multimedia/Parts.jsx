@@ -3,7 +3,7 @@ import { Link, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { LibraryMark } from '../../components/library.jsx';
+import { DatabaseMark } from '../../components/database.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import s from './Parts.module.css';
@@ -32,7 +32,7 @@ export function Parts({ parts }) {
               {p.preview && <Picture src={p.preview} className={s.pic} />}
               <span className={s.mark}>{p.type === 'author' ? <Avatar src={p.avatar} name={p.name} size={22} /> : <PlatformMark platform={p} size={20} />}</span>
             </span>
-            <span className={s.text}><span className={s.name}>{p.name}</span>{p.type === 'author' && <LibraryMark id={p.databaseId} size={12} />}<span className={`${s.count} num`}>{fmt.number(p.count)}</span></span>
+            <span className={s.text}><span className={s.name}>{p.name}</span>{p.type === 'author' && <DatabaseMark id={p.databaseId} size={12} />}<span className={`${s.count} num`}>{fmt.number(p.count)}</span></span>
           </Link>
         ))}
       </div>

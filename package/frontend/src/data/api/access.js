@@ -1,9 +1,9 @@
 import { emit, events, store } from './events.js';
 import { request } from './http.js';
-import { eachLibrary, libraries, readLibraries, within } from './libraries.js';
+import { databases, eachDatabase, readDatabases, within } from './databases.js';
 
 // Before authentication only /access is public. Keep the first-paint theme while
-// waiting for the library's own preferences, without persisting any credentials.
+// waiting for the database's own preferences, without persisting any credentials.
 const initial = {
   theme: globalThis.document?.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
   language: globalThis.navigator?.language?.startsWith('en') ? 'en' : 'zh-CN',
@@ -16,7 +16,7 @@ function status(data) {
   const host = data.local ? '127.0.0.1' : globalThis.location?.hostname;
   return {
     locked: data.loginRequired, firstRun: data.firstRun, local: data.local,
-    databaseProblem: libraries.getSnapshot().problem,
+    databaseProblem: databases.getSnapshot().problem,
     password: { enabled: data.passwordEnabled, changedAt: data.passwordChangedAt, minLength: 4, maxLength: 128 },
     server: {
       enabled: data.serverEnabled, running: data.serverActive, port,
@@ -49,7 +49,7 @@ async function enter(data, at) {
   if (data.loginRequired) {
     reset();
   } else if (!info) {
-    const [host, { problem }] = await Promise.all([request('/info'), readLibraries()]);
+    const [host, { problem }] = await Promise.all([request('/info'), readDatabases()]);
     if (at !== epoch) return false;
     const prefs = problem ? saved : await request('/settings');
     if (at !== epoch) return false;
@@ -156,11 +156,11 @@ function update(patch) {
 const total = ({ added, modified, deleted }) => added + modified + deleted;
 export const settings = {
   ...preferences, update,
-  /** Resolves once every edit so far has been saved. They are meant for the library that is the primary one now. */
+  /** Resolves once every edit so far has been saved. They are meant for the database that is the primary one now. */
   settled: () => writes,
   async backup() {
-    // Each library has a history of its own, and changes of its own that are not saved yet.
-    const parts = await Promise.all(eachLibrary().map((id) => request(within('/snapshots', id))));
+    // Each database has a history of its own, and changes of its own that are not saved yet.
+    const parts = await Promise.all(eachDatabase().map((id) => request(within('/snapshots', id))));
     const snapshots = parts.flatMap((part) => part.snapshots).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     return {
       snapshots: snapshots.map(({ id, createdAt, changes }) => ({ id, createdAt, changes: { total: total(changes) } })),
@@ -180,8 +180,8 @@ export const folders = {
     try {
       const data = await request(`/host/folders?${query}`, { quiet: ['notFound'] });
       return {
-        ok: true, path: data.path, parent: data.parent, library: data.database, files: data.files,
-        entries: data.folders.map((f) => ({ name: f.name, path: f.path, library: f.database })),
+        ok: true, path: data.path, parent: data.parent, database: data.database, files: data.files,
+        entries: data.folders.map((f) => ({ name: f.name, path: f.path, database: f.database })),
       };
     } catch {
       return { ok: false };

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { density, order } from './studio.js';
 
 /**
@@ -9,7 +9,8 @@ export function Painted({ w, h, job, rank = 3, className, style, children }) {
   const canvas = useRef(null);
   const [there, setThere] = useState(false);
   const key = JSON.stringify(job);
-  useEffect(() => {
+  // a layout effect ends in the moment the canvas is taken away; any other one ends later, and a picture that is finished in between has no canvas
+  useLayoutEffect(() => {
     const S = density(), picture = order(`${key}@${S}`, { ...JSON.parse(key), S }, rank);
     let wanted = true;
     picture.ready.then(() => {

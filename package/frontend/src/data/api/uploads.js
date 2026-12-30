@@ -1,6 +1,6 @@
 import { events } from './events.js';
 import { request, upload } from './http.js';
-import { within } from './libraries.js';
+import { within } from './databases.js';
 
 // The server serves previews. Retain the original File only for resubmission
 // if a staged edit loses a revision race.
@@ -9,7 +9,7 @@ export const uploadId = (url) => previews.get(url)?.id;
 const send = (file, onProgress, signal, databaseId) => upload(within(`/uploads?name=${encodeURIComponent(file.name)}`, databaseId), file, onProgress, signal);
 const discard = (id) => request(`/uploads/${id}`, { method: 'DELETE', quiet: true }).catch(() => {});
 
-/** databaseId: the library it is going to be saved in. An upload can only be used there; without it that is the primary one. */
+/** databaseId: the database it is going to be saved in. An upload can only be used there; without it that is the primary one. */
 export async function importFile(file, onProgress, signal, databaseId) {
   const result = await send(file, onProgress, signal, databaseId);
   const url = `/api/uploads/${encodeURIComponent(result.id)}/preview`;
@@ -28,7 +28,7 @@ export function releaseImage(url, consumed = false) {
   if (!consumed && entry.id) discard(entry.id);
 }
 
-/** The library may be chosen after the pictures were: those that are elsewhere are sent there. → what they are called now */
+/** The database may be chosen after the pictures were: those that are elsewhere are sent there. → what they are called now */
 export async function moveUploads(images, databaseId) {
   return Promise.all(images.map(async (image) => {
     const entry = previews.get(image?.url);

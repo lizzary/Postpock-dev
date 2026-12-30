@@ -32,7 +32,7 @@ export function useUseClock() {
       if (document.hidden) leave();
       else { look(); front = true; onSign(); }
     };
-    // A reset unmounts the library. Never send its remainder to a new database.
+    // A reset unmounts every page. Never send its remainder to a new database.
     const unsubscribe = events.subscribe((topic) => {
       if (topic === 'reset') { counted = 0; front = false; }
     });

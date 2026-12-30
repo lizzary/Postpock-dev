@@ -12,8 +12,8 @@ var en = text{
 	pageTitles:  [5]string{"Home", "Log", "Tasks", "Access", "Commands"},
 
 	phases:     [3]string{"Starting", "Running", "Stopping"},
-	startSteps: [3]string{"Opening the library…", "Starting the services…", "Opening the port…"},
-	stopSteps:  [4]string{"Finishing requests…", "Stopping tasks…", "Closing browsers and models…", "Closing the library…"},
+	startSteps: [3]string{"Opening the database…", "Starting the services…", "Opening the port…"},
+	stopSteps:  [4]string{"Finishing requests…", "Stopping tasks…", "Closing browsers and models…", "Closing the database…"},
 	stopAgain:  "/quit again stops at once",
 	portMoved: func(wanted, port int) string {
 		return fmt.Sprintf("Port %d was taken, so PostPock uses %d", wanted, port)
@@ -23,7 +23,7 @@ var en = text{
 	},
 	connection: [3]string{"not connected", "connected", "connection expired"},
 
-	libraryDown: "Library unavailable",
+	libraryDown: "Database unavailable",
 	libraryFix:  "Choose another folder in the web app’s settings.",
 	problems: [4]string{
 		"The file is not a valid PostPock database.",
@@ -38,7 +38,7 @@ var en = text{
 		"The frontend folder could not be read:",
 	},
 
-	library: "Library", access: "Access", engine: "Engine", platforms: "Platforms",
+	library: "Database", access: "Access", engine: "Engine", platforms: "Platforms",
 	postsBy: func(posts, authors int) string {
 		return plural(posts, "post", "posts") + " from " + plural(authors, "author", "authors")
 	},
@@ -77,7 +77,7 @@ var en = text{
 	},
 	stages: map[string]string{
 		"checking":   "Checking GPU support",
-		"connecting": "Checking the connection", "listing": "Reading post lists", "comparing": "Comparing with the library",
+		"connecting": "Checking the connection", "listing": "Reading post lists", "comparing": "Comparing with the database",
 		"trial": "Trying the first posts", "downloading": "Downloading", "waiting": "Waiting for the platform",
 		"preparing": "Preparing files", "extracting": "Reading documents", "indexing": "Indexing",
 		"importing-posts": "Importing posts",
@@ -93,7 +93,7 @@ var en = text{
 		"failed": "{n} failed", "synced": "{n} synced", "unsynced": "{n} not synced", "unavailable": "{n} unavailable",
 		"status-check.updated": "{n} with updates",
 		"update-check.updated": "{n} with updates", "unchanged": "{n} unchanged", "hidden": "{n} no longer visible",
-		"missing": "{n} not in the library", "posts": "{n} posts", "files": "{n} files", "bytes": "{n}",
+		"missing": "{n} not in the database", "posts": "{n} posts", "files": "{n} files", "bytes": "{n}",
 		"changes": "{n} changes", "snapshots": "{n} snapshots",
 	},
 	errors: map[string]string{
@@ -108,7 +108,7 @@ var en = text{
 		"modelMemory": "Not enough memory for the model", "modelMissing": "No index model",
 		"gpuUnavailable": "The GPU is unavailable", "nothingSaved": "Nothing was saved",
 		"nothing": "Nothing changed since the last snapshot", "busy": "PostPock was busy",
-		"switching": "The library was being switched", "databaseUnavailable": "The library is unavailable",
+		"switching": "The database was being switched", "databaseUnavailable": "The database is unavailable",
 		"internal": "Unexpected error · see /log", "conflict": "Changed meanwhile", "notFound": "No longer there",
 		"invalid": "Invalid request", "tooLarge": "Content too large",
 	},

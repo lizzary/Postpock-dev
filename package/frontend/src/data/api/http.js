@@ -1,6 +1,6 @@
 import { emit, events } from './events.js';
 
-// The same abort boundary covers reads, writes and uploads in one session/library.
+// The same abort boundary covers reads, writes and uploads in one session/database.
 let session = new AbortController();
 events.subscribe((topic) => {
   if (topic !== 'reset') return;
@@ -22,7 +22,7 @@ export class ApiError extends Error {
 
 function failure(path, status, problem, quiet) {
   const error = new ApiError(status, problem);
-  if ((error.code === 'databaseUnavailable' || error.code === 'libraryOffline') && !aboutLibraries(path)) emit('libraryGone');
+  if ((error.code === 'databaseUnavailable' || error.code === 'libraryOffline') && !aboutDatabases(path)) emit('databaseGone');
   if (status === 401 && path !== '/session' && path !== '/access/password') emit('unauthorized', error);
   else if (quiet !== true && !(Array.isArray(quiet) && quiet.includes(error.code))) emit('error', error);
   return error;
@@ -52,15 +52,15 @@ async function readLines(stream, signal, onFrame) {
 }
 
 // The SSE reset may arrive before the reply to the change that caused it.
-const aboutLibraries = (path) => /^\/database(\/|$)/.test(path);
+const aboutDatabases = (path) => /^\/database(\/|$)/.test(path);
 
-// Libraries are opened and closed while pages are open. That takes a moment, and reading can wait for it. An edit must
-// not: it was meant for the libraries as they were.
+// Databases are opened and closed while pages are open. That takes a moment, and reading can wait for it. An edit must
+// not: it was meant for the databases as they were.
 const WAITS = [150, 300, 600, 1200, 2400, 4800];
 
 /** reads: nothing is changed, although it is a POST */
 export async function request(path, { method = 'GET', body, reads = method === 'GET', signal, quiet, onFrame, keepalive = false } = {}, waits = 0) {
-  const cancel = aboutLibraries(path) ? signal : signal ? AbortSignal.any([session.signal, signal]) : session.signal;
+  const cancel = aboutDatabases(path) ? signal : signal ? AbortSignal.any([session.signal, signal]) : session.signal;
   let response, text;
   try {
     response = await fetch('/api' + path, {

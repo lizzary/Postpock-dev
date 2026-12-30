@@ -43,7 +43,7 @@ export const keyActions = {
   PERMISSIONS: groups,
   keys: async () => (await request('/mcp/keys')).map(key),
   create: (draft) => write('', 'POST', input(draft)),
-  /** before: the key as it was. Authors of a library that is not open right now are not in it, so an unchanged list is not sent: that would take them from the key. */
+  /** before: the key as it was. Authors of a database that is not open right now are not in it, so an unchanged list is not sent: that would take them from the key. */
   update(id, draft, before) {
     const { authorIds, ...body } = input(draft), had = new Set(before?.scope.authorIds);
     const same = before && authorIds?.length === had.size && authorIds.every((x) => had.has(x));

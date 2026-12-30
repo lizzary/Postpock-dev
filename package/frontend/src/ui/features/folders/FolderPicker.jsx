@@ -1,28 +1,27 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { useLibraries } from '../../../bridge/index.js';
+import { useDatabases } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
-import { Pocket } from '../../components/library.jsx';
 import { Dialog } from '../../components/overlay.jsx';
-import { FolderBrowser } from './FolderBrowser.jsx';
+import { DatabaseLabel, FolderBrowser, FolderIcon } from './FolderBrowser.jsx';
 import { useFolders } from './useFolders.js';
 import s from './FolderPicker.module.css';
 
 const parentOf = (path) => { const parent = path.replace(/\\[^\\]+\\?$/, '') || path; return parent.length === 2 ? `${parent}\\` : parent; };
 
 /**
- * Browse folders and pick one. onPick(path, found) runs only after the user confirms; found: the file, or the folder as { library }:
+ * Browse folders and pick one. onPick(path, found) runs only after the user confirms; found: the file, or the folder as { database }:
  * is there one in it already?
- * kind: 'mount' | 'database' (a library, or an empty folder where one is started) | 'export' | 'archive' (picks a file)
+ * kind: 'mount' | 'database' (a folder with a database, or an empty one where it is started) | 'export' | 'archive' (picks a file)
  * accept: file extensions; when given, those files are listed and one of them is what gets picked.
  */
 export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'export', accept }) {
   const t = useT();
-  const files = !!accept, forLibrary = kind === 'mount' || kind === 'database';
-  const { list: libraries } = useLibraries();
-  // one that is open already is known by its pocket, and cannot be added again
-  const opened = (path) => (forLibrary ? libraries.find((l) => l.path.toLowerCase() === path?.toLowerCase()) : undefined);
+  const files = !!accept, forDatabase = kind === 'mount' || kind === 'database';
+  const { list: databases } = useDatabases();
+  // one that is open already says so, and cannot be added again
+  const opened = (path) => forDatabase && databases.some((d) => d.available && d.path.toLowerCase() === path?.toLowerCase());
   // open where the current choice lives, with it selected (a file picker opens inside its folder)
   const folders = useFolders(open, { accept, start: () => [initialPath && (files ? initialPath : parentOf(initialPath))] });
   const { dir, busy, missing, dismiss, visit, create } = folders;
@@ -47,18 +46,18 @@ export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'expor
 
   const sel = selected === dir?.path ? dir : dir?.entries.find((e) => e.path === selected);
   const selFile = dir?.files?.find((f) => f.path === selected);
-  // a library is only started in an empty folder. What is in the others is not known before they are opened
-  const taken = opened(selected), full = forLibrary && !!dir && sel === dir && !dir.library && dir.entries.length > 0;
-  const ready = !busy && !missing && (files ? !!selFile : !!sel && !full && !(kind === 'mount' && taken?.available));
-  const pick = (path) => { onPick(path, files ? dir.files.find((f) => f.path === path) : { library: !!sel.library }); onClose(); };
+  // a database is only started in an empty folder. What is in the others is not known before they are opened
+  const taken = opened(selected), full = forDatabase && !!dir && sel === dir && !dir.database && dir.entries.length > 0;
+  const ready = !busy && !missing && (files ? !!selFile : !!sel && !full && !(kind === 'mount' && taken));
+  const pick = (path) => { onPick(path, files ? dir.files.find((f) => f.path === path) : { database: !!sel.database }); onClose(); };
   return (
     <Dialog open={open} onClose={onClose} size="lg" className={s.dialog} title={t(`folders.title.${kind}`)}
       footer={<>
         <div className={s.choice}>
-          {taken ? <Pocket library={taken} size={16} /> : <Icon name={files ? 'snapshot' : sel?.library ? 'database' : 'folder'} size={16} />}
+          {files ? <Icon name="snapshot" size={16} className={s.fileIcon} /> : <FolderIcon database={sel?.database} />}
           <span className={s.choicePath} title={selected ?? ''}>{files ? selFile?.path ?? '' : selected ?? ''}</span>
-          {forLibrary && sel && (full ? <span className={s.pick}>{t('folders.pickEmpty')}</span>
-            : <span className={s.tag} data-new={!sel.library}>{t(taken?.available ? 'folders.opened' : sel.library ? 'folders.library' : 'folders.newLibrary')}</span>)}
+          {forDatabase && sel && (full ? <span className={s.pick}>{t('folders.pickEmpty')}</span>
+            : sel.database ? <DatabaseLabel opened={taken} /> : <span className={s.tag} data-new="true">{t('folders.newDatabase')}</span>)}
         </div>
         <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
         <Button variant="primary" icon="check" disabled={!ready} onClick={() => pick(selected)}>{files ? t('folders.chooseFile') : t('folders.choose')}</Button>
@@ -67,7 +66,7 @@ export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'expor
         tools={<IconButton icon="plus" size="sm" label={t('folders.newFolder')} disabled={!dir || busy} onClick={() => setNaming(t('folders.newFolderName'))} />}>
         {naming != null && (
           <li className={s.row} data-on="true">
-            <Icon name="folder" size={18} className={s.folderIcon} />
+            <FolderIcon />
             <input className={s.nameInput} value={naming} autoFocus onFocus={(e) => e.target.select()}
               onChange={(e) => setNaming(e.target.value)} onBlur={createFolder}
               onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.stopPropagation(); setNaming(null); } }} />
@@ -76,9 +75,9 @@ export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'expor
         {dir?.entries.map((e) => (
           <li key={e.path} role="option" aria-selected={selected === e.path} className={s.row} data-on={selected === e.path}
             onClick={() => select(e.path)} onDoubleClick={() => visit(e.path)}>
-            {opened(e.path) ? <Pocket library={opened(e.path)} size={18} /> : <Icon name={e.library ? 'database' : 'folder'} size={18} className={e.library ? s.libIcon : s.folderIcon} />}
+            <FolderIcon database={e.database} />
             <span className={s.name}>{e.name}</span>
-            {e.library && <span className={s.tag}>{t(opened(e.path)?.available ? 'folders.opened' : 'folders.library')}</span>}
+            {e.database && <DatabaseLabel opened={opened(e.path)} />}
             <button type="button" className={s.enter} onClick={(ev) => { ev.stopPropagation(); visit(e.path); }} aria-label={t('common.open')} tabIndex={-1}>
               <Icon name="chevron-right" size={16} />
             </button>

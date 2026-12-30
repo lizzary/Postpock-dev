@@ -11,7 +11,7 @@ import s from './BackupSheet.module.css';
 
 const GLYPH = { added: 'plus', modified: 'edit', deleted: 'minus' };
 
-/** What changed, shown as the library's own things (with covers), or as files of the database folder. */
+/** What changed, shown as the database's own things (with covers), or as files of the database folder. */
 export function Changes({ data, directory, loading, baseName, onNavigate }) {
   const t = useT();
   const fmt = useFormat();

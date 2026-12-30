@@ -20,20 +20,40 @@ type ListedAuthor struct {
 	connector.Author
 	InLibrary bool    `json:"inLibrary"`
 	AuthorID  *string `json:"authorId"`
+	// Every open library that has this author. Only told while several are open.
+	DatabaseIDs []string `json:"databaseIds,omitempty"`
 }
 
-// AuthorsIn always reads the primary account's roster. Only membership
-// is relative to the library selected as the destination.
-func (s *Service) AuthorsIn(ctx context.Context, platform string, target *store.DB) ([]ListedAuthor, error) {
+// AuthorsIn always reads the primary account's roster. InLibrary and AuthorID
+// are relative to the library selected as the destination, DatabaseIDs covers
+// all of open.
+func (s *Service) AuthorsIn(ctx context.Context, platform string, target *store.DB, open ...*store.DB) ([]ListedAuthor, error) {
+	var list []ListedAuthor
+	var err error
 	if target == nil || target == s.db.db {
-		return s.Authors(ctx, platform)
+		list, err = s.Authors(ctx, platform)
+	} else if list, err = s.roster(ctx, platform, nil); err == nil {
+		err = target.Read(ctx, func(tx *sql.Tx) error { return markMembers(ctx, tx, platform, list) })
 	}
-	list, err := s.roster(ctx, platform, nil)
 	if err != nil {
 		return nil, err
 	}
-	err = target.Read(ctx, func(tx *sql.Tx) error { return markMembers(ctx, tx, platform, list) })
-	return list, err
+	for _, db := range open {
+		var ids []string
+		err := db.Read(ctx, func(tx *sql.Tx) (err error) {
+			ids, err = members(ctx, tx, platform, list)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		for i, id := range ids {
+			if id != "" {
+				list[i].DatabaseIDs = append(list[i].DatabaseIDs, db.ID)
+			}
+		}
+	}
+	return list, nil
 }
 
 // AddTo takes a snapshot of the primary roster before the destination's
@@ -117,20 +137,34 @@ func accountAuthors(ctx context.Context, tx *sql.Tx, platform string, ids []stri
 	return list, rows.Err()
 }
 
-// A manual author may only have a handle. Once a stable ID is known on both
-// sides, a recycled handle must never identify the old account.
 func markMembers(ctx context.Context, tx *sql.Tx, platform string, list []ListedAuthor) error {
+	ids, err := members(ctx, tx, platform, list)
+	if err != nil {
+		return err
+	}
+	for i, id := range ids {
+		if id != "" {
+			list[i].AuthorID, list[i].InLibrary = &id, true
+		}
+	}
+	return nil
+}
+
+// members finds the local ID of each listed author, "" for those who are not
+// there. A manual author may only have a handle. Once a stable ID is known on
+// both sides, a recycled handle must never identify the old account.
+func members(ctx context.Context, tx *sql.Tx, platform string, list []ListedAuthor) ([]string, error) {
 	byID, byHandle, manual := map[string]string{}, map[string]string{}, map[string]string{}
 	rows, err := tx.QueryContext(ctx, `SELECT id,lower(handle),coalesce(remote_id,'') FROM authors
     WHERE platform_id=(SELECT pk FROM platforms WHERE id=?) ORDER BY pk`, platform)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id, handle, remote string
 		if err := rows.Scan(&id, &handle, &remote); err != nil {
-			return err
+			return nil, err
 		}
 		byHandle[handle] = id
 		if remote != "" {
@@ -140,22 +174,19 @@ func markMembers(ctx context.Context, tx *sql.Tx, platform string, list []Listed
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	for i := range list {
-		a := &list[i]
+	ids := make([]string, len(list))
+	for i, a := range list {
 		key := strings.ToLower(a.Handle)
-		id := byID[a.ID]
+		ids[i] = byID[a.ID]
 		if a.StableID() == "" {
-			id = byHandle[key]
-		} else if id == "" {
-			id = manual[key]
-		}
-		if id != "" {
-			a.AuthorID, a.InLibrary = &id, true
+			ids[i] = byHandle[key]
+		} else if ids[i] == "" {
+			ids[i] = manual[key]
 		}
 	}
-	return nil
+	return ids, nil
 }
 
 func (s *storage) add(ctx context.Context, platform string, ids []string) ([]string, error) {

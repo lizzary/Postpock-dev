@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"testing"
+
+	"postpock/internal/store"
 )
 
 func TestPrimaryRosterAndAttachedMembership(t *testing.T) {
@@ -39,6 +41,13 @@ func TestPrimaryRosterAndAttachedMembership(t *testing.T) {
 	list, err := s.AuthorsIn(ctx, "x", attached.db)
 	if err != nil || len(list) != 2 || list[0].Name != "Writer" || list[0].InLibrary || !list[1].InLibrary || *list[1].AuthorID != "manual" {
 		t.Fatalf("target membership %+v: %v", list, err)
+	}
+	// 101 is in the primary, 102 only has a handle in the attached one.
+	for _, target := range []*store.DB{nil, attached.db} {
+		list, err := s.AuthorsIn(ctx, "x", target, primary.db, attached.db)
+		if err != nil || !slices.Equal(list[0].DatabaseIDs, []string{primary.db.ID}) || !slices.Equal(list[1].DatabaseIDs, []string{attached.db.ID}) {
+			t.Fatalf("open libraries %+v: %v", list, err)
+		}
 	}
 	add := func(ids ...string) ([]string, error) { return s.AddTo(ctx, "x", ids, attached.db, attached.bus) }
 	for _, ids := range [][]string{nil, {"101", "103"}, {"101", "101"}} {

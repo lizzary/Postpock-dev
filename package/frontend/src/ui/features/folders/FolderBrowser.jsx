@@ -13,6 +13,14 @@ const crumbsOf = (path) => {
   return parts.map((name, i) => ({ name, path: i === 0 ? `${parts[0]}\\` : parts.slice(0, i + 1).join('\\') }));
 };
 
+/** A folder, or one that a database is stored in: the cylinder in three equal parts is that and nothing else. */
+export const FolderIcon = ({ database }) => <Icon name={database ? 'database' : 'folder'} size={database ? 20 : 18} className={database ? s.databaseIcon : s.folderIcon} />;
+/** What such a folder is, to the right of it. opened: it is one of those that are open */
+export function DatabaseLabel({ opened }) {
+  const t = useT();
+  return <>{opened && <span className={s.opened}>{t('folders.opened')}</span>}<span className={s.tag}>{t('folders.database')}</span></>;
+}
+
 /**
  * The frame around what is in a folder: the usual places beside it, and over it the way there, which can also be written.
  * folders: see useFolders · tools: what stands at the end of the way · children: the rows · the rest goes to their list
@@ -38,7 +46,7 @@ export function FolderBrowser({ folders, tools, className, children, ...list }) 
         <div className={s.sideTitle}>{t(local ? 'folders.thisPc' : 'folders.hostPc')}</div>
         {places?.drives.map((d) => (
           <button key={d.path} type="button" className={s.place} data-on={dir?.path?.startsWith(d.path)} onClick={() => visit(d.path)}>
-            <Icon name="database" size={16} />{t('folders.drive', { name: d.name })}
+            <Icon name="drive" size={16} />{t('folders.drive', { name: d.name })}
           </button>
         ))}
       </nav>

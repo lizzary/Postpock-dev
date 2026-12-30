@@ -66,7 +66,7 @@ async function createArticle(platformId, title, names) {
   return request('/posts/' + postId);
 }
 
-test('multimedia, lightbox notes, index requests and downloads use the Go library on desktop and phone', {
+test('multimedia, lightbox notes, index requests and downloads use the Go service on desktop and phone', {
   skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 70_000,
 }, (t) => withBackend(t, async ({ base, dir }) => {
   await cp('dist', join(dir, 'frontend'), { recursive: true });

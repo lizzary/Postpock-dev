@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import { connections } from '../src/data/api/connections.js';
 import { emit, events } from '../src/data/api/events.js';
 import { request } from '../src/data/api/http.js';
-import { compareLibraries, eachLibrary, libraries, readLibraries, within } from '../src/data/api/libraries.js';
+import { compareDatabases, databases, eachDatabase, readDatabases, within } from '../src/data/api/databases.js';
 import { keyActions } from '../src/data/api/keys.js';
 import { library } from '../src/data/api/library.js';
 import { sync } from '../src/data/api/sync.js';
 import { importFile, moveUploads, releaseImage } from '../src/data/api/uploads.js';
-import { drivesOf, libraryNames, librarySlots } from '../src/data/domain/libraries.js';
+import { databaseNames, databaseSlots, drivesOf } from '../src/data/domain/databases.js';
 
 const row = (id, path, values) => ({ id, path, primary: false, available: true, ...values });
 const a = row('db_a', 'C:\\PostPock\\data', { primary: true, freeBytes: 9 }), b = row('db_b', 'D:\\Archive'), c = row('db_c', 'E:\\Photos\\2026');
@@ -20,7 +20,7 @@ function service(t, ...answers) {
   emit('reset');
   const calls = [], topics = [];
   t.after(() => emit('reset'));
-  t.after(events.subscribe((topic) => { if (['refresh', 'reset', 'error', 'libraryGone'].includes(topic)) topics.push(topic); }));
+  t.after(events.subscribe((topic) => { if (['refresh', 'reset', 'error', 'databaseGone'].includes(topic)) topics.push(topic); }));
   t.mock.method(globalThis, 'fetch', async (url, { method, body }) => {
     if (url === '/api/platforms' && method === 'GET') return Response.json([]);       // the connections read them again on their own
     calls.push([method, url.slice(4), body && JSON.parse(body)]);
@@ -31,143 +31,147 @@ function service(t, ...answers) {
 }
 const failure = (status, code, data) => Response.json({ code, data }, { status });
 
-test('libraries are called by their folder, with as much above it as it takes to tell them apart', () => {
-  assert.deepEqual(libraryNames(['C:\\PostPock\\data', 'D:\\Archive', 'E:\\']), ['PostPock\\data', 'Archive', 'E:']);
-  assert.deepEqual(libraryNames(['E:\\Photos\\2026', 'E:\\Photos 2026']), ['Photos\\2026', 'Photos 2026']);
-  assert.deepEqual(libraryNames(['D:\\one\\Photos', 'E:\\two\\photos\\', 'E:\\Photos']), ['one\\Photos', 'two\\photos', 'E:\\Photos']);
-  assert.deepEqual(libraryNames(['C:\\data', 'D:\\data', 'D:\\Data\\data']), ['C:\\data', 'D:\\data', 'Data\\data']);
-  assert.deepEqual(libraryNames(['D:\\Same', 'D:\\same']), ['D:\\Same', 'D:\\same']);
+test('databases are called by their folder, with as much above it as it takes to tell them apart', () => {
+  assert.deepEqual(databaseNames(['C:\\PostPock\\data', 'D:\\Archive', 'E:\\']), ['PostPock\\data', 'Archive', 'E:']);
+  assert.deepEqual(databaseNames(['E:\\Photos\\2026', 'E:\\Photos 2026']), ['Photos\\2026', 'Photos 2026']);
+  assert.deepEqual(databaseNames(['D:\\one\\Photos', 'E:\\two\\photos\\', 'E:\\Photos']), ['one\\Photos', 'two\\photos', 'E:\\Photos']);
+  assert.deepEqual(databaseNames(['C:\\data', 'D:\\data', 'D:\\Data\\data']), ['C:\\data', 'D:\\data', 'Data\\data']);
+  assert.deepEqual(databaseNames(['D:\\Same', 'D:\\same']), ['D:\\Same', 'D:\\same']);
   assert.deepEqual(drivesOf(['d:\\x', 'C:\\y', 'D:\\z', '/srv']), ['C', 'D']);
 });
 
-test('a library keeps its number whatever order they are in, and no two share one while there are enough', () => {
-  const ids = Array.from({ length: 10 }, (_, i) => 'db_' + i), slots = librarySlots(ids);
-  assert.deepEqual(librarySlots([...ids].reverse()), slots);
-  assert.equal(new Set(ids.slice(0, 8).map((id) => librarySlots(ids.slice(0, 8)).get(id))).size, 8);
+test('a database keeps its number whatever order they are in, and no two share one while there are enough', () => {
+  const ids = Array.from({ length: 10 }, (_, i) => 'db_' + i), slots = databaseSlots(ids);
+  assert.deepEqual(databaseSlots([...ids].reverse()), slots);
+  assert.equal(new Set(ids.slice(0, 8).map((id) => databaseSlots(ids.slice(0, 8)).get(id))).size, 8);
   assert.ok([...slots.values()].every((n) => n >= 0 && n < 8));
 });
 
-test('mounting and unmounting only reads again, another primary library starts anew, and nothing is told twice', async (t) => {
+test('mounting and unmounting only reads again, another primary database starts anew, and nothing is told twice', async (t) => {
   const { calls, topics } = service(t, list(1, a), list(2, a, b), list(3, { ...b, primary: true }, { ...a, primary: false }), list(4, { ...c, primary: true }));
-  await readLibraries();
-  assert.equal(libraries.getSnapshot().several, false);
+  await readDatabases();
+  assert.equal(databases.getSnapshot().several, false);
   assert.equal(within('/authors', 'db_a'), '/authors');
-  assert.deepEqual(eachLibrary(), [undefined]);
+  assert.deepEqual(eachDatabase(), [undefined]);
   assert.deepEqual(topics, []);
 
-  assert.deepEqual(await libraries.mount('D:\\Archive'), { ok: true });
+  assert.deepEqual(await databases.mount('D:\\Archive'), { ok: true });
   assert.deepEqual(calls.at(-1), ['POST', '/database/mount', { path: 'D:\\Archive', create: false }]);
   emit('databases', list(2, a, b));
   assert.deepEqual(topics, ['refresh']);
   assert.equal(within('/authors', 'db_b'), '/authors?databaseId=db_b');
   assert.equal(within('/authors?limit=5', 'db_b'), '/authors?limit=5&databaseId=db_b');
-  assert.deepEqual(eachLibrary(), ['db_a', 'db_b']);
-  const { slot } = libraries.getSnapshot().list[1];
+  assert.deepEqual(eachDatabase(), ['db_a', 'db_b']);
+  const { slot } = databases.getSnapshot().list[1];
 
-  await libraries.promote('db_b');
-  assert.equal(libraries.getSnapshot().primary.name, 'Archive');
-  assert.equal(libraries.getSnapshot().primary.slot, slot);
+  await databases.promote('db_b');
+  assert.equal(databases.getSnapshot().primary.name, 'Archive');
+  assert.equal(databases.getSnapshot().primary.slot, slot);
   emit('databases', list(2, a, b));                           // an event from before that took longer
-  assert.equal(libraries.getSnapshot().primary.id, 'db_b');
+  assert.equal(databases.getSnapshot().primary.id, 'db_b');
   assert.deepEqual(topics, ['refresh', 'refresh']);
 
   emit('databases', list(4, { ...c, primary: true }));
   assert.deepEqual(topics, ['refresh', 'refresh', 'reset']);
 });
 
-test('a drive that is pulled out leaves the others, but without the primary library everything stops until it is back', async (t) => {
+test('a drive that is pulled out leaves the others, but without the primary database everything stops until it is back', async (t) => {
   const { topics } = service(t, list(1, a, b));
-  await readLibraries();
+  await readDatabases();
   emit('databases', list(1, a, { ...b, ...gone }));
-  assert.deepEqual(eachLibrary(), ['db_a']);
-  assert.equal(libraries.getSnapshot().list[1].problem, 'unavailable');
+  assert.deepEqual(eachDatabase(), ['db_a']);
+  assert.equal(databases.getSnapshot().list[1].problem, 'unavailable');
   assert.deepEqual(topics, ['refresh']);
   emit('databases', list(1, { ...a, ...gone }, b));
   assert.equal(topics.at(-1), 'reset');
   emit('databases', list(1, { ...a, ...gone }, b));             // what the page reads first when it starts again
-  assert.equal(libraries.getSnapshot().problem, 'unavailable');
+  assert.equal(databases.getSnapshot().problem, 'unavailable');
   emit('databases', list(1, a, b));
   assert.deepEqual(topics, ['refresh', 'reset', 'reset']);
 });
 
-test('after a pause the page goes on if only a library came or went, and not if a snapshot was loaded or another one opened', async (t) => {
+test('after a pause the page goes on if only a database came or went, and not if a snapshot was loaded or another one opened', async (t) => {
   const { topics } = service(t, list(1, a), list(1, a), list(2, a, b), list(3, a, b), list(4, { ...c, primary: true }), list(4, { ...a, ...gone }, b));
-  await readLibraries();
-  assert.equal(await compareLibraries(), true);
-  assert.equal(await compareLibraries(), true);
-  assert.equal(libraries.getSnapshot().several, true);
-  assert.equal(await compareLibraries(), false);
-  assert.equal(await compareLibraries(), false);
-  assert.equal(await compareLibraries(), false);
+  await readDatabases();
+  assert.equal(await compareDatabases(), true);
+  assert.equal(await compareDatabases(), true);
+  assert.equal(databases.getSnapshot().several, true);
+  assert.equal(await compareDatabases(), false);
+  assert.equal(await compareDatabases(), false);
+  assert.equal(await compareDatabases(), false);
   assert.deepEqual(topics, []);
 });
 
 test('why a folder cannot be used is passed on instead of announced, and changes nothing', async (t) => {
   const { topics } = service(t, list(1, a), failure(409, 'conflict', { reason: 'sameAuthors', same: { databaseId: 'db_a', names: ['Aoi'], count: 1 } }));
-  await readLibraries();
-  const { ok, error } = await libraries.mount('D:\\Copy');
+  await readDatabases();
+  const { ok, error } = await databases.mount('D:\\Copy');
   assert.equal(ok, false);
   assert.equal(error.details.reason, 'sameAuthors');
-  assert.equal(libraries.getSnapshot().list.length, 1);
+  assert.equal(databases.getSnapshot().list.length, 1);
   assert.deepEqual(topics, []);
 });
 
-test('opening another library reads what is open then, since the answer does not say', async (t) => {
+test('opening another database reads what is open then, since the answer does not say', async (t) => {
   const { calls, topics } = service(t, list(1, a), { databaseDir: c.path }, list(2, { ...c, primary: true }, b));
-  await readLibraries();
-  assert.equal((await libraries.open(c.path)).ok, true);
+  await readDatabases();
+  assert.equal((await databases.open(c.path)).ok, true);
   assert.deepEqual(calls.slice(1), [['PUT', '/database', { path: c.path }], ['GET', '/database', undefined]]);
   assert.deepEqual(topics, ['reset']);
 });
 
-test('reading waits while libraries are opened, writing does not, and a library that is gone is looked for at once', async (t) => {
+test('reading waits while databases are opened, writing does not, and a database that is gone is looked for at once', async (t) => {
   const { calls, topics } = service(t, list(1, a, b), failure(503, 'switching'), ['read'], failure(503, 'switching'), failure(503, 'libraryOffline'), list(1, a, { ...b, ...gone }));
-  await readLibraries();
+  await readDatabases();
   assert.deepEqual(await request('/authors'), ['read']);
   assert.deepEqual(topics, []);
   await assert.rejects(request('/settings', { method: 'PATCH', body: {} }), { code: 'switching' });
   await assert.rejects(request('/authors?databaseId=db_b', { method: 'POST', body: {} }), { code: 'libraryOffline' });
   await new Promise((resolve) => { setTimeout(resolve); });
   assert.deepEqual(calls.at(-1), ['GET', '/database', undefined]);
-  assert.equal(libraries.getSnapshot().list[1].available, false);
-  assert.deepEqual(topics, ['error', 'libraryGone', 'error', 'refresh']);
+  assert.equal(databases.getSnapshot().list[1].available, false);
+  assert.deepEqual(topics, ['error', 'databaseGone', 'error', 'refresh']);
 });
 
-test('every library has an account of its own, and its authors are listed with it', async (t) => {
+test('a platform has one account whatever is open: whoever is saved in any database is not new, and the others go where they are sent', async (t) => {
   emit('reset');
   t.after(() => emit('reset'));
-  const account = (databaseId, state, name) => ({ platformId: 'x', databaseId, state, account: name && { id: name, name }, authorCount: 1, progress: null });
   const asked = [];
   t.mock.method(globalThis, 'fetch', async (url, { method }) => {
     const path = url.slice(4);
     if (path === '/database') return Response.json(list(1, a, b));
+    if (path === '/platforms') return Response.json([]);
     if (path === '/authors') return Response.json([{ id: 'author_2', name: 'Two', platformId: 'x', databaseId: 'db_b' }]);
     if (path === '/sync/scope') return Response.json([{ id: 'x', name: 'X', authors: [{ id: 'author_2', name: 'Two', databaseId: 'db_b', newPosts: 1 }] }]);
     asked.push(method + ' ' + path);
-    if (path.startsWith('/connections/x/authors?')) return Response.json([{ id: '7', handle: 'same', inLibrary: false }]);
-    if (path.startsWith('/connections/x/authors/add')) return Response.json([{ id: 'new_' + path.slice(-1) }]);
+    // inLibrary is about the primary database: author 5 is only in the other one
+    if (path === '/connections/x/authors') return Response.json([{ id: '5', handle: 'two', inLibrary: false, databaseIds: ['db_b'] }, { id: '7', handle: 'new', inLibrary: false }]);
+    if (path.startsWith('/connections/x/authors/add')) return Response.json(['author_7']);
     return Response.json({});
   });
-  await readLibraries();
-  emit('connections', [account('db_a', 'expired', 'Main'), account('db_b', 'connected', 'Other')]);
-  assert.deepEqual(connections.getSnapshot().map((s) => s.key), ['db_a/x', 'db_b/x']);
-  const { accounts, authors } = await sync.scope();
-  assert.deepEqual(accounts.map((s) => [s.id, s.platformId, s.connection]), [['db_a/x', 'x', 'expired'], ['db_b/x', 'x', 'connected']]);
-  assert.deepEqual(authors.map((s) => [s.id, s.account]), [['account:db_a/x:7', 'db_a/x'], ['author_2', 'db_b/x'], ['account:db_b/x:7', 'db_b/x']]);
-  const added = await sync.addAuthors(authors.filter((s) => !s.inLibrary));
-  assert.equal(added.get('account:db_a/x:7').id, 'new_a');
-  assert.equal(added.get('account:db_b/x:7').id, 'new_b');
+  await readDatabases();
+  emit('connections', [{ platformId: 'x', state: 'connected', account: { id: '1', name: 'Reader' }, authorCount: 2, progress: null }]);
+  const { platforms, authors } = await sync.scope();
+  assert.deepEqual(platforms.map((p) => [p.id, p.connection, p.account]), [['x', 'connected', 'Reader']]);
+  assert.deepEqual(authors.map((s) => [s.id, s.platformId, s.inLibrary]), [['author_2', 'x', true], ['account:x:7', 'x', false]]);
+  assert.equal(authors[0].databaseId, 'db_b');
   asked.length = 0;
-  await connections.startLogin(accounts[1]);
-  await sync.refreshAuthors(accounts[1]);
-  assert.deepEqual(asked, ['POST /connections/x/sign-in?databaseId=db_b', 'POST /connections/x/authors/refresh?databaseId=db_b']);
+  assert.equal((await sync.addAuthors([authors[1]], 'db_b')).get('account:x:7'), 'author_7');
+  await connections.startLogin('x');
+  await sync.refreshAuthors('x');
+  assert.deepEqual(asked, ['POST /connections/x/authors/add?databaseId=db_b', 'POST /connections/x/sign-in', 'POST /connections/x/authors/refresh']);
+  // with a single one there is nothing to say
+  emit('databases', list(2, a));
+  asked.length = 0;
+  await sync.addAuthors([authors[1]], 'db_a');
+  assert.deepEqual(asked, ['POST /connections/x/authors/add']);
 });
 
-test('another name goes to a platform in every library, since only the same name keeps it together', async (t) => {
+test('another name goes to a platform in every database, since only the same name keeps it together', async (t) => {
   const sources = [{ databaseId: 'db_a', id: 'p_1' }, { databaseId: 'db_b', id: 'p_2' }];
   const shown = { id: 'p_1', name: 'Zines', color: '#112233', builtin: false, sources };
   const { calls } = service(t, list(1, a, b), shown, shown, {});
-  await readLibraries();
+  await readDatabases();
   await library.updatePlatform(shown, { name: 'Zines', color: '#445566', icon: null, url: '', authorUrl: '' });
   assert.equal(calls.length, 2);
   await library.updatePlatform(shown, { name: 'Books', color: '#445566', icon: null, url: '', authorUrl: '' });
@@ -176,9 +180,9 @@ test('another name goes to a platform in every library, since only the same name
   ]);
 });
 
-test('a picture chosen before the library is sent to the one it is saved in, and only then', async (t) => {
+test('a picture chosen before the database is sent to the one it is saved in, and only then', async (t) => {
   const { calls } = service(t, list(1, a, b), null);
-  await readLibraries();
+  await readDatabases();
   const sent = [];
   t.after(() => { delete globalThis.XMLHttpRequest; });
   globalThis.XMLHttpRequest = class {

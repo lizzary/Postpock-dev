@@ -22,7 +22,7 @@ test('a late snapshot cannot replace a newer login event with a stale account', 
   assert.equal(current().state, 'connected');
 });
 
-test('login stages leave the previous account in place and progress alone does not invalidate library queries', async (t) => {
+test('login stages leave the previous account in place and progress alone does not invalidate page queries', async (t) => {
   t.after(() => emit('reset'));
   t.mock.method(globalThis, 'fetch', async (path) => {
     if (path === '/api/platforms') return Response.json([{ id: 'x', name: 'X' }, { id: 'fanbox', name: 'FANBOX' }]);
@@ -71,20 +71,20 @@ test('manual close confirms the current window, and only a repeated blocked stag
     calls.push(method + ' ' + url);
     return method === 'DELETE' ? Response.json(null) : Response.json({ platformId: 'x', windowOnServer: true }, { status: 202 });
   });
-  assert.equal((await connections.startLogin(x)).windowOnServer, true);
+  assert.equal((await connections.startLogin('x')).windowOnServer, true);
   emit('connections', [{ ...x, progress: stage('waiting') }]);
-  await connections.confirmLogin(x);
+  await connections.confirmLogin('x');
   const blocked = () => emit('connections', [{ ...x, progress: stage('blocked') }]);
   blocked();
   assert.equal(current().again, false);
-  await connections.confirmLogin(x);
+  await connections.confirmLogin('x');
   blocked();
   assert.equal(current().again, true);
-  await connections.cancelLogin(x);
+  await connections.cancelLogin('x');
   emit('connections', [x]);
   assert.equal(current().status, 'expired');
   assert.equal(current().again, false);
-  await connections.disconnect(x);
+  await connections.disconnect('x');
   assert.deepEqual(calls, [
     'POST /api/connections/x/sign-in', 'POST /api/connections/x/sign-in/continue',
     'POST /api/connections/x/sign-in/continue', 'DELETE /api/connections/x/sign-in', 'DELETE /api/connections/x',

@@ -59,7 +59,7 @@ function Rail({ ref, current, onPick }) {
     const el = ref.current, on = el.querySelector('[data-on="true"]');
     el.scrollTo({ left: on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
   }, [ref, current]);
-  // several libraries are indexed one after the other: here that is one piece of work
+  // several databases are indexed one after the other: here that is one piece of work
   const runs = [...Map.groupBy(useTasks().filter((x) => x.type === 'index' && (x.state === 'running' || x.state === 'queued')), (x) => x.databaseId).values()].map(([first]) => first);
   const now = runs.find((x) => x.state === 'running') ?? runs[0], total = (key) => runs.reduce((n, x) => n + (x[key] ?? 0), 0);
   const task = now && { stage: now.stage, processed: total('processed'), total: total('total'), cancelable: runs.some((x) => x.cancelable) };

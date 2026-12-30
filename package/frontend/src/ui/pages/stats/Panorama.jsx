@@ -6,7 +6,7 @@ import { useFormat } from '../../lib/format.js';
 import { useNarrow } from '../../lib/useNarrow.js';
 import { useFontReady } from '../home/HomeHero.jsx';
 import { Icon } from '../../icons/Icon.jsx';
-import { LibraryMark } from '../../components/library.jsx';
+import { DatabaseMark } from '../../components/database.jsx';
 import { IconButton, Segmented } from '../../components/controls.jsx';
 import { DayCard } from './DayCard.jsx';
 import { DaysDialog } from './DaysDialog.jsx';
@@ -169,7 +169,7 @@ function Scene({ night, stats: { days, snapshots } }) {
         {house && (
           <>
             <span className={s.tipDay}><Icon name="snapshot" size={14} />{t('stats.snapshots', { n: house.snapshots.length })}</span>
-            {house.snapshots.slice(-3).map((x) => <span key={x.id} className={`${s.tipRow} num`} data-on="true"><LibraryMark id={x.databaseId} size={12} />{x.name && <b>{x.name}</b>}{fmt.date(x.createdAt)}</span>)}
+            {house.snapshots.slice(-3).map((x) => <span key={x.id} className={`${s.tipRow} num`} data-on="true"><DatabaseMark id={x.databaseId} size={12} />{x.name && <b>{x.name}</b>}{fmt.date(x.createdAt)}</span>)}
           </>
         )}
       </div>

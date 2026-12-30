@@ -1,13 +1,13 @@
 import { ViewTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useOverlays } from '../../../app/shell.jsx';
-import { libraryActions, useLibraries, usePageOrder } from '../../../bridge/index.js';
+import { libraryActions, useDatabases, usePageOrder } from '../../../bridge/index.js';
 import { Link, cameBack, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton, Select } from '../../components/controls.jsx';
-import { LibraryMark, LibrarySelect } from '../../components/library.jsx';
+import { DatabaseMark, DatabaseSelect } from '../../components/database.jsx';
 import { Menu } from '../../components/Menu.jsx';
 import { Popover, Portal } from '../../components/overlay.jsx';
 import { Empty, StatusDot, toast } from '../../components/feedback.jsx';
@@ -22,16 +22,16 @@ import s from './Library.module.css';
 const CARD_MIN = 190, GAP = 20; // compact overview cards
 const SWIPED = 8;               // authors of a platform in the overview on a phone, where its row is swiped along
 const norm = (x) => (x || '').normalize('NFKC').toLowerCase();
-// the open tab and the chosen library survive a trip to an author page and back
+// the open tab and the chosen database survive a trip to an author page and back
 const kept = (key, first) => ({ get: () => { try { return sessionStorage.getItem(key) || first; } catch { return first; } },
   set: (v) => { try { sessionStorage.setItem(key, v ?? ''); } catch { /* per-visit only */ } } });
-const remembered = kept('postpock.ui.homeTab', 'all'), rememberedLibrary = kept('postpock.ui.homeLibrary', null);
+const remembered = kept('postpock.ui.homeTab', 'all'), rememberedDatabase = kept('postpock.ui.homeDatabase', null);
 let atHome = null;               // shows a platform on the home page while that is open
 /** One platform on its own with its authors in view, on the home page. */
 export function showPlatform(id) {
   if (atHome) { atHome(id); return; }
   remembered.set(id);
-  rememberedLibrary.set(null);
+  rememberedDatabase.set(null);
   navigate(paths.home(), { to: '[data-library]' });
 }
 /** What the menu of a platform is about. g: a group of the library · here: it is open on its own · open(): show only it */
@@ -62,10 +62,10 @@ export function Library({ home, onPlatform }) {
   const { open } = useOverlays();
   const [tab, setTabState] = useState(remembered.get);
   const [query, setQuery] = useState('');
-  const [wanted, setWanted] = useState(rememberedLibrary.get);
-  const { list, several } = useLibraries();
-  const library = several ? list.find((l) => l.id === wanted && l.available) : undefined, databaseId = library?.id;
-  const setLibrary = (id) => { setWanted(id); rememberedLibrary.set(id); setQuiet(false); };
+  const [wanted, setWanted] = useState(rememberedDatabase.get);
+  const { list, several } = useDatabases();
+  const database = several ? list.find((l) => l.id === wanted && l.available) : undefined, databaseId = database?.id;
+  const setDatabase = (id) => { setWanted(id); rememberedDatabase.set(id); setQuiet(false); };
   // sort + custom author order, and the platform order: both change at once and save in the background
   const [view, setViewLocal] = usePageOrder(home.orderVersion, home.view);
   const setView = (patch) => {
@@ -92,7 +92,7 @@ export function Library({ home, onPlatform }) {
     }
     return groups;
   }, [home.authors, home.authorOrders, view.sort, view.authorOrder]);
-  // all: everybody on it, which is what an order is kept for · own: those in the chosen library · shown: those of them that are looked for
+  // all: everybody on it, which is what an order is kept for · own: those in the chosen database · shown: those of them that are looked for
   const groups = useMemo(() => {
     const q = norm(query.trim());
     return platforms.map((p) => {
@@ -133,7 +133,7 @@ export function Library({ home, onPlatform }) {
   };
   const show = useRef(null);
   show.current = (id) => {
-    if (!groups.some((g) => g.platform.id === id)) { setQuery(''); setLibrary(null); }
+    if (!groups.some((g) => g.platform.id === id)) { setQuery(''); setDatabase(null); }
     setTab(id);
     window.scrollTo({ top: top.current.getBoundingClientRect().top + window.scrollY - stickTop() + (narrow ? FIND : 0) });
   };
@@ -174,22 +174,22 @@ export function Library({ home, onPlatform }) {
     <section className={s.library} {...page}>
       <div ref={top} data-library="" />
       <Navigator groups={groups} tab={tab} setTab={setTab} total={groups.reduce((n, g) => n + g.own.length, 0)} matched={searching ? total : null}
-        library={several ? databaseId ?? null : undefined} setLibrary={setLibrary} onAdd={addPlatform}
+        database={several ? databaseId ?? null : undefined} setDatabase={setDatabase} onAdd={addPlatform}
         query={query} setQuery={setQuery} sort={view.sort} setSort={(sort) => setView({ sort })} onReorder={reorderPlatforms} />
       <div ref={body} className={s.wings} data-quiet={quiet}>
         {current
           ? <Wing group={current} full onReorder={reorderAuthors} onBack={() => setTab('all')} />
           : visible.map((g, gi) => <Wing key={g.platform.id} group={g} index={gi} limit={searching ? null : narrow ? SWIPED : cols} flash={flash === g.platform.id}
               onMore={(el) => seeAll(g.platform.id, el)} onReorder={reorderAuthors} />)}
-        {!visible.length && (searching || !library ? <Empty compact title={t('picker.none')} />
-          : <Empty compact title={t('home.emptyLibrary', { name: library.name })} action={<Button icon="user-plus" onClick={addAuthor}>{t('home.addAuthor')}</Button>} />)}
+        {!visible.length && (searching || !database ? <Empty compact title={t('picker.none')} />
+          : <Empty compact title={t('home.emptyDatabase', { name: database.name })} action={<Button icon="user-plus" onClick={addAuthor}>{t('home.addAuthor')}</Button>} />)}
       </div>
     </section>
   );
 }
 
-/** Sticky platform tabs + the jump index, search, sort and "new platform". library: the chosen one, null for all of them, undefined when there is only one */
-function Navigator({ groups, tab, setTab, total, matched, library, setLibrary, onAdd, query, setQuery, sort, setSort, onReorder }) {
+/** Sticky platform tabs + the jump index, search, sort and "new platform". database: the chosen one, null for all of them, undefined when there is only one */
+function Navigator({ groups, tab, setTab, total, matched, database, setDatabase, onAdd, query, setQuery, sort, setSort, onReorder }) {
   const t = useT();
   const strip = useRef(null);
   const indexBtn = useRef(null);
@@ -244,7 +244,7 @@ function Navigator({ groups, tab, setTab, total, matched, library, setLibrary, o
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('home.findAuthor')} spellCheck={false} />
         {query && <button type="button" onClick={() => setQuery('')} aria-label={t('common.clear')}><Icon name="close" size={12} /></button>}
       </label>
-      {library !== undefined && <LibrarySelect all size="sm" className={s.libraries} value={library} onChange={setLibrary} />}
+      {database !== undefined && <DatabaseSelect all size="sm" className={s.databases} value={database} onChange={setDatabase} />}
       <Select size="sm" icon="sort" className={s.sort} value={sort} onChange={setSort} label={t('author.sort.label')}
         options={['recent', 'name', 'posts', 'custom'].map((v) => ({ value: v, label: t(`home.sort.${v}`) }))} />
       <IconButton icon="plus" label={t('home.addPlatform')} className={s.addPlatform} onClick={onAdd} />
@@ -364,7 +364,7 @@ function AuthorCard({ author, platform, index, compact, drag }) {
         <Avatar src={author.avatar} name={author.name} size={compact ? 38 : 48} ring className={s.avatar} />
         <h3 className={s.name}>{author.name}</h3>
         <div className={s.foot}>
-          <span className="num"><LibraryMark id={author.databaseId} size={13} className={s.inLibrary} />{t('home.posts', { n: author.postCount })}</span>
+          <span className="num"><DatabaseMark id={author.databaseId} size={13} className={s.inDatabase} />{t('home.posts', { n: author.postCount })}</span>
           {author.lastPostAt && <span>{narrow ? fmt.relative(author.lastPostAt) : t('home.updated', { date: fmt.relative(author.lastPostAt) })}</span>}
         </div>
         {!compact && <p className={`${s.bio} clamp-2`}>{author.bio}</p>}

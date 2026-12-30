@@ -13,8 +13,8 @@ var zh = text{
 	pageTitles:  [5]string{"主页", "日志", "任务", "访问", "命令"},
 
 	phases:     [3]string{"正在启动", "运行中", "正在关闭"},
-	startSteps: [3]string{"正在打开文章库…", "正在启动各项服务…", "正在打开端口…"},
-	stopSteps:  [4]string{"正在等待请求完成…", "正在停止任务…", "正在关闭后台浏览器和模型…", "正在关闭文章库…"},
+	startSteps: [3]string{"正在打开数据库…", "正在启动各项服务…", "正在打开端口…"},
+	stopSteps:  [4]string{"正在等待请求完成…", "正在停止任务…", "正在关闭后台浏览器和模型…", "正在关闭数据库…"},
 	stopAgain:  "再次输入 /quit 立即退出",
 	portMoved: func(wanted, port int) string {
 		return fmt.Sprintf("端口 %d 已被占用，改用 %d", wanted, port)
@@ -24,7 +24,7 @@ var zh = text{
 	},
 	connection: [3]string{"未连接", "已连接", "连接已失效"},
 
-	libraryDown: "无法打开文章库",
+	libraryDown: "无法打开数据库",
 	libraryFix:  "请在网页的设置中选择其他文件夹。",
 	problems: [4]string{
 		"该文件不是有效的 PostPock 数据库。",
@@ -39,7 +39,7 @@ var zh = text{
 		"无法读取 frontend 文件夹：",
 	},
 
-	library: "文章库", access: "访问", engine: "推理引擎", platforms: "平台",
+	library: "数据库", access: "访问", engine: "推理引擎", platforms: "平台",
 	postsBy: func(posts, authors int) string {
 		return number(authors) + " 位作者 · " + number(posts) + " 篇文章"
 	},
@@ -109,7 +109,7 @@ var zh = text{
 		"modelMemory": "内存不足以载入模型", "modelMissing": "没有可用的索引模型",
 		"gpuUnavailable": "GPU 不可用", "nothingSaved": "没有保存任何文章",
 		"nothing": "自上一个快照以来没有更改", "busy": "PostPock 正忙",
-		"switching": "正在切换文章库", "databaseUnavailable": "文章库无法打开",
+		"switching": "正在切换数据库", "databaseUnavailable": "数据库无法打开",
 		"internal": "意外错误 · 详见 /log", "conflict": "内容已被修改", "notFound": "目标已不存在",
 		"invalid": "请求不合法", "tooLarge": "内容超出大小限制",
 	},

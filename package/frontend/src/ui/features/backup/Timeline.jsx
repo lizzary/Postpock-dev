@@ -1,5 +1,5 @@
 // The snapshot timeline: oldest on the left, one card per snapshot standing on a time axis, ending in "now" —
-// the database folder as it is, not yet saved. The stretch of axis from the snapshot the library is based on to
+// the database folder as it is, not yet saved. The stretch of axis from the snapshot the database is based on to
 // "now" is lit: that is what a new snapshot would save.
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { useT } from '../../../i18n/index.jsx';

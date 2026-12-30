@@ -73,7 +73,9 @@ const I = {
   sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3.5v1.8M12 18.7v1.8M3.5 12h1.8M18.7 12h1.8M6 6l1.3 1.3M16.7 16.7 18 18M6 18l1.3-1.3M16.7 7.3 18 6"/>',
   globe: '<circle cx="12" cy="12" r="8.3"/><path d="M3.8 12h16.4"/><path d="M12 3.7c2.2 2.3 3.3 5 3.3 8.3s-1.1 6-3.3 8.3c-2.2-2.3-3.3-5-3.3-8.3s1.1-6 3.3-8.3Z"/>',
   language: '<path d="M4 6h8"/><path d="M8 4v2"/><path d="M10.3 6c-.6 3.4-2.6 6-5.8 7.6"/><path d="M5.8 9.2c1 1.8 2.6 3.2 4.6 4"/><path d="m12.6 20 3.4-8.4 3.4 8.4"/><path d="M13.7 17.4h4.6"/>',
+  /* a database, in three equal parts; the disk it is stored on */
   database: '<ellipse cx="12" cy="6.4" rx="7" ry="2.7"/><path d="M5 6.4v11.2c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7V6.4"/><path d="M5 12c0 1.5 3.1 2.7 7 2.7s7-1.2 7-2.7"/>',
+  drive: '<path d="M3.8 13.6 6 6.9a2 2 0 0 1 1.9-1.4h8.2A2 2 0 0 1 18 6.9l2.2 6.7"/><rect x="3.6" y="13.4" width="16.8" height="5.6" rx="1.7"/><path d="M12.6 16.2h.01M16.4 16.2h.01" stroke-width="2"/>',
   layers: '<path d="m12 4 8 4.2-8 4.2-8-4.2Z"/><path d="m4 12.2 8 4.2 8-4.2"/><path d="m4 16.2 8 4.2 8-4.2"/>',
   hash: '<path d="M9.5 4.5 8 19.5"/><path d="m16 4.5-1.5 15"/><path d="M5 9h14.5"/><path d="M4.5 15H19"/>',
   user: '<circle cx="12" cy="8.6" r="3.6"/><path d="M5 19.6a7 7 0 0 1 14 0"/>',
@@ -146,7 +148,7 @@ const I = {
   snapshot: '<path d="M8 4.5h9.5a2 2 0 0 1 2 2V16"/><rect x="4.5" y="7.5" width="12" height="12.5" rx="2"/><path d="m7.9 13.9 2.1 2.1 3.7-3.9"/>',
   import: '<path d="M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V14"/><path d="M11.5 7v5.5H17"/><path d="m19.5 4.5-8 8"/>',
   changes: '<path d="M13.5 3.5H7.2a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9.6a2 2 0 0 0 2-2V8.8Z"/><path d="M13.5 3.5v5.3h5.3"/><path d="M12 10.9v4.4"/><path d="M9.8 13.1h4.4"/><path d="M9.8 17.4h4.4"/>',
-  /* server mode: the library speaking to the network */
+  /* server mode: the database speaking to the network */
   broadcast: '<circle cx="12" cy="12" r="1.7"/><path d="M8.7 8.7a4.7 4.7 0 0 0 0 6.6"/><path d="M15.3 8.7a4.7 4.7 0 0 1 0 6.6"/><path d="M6.1 6.1a8.4 8.4 0 0 0 0 11.8"/><path d="M17.9 6.1a8.4 8.4 0 0 1 0 11.8"/>',
   wifi: '<path d="M4.6 9.6a10.5 10.5 0 0 1 14.8 0"/><path d="M7.5 12.6a6.4 6.4 0 0 1 9 0"/><path d="M10.3 15.6a2.4 2.4 0 0 1 3.4 0"/><circle cx="12" cy="18.6" r="1" fill="currentColor"/>',
   network: '<rect x="9.2" y="3.8" width="5.6" height="4.6" rx="1.1"/><rect x="3.6" y="15.6" width="5.6" height="4.6" rx="1.1"/><rect x="14.8" y="15.6" width="5.6" height="4.6" rx="1.1"/><path d="M12 8.4V12"/><path d="M6.4 15.6V14a2 2 0 0 1 2-2h7.2a2 2 0 0 1 2 2v1.6"/>',
@@ -168,7 +170,7 @@ const I = {
   pen: '<path d="M12 3.8 17.5 9l-2.4 8.4H8.9L6.5 9Z"/><path d="M12 3.8v7.6"/><circle cx="12" cy="12.6" r="1.3"/><path d="M8.6 20.3h6.8"/>',
   ticket: '<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h13A1.5 1.5 0 0 1 20 7.5v2.3a2.2 2.2 0 0 0 0 4.4v2.3a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 16.5v-2.3a2.2 2.2 0 0 0 0-4.4Z"/><path d="M14.5 6.5v1.8M14.5 11.1v1.8M14.5 15.7v1.8"/>',
   mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4.6 7.2 7.4 5.8 7.4-5.8"/>',
-  /* MCP: one library, several assistants linked to it */
+  /* MCP: one database, several assistants linked to it */
   mcp: '<circle cx="12" cy="12.6" r="2.6"/><circle cx="5.6" cy="6.2" r="1.9"/><circle cx="18.4" cy="6.2" r="1.9"/><circle cx="12" cy="20" r="1.5"/><path d="m7 7.6 3.1 3.1"/><path d="m17 7.6-3.1 3.1"/><path d="M12 15.2v3.3"/>',
   /* indexing: an address book of stars, with its thumb index; what makes the index, and where it runs */
   index: '<rect x="3.8" y="3.8" width="13" height="16.4" rx="2.2"/><path d="M16.8 6.6h2a1.4 1.4 0 0 1 1.4 1.4v1.2a1.4 1.4 0 0 1-1.4 1.4h-2"/><path d="M16.8 13.4h2a1.4 1.4 0 0 1 1.4 1.4V16a1.4 1.4 0 0 1-1.4 1.4h-2"/><path d="M10.3 7.9c.3 2.7 1.4 3.8 4.1 4.1-2.7.3-3.8 1.4-4.1 4.1-.3-2.7-1.4-3.8-4.1-4.1 2.7-.3 3.8-1.4 4.1-4.1Z"/>',
@@ -198,8 +200,6 @@ const I = {
   'star-on': '<path d="M12 4.2 14.3 9l5.2.6-3.9 3.6 1 5.2L12 15.8l-4.6 2.6 1-5.2-3.9-3.6 5.2-.6Z" fill="currentColor"/>',
   'star-post': '<path d="M13.5 3.5H7.2a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9.6a2 2 0 0 0 2-2V8.8Z"/><path d="M13.5 3.5v5.3h5.3"/><path d="m12 11 .95 1.95 2.15.28-1.58 1.5.4 2.14L12 15.85l-1.92 1.02.4-2.14-1.58-1.5 2.15-.28Z" stroke-width="1.3"/>',
   favorites: '<path d="M4.8 12.3h14.4v1.5a7.2 7.2 0 0 1-14.4 0Z"/><path d="m8.7 12.1.8-2.4-3.5-2.8 4.4-.2L12 2.6l1.6 4.1 4.4.2-3.5 2.8.8 2.4"/>',
-  /* the libraries that are open together: one pocket behind another */
-  libraries: '<path d="M3.8 9.8h10.4v4.4a5.2 5.2 0 0 1-10.4 0Z"/><path d="M6.6 12.6h4.8"/><path d="M9.6 7V4.8h10.6v4.6a5.3 5.3 0 0 1-3.6 5"/>',
   'to-front': '<path d="M5 5.5v13"/><path d="M19.5 12H9.2"/><path d="m13.2 8-4 4 4 4"/>',
   'to-end': '<path d="M19 5.5v13"/><path d="M4.5 12h10.3"/><path d="m10.8 8 4 4-4 4"/>',
   'new-tab': '<rect x="3.5" y="4.8" width="17" height="14.4" rx="2.2"/><path d="M3.5 9.2h17"/><path d="M12 11.7v5"/><path d="M9.5 14.2h5"/>',

@@ -21,7 +21,7 @@
   min-width: 100%;
   padding: 0 var(--pad) 36px;
 }
-/* the axis, and the lit stretch from the snapshot the library is based on to now */
+/* the axis, and the lit stretch from the snapshot the database is based on to now */
 .axis { position: absolute; top: var(--axis); left: 0; right: 0; height: 1px; background: var(--line-2); }
 .lit {
   position: absolute;
@@ -94,7 +94,7 @@
 }
 .entry:hover .node { transform: scale(1.2); }
 .entry[data-on='true'] .node { background: var(--star); box-shadow: 0 0 0 3px var(--star-soft); }
-/* the snapshot the library is based on: a filled node with a ring */
+/* the snapshot the database is based on: a filled node with a ring */
 .node[data-head='true'] { background: var(--star); box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--star); }
 .month { position: absolute; top: calc(var(--axis) + 12px); left: 50%; font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; color: var(--ink-3); white-space: nowrap; transform: translateX(-50%); }
 

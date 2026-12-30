@@ -3,11 +3,11 @@ import { optional } from './catalog.js';
 import { emit } from './events.js';
 import { fileUrl } from './files.js';
 import { request } from './http.js';
-import { libraries, within } from './libraries.js';
+import { databases, within } from './databases.js';
 import { waitTask } from './tasks.js';
 import { toAuthor, toPlatform } from './catalog.js';
 
-// Every library has a history of its own, and a snapshot only ever holds that one library. databaseId says whose it is.
+// Every database has a history of its own, and a snapshot only ever holds that one database. databaseId says whose it is.
 const path = (id) => '/snapshots/' + encodeURIComponent(id);
 const count = ({ added, modified, deleted }) => added + modified + deleted;
 
@@ -46,13 +46,13 @@ function changes({ added, modified, deleted, content, files, authors }) {
 }
 
 async function overview(databaseId) {
-  const { list, primary } = libraries.getSnapshot();
+  const { list, primary } = databases.getSnapshot();
   const [timeline, { authors, platforms, overview }] = await Promise.all([request(within('/snapshots', databaseId)), request(within('/home', databaseId))]);
   const { snapshots, currentId, bytes, estimatedBytes, working } = timeline;
   return {
     databaseId, dbPath: (list.find((l) => l.id === databaseId) ?? primary)?.path, storage: bytes, estimatedBytes, head: currentId,
     snapshots: snapshots.reverse().map(snapshot(databaseId)), current: { authors: overview.authorCount, posts: overview.postCount },
-    directory: { authors: authors.map(toAuthor), platforms: platforms.map((p) => toPlatform(p, databaseId)) },
+    directory: { authors: authors.map(toAuthor), platforms: platforms.map(toPlatform) },
     pending: {
       total: count(working), shared: count(working.library),
       authors: working.authors.map((a) => ({ id: a.id, changes: count(a) })),

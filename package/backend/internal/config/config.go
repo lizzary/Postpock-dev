@@ -12,9 +12,9 @@ import (
 // Config snapshots own their copy of the attachment list.
 type Config struct {
 	Database struct {
-		ID          string   `toml:"id,omitempty" comment:"上次打开的主库标识。用于检测离线或被替换的磁盘。"`
-		Attachments []string `toml:"attachments,omitempty" comment:"附加库路径备份。实际挂载清单保存在主库。"`
-		Path        string   `toml:"path" comment:"文章库目录。相对路径从 postpock.exe 所在目录算起。"`
+		ID          string   `toml:"id,omitempty" comment:"上次打开的主数据库标识。用于检测离线或被替换的磁盘。"`
+		Attachments []string `toml:"attachments,omitempty" comment:"附加数据库路径备份。实际挂载清单保存在主数据库。"`
+		Path        string   `toml:"path" comment:"数据库目录。相对路径从 postpock.exe 所在目录算起。"`
 	} `toml:"database"`
 	Server struct {
 		Port        int  `toml:"port" comment:"起始端口。被占用时依次尝试后续端口，最多尝试 10 次。"`

@@ -5,7 +5,7 @@
 //             that leads somewhere itself: 'post' | 'multimedia') }
 //   several   { ids, files (are they files, or posts), looks: [address] }; with take(ids), as in a post and a file, whoever lists the favorites takes them out
 //   author    { author: { id, name, avatar, … }, platform, at (where it is, if that leads somewhere itself: 'sync') }, or behind a link { author: { id }, name }
-//   platform  { platform, databaseId (only what is in that library is shown), files (has it any), open (show only it, where that is not a page of its own) }
+//   platform  { platform, databaseId (only what is in that database is shown), files (has it any), open (show only it, where that is not a page of its own) }
 //   listed    { title, sub, platform, look (in place of the mark of the platform) }: a post or an author on a platform that are not in the library, or several things in
 //             a list; without a title the list itself. All there is to do with it is in `also`
 //   text      { text } · link { href } · place { to, name } · page
@@ -36,7 +36,7 @@ import s from './ContextMenu.module.css';
 const LONGEST = 28;              // letters of a selected text that are repeated in the menu
 const PLAY = new Set(['video', 'audio']);
 
-/** → { head: { look, title, sub, library (its databaseId) } | null, groups: [[{ icon, label, keys, danger, star, onClick(from: { x, y }) }]] } */
+/** → { head: { look, title, sub, database (its databaseId) } | null, groups: [[{ icon, label, keys, danger, star, onClick(from: { x, y }) }]] } */
 export function useContents(subject) {
   const t = useT();
   const { open } = useOverlays();
@@ -70,7 +70,7 @@ export function useContents(subject) {
         return p;
       };
       return {
-        head: { look: <Picture src={post.cover} className={s.cover} eager />, title: post.title, sub: author?.name ?? '\u00a0', library: author?.databaseId },
+        head: { look: <Picture src={post.cover} className={s.cover} eager />, title: post.title, sub: author?.name ?? '\u00a0', database: author?.databaseId },
         groups: [opens(paths.post(id)), [star([id])], [
           currentRoute().name !== 'author' && { icon: 'user', label: t('stats.toAuthor'), onClick: async () => { const p = await whole(); if (p) go(paths.author(p.authorId))(); } },
           { icon: 'download', label: t('common.download'), onClick: () => download(id) },
@@ -108,7 +108,7 @@ export function useContents(subject) {
       const whole = async (then) => { const all = 'banner' in author ? { ...author, platform } : await libraryActions.findAuthor(id); if (all) then(all); else toast(t('author.notFound'), { tone: 'warn' }); };
       const { url } = author;
       return {
-        head: { look: <Avatar src={author.avatar} name={name} size={40} />, title: name, sub: platform?.name, library: author.databaseId },
+        head: { look: <Avatar src={author.avatar} name={name} size={40} />, title: name, sub: platform?.name, database: author.databaseId },
         groups: [
           opens(paths.author(id)),
           [{ icon: 'multimedia', label: t('multimedia.title'), onClick: go(paths.multimedia({ authorId: id })) }, { icon: 'stats', label: t('stats.title'), onClick: go(paths.stats({ authorId: id })) }],

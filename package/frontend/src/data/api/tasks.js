@@ -10,7 +10,7 @@ function forPanel(task) {
   return {
     ...task, stage: task.stage || state, state: state === 'active' ? 'running' : state, processed: done,
     startedAt: started, finishedAt: finished, label: subject || task.path, platformId: platform,
-    libraries: [...new Set([databaseId, ...databaseIds].filter(Boolean))],      // a joint export needs several
+    databases: [...new Set([databaseId, ...databaseIds].filter(Boolean))],      // a joint export needs several
     authors: task.authors ?? (authorId ? [{ id: authorId, name: author }] : []),
     error: error ? { code: error, platformId: platform } : null,
     archive: state === 'done' && task.type === 'export',

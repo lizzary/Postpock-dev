@@ -2,7 +2,7 @@
 import { useI18n } from '../../i18n/index.jsx';
 
 const parse = (iso) => (iso ? new Date(iso.length <= 10 ? `${iso}T00:00` : iso) : null);
-// Calendar dates belong to the library's time zone. Durations still use instants.
+// Calendar dates belong to the database's time zone. Durations still use instants.
 const calendarDate = (iso) => parse(typeof iso === 'string' ? iso.slice(0, 10) : iso);
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 

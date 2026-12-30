@@ -4,7 +4,7 @@ import { setImmediate } from 'node:timers/promises';
 import { access, folders, initializeAccess, settings } from '../src/data/api/access.js';
 import { emit, events } from '../src/data/api/events.js';
 import { keyActions } from '../src/data/api/keys.js';
-import { libraries } from '../src/data/api/libraries.js';
+import { databases } from '../src/data/api/databases.js';
 
 const state = {
   loginRequired: false, local: true, passwordEnabled: false, firstRun: true,
@@ -49,7 +49,7 @@ test('a locked page reads only public access, then uses the session cookie for p
   assert.equal(access.getSnapshot().mcp.endpoint, 'http://127.0.0.1:3131/mcp');
   assert.equal(settings.getSnapshot().defaultDbPath, 'E:\\PostPock\\data');
   assert.equal(settings.getSnapshot().version, info.version);
-  assert.equal(libraries.getSnapshot().primary.name, 'Library');
+  assert.equal(databases.getSnapshot().primary.name, 'Library');
   assert.equal((await access.lock()).ok, true);
   assert.equal(access.getSnapshot().locked, true);
   assert.equal(settings.getSnapshot().version, undefined);
@@ -97,10 +97,10 @@ test('preference writes are ordered, roll back on error, and stop on reset', asy
   await Promise.all(pending);
   assert.equal(calls.length, 7);
   assert.equal(settings.getSnapshot().syncThreads, undefined);
-  assert.deepEqual(libraries.getSnapshot().list, []);
+  assert.deepEqual(databases.getSnapshot().list, []);
 });
 
-test('without its primary library the page asks for no settings, and says why it is missing', async (t) => {
+test('without its primary database the page asks for no settings, and says why it is missing', async (t) => {
   const gone = { ...opened, databases: [{ ...opened.databases[0], available: false, problem: 'locked' }] };
   const calls = responses(t, state, info, gone);
   await initializeAccess();
@@ -113,7 +113,7 @@ test('folder requests preserve special characters, extension lists and database 
   const calls = responses(t, { drives: [], folders: [{ path, name: 'pictures' }] },
     { path, parent: 'E:\\', folders: [entry], files: [] }, entry);
   assert.deepEqual((await folders.roots()).places, [{ id: 'pictures', path }]);
-  assert.equal((await folders.list(path, { accept: ['ppsnap', 'zip'] })).entries[0].library, true);
+  assert.equal((await folders.list(path, { accept: ['ppsnap', 'zip'] })).entries[0].database, true);
   const query = new URL(calls[1][1], 'http://localhost').searchParams;
   assert.equal(query.get('path'), path);
   assert.deepEqual(query.getAll('ext'), ['ppsnap', 'zip']);

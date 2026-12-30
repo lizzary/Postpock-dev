@@ -7,7 +7,7 @@ import { FILE_ICON } from '../../lib/files.js';
 import { useReorder } from '../../lib/useReorder.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Tick } from '../../components/controls.jsx';
-import { LibraryMark } from '../../components/library.jsx';
+import { DatabaseMark } from '../../components/database.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { Star } from '../../features/favorites/Star.jsx';
 import { Marked } from '../../features/search/SearchResults.jsx';
@@ -115,7 +115,7 @@ function Caption({ item, name, hit }) {
     <span className={s.caption} title={own ? `${name}\n${item.post.title} · ${item.author.name}` : `${name}\n${item.author.name}`}>
       <b><Marked text={name} ranges={titleRanges} /></b>
       {found ? <span className={s.found}><Icon name={found.icon} size={13} /><span><Marked text={found.text} ranges={found.ranges} /></span></span>
-        : <span><Avatar src={item.author.avatar} name={item.author.name} size={16} /><span><Marked text={item.author.name} ranges={hit?.authorRanges} /></span><LibraryMark id={item.author.databaseId} size={12} /></span>}
+        : <span><Avatar src={item.author.avatar} name={item.author.name} size={16} /><span><Marked text={item.author.name} ranges={hit?.authorRanges} /></span><DatabaseMark id={item.author.databaseId} size={12} /></span>}
     </span>
   );
 }

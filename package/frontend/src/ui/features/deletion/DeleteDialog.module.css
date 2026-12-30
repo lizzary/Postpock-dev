@@ -22,7 +22,7 @@
 .names { display: flex; flex-direction: column; min-width: 0; line-height: 1.4; }
 .names b { font-size: 18px; font-weight: 580; overflow-wrap: anywhere; }
 .names span { font-size: 13px; color: var(--ink-3); }
-.library { margin-top: 2px; }
+.database { margin-top: 2px; }
 .from { margin: 0; padding: 4px; border: 0; border-radius: var(--r-3); background: var(--bg); box-shadow: 0 0 0 1px var(--line) inset; }
 .from legend { float: left; width: 100%; padding: 6px 10px 2px; font-size: 13px; color: var(--ink-3); }
 .pick { clear: both; display: flex; width: 100%; min-height: 40px; padding: 5px 10px; border-radius: var(--r-2); font-size: 14px; }

@@ -12,7 +12,7 @@ export function useEntries(meta, route) {
     sync: () => open('sync', scope),
     export: () => open('export', scope),
     index: () => open('index'),
-    libraries: () => open('libraries'),
+    databases: () => open('databases'),
     settings: (section) => open('settings', typeof section === 'string' ? { section } : {}),
     multimedia: () => navigate(paths.multimedia(route.name === 'multimedia' ? {} : home ? { platformId: meta.platformId } : { authorId: meta.authorId }), { to: 'top' }),
     favorites: () => navigate(paths.favorites(), { to: 'top' }),

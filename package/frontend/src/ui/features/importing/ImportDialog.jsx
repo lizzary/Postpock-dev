@@ -10,7 +10,7 @@ import { Icon } from '../../icons/Icon.jsx';
 import { Button, Checkbox, Tick } from '../../components/controls.jsx';
 import { Dialog } from '../../components/overlay.jsx';
 import { Spinner, toast } from '../../components/feedback.jsx';
-import { FolderBrowser } from '../folders/FolderBrowser.jsx';
+import { DatabaseLabel, FolderBrowser, FolderIcon } from '../folders/FolderBrowser.jsx';
 import { useFolders } from '../folders/useFolders.js';
 import { AddOptionsButton } from '../indexing/AddOptions.jsx';
 import folders from '../folders/FolderPicker.module.css';
@@ -98,16 +98,16 @@ export default function ImportDialog({ open, onClose, author, nonce }) {
           const busy = searching.has(e.path), n = some.get(e.path) ?? 0, all = n > 0 && n === (searched.get(e.path)?.length ?? total.get(e.path));
           return (
             <li key={e.path} className={`${folders.row} ${s.folder}`}>
-              {/* a library is no place to import from: its files belong to its posts */}
-              {e.library ? <span className={s.tick} /> : (
+              {/* a database is no place to import from: its files belong to its posts */}
+              {e.database ? <span className={s.tick} /> : (
                 <button type="button" role="checkbox" aria-checked={all || (n > 0 && 'mixed')} aria-label={t('import.wholeFolder', { name: e.name })} className={s.tick} disabled={busy} onClick={() => pickFolder(e, all)}>
                   {busy ? <Spinner size={16} /> : <Tick state={all ? 'on' : n ? 'mixed' : 'off'} size={16} />}
                 </button>
               )}
               <button type="button" className={s.into} onClick={() => visit(e.path)}>
-                <Icon name={e.library ? 'database' : 'folder'} size={18} className={e.library ? folders.libIcon : folders.folderIcon} />
+                <FolderIcon database={e.database} />
                 <span className={folders.name}>{e.name}</span>
-                {e.library && <span className={folders.tag}>{t('folders.library')}</span>}
+                {e.database && <DatabaseLabel />}
                 {n > 0 && <span className={`${s.count} num`}>{t('sync.selected', { n: fmt.number(n) })}</span>}
                 <Icon name="chevron-right" size={16} className={s.go} />
               </button>

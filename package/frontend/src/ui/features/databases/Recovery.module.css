@@ -1,7 +1,7 @@
 .page { display: grid; place-items: center; min-height: 100dvh; padding: calc(40px + var(--safe-t)) var(--gutter) calc(40px + var(--safe-b)); }
 .box { display: flex; flex-direction: column; align-items: center; width: min(520px, 100%); text-align: center; animation: arrive 600ms var(--ease-out) backwards; }
 @keyframes arrive { from { opacity: 0; transform: translateY(10px); } }
-.box h1 { margin-top: 18px; font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
+.box h1 { margin-top: 26px; font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
 .path { margin-top: 8px; font-size: 14px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; user-select: text; }
 .why { display: flex; gap: 8px; margin-top: 10px; font-size: 14px; line-height: 1.6; color: var(--warn); text-align: left; }
 .why svg { flex-shrink: 0; margin-top: 4px; }
@@ -12,12 +12,12 @@
 .others h2 { font-size: 15px; font-weight: 580; }
 .others ul { margin-top: 10px; border-radius: var(--r-3); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-2) inset, var(--shadow-1); overflow: hidden; }
 .others li + li { border-top: 1px solid var(--line); }
-.others button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 4px 18px 14px; text-align: left; transition: background-color var(--dur-1); }
+.others button { display: flex; align-items: center; gap: 20px; width: 100%; padding: 14px 18px; text-align: left; transition: background-color var(--dur-1); }
 .others button:hover:not(:disabled) { background: var(--hover); }
-.others button > span:nth-child(2) { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; margin-top: 12px; }
+.names { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .others b { font-size: 15.5px; font-weight: 560; overflow-wrap: anywhere; }
 .others small { font-size: 12.5px; color: var(--ink-3); overflow-wrap: anywhere; }
-.others svg:last-child { flex-shrink: 0; margin-top: 12px; color: var(--ink-3); }
+.others button > svg { flex-shrink: 0; color: var(--ink-3); }
 .hint { margin-top: 10px; font-size: 13px; line-height: 1.6; color: var(--ink-3); }
 
 @media (max-width: 700px) { .actions { flex-direction: column; align-self: stretch; } .others small, .hint { font-size: 13.5px; } }

@@ -7,7 +7,7 @@ import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
 import { Popover } from '../../components/overlay.jsx';
-import { LibraryMark } from '../../components/library.jsx';
+import { DatabaseMark } from '../../components/database.jsx';
 import { Picture } from '../../components/media.jsx';
 import { useAmount } from './amounts.js';
 import { METRICS } from './nightLayout.js';
@@ -43,7 +43,7 @@ export function DayCard({ open, anchor, day, facts, snapshots, onClose, onStep, 
             {counted.map((m) => <div key={m}><dt>{t(`stats.dayFacts.${m}`)}</dt><dd className="num">{amount(m, shown.facts[m])}</dd></div>)}
           </dl>
         ) : !made.length && <p className={s.nothing}>{t('stats.nothingThatDay')}</p>}
-        {made.map((x) => <button key={x.id} type="button" className={s.snapshot} onClick={() => { onClose(); openOverlay('backup', { databaseId: x.databaseId }); }}><Icon name="snapshot" size={16} /><LibraryMark id={x.databaseId} /><span>{x.name ? t('stats.madeNamed', { name: x.name }) : t('stats.made')}</span><Icon name="arrow-right" size={14} /></button>)}
+        {made.map((x) => <button key={x.id} type="button" className={s.snapshot} onClick={() => { onClose(); openOverlay('backup', { databaseId: x.databaseId }); }}><Icon name="snapshot" size={16} /><DatabaseMark id={x.databaseId} /><span>{x.name ? t('stats.madeNamed', { name: x.name }) : t('stats.made')}</span><Icon name="arrow-right" size={14} /></button>)}
         {shown.facts?.posts > 0 && (saved.error && !posts ? <Button size="sm" onClick={saved.refetch}>{t('common.retry')}</Button> : (
           <div className={s.covers} aria-busy={saved.loading}>
             {(posts ?? Array.from({ length: Math.min(COVERS, shown.facts.posts) }, (_, i) => ({ id: i }))).slice(0, more > 0 ? COVERS - 1 : COVERS).map((p) => (p.title == null

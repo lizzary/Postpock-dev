@@ -42,7 +42,7 @@ function SnapCard({ snap }) {
 // ------------------------------------------------------------------ create
 /**
  * Name the snapshot and choose whose changes it saves. Authors with unsaved changes start chosen; the count below
- * follows the choice (platforms, page settings and deleted authors belong to the whole library and always go in). When
+ * follows the choice (platforms, page settings and deleted authors belong to the whole database and always go in). When
  * nothing else has changed, nobody has to be chosen.
  */
 export function CreateDialog({ open, onClose, pending, directory, onCreate }) {
@@ -103,8 +103,8 @@ export function CreateDialog({ open, onClose, pending, directory, onCreate }) {
 }
 
 // ------------------------------------------------------------------ load
-/** library: the one it is loaded in, while there are several */
-export function LoadDialog({ snap, library, pending, onClose, onLoaded }) {
+/** database: the one it is loaded in, while there are several */
+export function LoadDialog({ snap, database, pending, onClose, onLoaded }) {
   const t = useT();
   const fmt = useFormat();
   const [saveFirst, setSaveFirst] = useState(false);
@@ -114,7 +114,7 @@ export function LoadDialog({ snap, library, pending, onClose, onLoaded }) {
   useEffect(() => { if (snap) { setShown(snap); setSaveFirst(false); setProgress(null); } }, [snap]);
   const load = async () => {
     setProgress({ stage: 'queued' });
-    const res = await backupActions.load(shown.id, { databaseId: library?.id, saveFirst, onProgress: setProgress });
+    const res = await backupActions.load(shown.id, { databaseId: database?.id, saveFirst, onProgress: setProgress });
     setProgress(null);
     if (res.ok) onLoaded(shown);
   };
@@ -139,7 +139,7 @@ export function LoadDialog({ snap, library, pending, onClose, onLoaded }) {
                 <div>
                   <p className={s.warnTitle}>{t('backup.loadWarn')}</p>
                   <p className={`${s.warnBody} num`}>{pending > 0 ? t('backup.loadPending', { n: fmt.number(pending) }) : t('backup.loadClean')}</p>
-                  {library && <p className={s.warnBody}>{t('backup.onlyLibrary', { name: library.name })}</p>}
+                  {database && <p className={s.warnBody}>{t('backup.onlyDatabase', { name: database.name })}</p>}
                 </div>
               </div>
               {pending > 0 && <Checkbox checked={saveFirst} onChange={setSaveFirst} label={t('backup.saveFirst')} className={s.saveFirst} />}
@@ -187,7 +187,7 @@ export function LastDialog({ snap, storage, onClose, onConfirm }) {
 }
 
 // ------------------------------------------------------------------ export
-export function ExportDialog({ open, onClose, snapshots, library, initial, backupDir, onStarted }) {
+export function ExportDialog({ open, onClose, snapshots, database, initial, backupDir, onStarted }) {
   const t = useT();
   const fmt = useFormat();
   const [ids, setIds] = useState([]);
@@ -199,7 +199,7 @@ export function ExportDialog({ open, onClose, snapshots, library, initial, backu
   const toggle = (id, on) => setIds((cur) => (on ? [...cur, id] : cur.filter((x) => x !== id)));
   const start = async () => {
     setBusy(true);
-    const res = await backupActions.exportTo({ ids, dir, databaseId: library?.id });
+    const res = await backupActions.exportTo({ ids, dir, databaseId: database?.id });
     setBusy(false);
     if (res.ok) { onStarted(ids.length, dir); onClose(); }
   };
@@ -248,7 +248,7 @@ export function ExportDialog({ open, onClose, snapshots, library, initial, backu
 
 // ------------------------------------------------------------------ import
 /** Choose an archive first (the folder picker opens straight away), then see what it holds before importing. */
-export function ImportFlow({ open, onClose, library, backupDir, onStarted }) {
+export function ImportFlow({ open, onClose, database, backupDir, onStarted }) {
   const t = useT();
   const fmt = useFormat();
   const [picking, setPicking] = useState(false);
@@ -271,7 +271,7 @@ export function ImportFlow({ open, onClose, library, backupDir, onStarted }) {
     setReading(true);
     setBad(false);
     setInfo(null);
-    const res = await backupActions.inspect(path, library?.id);
+    const res = await backupActions.inspect(path, database?.id);
     if (ticket !== inspection.current) return;
     setReading(false);
     if (res.ok) setInfo({ ...res, size: file.size, modifiedAt: file.modifiedAt });
@@ -280,7 +280,7 @@ export function ImportFlow({ open, onClose, library, backupDir, onStarted }) {
   const fresh = info?.snapshots.filter((x) => !x.present) ?? [];
   const start = async () => {
     setBusy(true);
-    const res = await backupActions.importFrom(info.path, fresh.map((x) => x.id), library?.id);
+    const res = await backupActions.importFrom(info.path, fresh.map((x) => x.id), database?.id);
     setBusy(false);
     if (res.ok) { onStarted(); onClose(); }
   };
@@ -299,7 +299,7 @@ export function ImportFlow({ open, onClose, library, backupDir, onStarted }) {
             <span className={s.archiveIcon}><Icon name="snapshot" size={20} /></span>
             <div className={s.archiveText}>
               <div className={s.archiveName}>{reading ? <Spinner /> : info?.name ?? '—'}</div>
-              {library && <div className={s.archiveMeta}>{t('backup.importTo', { name: library.name })}</div>}
+              {database && <div className={s.archiveMeta}>{t('backup.importTo', { name: database.name })}</div>}
               {info && <div className={`${s.archiveMeta} num`}>{fmt.dateSmart(info.modifiedAt)} · {fmt.bytes(info.size)} · {t('backup.importContains', { n: info.snapshots.length })}</div>}
               {bad && <div className={s.archiveBad}><Icon name="alert" size={14} />{t('backup.notArchive')}</div>}
             </div>

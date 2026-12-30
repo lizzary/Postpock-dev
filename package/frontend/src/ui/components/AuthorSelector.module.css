@@ -95,8 +95,6 @@
 .stacked .top { padding: 0 12px 8px; }
 .sections { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 8px; }
 .section + .section { border-top: 1px solid var(--line); }
-.library { display: flex; margin: 14px 8px 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
-.library:first-child { margin-top: 4px; }
 .sectionHead {
   display: flex;
   align-items: center;

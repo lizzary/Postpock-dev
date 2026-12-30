@@ -1,6 +1,6 @@
 import { request } from './http.js';
 import { fileUrl } from './files.js';
-import { connectionState } from './connections.js';
+import { connections } from './connections.js';
 
 export async function optional(path) {
   try { return await request(path, { quiet: ['notFound'] }); }
@@ -10,12 +10,12 @@ export async function optional(path) {
   }
 }
 
-/** databaseId: the library whose account counts, for the platform of an author; without it all that are open */
-export function toPlatform(p, databaseId) {
+export function toPlatform(p) {
+  const connection = connections.getSnapshot().find((c) => c.platformId === p.id)?.state;
   return {
     ...p, kind: p.builtin ? 'builtin' : 'custom', site: p.url,
     authorUrl: p.authorUrl?.replace('{id}', '{handle}') ?? '',
-    connection: connectionState(p.id, databaseId) ?? (p.builtin ? (p.connectable ? 'disconnected' : 'unsupported') : null),
+    connection: connection ?? (p.builtin ? (p.connectable ? 'disconnected' : 'unsupported') : null),
   };
 }
 
@@ -49,7 +49,7 @@ export async function fetchAuthor(id) {
   const [author, platforms] = await Promise.all([optional('/authors/' + encodeURIComponent(id)), request('/platforms')]);
   if (!author) return null;
   const platform = platforms.find((p) => p.id === author.platformId);
-  return platform ? { ...toAuthor(author), platform: toPlatform(platform, author.databaseId) } : null;
+  return platform ? { ...toAuthor(author), platform: toPlatform(platform) } : null;
 }
 
 // Sending a field marks it as manually edited, so keep untouched details

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { libraryActions, previewUrl, useLibraries, usePlatforms } from '../../../bridge/index.js';
+import { libraryActions, previewUrl, useDatabases, usePlatforms } from '../../../bridge/index.js';
 import { navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { DEFAULT_BANNERS, bannerUri, randomBanner, resolveArt } from '../../art/banners/banners.js';
 import { useNarrow } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Field, Segmented, Select, TextArea, TextInput } from '../../components/controls.jsx';
-import { LibrarySelect } from '../../components/library.jsx';
+import { DatabaseSelect } from '../../components/database.jsx';
 import { Dialog, Popover } from '../../components/overlay.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
@@ -28,8 +28,8 @@ export default function AuthorDialog({ open, onClose, author, platformId, databa
   const avatarFile = useRef(null);
   const coverFile = useRef(null);
   const uploads = useRef(new Map());
-  const { several, primary } = useLibraries(), library = author?.databaseId ?? form?.databaseId ?? primary?.id;
-  const { bring, busy, progress } = useUploads(open, { databaseId: library });
+  const { several, primary } = useDatabases(), database = author?.databaseId ?? form?.databaseId ?? primary?.id;
+  const { bring, busy, progress } = useUploads(open, { databaseId: database });
   const editing = !!author;
   const narrow = useNarrow();
 
@@ -71,7 +71,7 @@ export default function AuthorDialog({ open, onClose, author, platformId, databa
     setTried(true);
     if (nameMissing || !platform || saving || busy) return;
     setSaving(true);
-    const input = { ...form, platformId: platform.id, databaseId: library, ...Object.fromEntries(uploads.current) };
+    const input = { ...form, platformId: platform.id, databaseId: database, ...Object.fromEntries(uploads.current) };
     try {
       const saved = editing ? await libraryActions.updateAuthor(author.id, input, author) : await libraryActions.createAuthor(input);
       for (const img of uploads.current.values()) libraryActions.releaseImage(img.url, true);
@@ -128,8 +128,8 @@ export default function AuthorDialog({ open, onClose, author, platformId, databa
             options={(platforms ?? []).map((p) => ({ value: p.id, label: p.name }))} />
         </Field>
         {several && !editing && (
-          <Field label={t('fields.library')}>
-            <LibrarySelect value={library} onChange={(id) => set({ databaseId: id })} />
+          <Field label={t('fields.database')}>
+            <DatabaseSelect value={database} onChange={(id) => set({ databaseId: id })} />
           </Field>
         )}
         <Field label={t('fields.name')} error={tried && nameMissing ? t('editor.required', { field: t('fields.name') }) : null}>

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useLibraries } from '../../../bridge/index.js';
+import { useDatabases } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { Icon } from '../../icons/Icon.jsx';
 import { Switch } from '../../components/controls.jsx';
@@ -24,7 +24,7 @@ export function ScopeField({ value, onChange, directory }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const btn = useRef(null);
-  const { several } = useLibraries();
+  const { several } = useDatabases();
   const authors = directory?.authors ?? [];
   const chosen = value.authorIds.map((id) => authors.find((a) => a.id === id)).filter(Boolean);
   const all = authors.length > 0 && chosen.length >= authors.length;

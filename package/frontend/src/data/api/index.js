@@ -7,7 +7,7 @@ import { favoriteSearch } from './search.js';
 export { events } from './events.js';
 export { startup, initialize, prepareSession } from './startup.js';
 export { access, settings, folders } from './access.js';
-export { libraries } from './libraries.js';
+export { databases } from './databases.js';
 export { library, views, homeView, viewsSaved } from './library.js';
 export { importImage, importFile, releaseImage } from './uploads.js';
 export { media, multimediaView } from './media.js';

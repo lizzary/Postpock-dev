@@ -23,9 +23,9 @@ test('a directory is reread after refresh even when the account count stayed the
   });
   emit('connections', [connection]);
   assert.equal((await sync.scope()).authors[0].remoteId, '20');
-  assert.equal((await sync.refreshAuthors(connection)).platformId, 'x');
+  assert.equal((await sync.refreshAuthors('x')).platformId, 'x');
   refresh(0);
-  assert.ok((await sync.scope()).accounts[0].refreshing);
+  assert.ok((await sync.scope()).platforms[0].refreshing);
   const before = reads;
   refresh(1);
   await sync.scope();

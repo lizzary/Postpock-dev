@@ -6,14 +6,14 @@ import { withBackend } from '../test-support/backend.js';
 import { test } from 'node:test';
 import { access, folders, initializeAccess, settings } from '../src/data/api/access.js';
 import { keyActions } from '../src/data/api/keys.js';
-import { libraries } from '../src/data/api/libraries.js';
+import { databases } from '../src/data/api/databases.js';
 import { stats } from '../src/data/api/stats.js';
 
-test('Go service: first launch, locking, key issuance, preferences and switching libraries', {
+test('Go service: first launch, locking, key issuance, preferences and switching databases', {
   skip: !process.env.POSTPOCK_TEST_EXE, timeout: 30_000,
 }, (t) => withBackend(t, async ({ dir }) => {
   await initializeAccess();
-  const place = () => libraries.getSnapshot().primary.path, original = place();
+  const place = () => databases.getSnapshot().primary.path, original = place();
   assert.equal(original, join(dir, 'data'));
   assert.equal(access.getSnapshot().firstRun, true);
   const password = crypto.randomUUID();
@@ -46,19 +46,19 @@ test('Go service: first launch, locking, key issuance, preferences and switching
   const other = await folders.create(dir, '存档 & images+1');
   assert.equal(other.ok, true);
   const directory = await folders.list(dir, { accept: ['toml', 'ppsnap'] });
-  assert.equal(directory.entries.find((e) => e.path === original).library, true);
+  assert.equal(directory.entries.find((e) => e.path === original).database, true);
   assert.equal(directory.files[0].name, 'config.toml');
   assert.equal((await settings.update({ language: 'en', theme: 'dark', syncThreads: 8 })).ok, true);
-  const { generation } = libraries.getSnapshot();
-  assert.equal((await libraries.open(join(original, 'nested'))).error.details.reason, 'nested');
-  assert.equal(libraries.getSnapshot().generation, generation);
-  assert.equal((await libraries.open(other.path)).ok, true);
+  const { generation } = databases.getSnapshot();
+  assert.equal((await databases.open(join(original, 'nested'))).error.details.reason, 'nested');
+  assert.equal(databases.getSnapshot().generation, generation);
+  assert.equal((await databases.open(other.path)).ok, true);
   await initializeAccess();
   assert.equal(place(), other.path);
-  assert.ok(libraries.getSnapshot().generation > generation);
+  assert.ok(databases.getSnapshot().generation > generation);
   assert.equal(settings.getSnapshot().syncThreads, 8);
   assert.equal((await settings.update({ syncThreads: 1 })).ok, true);
-  assert.equal((await libraries.open(original)).ok, true);
+  assert.equal((await databases.open(original)).ok, true);
   await initializeAccess();
   assert.equal(settings.getSnapshot().syncThreads, 8);
   assert.equal(settings.getSnapshot().language, 'en');

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { libraryActions, useAuthorList, useLibraries, useWouldDelete } from '../../../bridge/index.js';
+import { libraryActions, useAuthorList, useDatabases, useWouldDelete } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { calm } from '../../lib/motion.js';
 import { useKept } from '../../lib/useKept.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Checkbox } from '../../components/controls.jsx';
-import { LibraryTag } from '../../components/library.jsx';
+import { DatabaseTag } from '../../components/database.jsx';
 import { Dialog } from '../../components/overlay.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
@@ -20,8 +20,8 @@ const sum = (parts, key) => parts.reduce((n, p) => n + (p[key] ?? 0), 0);
 
 /**
  * Asks before an author or a platform is deleted, with a look at everything that goes along. A platform can be in several
- * libraries, and is only deleted in those that are chosen.
- * author | platform: which one · databaseId: the library that is looked at, so that only that one is chosen to begin with · onBusy(is it being deleted right now): until that is over, the page it is on should not
+ * databases, and is only deleted in those that are chosen.
+ * author | platform: which one · databaseId: the database that is looked at, so that only that one is chosen to begin with · onBusy(is it being deleted right now): until that is over, the page it is on should not
  * change · onDeleted()
  */
 export default function DeleteDialog({ open, onClose, author, platform, databaseId, onBusy, onDeleted, nonce }) {
@@ -33,12 +33,12 @@ export default function DeleteDialog({ open, onClose, author, platform, database
   const [progress, setProgress] = useState(null);
   const [refused, setRefused] = useState(false);
   const [loose, setLoose] = useState(false);          // the button is about to be pressed
-  const [left, setLeft] = useState([]);               // the libraries it is not deleted in
+  const [left, setLeft] = useState([]);               // the databases it is not deleted in
   const { data: authors } = useAuthorList();
   const sources = platform?.sources ?? [{ id: subject.id }];
   const { data, loading, error, settled } = useWouldDelete(open ? (author ? [{ authorId: author.id }] : sources.map((x) => ({ platformId: x.id, databaseId: x.databaseId }))) : null);
   const asking = step === 'asking', all = useKept(settled ? data : null, !open || !asking), used = all?.filter((p) => p.authors || p.account);
-  // a platform that PostPock comes with is in every library, but only matters where there is somebody on it
+  // a platform that PostPock comes with is in every database, but only matters where there is somebody on it
   const found = platform?.kind === 'builtin' && used?.length ? used : all, parts = found?.filter((p) => !left.includes(p.databaseId));
   const looks = parts?.flatMap((p) => p.looks).slice(0, 5) ?? [];
   useEffect(() => {
@@ -53,7 +53,7 @@ export default function DeleteDialog({ open, onClose, author, platform, database
     setRefused(false);
     onBusy?.(true);
     const problems = [];
-    // one library that is busy does not keep it in the others
+    // one database that is busy does not keep it in the others
     for (const p of parts) {
       const how = { databaseId: p.databaseId, snapshot: snapshot && p.unsaved > 0, onProgress: ({ done, total }) => setProgress(total ? fmt.percent(done / total) : null) };
       try {
@@ -93,7 +93,7 @@ export default function DeleteDialog({ open, onClose, author, platform, database
           <div className={s.names}>
             <b>{subject.name}</b>
             {author && <span>{[author.platform.name, author.handle].filter(Boolean).join(' · ')}</span>}
-            {author && <LibraryTag id={author.databaseId} className={s.library} />}
+            {author && <DatabaseTag id={author.databaseId} className={s.database} />}
           </div>
         </div>
         {found?.length > 1 && (
@@ -101,7 +101,7 @@ export default function DeleteDialog({ open, onClose, author, platform, database
             <legend>{t('deletion.from')}</legend>
             {found.map((p) => (
               <Checkbox key={p.databaseId} className={s.pick} checked={!left.includes(p.databaseId)} disabled={!asking} onChange={(on) => setLeft((cur) => (on ? cur.filter((id) => id !== p.databaseId) : [...cur, p.databaseId]))}
-                label={<><LibraryTag id={p.databaseId} /><small className="num">{t('stats.count.authors', { n: fmt.number(p.authors) })} · {t('stats.count.posts', { n: fmt.number(p.posts) })}</small></>} />
+                label={<><DatabaseTag id={p.databaseId} /><small className="num">{t('stats.count.authors', { n: fmt.number(p.authors) })} · {t('stats.count.posts', { n: fmt.number(p.posts) })}</small></>} />
             ))}
           </fieldset>
         )}
@@ -120,11 +120,11 @@ export default function DeleteDialog({ open, onClose, author, platform, database
   );
 }
 
-/** Whether it could be brought back afterwards. Every library has snapshots of its own. */
+/** Whether it could be brought back afterwards. Every database has snapshots of its own. */
 function WayBack({ parts }) {
   const t = useT();
   const fmt = useFormat();
-  const { list } = useLibraries();
+  const { list } = useDatabases();
   const some = parts.filter((p) => p.authors), [{ snapshot } = {}] = some;
   if (!some.length) return null;                   // nothing but a name
   const line = (safe, text) => <p key={text} className={`${s.back} num`} data-safe={safe}><Icon name={safe ? 'snapshot' : 'alert'} size={16} />{text}</p>;

@@ -1,16 +1,16 @@
 import { optional } from './catalog.js';
 import { fileUrl } from './files.js';
 import { request } from './http.js';
-import { libraries } from './libraries.js';
-import { drivesOf } from '../domain/libraries.js';
+import { databases } from './databases.js';
+import { drivesOf } from '../domain/databases.js';
 import { owners } from './media.js';
 
 async function overview() {
-  const { list } = libraries.getSnapshot(), drives = drivesOf(list.filter((l) => l.available).map((l) => l.path));
+  const { list } = databases.getSnapshot(), drives = drivesOf(list.filter((l) => l.available).map((l) => l.path));
   const { days, snapshots, space: { total, ...storage }, freeBytes, averageDailyBytes } = await request('/stats/overview');
   return {
     days: days.map(({ postCount, fileCount, ...d }) => ({ ...d, posts: postCount, files: fileCount })),
-    snapshots, storage, totalBytes: total, disk: { drives, free: freeBytes, libraries: list.length }, growth: averageDailyBytes,
+    snapshots, storage, totalBytes: total, disk: { drives, free: freeBytes, databases: list.length }, growth: averageDailyBytes,
   };
 }
 

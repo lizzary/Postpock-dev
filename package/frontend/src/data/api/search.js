@@ -53,7 +53,7 @@ function image(hit) {
 function libraryPart(frame) {
   switch (frame.method) {
     case 'words': return {
-      platforms: (frame.platforms ?? []).map((p) => toPlatform(p)),
+      platforms: (frame.platforms ?? []).map(toPlatform),
       authors: frame.authors.map((a) => ({ ...toAuthor({ ...a, name: a.name.text }), nameRanges: ranges(a.name) })),
       posts: frame.posts.map(exact), total: frame.total,
     };

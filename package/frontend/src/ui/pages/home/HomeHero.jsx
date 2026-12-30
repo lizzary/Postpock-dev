@@ -1,5 +1,5 @@
 import { ViewTransition, useEffect, useRef, useState } from 'react';
-import { libraryActions, previewUrl, useLibraries } from '../../../bridge/index.js';
+import { libraryActions, previewUrl, useDatabases } from '../../../bridge/index.js';
 import { Link, navigate, paths } from '../../../app/router.jsx';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -41,7 +41,7 @@ export function HomeHero({ home, heroRef }) {
   const greeting = t(`home.greeting.${greetingKey(new Date().getHours())}`);
   const fontReady = useFontReady('PP WenKai', greeting);
   const { stats, lastViewed } = home;
-  const { list } = useLibraries();
+  const { list } = useDatabases();
   const first = !stats.authors, connected = home.platforms.some((p) => p.connection === 'connected');
 
   return (

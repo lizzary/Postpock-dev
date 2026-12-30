@@ -10,7 +10,7 @@ import { library } from '../src/data/api/library.js';
 import { sync } from '../src/data/api/sync.js';
 import { waitTask } from '../src/data/api/tasks.js';
 
-// The service creates both libraries. Seed the closed, disposable one with a
+// The service creates both databases. Seed the closed, disposable one with a
 // previous check and an expired account. No browser profile or platform login.
 async function previousCheck(dir, { large = false } = {}) {
   const { DatabaseSync } = await import('node:sqlite');
@@ -56,9 +56,9 @@ test('Go service: saved account directories, membership, checklists and one task
 }, (t) => withBackend(t, async ({ dir }) => {
   await previousCheck(dir);
   await readConnections();
-  const { accounts, authors } = await sync.scope();
-  assert.equal(accounts.length, 2);
-  assert.ok(accounts.every((p) => p.connection === 'expired'));
+  const { platforms, authors } = await sync.scope();
+  assert.equal(platforms.length, 2);
+  assert.ok(platforms.every((p) => p.connection === 'expired'));
   const fresh = authors.filter((a) => !a.inLibrary);
   assert.equal(fresh.length, 2);
   assert.notEqual(fresh[0].id, fresh[1].id);
@@ -68,7 +68,7 @@ test('Go service: saved account directories, membership, checklists and one task
   assert.equal(after.authors.length, 4);
   assert.ok(after.authors.every((a) => a.inLibrary));
   for (const a of fresh) assert.equal(after.authors.find((x) => x.id === added.get(a.id)).platformId, a.platformId);
-  assert.equal(await sync.refreshAuthors({ platformId: 'x' }), null);
+  assert.equal(await sync.refreshAuthors('x'), null);
 
   const local = ['author_x', 'author_fanbox'];
   const lists = await sync.checklists(local);
@@ -281,7 +281,7 @@ test('phone: add from a directory, monitor both checks and only overwrite confir
     await sheet.getByRole('checkbox', { name: /Creator x/ }).tap();
     const [added] = await Promise.all([
       page.waitForResponse('**/api/connections/x/authors/add'),
-      sheet.getByRole('button', { name: '加入文章库（1）', exact: true }).tap(),
+      sheet.getByRole('button', { name: '加入数据库（1）', exact: true }).tap(),
     ]);
     const [id] = await added.json();
     await picker.fill('');

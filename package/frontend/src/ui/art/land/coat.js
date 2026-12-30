@@ -109,7 +109,7 @@ function paintButton(P, x, y, r = 19) {
 }
 
 /** The moon of the mark: a crescent that is open to the upper right, with rings of its light around it. */
-function paintMoon(P, { x, y, r }) {
+export function paintMoon(P, { x, y, r }) {
   const body = pal(['#fbe88e', '#f6da66', '#f1d35a', '#eec958']), rings = [pal(['#f4e9a4', '#e9e39a', '#f6e27a']), pal(['#c4d49a', '#b8d4b0', '#d9dd96']), pal(['#7fb0c4', '#93bdb4', '#6fa3b8'])];
   rings.forEach((inks, ring) => {
     const dist = r + 9 + ring * 9.4, n = Math.round((TAU * dist) / 11.5);

@@ -65,7 +65,7 @@ function reminderView(reminder, settings) {
       show();
     }).catch(() => {}); // Optional artwork must not block the reminder.
   }
-  // the rules look at one library after the other: what is said is about those they applied to
+  // the rules look at one database after the other: what is said is about those they applied to
   const those = overview.databases?.filter((d) => d.reminder) ?? [overview], since = those.map((d) => d.lastIndexedAt);
   const background = (reminder.count && settings.count.background) || (reminder.time && settings.time.background);
   return {
@@ -82,7 +82,7 @@ function show() {
   const selected = (kind) => available.find((m) => m.kind === kind && m.inUse && m.state === 'ready')?.name ?? null;
   state.set({
     unindexed, lastIndexedAt, schedule: overview.schedule,
-    // the rules are the same for all libraries that are open, but each of them counts for itself
+    // the rules are the same for all databases that are open, but each of them counts for itself
     each: (overview.databases ?? []).map((d) => ({ databaseId: d.databaseId, unindexed: d.unindexed, lastIndexedAt: d.lastIndexedAt, schedule: d.schedule })),
     coverage: { posts: { total, indexed, none: unindexed } },
     ready: { text: selected('text'), image: selected('image') }, models: available, gpu: gpuSettings(),

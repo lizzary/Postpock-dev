@@ -227,7 +227,7 @@ export function LinkCard({ block, bare }) {
         <span className={s.cardTitle}>{block.title}</span>
         {block.description && <span className={`${s.cardDesc} clamp-2`}>{block.description}</span>}
         <span className={s.cardHost}>
-          {block.postId ? <><Icon name="sparkle" size={13} />{t('post.inLibrary')}</> : <><Icon name="link" size={13} />{hostOf(block.href)}</>}
+          {block.postId ? <><Icon name="sparkle" size={13} />{t('post.inDatabase')}</> : <><Icon name="link" size={13} />{hostOf(block.href)}</>}
         </span>
       </span>
     </>

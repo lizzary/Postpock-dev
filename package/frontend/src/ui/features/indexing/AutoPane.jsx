@@ -4,7 +4,7 @@ import { useFormat } from '../../lib/format.js';
 import { useHoursSince } from './hoursAgo.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Checkbox, Chip, Stepper, Switch } from '../../components/controls.jsx';
-import { LibraryTag } from '../../components/library.jsx';
+import { DatabaseTag } from '../../components/database.jsx';
 import { AddOptions, AddSwitch, MissingModels, useMissingModels } from './AddOptions.jsx';
 import frame from './IndexSheet.module.css';
 import s from './AutoPane.module.css';
@@ -75,10 +75,10 @@ function Rule({ id, children }) {
   );
 }
 
-/** How things stand in every library: the rule is the same, but each of them counts for itself. of: what is said about one */
+/** How things stand in every database: the rule is the same, but each of them counts for itself. of: what is said about one */
 function Each({ of: Of, on }) {
   const { each } = useIndexing();
-  return <ul className={`${s.each} num`}>{each.map((l) => <li key={l.databaseId}><LibraryTag id={l.databaseId} /><Of {...l} on={on} /></li>)}</ul>;
+  return <ul className={`${s.each} num`}>{each.map((l) => <li key={l.databaseId}><DatabaseTag id={l.databaseId} /><Of {...l} on={on} /></li>)}</ul>;
 }
 function CountOf({ unindexed, schedule, on }) {
   const t = useT();

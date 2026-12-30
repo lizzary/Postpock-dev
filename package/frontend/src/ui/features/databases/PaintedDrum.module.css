@@ -1,0 +1,9 @@
+.drum { position: relative; display: block; flex-shrink: 0; }
+.shape { display: block; overflow: visible; fill: var(--tone); stroke-linecap: round; stroke-linejoin: round; }
+.lid { fill: color-mix(in oklab, var(--tone) 72%, #fff); }
+.seam { fill: none; stroke: color-mix(in oklab, var(--tone) 60%, #000); stroke-width: 1.5; }
+.painted { position: absolute !important; pointer-events: none; }
+
+.outline, .outline .lid { fill: none; stroke: var(--ink-4); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.outline .seam { stroke: var(--ink-4); opacity: 0.55; }
+.outline .plus { stroke: var(--ink-3); stroke-width: 2; stroke-dasharray: none; }

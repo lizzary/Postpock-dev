@@ -6,7 +6,7 @@ import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
 import { ProgressBar, toast } from '../../components/feedback.jsx';
-import { LibraryMark, LibraryTag } from '../../components/library.jsx';
+import { DatabaseMark, DatabaseTag } from '../../components/database.jsx';
 import { Avatar } from '../../components/media.jsx';
 import s from './TasksPanel.module.css';
 
@@ -92,7 +92,7 @@ export function TasksPanel({ onLeave }) {
             {task.authors.length > 0 && <span className={s.avStack}>{task.authors.slice(0, 3).map((a) => <Avatar key={a.id} src={a.avatar} name={a.name} size={16} className={s.miniAv} />)}</span>}
             <span className={s.scopeText}>{text.scope(task)}</span>
           </span>
-          {task.libraries.length > 1 ? <span className={s.libraries}>{task.libraries.map((id) => <LibraryMark key={id} id={id} size={12} />)}</span> : <LibraryTag id={task.libraries[0]} className={s.libraries} />}
+          {task.databases.length > 1 ? <span className={s.databases}>{task.databases.map((id) => <DatabaseMark key={id} id={id} size={12} />)}</span> : <DatabaseTag id={task.databases[0]} className={s.databases} />}
         </div>
         {task.state === 'running' && (
           <>

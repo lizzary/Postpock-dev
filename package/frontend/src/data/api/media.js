@@ -48,7 +48,7 @@ export function toMedia(raw) {
 }
 
 // Media, index and statistics lists omit artwork. Share it between batches and discard
-// it on catalog changes or a different library.
+// it on catalog changes or a different database.
 let directory;
 events.subscribe((topic, data) => {
   if (topic === 'reset' || topic === 'refresh' || (topic === 'library' && !data?.postIds?.length)) directory = null;

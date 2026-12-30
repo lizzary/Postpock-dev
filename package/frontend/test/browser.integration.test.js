@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { watchPage, withBackend } from '../test-support/backend.js';
 
-test('Browser enters a fresh Go library, saves a file post and switches directories', {
+test('Browser enters a fresh database, saves a file post and switches directories', {
   skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 100_000,
 }, (t) => withBackend(t, async ({ base, dir }) => {
   const { chromium } = createRequire(import.meta.url)('playwright');
@@ -17,6 +17,20 @@ test('Browser enters a fresh Go library, saves a file post and switches director
   page.setDefaultTimeout(6500);
   const errors = [], requests = [];
   watchPage(page, base, errors);
+  // While `hold` is set, the server's events wait until the next page is drawn and about to be shown. Nobody listens for it then.
+  await page.addInitScript(() => {
+    const { addEventListener } = EventSource.prototype, { startViewTransition } = Document.prototype;
+    window.held = [];
+    EventSource.prototype.addEventListener = function (topic, tell) {
+      addEventListener.call(this, topic, (e) => { if (window.hold) window.held.push([topic, () => tell(e)]); else tell(e); });
+    };
+    Document.prototype.startViewTransition = function (...args) {
+      window.hold = false;
+      for (const [, tell] of window.held.splice(0)) tell();
+      return startViewTransition.apply(this, args);
+    };
+  });
+  const hold = () => page.evaluate(() => { window.hold = true; });
   page.on('request', (req) => {
     const path = new URL(req.url()).pathname;
     if (path.startsWith('/api/') || path.startsWith('/media/')) requests.push(req.method() + ' ' + path);
@@ -98,8 +112,37 @@ test('Browser enters a fresh Go library, saves a file post and switches director
     await click('清空历史');
     await page.getByText('当前没有任务', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
+    // Nothing that is undone is said to be missing, not even for a moment.
+    await page.evaluate(() => new MutationObserver(() => {
+      if (document.querySelector('main')?.textContent.includes('没有找到这篇文章')) window.missed = true;
+    }).observe(document.body, { childList: true, subtree: true }));
+    // Undone while the author's page is still on its way, this one stays and can be used.
+    const listed = Promise.withResolvers();
+    await page.route('**/api/authors/*/posts*', async (route) => { await listed.promise; await route.continue(); }, { times: 1 });
     await click('删除');
     await click('撤销');
+    await click('编辑');
+    await click('取消');
+    listed.resolve();
+    // Undone later, the post is there again, even if the event that tells of it is late.
+    await click('删除');
+    await button('编辑资料').waitFor();
+    await hold();
+    await click('撤销');
+    await page.getByText('Edited UI article', { exact: true }).first().waitFor();
+    assert.equal(await page.evaluate(() => window.missed), undefined);
+    // What changes between drawing a page and showing it is not missed. Coming back over the home page, the author is still cached.
+    await page.getByRole('link', { name: 'Test author' }).first().click();
+    await button('编辑资料').waitFor();
+    await page.locator('header a[href="#/"]').first().click();
+    await button('新增自定义平台').waitFor();
+    await hold();
+    const [author] = await (await context.request.get(base + '/api/authors')).json();
+    await context.request.patch(base + '/api/authors/' + author.id, { headers: { Origin: base }, data: { name: 'Renamed author' } });
+    await page.waitForFunction(() => window.held.some(([topic]) => topic === 'library'));
+    await page.locator('main a[href*="/author/"]').first().click();
+    await page.getByRole('heading', { name: 'Renamed author' }).waitFor();
+    await page.locator('main a[href*="/post/"]').first().click();
     await page.getByText('Edited UI article', { exact: true }).first().waitFor();
     const revoke = await context.request.delete(base + '/api/session', { headers: { Origin: base } });
     assert.equal(revoke.status(), 200);
@@ -113,11 +156,11 @@ test('Browser enters a fresh Go library, saves a file post and switches director
     await click('设置');
     await click('数据与备份');
     await page.getByText('管理', { exact: true }).first().click();
-    await click('换成另一个文章库');
+    await click('换成另一个数据库');
     await page.getByText('Second', { exact: true }).click();
     await click('选择此文件夹');
     await button('新增作者').waitFor();
-    assert.equal(await page.getByText('Test author', { exact: true }).count(), 0);
+    assert.equal(await page.getByText('Renamed author', { exact: true }).count(), 0);
     assert.ok(requests.includes('PUT /api/database'));
     await spectator.getByRole('button', { name: '新增作者', exact: true }).first().waitFor();
     assert.equal(await spectator.getByText('Edited UI article', { exact: true }).count(), 0);

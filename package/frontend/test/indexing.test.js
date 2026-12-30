@@ -104,7 +104,7 @@ test('GPU checklist follows tasks, installs only after prerequisites, and saves 
   assert.equal(current().ready, false);
 });
 
-test('reminders come from the library and disappear on mute or library reset', async (t) => {
+test('reminders come from the service and disappear on mute or reset', async (t) => {
   initial();
   t.mock.method(globalThis, 'fetch', async (path, { body }) => {
     if (path === '/api/posts/covers?limit=3') return Response.json([{ coverId: 'file_cover' }]);

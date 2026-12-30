@@ -122,7 +122,7 @@
 .serverDot { position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--bg); }
 .serverDot[data-state='pendingOn'], .serverDot[data-state='pendingOff'] { background: var(--warn); animation: taskBreath 1.8s ease-in-out infinite; }
 .serverDot[data-state='gone'] { background: var(--warn); }
-.iconArt .serverDot { box-shadow: 0 0 0 2px rgba(20, 28, 56, 0.9); }
+.onArt .serverDot { box-shadow: 0 0 0 2px rgba(20, 28, 56, 0.9); }
 
 .conn {
   display: inline-flex;

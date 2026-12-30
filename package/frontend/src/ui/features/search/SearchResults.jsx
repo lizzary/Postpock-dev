@@ -7,7 +7,7 @@ import { isField } from '../../lib/keyboard.js';
 import { calm } from '../../lib/motion.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Skeleton } from '../../components/feedback.jsx';
-import { LibraryMark } from '../../components/library.jsx';
+import { DatabaseMark } from '../../components/database.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { isOver } from './SearchProgress.jsx';
@@ -62,7 +62,7 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
             <span key={k} className={s.fileHit}><Icon name="note" size={13} /><span className={s.noteHit}><Marked text={n.snippet.text} ranges={n.snippet.ranges} /></span></span>
           ))}
           <span className={s.hitMeta}>
-            <Avatar src={h.author.avatar} name={h.author.name} size={16} />{h.author.name}<LibraryMark id={h.author.databaseId} size={12} />
+            <Avatar src={h.author.avatar} name={h.author.name} size={16} />{h.author.name}<DatabaseMark id={h.author.databaseId} size={12} />
             <span className={s.dot}>·</span>{fmt.dateSmart(h.post.publishedAt)}
             {h.matched.map((m) => <span key={m} className={s.badge}>{t(`search.matched.${m}`)}</span>)}
           </span>
@@ -88,7 +88,7 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
           <button key={x.id} type="button" className={s.imageHit} style={{ '--i': Math.min(i, 14) }} {...row(`${way}:${x.id}`)} {...about(pictureOf(x))}>
             <Picture src={x.url} alt={x.name} className={s.imagePic} />
             <span className={s.imageTitle}>{x.post.title}</span>
-            <span className={s.imageAuthor}><Avatar src={x.author.avatar} name={x.author.name} size={14} />{x.author.name}<LibraryMark id={x.author.databaseId} size={12} /></span>
+            <span className={s.imageAuthor}><Avatar src={x.author.avatar} name={x.author.name} size={14} />{x.author.name}<DatabaseMark id={x.author.databaseId} size={12} /></span>
           </button>
         ))}
         {!pictures[way].length && Array.from({ length: places }, (_, i) => <span key={i} className={s.imageWait} aria-hidden="true"><Skeleton className={s.imagePic} /><Skeleton className={s.line} /></span>)}
@@ -122,7 +122,7 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
             {authors.map((a) => (
               <button key={a.id} type="button" className={s.authorHit} {...row(`author:${a.id}`)} {...about({ type: 'author', author: a, leave: onLeave })}>
                 <Avatar src={a.avatar} name={a.name} size={34} />
-                <span className={s.authorName}><Marked text={a.name} ranges={a.nameRanges} /></span><LibraryMark id={a.databaseId} />
+                <span className={s.authorName}><Marked text={a.name} ranges={a.nameRanges} /></span><DatabaseMark id={a.databaseId} />
                 {a.postCount != null && <span className={s.authorMeta}>{t('home.posts', { n: a.postCount })}</span>}
               </button>
             ))}

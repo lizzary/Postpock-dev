@@ -5,7 +5,7 @@ import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Tick } from '../../components/controls.jsx';
-import { LibraryMark } from '../../components/library.jsx';
+import { DatabaseMark } from '../../components/database.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PostStrip } from '../../components/PostStrip.jsx';
 import { FilesTray } from './FilesTray.jsx';
@@ -78,7 +78,7 @@ function AuthorHead({ author, shown, picked, open, onToggle, setPosts }) {
       </button>
       <Avatar src={author.avatar} name={author.name} size={26} />
       <div className={s.who}>
-        <span className={s.whoName}>{author.name}<LibraryMark id={author.databaseId} size={12} className={s.inLibrary} /></span>
+        <span className={s.whoName}>{author.name}<DatabaseMark id={author.databaseId} size={12} className={s.inDatabase} /></span>
         <span className={`${s.whoMeta} num`}>{author.platform} · {t('home.posts', { n: fmt.number(author.posts.length) })}</span>
       </div>
       <span className={`${s.badges} num`}>

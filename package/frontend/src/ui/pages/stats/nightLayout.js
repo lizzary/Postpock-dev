@@ -6,7 +6,7 @@ import { swell } from '../../art/land/night.js';
 export const RANGES = { half: 26, year: 53, all: Infinity };        // weeks
 export const METRICS = ['posts', 'files', 'bytes', 'seconds', 'views'];
 
-// The service supplies consecutive days in the library's time zone. Only the
+// The service supplies consecutive days in the database's time zone. Only the
 // two chart curves need these rolling and cumulative values for each point.
 export function chartDays(days) {
   const points = [];

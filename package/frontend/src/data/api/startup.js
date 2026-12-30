@@ -1,5 +1,5 @@
 import { access, initializeAccess } from './access.js';
-import { compareLibraries } from './libraries.js';
+import { compareDatabases } from './databases.js';
 import { readTasks } from './tasks.js';
 import { readConnections } from './connections.js';
 import { readFavorites } from './favorites.js';
@@ -14,7 +14,7 @@ async function probe() {
   const status = await request('/access', { quiet: true });
   emit('access', status);
   if (status.loginRequired) return false;
-  if (!await compareLibraries()) {
+  if (!await compareDatabases()) {
     emit('reset');
     return false;
   }
