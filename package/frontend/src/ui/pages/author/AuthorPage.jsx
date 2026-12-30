@@ -17,6 +17,7 @@ import { Empty, ProgressBar, StatusDot } from '../../components/feedback.jsx';
 import { Avatar, Pagination, Picture } from '../../components/media.jsx';
 import { Menu } from '../../components/Menu.jsx';
 import { useEscape } from '../../components/overlay.jsx';
+import { LibraryTag } from '../../components/library.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { SelectionBar } from '../../components/SelectionBar.jsx';
 import { NotFound } from '../../layout/PageStates.jsx';
@@ -48,7 +49,7 @@ export function AuthorPage({ id }) {
     return () => ro.disconnect();
   }, [author]);
   usePageMeta(author
-    ? { scope: 'author', authorId: id, platformId: author.platformId, overArt: true, artHeight, crumbs: [{ label: author.platform.name }, { label: author.name }] }
+    ? { scope: 'author', authorId: id, platformId: author.platformId, databaseId: author.databaseId, overArt: true, artHeight, crumbs: [{ label: author.platform.name }, { label: author.name }] }
     : { scope: 'home', overArt: false, artHeight: 0 });
   if (!author) return <NotFound title={t('author.notFound')} />;
 
@@ -98,6 +99,7 @@ function Profile({ author, onRemove }) {
           {p.kind === 'builtin' && (
             <span className={s.conn} data-status={p.connection}><StatusDot status={p.connection} />{t(`status.${p.connection}`)}</span>
           )}
+          <LibraryTag id={author.databaseId} className={s.library} />
         </div>
         {author.bio && (
           <p className={`${s.bio} ${more ? '' : 'clamp-3'}`} onClick={() => setMore((m) => !m)}>{author.bio}</p>

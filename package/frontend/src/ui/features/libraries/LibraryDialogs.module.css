@@ -1,0 +1,19 @@
+.says { max-width: 480px; font-size: 14px; line-height: 1.65; color: var(--ink-2); overflow-wrap: anywhere; }
+.says + .says { margin-top: 8px; }
+.take { align-items: flex-start; margin-top: 18px; }
+.label { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.label small { font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
+
+.choice { margin: 14px 0 0; padding: 4px; max-height: 300px; overflow: auto; border-radius: var(--r-3); box-shadow: 0 0 0 1px var(--line) inset; background: var(--bg); }
+.pick { display: flex; width: 100%; min-height: 50px; padding: 7px 10px; border-radius: var(--r-2); }
+.pick:hover { background: var(--hover); }
+.library { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+.what { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin-top: 16px; font-size: 13px; line-height: 1.6; }
+.what dt { color: var(--ink-3); white-space: nowrap; }
+.what dd { margin: 0; color: var(--ink-2); }
+
+.problem { display: flex; gap: 9px; margin-top: 16px; padding: 10px 12px; border-radius: var(--r-2); background: var(--warn-soft); font-size: 13px; line-height: 1.55; color: var(--ink-2); }
+.problem svg { flex-shrink: 0; margin-top: 3px; color: var(--warn); }
+
+@media (max-width: 700px) { .says { font-size: 15px; } .what { grid-template-columns: minmax(0, 1fr); gap: 2px; } .what dd + dt { margin-top: 8px; } }

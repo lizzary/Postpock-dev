@@ -96,6 +96,8 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 413, Code: "tooLarge", Message: "Post body exceeds 2 MiB.", Fields: []string{"body"}}
 	case errors.Is(err, workspace.ErrSwitching):
 		p = &problem{status: 503, Code: "switching", Message: "Switching database directories."}
+	case errors.Is(err, workspace.ErrOffline):
+		p = &problem{status: 503, Code: "libraryOffline", Message: "The selected library is not open."}
 	case errors.Is(err, workspace.ErrUnavailable):
 		p = &problem{status: 503, Code: "databaseUnavailable", Message: "Select a usable database directory."}
 	case errors.Is(err, workspace.ErrBusy):

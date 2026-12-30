@@ -198,6 +198,8 @@ const I = {
   'star-on': '<path d="M12 4.2 14.3 9l5.2.6-3.9 3.6 1 5.2L12 15.8l-4.6 2.6 1-5.2-3.9-3.6 5.2-.6Z" fill="currentColor"/>',
   'star-post': '<path d="M13.5 3.5H7.2a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9.6a2 2 0 0 0 2-2V8.8Z"/><path d="M13.5 3.5v5.3h5.3"/><path d="m12 11 .95 1.95 2.15.28-1.58 1.5.4 2.14L12 15.85l-1.92 1.02.4-2.14-1.58-1.5 2.15-.28Z" stroke-width="1.3"/>',
   favorites: '<path d="M4.8 12.3h14.4v1.5a7.2 7.2 0 0 1-14.4 0Z"/><path d="m8.7 12.1.8-2.4-3.5-2.8 4.4-.2L12 2.6l1.6 4.1 4.4.2-3.5 2.8.8 2.4"/>',
+  /* the libraries that are open together: one pocket behind another */
+  libraries: '<path d="M3.8 9.8h10.4v4.4a5.2 5.2 0 0 1-10.4 0Z"/><path d="M6.6 12.6h4.8"/><path d="M9.6 7V4.8h10.6v4.6a5.3 5.3 0 0 1-3.6 5"/>',
   'to-front': '<path d="M5 5.5v13"/><path d="M19.5 12H9.2"/><path d="m13.2 8-4 4 4 4"/>',
   'to-end': '<path d="M19 5.5v13"/><path d="M4.5 12h10.3"/><path d="m10.8 8 4 4-4 4"/>',
   'new-tab': '<rect x="3.5" y="4.8" width="17" height="14.4" rx="2.2"/><path d="M3.5 9.2h17"/><path d="M12 11.7v5"/><path d="M9.5 14.2h5"/>',

@@ -41,6 +41,7 @@
 .author { display: inline-flex; align-items: center; gap: 9px; margin-left: -4px; padding: 3px 10px 3px 4px; border-radius: var(--r-3); color: var(--ink); font-weight: 560; transition: background-color var(--dur-1); }
 .author:hover { background: var(--hover); }
 .platform { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-3); }
+.library { max-width: 100%; color: var(--ink-3); }
 /* quiet, at the end of the line: only what is a favorite stands out */
 .star { margin: -4px -8px -4px auto; }
 .star:not([aria-pressed='true'], :hover) { color: var(--ink-3); }

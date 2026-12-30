@@ -92,8 +92,17 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 		release()
 		return emit(topic, value)
 	}
+	// Also sent while no primary is open: the page offers the others then.
+	pushDatabases := func() bool {
+		m, ok := a.Databases.(Storage)
+		if !ok {
+			return true
+		}
+		list, err := readDatabases(r.Context(), m)
+		return err != nil || emit(events.Databases, list)
+	}
 	initial := func() bool {
-		return pushLibraryValue(events.Settings) && pushLibraryValue(events.Connections) && emit(events.Tasks, a.Tasks.List()) &&
+		return pushDatabases() && pushLibraryValue(events.Settings) && pushLibraryValue(events.Connections) && emit(events.Tasks, a.Tasks.List()) &&
 			(a.Models == nil || emit(events.Models, a.Models.List()) &&
 				(a.Models.GPU == nil || emit(events.GPU, a.Models.GPU.Snapshot())) && pushLibraryValue(events.Index))
 	}
@@ -156,6 +165,11 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 						}
 					}
 					if (c.Topic == events.Library || c.Topic == events.Favorites) && !emit(events.Snapshots, affected) {
+						return
+					}
+				case events.Databases:
+					// Settings, accounts and coverage follow the open libraries.
+					if !initial() {
 						return
 					}
 				case events.Reset:

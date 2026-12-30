@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { settingsActions, useAccess, useSettingsBackup, useSettings, useSettingsStorage } from '../../../bridge/index.js';
+import { settingsActions, useAccess, useLibraries, useSettingsBackup, useSettings, useSettingsStorage } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { switchTheme } from '../../lib/theme.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { Button, IconButton, Segmented } from '../../components/controls.jsx';
+import { IconButton, Segmented } from '../../components/controls.jsx';
+import { Pocket } from '../../components/library.jsx';
 import { Dialog } from '../../components/overlay.jsx';
-import { Spinner, toast } from '../../components/feedback.jsx';
 import { navigate, paths } from '../../../app/router.jsx';
 import { StackMark, useStorageWords } from '../../pages/stats/Storage.jsx';
-import { FolderPicker } from '../folders/FolderPicker.jsx';
 import { PasswordSetting, ServerSetting } from './AccessSettings.jsx';
 import { McpSetting } from './McpSettings.jsx';
 import { IndexSetting } from './IndexSettings.jsx';
@@ -29,6 +28,7 @@ export default function SettingsDialog({ open, onClose, section = 'general', foc
   const t = useT();
   const access = useAccess();
   const { version } = useSettings();
+  const { primary, several } = useLibraries();
   const { open: openOverlay } = useOverlays();
   const [current, setCurrent] = useState(section);
   const [spot, setSpot] = useState(null);          // { id, n }: a setting to bring forward
@@ -62,6 +62,7 @@ export default function SettingsDialog({ open, onClose, section = 'general', foc
               </li>
             ))}
           </ul>
+          {several && <p className={s.owner}><Pocket library={primary} size={13} />{t('settings.of', { name: primary.name })}</p>}
           <div className={s.about}>{t('settings.about', { version })}</div>
         </nav>
         <div className={s.pane}>
@@ -71,7 +72,7 @@ export default function SettingsDialog({ open, onClose, section = 'general', foc
           </header>
           <div className={s.paneBody} key={current}>
             {current === 'general' && <General />}
-            {current === 'data' && <Data onOpenBackup={() => handOff('backup')} onOpenStats={() => { onClose(); navigate(paths.stats()); }} />}
+            {current === 'data' && <Data onOpenLibraries={() => handOff('libraries')} onOpenBackup={() => handOff('backup')} onOpenStats={() => { onClose(); navigate(paths.stats()); }} />}
             {current === 'access' && (
               <>
                 <PasswordSetting highlight={spot?.id === 'password' ? spot.n : 0} />
@@ -110,36 +111,13 @@ function General() {
   );
 }
 
-function Data({ onOpenBackup, onOpenStats }) {
+function Data({ onOpenLibraries, onOpenBackup, onOpenStats }) {
   const t = useT();
-  const settings = useSettings();
-  const [picking, setPicking] = useState(false);
-  const [browsing, setBrowsing] = useState(false);
-  const threads = settings.syncThreads;
-  // switching databases re-reads everything; start again from the home page of the new library
-  const applyDb = async (path) => {
-    if (picking || !path || path === settings.dbPath) return;
-    setPicking(true);
-    const result = await settingsActions.update({ dbPath: path });
-    setPicking(false);
-    if (!result.ok) return;
-    toast(t('settings.dbSwitched'), { tone: 'ok', icon: 'database' });
-  };
+  const { syncThreads: threads } = useSettings();
   const setLanes = (syncThreads) => settingsActions.update({ syncThreads });
 
   return (
     <section className={s.group}>
-      <div className={s.stack}>
-        <div className={s.label}><Icon name="database" size={18} />{t('settings.dbPath')}</div>
-        <button type="button" className={s.path} onClick={() => setBrowsing(true)} disabled={picking} title={settings.dbPath}>
-          <Icon name="folder" size={17} />
-          <span className={s.pathText}>{settings.dbPath}</span>
-          {picking ? <Spinner size={15} /> : <span className={s.pathAction}>{t('settings.dbChange')}</span>}
-        </button>
-        {settings.dbPath !== settings.defaultDbPath && (
-          <Button variant="quiet" size="sm" icon="undo" className={s.reset} onClick={() => applyDb(settings.defaultDbPath)}>{t('common.reset')}</Button>
-        )}
-      </div>
       <div className={s.row}>
         <div className={s.label}><Icon name="layers" size={18} />{t('settings.threads')}</div>
         <div className={s.lanesWrap}>
@@ -154,10 +132,29 @@ function Data({ onOpenBackup, onOpenStats }) {
           <span className={`${s.lanesValue} num`}>{t('settings.threadsValue', { n: threads })}</span>
         </div>
       </div>
+      <LibrariesCard onOpen={onOpenLibraries} />
       <StorageCard onOpen={onOpenStats} />
       <BackupCard onOpen={onOpenBackup} />
-      <FolderPicker open={browsing} onClose={() => setBrowsing(false)} onPick={applyDb} initialPath={settings.dbPath} kind="database" />
     </section>
+  );
+}
+
+/** Where the library is, or which ones are open together, and the way to change that. */
+function LibrariesCard({ onOpen }) {
+  const t = useT();
+  const { list, primary, several } = useLibraries();
+  const gone = list.find((l) => !l.available), shown = list.slice(0, 4);
+  return (
+    <button type="button" className={s.backup} onClick={onOpen}>
+      <span className={`${s.mini} ${s.pockets}`} data-n={shown.length}>{shown.map((l) => <Pocket key={l.id || l.path} library={l} size={shown.length > 2 ? 30 : 40} />)}</span>
+      <span className={s.backupText}>
+        <span className={s.backupTitle}><Icon name="libraries" size={16} />{t('libraries.title')}</span>
+        <span className={s.backupMeta}>{several ? t('libraries.count', { n: list.length }) : primary?.path}</span>
+        {gone ? <span className={`${s.backupMeta} ${s.gone}`}>{t('libraries.missing', { name: gone.name })}</span>
+          : several && <span className={`${s.backupMeta} ${s.names}`}>{list.map((l) => l.name).join(t('common.and'))}</span>}
+      </span>
+      <span className={s.backupGo}>{t('common.manage')}<Icon name="arrow-right" size={15} /></span>
+    </button>
   );
 }
 

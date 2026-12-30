@@ -41,6 +41,7 @@ func TestLibraryStream(t *testing.T) {
 		}
 	}
 	check("access", "loginRequired")
+	check("databases", `"generation":0`)
 	check("settings", `"theme":"light"`)
 	check("connections", `"platformId":"x"`)
 	check("tasks", "[]")
@@ -58,13 +59,34 @@ func TestLibraryStream(t *testing.T) {
 	check("snapshots", author)
 	check("stats", "{}")
 	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, filepath.Join(c.ProgramDir, "other")), 200)
+	values := func() {
+		t.Helper()
+		check("databases", "other")
+		check("settings", `"theme":"dark"`)
+		check("connections", `"platformId":"fanbox"`)
+		check("tasks", "[]")
+		check("models", "siglip2_224")
+		check("gpu", `"enabled":false`)
+		check("index", "unindexed")
+	}
 	check("reset", "{}")
+	values()
+	// The page stays valid while its primary stays open. It is told what is
+	// open now instead of having to start again.
+	id := field(t, c.call(t, "GET database", "", 200), "primaryId")
+	first := filepath.Join(c.ProgramDir, "data")
+	c.call(t, "POST database/mount", databasePath(first), 200)
+	values()
+	c.call(t, "PUT database/primary", fmt.Sprintf(`{"id":%q}`, c.dbs.members[1].ID), 200)
+	check("databases", `"generation":3`)
 	check("settings", `"theme":"dark"`)
 	check("connections", `"platformId":"fanbox"`)
 	check("tasks", "[]")
 	check("models", "siglip2_224")
 	check("gpu", `"enabled":false`)
 	check("index", "unindexed")
+	c.call(t, "DELETE database/mount/"+id, "", 200)
+	check("databases", `"generation":4`)
 }
 
 // A body can start in one library, take time to arrive, and finish in

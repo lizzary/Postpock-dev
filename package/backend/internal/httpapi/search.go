@@ -385,6 +385,8 @@ func searchError(err error) string {
 		return "notFound"
 	case errors.Is(err, library.ErrConflict):
 		return "conflict"
+	case errors.Is(err, workspace.ErrOffline):
+		return "libraryOffline"
 	case errors.Is(err, workspace.ErrUnavailable):
 		return "databaseUnavailable"
 	case errors.As(err, &field):

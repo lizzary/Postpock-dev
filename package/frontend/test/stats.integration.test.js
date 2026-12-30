@@ -7,6 +7,7 @@ import { watchPage, withBackend } from '../test-support/backend.js';
 import { initializeAccess, settings } from '../src/data/api/access.js';
 import { emit } from '../src/data/api/events.js';
 import { request } from '../src/data/api/http.js';
+import { libraries } from '../src/data/api/libraries.js';
 import { library } from '../src/data/api/library.js';
 import { stats } from '../src/data/api/stats.js';
 import { readTasks, waitTask } from '../src/data/api/tasks.js';
@@ -43,7 +44,7 @@ test('Go service: storage, daily saves, usage, views, drill-down and scoped file
   await library.recordView(postId);
   await stats.addUse(65);
   const result = await stats.overview();
-  assert.equal(result.disk.name, settings.getSnapshot().dbPath.slice(0, 2));
+  assert.equal(result.disk.libraries, libraries.getSnapshot().list.length);
   assert.equal(result.storage.files, png.length + 6);
   assert.ok(result.storage.other >= 0);
   const today = result.days.at(-1);

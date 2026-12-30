@@ -172,10 +172,14 @@ func (a *API) info(w http.ResponseWriter, r *http.Request) (any, error) {
 		return err == nil && info.Mode().IsRegular()
 	}
 	path, generation, problem := a.Databases.Status()
+	var reason *string
+	if problem != nil {
+		reason = new(DatabaseReason(problem))
+	}
 	return map[string]any{
 		"version": a.Version, "port": a.Port,
 		"programDir": a.ProgramDir, "databaseDir": path, "modelDir": a.ModelDir,
-		"databaseGeneration": generation, "databaseProblem": databaseReason(problem),
+		"databaseGeneration": generation, "databaseProblem": reason,
 		"freeBytes": free, "web": a.Web(),
 		"dependencies": map[string]bool{
 			"playwright":  browser.DriverInstalled(a.ProgramDir),

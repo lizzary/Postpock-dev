@@ -40,6 +40,8 @@ type Service struct {
 	ready   bool       // guarded by mu
 	sizeMu  sync.Mutex
 	bytes   int64
+	// Apart fails if one of the authors is in another library that is open.
+	Apart func(ctx context.Context, authors []string) error
 }
 
 func New(db *store.DB, root *os.Root, lib *library.Service, gate *workspace.Gate, scheduler *tasks.Scheduler, bus *events.Bus, log *slog.Logger) *Service {
@@ -101,6 +103,8 @@ func ErrorCode(err error) string {
 		return "snapshotVersion"
 	case errors.Is(err, errInvalidArchive), errors.Is(err, errCorrupt), errors.Is(err, plumbing.ErrObjectNotFound), errors.Is(err, library.ErrSnapshotChecksum):
 		return "checksum"
+	case errors.As(err, new(*library.SameAuthors)):
+		return "sameAuthors"
 	}
 	return ""
 }
@@ -206,6 +210,17 @@ func (s *Service) restore(ctx context.Context, repo *git.Repository, x Snapshot,
 	c, files := db.catalog, db.files
 	if err := s.checkFiles(ctx, c); err != nil {
 		return err
+	}
+	if t != nil && s.Apart != nil {
+		var authors []string
+		for _, e := range c {
+			if e.Kind == "author" {
+				authors = append(authors, e.ID)
+			}
+		}
+		if err := s.Apart(ctx, authors); err != nil {
+			return err
+		}
 	}
 	if t != nil {
 		if err := t.CancelOthers(ctx); err != nil {

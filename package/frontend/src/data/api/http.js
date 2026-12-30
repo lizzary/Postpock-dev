@@ -22,6 +22,7 @@ export class ApiError extends Error {
 
 function failure(path, status, problem, quiet) {
   const error = new ApiError(status, problem);
+  if ((error.code === 'databaseUnavailable' || error.code === 'libraryOffline') && !aboutLibraries(path)) emit('libraryGone');
   if (status === 401 && path !== '/session' && path !== '/access/password') emit('unauthorized', error);
   else if (quiet !== true && !(Array.isArray(quiet) && quiet.includes(error.code))) emit('error', error);
   return error;
@@ -50,9 +51,16 @@ async function readLines(stream, signal, onFrame) {
   }
 }
 
-export async function request(path, { method = 'GET', body, signal, quiet, onFrame, keepalive = false } = {}) {
-  // The SSE reset may arrive before the successful directory-switch reply.
-  const cancel = path === '/database' ? signal : signal ? AbortSignal.any([session.signal, signal]) : session.signal;
+// The SSE reset may arrive before the reply to the change that caused it.
+const aboutLibraries = (path) => /^\/database(\/|$)/.test(path);
+
+// Libraries are opened and closed while pages are open. That takes a moment, and reading can wait for it. An edit must
+// not: it was meant for the libraries as they were.
+const WAITS = [150, 300, 600, 1200, 2400, 4800];
+
+/** reads: nothing is changed, although it is a POST */
+export async function request(path, { method = 'GET', body, reads = method === 'GET', signal, quiet, onFrame, keepalive = false } = {}, waits = 0) {
+  const cancel = aboutLibraries(path) ? signal : signal ? AbortSignal.any([session.signal, signal]) : session.signal;
   let response, text;
   try {
     response = await fetch('/api' + path, {
@@ -72,6 +80,11 @@ export async function request(path, { method = 'GET', body, signal, quiet, onFra
     data = text && JSON.parse(text);
   } catch {
     throw failure(path, response.status, { code: 'badResponse' }, quiet);
+  }
+  if (reads && data?.code === 'switching' && waits < WAITS.length) {
+    await new Promise((resolve) => { setTimeout(resolve, WAITS[waits]); });
+    cancel?.throwIfAborted();
+    return request(path, { method, body, reads, signal, quiet, onFrame }, waits + 1);
   }
   if (!response.ok) throw failure(path, response.status, data || undefined, quiet);
   return data === '' ? null : data;

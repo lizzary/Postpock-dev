@@ -213,7 +213,7 @@ function KeyEditor({ isNew, k, draft, patch, directory, total, endpoint, reveal,
     setTried(true);
     if (saving || problems.length) return;
     setSaving(true);
-    const res = isNew ? await mcpActions.create(draft) : await mcpActions.update(k.id, patch);
+    const res = isNew ? await mcpActions.create(draft) : await mcpActions.update(k.id, patch, k);
     setSaving(false);
     if (!res.ok) return;
     toast(isNew ? t('mcp.createdToast', { name: res.key.name }) : t('mcp.saved'), { tone: 'ok', icon: 'key' });

@@ -1,5 +1,6 @@
 import { emit, events, store } from './events.js';
 import { request } from './http.js';
+import { eachLibrary, libraries, readLibraries, within } from './libraries.js';
 
 // Before authentication only /access is public. Keep the first-paint theme while
 // waiting for the library's own preferences, without persisting any credentials.
@@ -9,14 +10,13 @@ const initial = {
 };
 const preferences = store(initial);
 let info, saved = initial, pending = [], writes = Promise.resolve(), epoch = 0;
-export const getDatabaseGeneration = () => info?.databaseGeneration;
 
 function status(data) {
   const port = info?.port;
   const host = data.local ? '127.0.0.1' : globalThis.location?.hostname;
   return {
     locked: data.loginRequired, firstRun: data.firstRun, local: data.local,
-    databaseProblem: info?.databaseProblem ?? null,
+    databaseProblem: libraries.getSnapshot().problem,
     password: { enabled: data.passwordEnabled, changedAt: data.passwordChangedAt, minLength: 4, maxLength: 128 },
     server: {
       enabled: data.serverEnabled, running: data.serverActive, port,
@@ -40,8 +40,7 @@ function reset() {
 function showPreferences() {
   const dir = info.programDir.replace(/\\$/, '');
   preferences.set(Object.assign({
-    version: info.version, dbPath: info.databaseDir,
-    defaultDbPath: `${dir}\\data`,
+    version: info.version, defaultDbPath: `${dir}\\data`,
   }, saved, ...pending));
 }
 
@@ -50,9 +49,9 @@ async function enter(data, at) {
   if (data.loginRequired) {
     reset();
   } else if (!info) {
-    const host = await request('/info');
+    const [host, { problem }] = await Promise.all([request('/info'), readLibraries()]);
     if (at !== epoch) return false;
-    const prefs = host.databaseProblem ? saved : await request('/settings');
+    const prefs = problem ? saved : await request('/settings');
     if (at !== epoch) return false;
     info = host;
     saved = prefs;
@@ -129,31 +128,23 @@ export const access = {
   }),
 };
 
-// Apply edits immediately, but send them in order. In particular, a switch must
-// wait for a new library's inherited preferences, and queued edits must never
+// Apply edits immediately, but send them in order. Queued edits must never
 // cross a reset into a different database.
 function update(patch) {
   const at = epoch;
   if (!info) return Promise.resolve({ ok: false });
-  if (!patch.dbPath) {
-    pending.push(patch);
-    showPreferences();
-  }
+  pending.push(patch);
+  showPreferences();
   writes = writes.then(async () => {
     if (at !== epoch) return { ok: false };
     try {
-      if (patch.dbPath) {
-        const next = await request('/database', { method: 'PUT', body: { path: patch.dbPath } });
-        if (at === epoch) emit('databaseChanged', next);
-      } else {
-        const result = await request('/settings', { method: 'PATCH', body: patch });
-        if (at === epoch) saved = result;
-      }
+      const result = await request('/settings', { method: 'PATCH', body: patch });
+      if (at === epoch) saved = result;
       return { ok: true };
     } catch {
       return { ok: false };
     } finally {
-      if (at === epoch && !patch.dbPath) {
+      if (at === epoch) {
         pending.shift();
         showPreferences();
       }
@@ -165,11 +156,15 @@ function update(patch) {
 const total = ({ added, modified, deleted }) => added + modified + deleted;
 export const settings = {
   ...preferences, update,
+  /** Resolves once every edit so far has been saved. They are meant for the library that is the primary one now. */
+  settled: () => writes,
   async backup() {
-    const { snapshots, working } = await request('/snapshots');
+    // Each library has a history of its own, and changes of its own that are not saved yet.
+    const parts = await Promise.all(eachLibrary().map((id) => request(within('/snapshots', id))));
+    const snapshots = parts.flatMap((part) => part.snapshots).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     return {
-      snapshots: snapshots.reverse().map(({ id, createdAt, changes }) => ({ id, createdAt, changes: { total: total(changes) } })),
-      pending: { total: total(working) },
+      snapshots: snapshots.map(({ id, createdAt, changes }) => ({ id, createdAt, changes: { total: total(changes) } })),
+      pending: { total: parts.reduce((sum, part) => sum + total(part.working), 0) },
     };
   },
 };

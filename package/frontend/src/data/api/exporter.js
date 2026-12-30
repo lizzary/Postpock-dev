@@ -8,7 +8,8 @@ import { stripIllegal, validateTemplate } from '../domain/filename.js';
 import { editorKeys } from '../domain/keys.js';
 
 const path = (scope) => '/views/export:' + encodeURIComponent(scope);
-const post = (suffix, body, quiet) => request('/exports' + suffix, { method: 'POST', body, quiet });
+// Only the address itself starts an export. Everything below it is asked for beforehand.
+const post = (suffix, body, quiet) => request('/exports' + suffix, { method: 'POST', reads: suffix !== '', body, quiet });
 
 // Always asked for as files: a post is exported whole, so there are no types to choose from, and its keys are some of
 // those of a file. That way nothing has to be read again when somebody changes between the two.

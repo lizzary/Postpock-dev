@@ -2,11 +2,10 @@ package app
 
 import (
 	"context"
-	"errors"
 
+	"postpock/internal/host"
 	"postpock/internal/httpapi"
 	"postpock/internal/library"
-	"postpock/internal/store"
 	"postpock/internal/workspace"
 )
 
@@ -20,28 +19,19 @@ func (m *databases) DatabasesList(ctx context.Context) ([]httpapi.DatabaseInfo, 
 	}
 	defer release()
 	out := make([]httpapi.DatabaseInfo, 0, len(m.members))
-	if m.active == nil {
-		path, _, _ := m.Status()
-		c := m.config.Snapshot()
-		out = append(out, httpapi.DatabaseInfo{Path: path, ID: c.Database.ID, Primary: true, Problem: "unavailable"})
-		for _, path := range c.Database.Attachments {
-			out = append(out, httpapi.DatabaseInfo{Path: path, Problem: "offline"})
-		}
-		return out, nil
-	}
 	for i, e := range m.members {
 		info := httpapi.DatabaseInfo{ID: e.ID, Path: e.Path, Primary: i == 0}
 		problem := e.problem
 		if e.db != nil {
 			problem = e.db.db.Check(ctx)
+		} else if problem == nil {
+			problem = workspace.ErrUnavailable
 		}
-		switch {
-		case problem == nil:
+		if problem == nil {
 			info.Available = true
-		case errors.Is(problem, store.ErrInvalidDatabase):
-			info.Problem = "invalidDatabase"
-		default:
-			info.Problem = "unavailable"
+			info.FreeBytes, _ = host.FreeSpace(e.Path)
+		} else {
+			info.Problem = httpapi.DatabaseReason(problem)
 		}
 		out = append(out, info)
 	}
@@ -73,7 +63,7 @@ func (m *databases) SyncSettings(ctx context.Context, ids []string, all bool) er
 		delete(wanted, e.ID)
 	}
 	if len(wanted) > 0 {
-		return workspace.ErrUnavailable
+		return workspace.ErrOffline
 	}
 	for _, d := range targets {
 		if err := m.active.settings.SyncTo(ctx, d.settings); err != nil {

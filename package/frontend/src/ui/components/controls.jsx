@@ -141,7 +141,7 @@ export function TextArea({ className, invalid, autoGrow = true, ref, ...rest }) 
   return <textarea ref={el} className={cx(s.input, s.textarea, invalid && s.invalid, className)} {...rest} />;
 }
 
-/** A select built on a popover listbox. options: [{ value, label, icon }] */
+/** A select built on a popover listbox. options: [{ value, label, icon, mark }]; mark: an element in place of the icon */
 export function Select({ value, onChange, options, label, className, placeholder, size = 'md', icon }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -161,7 +161,7 @@ export function Select({ value, onChange, options, label, className, placeholder
     <>
       <button ref={anchor} type="button" className={cx(s.select, s[`sel_${size}`], open && s.selOpen, className)} aria-haspopup="listbox" aria-expanded={open} aria-controls={listId} aria-label={label}
         onClick={() => setOpen((o) => !o)} onKeyDown={onKey}>
-        {(icon || cur?.icon) && <Icon name={icon || cur.icon} size={15} className={s.selIcon} />}
+        {cur?.mark ?? ((icon || cur?.icon) && <Icon name={icon || cur.icon} size={15} className={s.selIcon} />)}
         <span className={s.selValue}>{cur?.label ?? placeholder}</span>
         <Icon name="chevron-down" size={15} className={s.selChevron} />
       </button>
@@ -170,7 +170,7 @@ export function Select({ value, onChange, options, label, className, placeholder
           {options.map((o, i) => (
             <li key={o.value} role="option" aria-selected={o.value === value} data-hi={i === hi} className={s.option}
               onPointerEnter={() => setHi(i)} onClick={() => choose(o)}>
-              {o.icon && <Icon name={o.icon} size={16} />}
+              {o.mark ?? (o.icon && <Icon name={o.icon} size={16} />)}
               <span>{o.label}</span>
               {o.value === value && <Icon name="check" size={15} className={s.optCheck} />}
             </li>

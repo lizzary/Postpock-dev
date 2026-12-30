@@ -2,6 +2,7 @@
 .head { display: flex; align-items: center; gap: 6px; padding: 12px 14px 12px 22px; border-bottom: 1px solid var(--line); }
 .mark { display: grid; place-items: center; width: 30px; height: 30px; margin-right: 6px; border-radius: var(--r-3); background: var(--star-soft); color: var(--star-ink); }
 .title { flex: 1; font-size: 17px; font-weight: 620; letter-spacing: -0.01em; }
+.library { max-width: 220px; margin-right: 6px; }
 .headSep { width: 1px; height: 20px; margin: 0 6px; background: var(--line-2); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
@@ -166,6 +167,10 @@ a.post:hover .cover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--l
   .head > button { height: 44px; padding-inline: 13px; }
   .head > button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .headSep { margin: 0 4px; }
+  /* whose history it is has a line of its own */
+  .head:has(.library) { flex-wrap: wrap; padding-bottom: 10px; }
+  .head > .library { order: 1; flex: 1 0 calc(100% - 12px); max-width: none; margin: 4px 0 0; }
+  .head > .library > span { position: static; width: auto; height: auto; clip-path: none; }
   .wall { min-height: 226px; }
   .firstTime { position: static; max-width: none; margin-top: -10px; padding: 0 var(--gutter) 20px; }
   .detail { display: block; overflow: auto; overscroll-behavior: contain; }

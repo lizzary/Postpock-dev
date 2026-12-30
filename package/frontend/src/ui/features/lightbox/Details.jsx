@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { mediaActions, useIndexing } from '../../../bridge/index.js';
+import { mediaActions, useIndexing, useLibraryOf } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { Link, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -8,6 +8,7 @@ import { useNarrow } from '../../lib/useNarrow.js';
 import { usePull } from '../../lib/usePull.js';
 import { IconButton } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
+import { LibraryTag } from '../../components/library.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { useEscape } from '../../components/overlay.jsx';
@@ -34,9 +35,11 @@ export function Details({ open, item, onHot, onClose, onLeave, onNote, onEdit, o
 function Facts({ f, onLeave }) {
   const t = useT();
   const fmt = useFormat();
+  const library = useLibraryOf(f.author.databaseId);
   const facts = [
     ['platform', <Link to={paths.multimedia({ platformId: f.platform.id })} className={s.link}><PlatformMark platform={f.platform} size={18} />{f.platform.name}</Link>],
     ['author', <Link to={paths.author(f.author.id)} className={s.link}><Avatar src={f.author.avatar} name={f.author.name} size={20} />{f.author.name}</Link>],
+    ['library', library && <LibraryTag id={library.id} />],
     ['post', <Link to={paths.post(f.post.id)} className={s.link}>{f.post.title}</Link>],
     ['name', <span className={s.name}>{f.name}.{f.ext}</span>],
     ['resolution', f.width && f.height ? `${f.width} × ${f.height}` : null],

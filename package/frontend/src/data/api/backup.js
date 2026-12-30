@@ -1,20 +1,20 @@
-import { folders, settings } from './access.js';
+import { folders } from './access.js';
 import { optional } from './catalog.js';
 import { emit } from './events.js';
 import { fileUrl } from './files.js';
 import { request } from './http.js';
-import { library } from './library.js';
+import { libraries, within } from './libraries.js';
 import { waitTask } from './tasks.js';
+import { toAuthor, toPlatform } from './catalog.js';
 
+// Every library has a history of its own, and a snapshot only ever holds that one library. databaseId says whose it is.
 const path = (id) => '/snapshots/' + encodeURIComponent(id);
 const count = ({ added, modified, deleted }) => added + modified + deleted;
 
-function snapshot({ authorCount, postCount, previews, ...row }) {
-  return {
-    ...row, totals: { authors: authorCount, posts: postCount },
-    previews: previews.map((file) => '/api' + path(row.id) + '/previews/' + encodeURIComponent(file)),
-  };
-}
+const snapshot = (databaseId) => ({ authorCount, postCount, previews, ...row }) => ({
+  ...row, totals: { authors: authorCount, posts: postCount },
+  previews: previews.map((file) => '/api' + within(path(row.id) + '/previews/' + encodeURIComponent(file), databaseId)),
+});
 
 // Keep the service's totals, but only retain the cards shown by the sheet.
 function changes({ added, modified, deleted, content, files, authors }) {
@@ -45,13 +45,14 @@ function changes({ added, modified, deleted, content, files, authors }) {
   };
 }
 
-async function overview() {
-  const [timeline, { authors, platforms, stats }] = await Promise.all([request('/snapshots'), library.home()]);
+async function overview(databaseId) {
+  const { list, primary } = libraries.getSnapshot();
+  const [timeline, { authors, platforms, overview }] = await Promise.all([request(within('/snapshots', databaseId)), request(within('/home', databaseId))]);
   const { snapshots, currentId, bytes, estimatedBytes, working } = timeline;
   return {
-    dbPath: settings.getSnapshot().dbPath, storage: bytes, estimatedBytes, head: currentId,
-    snapshots: snapshots.reverse().map(snapshot), current: { authors: stats.authors, posts: stats.posts },
-    directory: { authors, platforms },
+    databaseId, dbPath: (list.find((l) => l.id === databaseId) ?? primary)?.path, storage: bytes, estimatedBytes, head: currentId,
+    snapshots: snapshots.reverse().map(snapshot(databaseId)), current: { authors: overview.authorCount, posts: overview.postCount },
+    directory: { authors: authors.map(toAuthor), platforms: platforms.map((p) => toPlatform(p, databaseId)) },
     pending: {
       total: count(working), shared: count(working.library),
       authors: working.authors.map((a) => ({ id: a.id, changes: count(a) })),
@@ -64,9 +65,9 @@ const failed = (error) => ({ ok: false, error: error.name === 'AbortError' ? err
 
 // The dialog may close after acceptance. A tracked completion also covers
 // jobs that finished before the first tasks event, and reports task errors.
-async function submit(url, body, onProgress) {
+async function submit(url, databaseId, body, onProgress) {
   try {
-    const { taskId } = await request(url, { method: 'POST', body });
+    const { taskId } = await request(within(url, databaseId), { method: 'POST', body });
     const done = waitTask(taskId, onProgress).then((task) => ({ ok: true, task }), failed);
     return { ok: true, taskId, done };
   } catch (error) { return failed(error); }
@@ -74,13 +75,13 @@ async function submit(url, body, onProgress) {
 
 export const backup = {
   overview,
-  async changes(id) {
-    const diff = await optional(path(id) + '/changes');
+  async changes(id, databaseId) {
+    const diff = await optional(within(path(id) + '/changes', databaseId));
     return diff && changes(diff);
   },
-  create: (name, authorIds) => submit('/snapshots', { name: name.trim(), authorIds }),
-  async load(id, { saveFirst, onProgress } = {}) {
-    const accepted = await submit(path(id) + '/load', { saveBefore: !!saveFirst }, onProgress);
+  create: (name, authorIds, databaseId) => submit('/snapshots', databaseId, { name: name.trim(), authorIds }),
+  async load(id, { databaseId, saveFirst, onProgress } = {}) {
+    const accepted = await submit(path(id) + '/load', databaseId, { saveBefore: !!saveFirst }, onProgress);
     if (!accepted.ok) return accepted;
     const result = await accepted.done;
     // Normally reset arrives first and cancels the waiter. If polling saw
@@ -88,17 +89,17 @@ export const backup = {
     if (result.ok) emit('reset');
     return result;
   },
-  async remove(id, { last = false } = {}) {
+  async remove(id, { databaseId, last = false } = {}) {
     try {
-      const { cleared } = await request(path(id) + (last ? '?confirm=true' : ''), {
+      const { cleared } = await request(within(path(id) + (last ? '?confirm=true' : ''), databaseId), {
         method: 'DELETE', quiet: last ? ['busy'] : ['last'],
       });
       return { ok: true, erased: cleared };
     } catch (error) { return failed(error); }
   },
-  async restore(id) {
+  async restore(id, databaseId) {
     try {
-      await request(path(id) + '/restore', { method: 'POST', quiet: ['notFound', 'conflict'] });
+      await request(within(path(id) + '/restore', databaseId), { method: 'POST', quiet: ['notFound', 'conflict'] });
       return { ok: true };
     } catch (error) { return failed(error); }
   },
@@ -106,15 +107,15 @@ export const backup = {
     const { places, drives } = await folders.roots();
     return places.find((p) => p.id === 'documents')?.path ?? places[0]?.path ?? drives[0]?.path ?? '';
   },
-  exportTo: ({ ids, dir }) => submit('/snapshots/export', { ids, path: dir.trim() }),
-  async inspect(file) {
+  exportTo: ({ ids, dir, databaseId }) => submit('/snapshots/export', databaseId, { ids, path: dir.trim() }),
+  async inspect(file, databaseId) {
     try {
-      const rows = await request('/snapshots/inspect', { method: 'POST', body: { path: file }, quiet: ['invalid', 'notFound'] });
+      const rows = await request(within('/snapshots/inspect', databaseId), { method: 'POST', reads: true, body: { path: file }, quiet: ['invalid', 'notFound'] });
       return {
         ok: true, path: file, name: file.split(/[\\/]/).pop(),
         snapshots: rows.map(({ id, name, createdAt, exists }) => ({ id, name, createdAt, present: exists })),
       };
     } catch (error) { return failed(error); }
   },
-  importFrom: (file, ids) => submit('/snapshots/import', { path: file, ids }),
+  importFrom: (file, ids, databaseId) => submit('/snapshots/import', databaseId, { path: file, ids }),
 };

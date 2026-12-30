@@ -16,11 +16,13 @@ export function useStorageWords() {
   const t = useT();
   const fmt = useFormat();
   return ({ totalBytes, disk, growth }) => {
-    const months = growth > 0 ? disk.free / growth / 30.4 : Infinity;
+    // libraries on several drives each fill up their own: how long that lasts can only be said of one
+    const { drives, libraries } = disk;
+    const months = growth > 0 && drives.length < 2 ? disk.free / growth / 30.4 : Infinity;
     const time = months < 1 ? t('stats.storage.weeks', { n: Math.max(1, Math.floor(months * 4.3)) }) : months < 24 ? t('stats.storage.months', { n: Math.floor(months) }) : t('stats.storage.years', { n: Math.floor(months / 12) });
-    const place = { disk: disk.name.replace(/:$/, ''), size: fmt.bytes(disk.free) }, free = t('stats.storage.free', place);
+    const place = { disk: drives.join(t('common.and')), size: fmt.bytes(disk.free) }, free = t('stats.storage.free', place);
     // further away than a few years nobody can say
-    return { total: t('stats.storage.total', { size: fmt.bytes(totalBytes) }), free, lasts: months < 60 ? t('stats.storage.lasts', { ...place, time }) : free, tight: months < 2 };
+    return { total: t(libraries > 1 ? 'stats.storage.totalOf' : 'stats.storage.total', { n: libraries, size: fmt.bytes(totalBytes) }), free, lasts: months < 60 ? t('stats.storage.lasts', { ...place, time }) : free, tight: months < 2 };
   };
 }
 

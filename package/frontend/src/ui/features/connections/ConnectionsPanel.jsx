@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useConnections, connectionActions } from '../../../bridge/index.js';
+import { useConnections, connectionActions, useLibraries } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { connectionError } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
@@ -7,6 +7,7 @@ import { calm } from '../../lib/motion.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
 import { StatusDot } from '../../components/feedback.jsx';
+import { LibraryTag } from '../../components/library.jsx';
 import { usePresence } from '../../components/overlay.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { SignIn, isSigningIn, justConnected } from './SignIn.jsx';
@@ -18,17 +19,22 @@ export const isPanelShown = () => shown > 0;
 /** For whatever has them on the screen. */
 export const useShown = () => useEffect(() => { shown++; return () => { shown--; }; }, []);
 
-/** Every supported platform with its connection, and signing in to it. focus: the platform it is about */
+/** Every supported platform with its connection, and signing in to it. Each library has accounts of its own. focus: the key of the connection it is about */
 export function ConnectionsPanel({ focus }) {
   const t = useT();
   const list = useConnections();
+  const { several } = useLibraries();
   useShown();
+  const platforms = (some) => <ul>{some.map((c) => <Platform key={c.key} connection={c} focus={focus === c.key} />)}</ul>;
   return (
     <div className={s.panel}>
       <header className={s.head}>
         <h3 className={s.title}>{t('connections.title')}</h3>
+        {several && <p className={s.each}>{t('connections.each')}</p>}
       </header>
-      <ul className={s.list}>{list.map((c) => <Platform key={c.platformId} connection={c} focus={focus === c.platformId} />)}</ul>
+      <div className={s.list}>
+        {several ? [...Map.groupBy(list, (c) => c.databaseId)].map(([id, some]) => <section key={id}><LibraryTag id={id} className={s.library} />{platforms(some)}</section>) : platforms(list)}
+      </div>
     </div>
   );
 }
@@ -57,7 +63,7 @@ function Platform({ connection: c, focus }) {
     if (document.activeElement === document.body) item.current.focus({ preventScroll: true });
   }, [c.status]);
 
-  const signIn = (variant, label) => <Button variant={variant} size="sm" onClick={() => connectionActions.startLogin(c.platformId)}>{label}</Button>;
+  const signIn = (variant, label) => <Button variant={variant} size="sm" onClick={() => connectionActions.startLogin(c)}>{label}</Button>;
   return (
     <li ref={item} tabIndex={-1} className={`${s.item} ${focus ? s.focus : ''} ${underWay ? s.underWay : ''}`} data-status={c.status}>
       <div className={s.row}>
@@ -70,7 +76,7 @@ function Platform({ connection: c, focus }) {
             {c.status === 'connected' && c.account && <span className={s.account}>· {c.account}</span>}
           </div>
         </div>
-        {c.status === 'connected' && <Button variant="ghost" size="sm" onClick={() => connectionActions.disconnect(c.platformId)}>{t('connections.disconnect')}</Button>}
+        {c.status === 'connected' && <Button variant="ghost" size="sm" onClick={() => connectionActions.disconnect(c)}>{t('connections.disconnect')}</Button>}
         {c.status === 'disconnected' && signIn('secondary', t('connections.signIn', { platform: c.name }))}
         {c.status === 'expired' && signIn('primary', t('connections.signInAgain'))}
       </div>

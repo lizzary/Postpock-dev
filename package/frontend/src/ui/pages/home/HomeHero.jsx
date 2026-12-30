@@ -1,5 +1,5 @@
 import { ViewTransition, useEffect, useRef, useState } from 'react';
-import { libraryActions, previewUrl, useSettings } from '../../../bridge/index.js';
+import { libraryActions, previewUrl, useLibraries } from '../../../bridge/index.js';
 import { Link, navigate, paths } from '../../../app/router.jsx';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -41,7 +41,7 @@ export function HomeHero({ home, heroRef }) {
   const greeting = t(`home.greeting.${greetingKey(new Date().getHours())}`);
   const fontReady = useFontReady('PP WenKai', greeting);
   const { stats, lastViewed } = home;
-  const { dbPath } = useSettings();
+  const { list } = useLibraries();
   const first = !stats.authors, connected = home.platforms.some((p) => p.connection === 'connected');
 
   return (
@@ -56,7 +56,7 @@ export function HomeHero({ home, heroRef }) {
         <div className={s.row}>
           {first && <ConnectBoard tone="art" className={s.connect} onGo={() => open('sync', { scope: 'home' })} />}
           {lastViewed && <LastViewed item={lastViewed} />}
-          {stats.posts > 0 && <RandomDeck key={dbPath} excludeId={lastViewed?.post.id} />}
+          {stats.posts > 0 && <RandomDeck key={list.filter((l) => l.available).map((l) => l.id).sort().join()} excludeId={lastViewed?.post.id} />}
         </div>
         {stats.posts > 0 && (
           <Link to={paths.stats()} className={s.stats} title={t('stats.open')}>

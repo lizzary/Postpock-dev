@@ -134,6 +134,7 @@
 .allBtn:hover:not(:disabled) { color: var(--ink); box-shadow: 0 0 0 1px var(--ink-4) inset; }
 .allBtn[data-on='true'] { background: var(--star-soft); color: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--star) 55%, transparent) inset; }
 .futureRow { display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; font-size: 13.5px; color: var(--ink); cursor: pointer; }
+.futureNote { margin: 4px 0 0 44px; font-size: 12.5px; line-height: 1.55; color: var(--ink-3); }
 
 /* permissions */
 .matrix { display: flex; flex-direction: column; gap: 14px; }

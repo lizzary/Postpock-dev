@@ -88,8 +88,8 @@ export const preloadPage = async ({ name, id, ...scope }) => {
 };
 export const usePlatforms = () => useQuery(...PLATFORMS);
 export const useAuthorList = () => useQuery(...AUTHORS);
-/** What goes when an author ({ authorId }) or a platform ({ platformId }) is deleted, see api.library.wouldDelete. */
-export const useWouldDelete = (part) => useQuery(part && `would-delete:${JSON.stringify(part)}`, () => api.library.wouldDelete(part), ['library', 'snapshots', 'connectionChange', 'checklists']);
+/** What goes when an author ([{ authorId }]) or a platform ([{ platformId, databaseId }], one for each library that has it) is deleted, see api.library.wouldDelete. */
+export const useWouldDelete = (parts) => useQuery(parts && `would-delete:${JSON.stringify(parts)}`, async () => (await Promise.all(parts.map(api.library.wouldDelete))).filter(Boolean), ['library', 'snapshots', 'connectionChange', 'checklists']);
 /** One post by its id, for showing where a link leads. `data` is null when there is no such post. */
 export const useFoundPost = (id) => useQuery(id ? `found-post:${id}` : null, () => api.library.post(id), ['library']);
 
@@ -152,6 +152,30 @@ export const useMediaCounts = (scope) => useQuery(scope && `media-counts:${JSON.
 export const useMediaPicks = (scope, count, seed) => useQuery(`media-picks:${JSON.stringify(scope)}:${count}:${seed}`, () => api.media.pick(scope, { count, seed }), ['library']);
 export const mediaActions = {
   load: loadMedia, saveNotes, saveView: api.multimediaView.save, download: api.media.download, submitIndex: api.media.submitIndex,
+};
+
+// ------------------------------------------------------------------ the libraries that are open together
+/** { list, primary, several, problem }, each { id, path, name, slot, primary, available, problem, free }. The primary one comes first. */
+export const useLibraries = () => useLive(api.libraries);
+/** The library somebody or something is in, while there are several to tell apart. Otherwise undefined: then it goes without saying. */
+export const useLibraryOf = (id) => useSyncExternalStore(api.libraries.subscribe, () => {
+  const { several, list } = api.libraries.getSnapshot();
+  return several ? list.find((l) => l.id === id) : undefined;
+});
+/** Map(id → { authors, posts, bytes, faces }), see api.library.contents. */
+export const useLibraryContents = (open) => useQuery(open ? 'library-contents' : null, api.library.contents, ['library'], { retain: false });
+// What was just changed on a page is still meant for the library that is the primary one now.
+const afterSaving = (action) => async (...args) => {
+  await Promise.all([api.settings.settled(), api.viewsSaved()]);
+  return action(...args);
+};
+/** Each resolves to { ok, error }: why a folder cannot be used is said where it was chosen. */
+export const storageActions = {
+  open: afterSaving(api.libraries.open),
+  promote: afterSaving(api.libraries.promote),
+  copySettings: afterSaving(api.libraries.copySettings),
+  mount: api.libraries.mount,
+  unmount: api.libraries.unmount,
 };
 
 // ------------------------------------------------------------------ favorites
@@ -246,8 +270,9 @@ export const mcpActions = { create: api.mcp.create, update: api.mcp.update, remo
 export const mcpClientConfig = api.mcp.clientConfig;
 
 // ------------------------------------------------------------------ snapshots (data security)
-export const useBackup = (open) => useQuery(open ? 'backup' : null, api.backup.overview, ['snapshots'], { retain: false });
-export const useBackupChanges = (id) => useQuery(id ? `backup-changes:${id}` : null, () => api.backup.changes(id), ['snapshots'], { retain: false });
+// Every library has a history of its own. library: its id; undefined when there is only one
+export const useBackup = (open, library) => useQuery(open ? `backup:${library ?? ''}` : null, () => api.backup.overview(library), ['snapshots'], { retain: false });
+export const useBackupChanges = (id, library) => useQuery(id ? `backup-changes:${library ?? ''}:${id}` : null, () => api.backup.changes(id, library), ['snapshots'], { retain: false });
 export const backupActions = {
   defaultDirectory: api.backup.defaultDirectory,
   create: api.backup.create,

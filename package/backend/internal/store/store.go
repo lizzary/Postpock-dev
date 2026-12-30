@@ -111,6 +111,27 @@ func Open(ctx context.Context, path string, parallelism int) (*DB, error) {
 	return db, nil
 }
 
+// Identity reads the ID of a library without opening it for use. Files from
+// before the ID was introduced get one when they are opened, and have "" here.
+func Identity(ctx context.Context, path string) (string, error) {
+	if _, err := os.Stat(path); err != nil {
+		return "", err
+	}
+	uri := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(path)}
+	reader, err := sql.Open(driverName, uri.String()+"?_busy_timeout=5000&mode=ro&_query_only=on")
+	if err != nil {
+		return "", err
+	}
+	db := &DB{reader: reader}
+	defer db.Close()
+	if err := db.checkApplicationID(ctx); err != nil {
+		return "", err
+	}
+	var id string
+	err = reader.QueryRowContext(ctx, "SELECT coalesce((SELECT value FROM app_state WHERE key='database.id'),'')").Scan(&id)
+	return id, err
+}
+
 // A live SQLite handle can still serve cached pages after its disk has
 // gone away. Check that the path still names the file we opened.
 func (db *DB) Available() bool {

@@ -63,7 +63,7 @@ export async function updatePost(id, input) {
 export async function findTitles(text, signal) {
   let result, problem;
   await request('/search', {
-    method: 'POST', body: { text, fields: ['title'] }, signal,
+    method: 'POST', reads: true, body: { text, fields: ['title'] }, signal,
     onFrame(frame) {
       if (frame.type === 'result' && frame.method === 'words') result = frame;
       if (frame.status === 'failed') problem = frame;
@@ -76,6 +76,6 @@ export async function findTitles(text, signal) {
   }
   return result.posts.map((hit) => ({
     ...toPostSummary({ ...hit, title: hit.title.text }), summary: hit.excerpt.text,
-    author: { id: hit.authorId, name: hit.authorName },
+    author: { id: hit.authorId, name: hit.authorName, databaseId: hit.databaseId },
   }));
 }

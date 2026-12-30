@@ -4,6 +4,7 @@ import { useFormat } from '../../lib/format.js';
 import { useHoursSince } from './hoursAgo.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Checkbox, Chip, Stepper, Switch } from '../../components/controls.jsx';
+import { LibraryTag } from '../../components/library.jsx';
 import { AddOptions, AddSwitch, MissingModels, useMissingModels } from './AddOptions.jsx';
 import frame from './IndexSheet.module.css';
 import s from './AutoPane.module.css';
@@ -13,7 +14,7 @@ const setAuto = (auto) => indexActions.updateSettings({ auto });
 /** What happens without being asked: indexing posts as they arrive, and the rules for what was left out. */
 export function AutoPane({ onModels }) {
   const t = useT();
-  const { settings: { auto, remindersOff } } = useIndexing();
+  const { settings: { auto, remindersOff }, each } = useIndexing();
   const missing = useMissingModels('onSync', 'onCreate');
   return (
     <section className={frame.page}>
@@ -34,8 +35,8 @@ export function AutoPane({ onModels }) {
         <Switch checked={auto.enabled} label={t('indexing.auto.title')} onChange={(enabled) => setAuto({ enabled })} />
       </div>
       <div className={s.rules} data-off={!auto.enabled} inert={!auto.enabled}>
-        <Rule id="count"><CountNow {...auto.rules.count} /></Rule>
-        <Rule id="age"><AgeNow {...auto.rules.age} /></Rule>
+        <Rule id="count">{each.length > 1 ? <Each of={CountOf} on={auto.rules.count.on} /> : <CountNow {...auto.rules.count} />}</Rule>
+        <Rule id="age">{each.length > 1 ? <Each of={AgeOf} on={auto.rules.age.on} /> : <AgeNow {...auto.rules.age} />}</Rule>
       </div>
       {auto.enabled && remindersOff && (
         <p className={s.muted}><Icon name="bell-off" size={16} /><span>{t('indexing.auto.muted')}</span><button type="button" onClick={() => indexActions.updateSettings({ remindersOff: false })}>{t('indexing.auto.unmute')}</button></p>
@@ -71,6 +72,30 @@ function Rule({ id, children }) {
       </div>
       {rule.on && !rule.remind && !rule.background && <p className={s.hint}><Icon name="alert" size={14} />{t('indexing.auto.nothing')}</p>}
     </article>
+  );
+}
+
+/** How things stand in every library: the rule is the same, but each of them counts for itself. of: what is said about one */
+function Each({ of: Of, on }) {
+  const { each } = useIndexing();
+  return <ul className={`${s.each} num`}>{each.map((l) => <li key={l.databaseId}><LibraryTag id={l.databaseId} /><Of {...l} on={on} /></li>)}</ul>;
+}
+function CountOf({ unindexed, schedule, on }) {
+  const t = useT();
+  const fmt = useFormat();
+  const says = (key, n) => <Sentence text={t(`indexing.auto.count.${key}`, { n })}><b>{fmt.number(n)}</b></Sentence>;
+  return <><span>{says('now', unindexed)}</span>{on && <span>{t('indexing.auto.next')} · {says('next', schedule.nextCount)}</span>}</>;
+}
+function AgeOf({ lastIndexedAt, schedule: { timeDueAt }, on }) {
+  const t = useT();
+  const fmt = useFormat();
+  const h = useHoursSince(lastIndexedAt), left = Math.ceil((Date.parse(timeDueAt) - Date.now()) / 3_600_000);
+  const says = (key, n) => <Sentence text={t(`indexing.auto.age.${key}`, { n })}><b>{fmt.number(n)}</b></Sentence>;
+  return (
+    <>
+      <span>{t('indexing.auto.age.last')} · {h === Infinity ? t('indexing.never') : h < 1 ? t('indexing.underAnHour') : says('now', Math.floor(h))}</span>
+      {on && timeDueAt && <span>{left <= 0 ? t('indexing.auto.age.repeats') : <>{t('indexing.auto.next')} · {says('next', left)}</>}</span>}
+    </>
   );
 }
 

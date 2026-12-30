@@ -50,7 +50,7 @@ const useWords = (text) => useDebounced(text.trim(), 140);
 const indexCounts = (topic, query, images) => topic === 'indexStatus' && (query.fuzzy || query.picture || images);
 
 const LIBRARY = {
-  idle: { question: null, text: '', picture: null, found: { ...OVER, authors: [], posts: [], total: 0, similar: 0, scenes: [], images: [] } },
+  idle: { question: null, text: '', picture: null, found: { ...OVER, platforms: [], authors: [], posts: [], total: 0, similar: 0, scenes: [], images: [] } },
   forget: (found) => ({ ...found, images: [], searched: null }),
   concerns: (topic, query) => topic === 'library' || topic === 'settings' || indexCounts(topic, query, query.domains.image),
 };

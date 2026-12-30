@@ -12,6 +12,7 @@ import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
+import { LibraryTag } from '../../components/library.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { Dialog, Portal } from '../../components/overlay.jsx';
 import { useDeletePosts } from '../../features/deletion/useDeletePosts.js';
@@ -32,7 +33,7 @@ export function PostPage({ id }) {
   const post = useKept(usePost(id), deleting);
   const under = useNarrow() && !!post?.cover;                                      // on a phone the cover reaches up behind the bar
   usePageMeta(post
-    ? { scope: 'author', authorId: post.authorId, platformId: post.platformId, postId: id, postDay: post.publishedAt.slice(0, 10), overArt: under, artHeight: under ? 250 : 0,
+    ? { scope: 'author', authorId: post.authorId, platformId: post.platformId, databaseId: post.author.databaseId, postId: id, postDay: post.publishedAt.slice(0, 10), overArt: under, artHeight: under ? 250 : 0,
         crumbs: [{ label: post.platform.name }, { label: post.author.name, to: paths.author(post.authorId) }] }
     : { scope: 'home', overArt: false, artHeight: 0 });
   const viewed = useRef(null);
@@ -58,7 +59,7 @@ function PostView({ post, deleting, onDeleting }) {
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [resending, setResending] = useState(null);
-  const { bring, busy, progress } = useUploads(editing, draft);
+  const { bring, busy, progress } = useUploads(editing, { draft, databaseId: post.author.databaseId });
   const page = useRef(null);
   const title = useRef(null);
   const text = useRef(null);
@@ -181,6 +182,7 @@ function PostView({ post, deleting, onDeleting }) {
               <span>{post.author.name}</span>
             </Link>
             <span className={s.platform}><PlatformMark platform={post.platform} size={16} />{post.platform.name}</span>
+            <LibraryTag id={post.author.databaseId} className={s.library} />
             {!editing && <StarButton id={post.id} className={s.star} />}
           </div>
           {editing ? <PostFields ref={title} draft={draft} onChange={change} onDone={() => text.current.focus()} invalid={!draft.title.trim()} /> : (

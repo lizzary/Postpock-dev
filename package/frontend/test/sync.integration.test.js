@@ -56,9 +56,9 @@ test('Go service: saved account directories, membership, checklists and one task
 }, (t) => withBackend(t, async ({ dir }) => {
   await previousCheck(dir);
   await readConnections();
-  const { platforms, authors } = await sync.scope();
-  assert.equal(platforms.length, 2);
-  assert.ok(platforms.every((p) => p.connection === 'expired'));
+  const { accounts, authors } = await sync.scope();
+  assert.equal(accounts.length, 2);
+  assert.ok(accounts.every((p) => p.connection === 'expired'));
   const fresh = authors.filter((a) => !a.inLibrary);
   assert.equal(fresh.length, 2);
   assert.notEqual(fresh[0].id, fresh[1].id);
@@ -68,7 +68,7 @@ test('Go service: saved account directories, membership, checklists and one task
   assert.equal(after.authors.length, 4);
   assert.ok(after.authors.every((a) => a.inLibrary));
   for (const a of fresh) assert.equal(after.authors.find((x) => x.id === added.get(a.id)).platformId, a.platformId);
-  assert.equal(await sync.refreshAuthors('x'), null);
+  assert.equal(await sync.refreshAuthors({ platformId: 'x' }), null);
 
   const local = ['author_x', 'author_fanbox'];
   const lists = await sync.checklists(local);

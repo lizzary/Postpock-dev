@@ -4,16 +4,16 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { withBackend } from '../test-support/backend.js';
 import { test } from 'node:test';
-import { access, folders, getDatabaseGeneration, initializeAccess, settings } from '../src/data/api/access.js';
-import { emit, events } from '../src/data/api/events.js';
+import { access, folders, initializeAccess, settings } from '../src/data/api/access.js';
 import { keyActions } from '../src/data/api/keys.js';
+import { libraries } from '../src/data/api/libraries.js';
 import { stats } from '../src/data/api/stats.js';
 
 test('Go service: first launch, locking, key issuance, preferences and switching libraries', {
   skip: !process.env.POSTPOCK_TEST_EXE, timeout: 30_000,
 }, (t) => withBackend(t, async ({ dir }) => {
   await initializeAccess();
-  const original = settings.getSnapshot().dbPath;
+  const place = () => libraries.getSnapshot().primary.path, original = place();
   assert.equal(original, join(dir, 'data'));
   assert.equal(access.getSnapshot().firstRun, true);
   const password = crypto.randomUUID();
@@ -49,18 +49,16 @@ test('Go service: first launch, locking, key issuance, preferences and switching
   assert.equal(directory.entries.find((e) => e.path === original).library, true);
   assert.equal(directory.files[0].name, 'config.toml');
   assert.equal((await settings.update({ language: 'en', theme: 'dark', syncThreads: 8 })).ok, true);
-  const generation = getDatabaseGeneration();
-  const stop = events.subscribe((topic) => { if (topic === 'databaseChanged') emit('reset'); });
-  t.after(stop);
-  assert.equal((await settings.update({ dbPath: join(original, 'nested') })).ok, false);
-  assert.equal(getDatabaseGeneration(), generation);
-  assert.equal((await settings.update({ dbPath: other.path })).ok, true);
+  const { generation } = libraries.getSnapshot();
+  assert.equal((await libraries.open(join(original, 'nested'))).error.details.reason, 'nested');
+  assert.equal(libraries.getSnapshot().generation, generation);
+  assert.equal((await libraries.open(other.path)).ok, true);
   await initializeAccess();
-  assert.equal(settings.getSnapshot().dbPath, other.path);
-  assert.ok(getDatabaseGeneration() > generation);
+  assert.equal(place(), other.path);
+  assert.ok(libraries.getSnapshot().generation > generation);
   assert.equal(settings.getSnapshot().syncThreads, 8);
   assert.equal((await settings.update({ syncThreads: 1 })).ok, true);
-  assert.equal((await settings.update({ dbPath: original })).ok, true);
+  assert.equal((await libraries.open(original)).ok, true);
   await initializeAccess();
   assert.equal(settings.getSnapshot().syncThreads, 8);
   assert.equal(settings.getSnapshot().language, 'en');

@@ -46,6 +46,17 @@ func saveAuthor(o operation, in library.AuthorInput) (any, error) {
 		return nil, err
 	}
 	if m != nil && in.PlatformID != nil {
+		// A platform is shown once for all libraries, but an author needs it in
+		// their own one, which has to be complete without the others.
+		if p := m.Missing(o.ID, *in.PlatformID); p != nil {
+			look := library.PlatformInput{Name: &p.Name, Color: &p.Color, Icon: p.Icon, URL: p.URL, AuthorURL: p.AuthorURL}
+			if _, err := o.Library.CreatePlatform(o, look); err != nil {
+				return nil, err
+			}
+			if m, err = o.platformMap(); err != nil {
+				return nil, err
+			}
+		}
 		id, err := m.LocalPlatform(o.ID, *in.PlatformID)
 		if err != nil {
 			return nil, err

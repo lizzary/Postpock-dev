@@ -11,6 +11,7 @@
 .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .meta { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--ink-3); }
 .none { padding: 10px 8px 4px; font-size: 13px; color: var(--ink-3); }
+.inLibrary { margin-left: 6px; vertical-align: -1px; }
 @media (pointer: coarse) {
   .field { height: 46px; }
   .field input { height: 100%; font-size: 16px; }

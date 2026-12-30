@@ -57,7 +57,7 @@ const byId = (list) => new Map(list.map((x) => [x.id, x]));
 export function owners() {
   if (!directory) {
     const attempt = Promise.all([library.authors(), library.platforms()]).then(([authors, platforms]) => ({
-      authors: byId(authors.map(({ id, name, avatar, platformId, cover, banner }) => ({ id, name, avatar, platformId, cover: cover ?? banner }))),
+      authors: byId(authors.map(({ id, name, avatar, platformId, databaseId, cover, banner }) => ({ id, name, avatar, platformId, databaseId, cover: cover ?? banner }))),
       platforms: byId(platforms.map(({ id, name, icon, color }) => ({ id, name, icon, color }))),
     }));
     attempt.catch(() => { if (directory === attempt) directory = null; });
@@ -70,7 +70,7 @@ async function items(ids) {
   const list = [...new Set(ids)], files = [];
   for (let i = 0; i < list.length; i += 500) {
     const [batch, catalog] = await Promise.all([
-      request('/media/items', { method: 'POST', body: { ids: list.slice(i, i + 500) } }), owners(),
+      request('/media/items', { method: 'POST', reads: true, body: { ids: list.slice(i, i + 500) } }), owners(),
     ]);
     for (const row of batch) files.push(toMedia({
       ...row, author: catalog.authors.get(row.author.id) ?? row.author, platform: catalog.platforms.get(row.platform.id) ?? row.platform,
@@ -125,7 +125,7 @@ function query({ platforms, authors, sort = 'library', fields, like, ...filters 
 
 async function find(input) {
   const body = query(input);
-  const result = await request('/media/query', { method: 'POST', body });
+  const result = await request('/media/query', { method: 'POST', reads: true, body });
   const starts = Object.values(result.postStarts).concat(result.continuedAt ?? []).sort((a, b) => a - b);
   const found = {
     ids: result.ids, counts: { ...result.counts, authors: result.authors?.length ?? 0 }, starts, groups: [], parts: [],
@@ -160,7 +160,7 @@ async function pick(scope, { count, seed }) {
     return items(picks.map((p) => p.id));
   }
   const body = query({ ...scope, sort: 'random', seed, kind: 'image' });
-  const { ids, postStarts } = await request('/media/query', { method: 'POST', body });
+  const { ids, postStarts } = await request('/media/query', { method: 'POST', reads: true, body });
   return items(Object.values(postStarts).sort((a, b) => a - b).slice(0, count).map((i) => ids[i]));
 }
 

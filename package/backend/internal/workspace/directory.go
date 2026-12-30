@@ -23,6 +23,9 @@ const (
 var (
 	ErrNested   = errors.New("directory is inside another PostPock database")
 	ErrOccupied = errors.New("directory must be empty or contain a PostPock database")
+	ErrMounted  = errors.New("this library is already open")
+	ErrCopy     = errors.New("a copy of this library is already open")
+	ErrClosed   = errors.New("this library is not open")
 )
 
 type Owner struct {

@@ -10,6 +10,7 @@ import (
 type DatabaseChange struct {
 	Path, Mount, Detach, Promote string
 	Attachments                  []string
+	Create                       bool // for Mount: start a library in this empty folder
 }
 
 type DatabaseInfo struct {
@@ -18,6 +19,28 @@ type DatabaseInfo struct {
 	Primary   bool   `json:"primary"`
 	Available bool   `json:"available"`
 	Problem   string `json:"problem,omitempty"`
+	FreeBytes uint64 `json:"freeBytes,omitempty"`
+}
+
+// databaseList is what browsers know about the libraries that are open. The
+// generation lets them tell whether they missed a change while disconnected.
+type databaseList struct {
+	PrimaryID  string         `json:"primaryId"`
+	Generation uint64         `json:"generation"`
+	Databases  []DatabaseInfo `json:"databases"`
+}
+
+func readDatabases(ctx context.Context, m Storage) (databaseList, error) {
+	list, err := m.DatabasesList(ctx)
+	if err != nil {
+		return databaseList{}, err
+	}
+	_, generation, _ := m.Status()
+	out := databaseList{Generation: generation, Databases: list}
+	if len(list) > 0 {
+		out.PrimaryID = list[0].ID
+	}
+	return out, nil
 }
 
 type Storage interface {
@@ -42,21 +65,14 @@ func (a *API) storageRoutes() {
 					return nil, err
 				}
 			}
-			list, err := m.DatabasesList(r.Context())
-			if err != nil {
-				return nil, err
-			}
-			id := ""
-			if len(list) > 0 {
-				id = list[0].ID
-			}
-			return map[string]any{"primaryId": id, "databases": list}, nil
+			return readDatabases(r.Context(), m)
 		}))
 	}
 	register("GET /api/database", nil)
 	register("POST /api/database/mount", func(m Storage, w http.ResponseWriter, r *http.Request) error {
 		var in struct {
-			Path string `json:"path"`
+			Path   string `json:"path"`
+			Create bool   `json:"create"`
 		}
 		if err := decode(w, r, &in); err != nil {
 			return err
@@ -64,7 +80,7 @@ func (a *API) storageRoutes() {
 		if in.Path == "" {
 			return invalid("path")
 		}
-		return applyChange(m, w, r, DatabaseChange{Mount: in.Path})
+		return applyChange(m, w, r, DatabaseChange{Mount: in.Path, Create: in.Create})
 	})
 	register("DELETE /api/database/mount/{id}", func(m Storage, w http.ResponseWriter, r *http.Request) error {
 		return applyChange(m, w, r, DatabaseChange{Detach: r.PathValue("id")})

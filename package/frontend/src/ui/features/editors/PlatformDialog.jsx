@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { libraryActions } from '../../../bridge/index.js';
+import { libraryActions, useLibraries } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Field, Segmented, TextInput } from '../../components/controls.jsx';
+import { LibrarySelect } from '../../components/library.jsx';
 import { Dialog, Tooltip } from '../../components/overlay.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
@@ -19,10 +20,12 @@ const SYMBOLS = [
 const blank = () => ({ name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], icon: null, site: '', authorUrl: '' });
 const tabOf = (icon) => SYMBOLS.includes(icon) ? 'symbols' : 'letters';
 
-/** New custom platform (no `platform`), or edit any platform's name, colour, icon and links. */
-export default function PlatformDialog({ open, onClose, platform, nonce }) {
+/** New custom platform (no `platform`; databaseId: the library it is suggested to go in), or edit any platform's name, colour, icon and links. */
+export default function PlatformDialog({ open, onClose, platform, databaseId, nonce }) {
   const t = useT();
   const editing = !!platform;
+  const { several, primary } = useLibraries();
+  const [library, setLibrary] = useState(null);
   const [form, setForm] = useState(blank);
   const [tab, setTab] = useState('letters');
   const [tried, setTried] = useState(false);
@@ -30,7 +33,7 @@ export default function PlatformDialog({ open, onClose, platform, nonce }) {
   useEffect(() => {
     if (!open) return;
     const f = platform ? { name: platform.name, color: platform.color, icon: platform.icon ?? null, site: platform.site ?? '', authorUrl: platform.authorUrl ?? '' } : blank();
-    setForm(f); setTab(tabOf(f.icon)); setTried(false);
+    setForm(f); setTab(tabOf(f.icon)); setTried(false); setLibrary(databaseId ?? null);
   }, [open, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const missing = !form.name.trim();
@@ -42,10 +45,10 @@ export default function PlatformDialog({ open, onClose, platform, nonce }) {
     setSaving(true);
     try {
       if (editing) {
-        await libraryActions.updatePlatform(platform.id, form);
+        await libraryActions.updatePlatform(platform, form);
         toast(t('editor.platformSaved'), { tone: 'ok', icon: 'check' });
       } else {
-        const p = await libraryActions.createPlatform(form);
+        const p = await libraryActions.createPlatform({ ...form, databaseId: library ?? primary?.id });
         toast(t('editor.platformCreated', { name: p.name }), { tone: 'ok', icon: 'globe' });
       }
       onClose();
@@ -54,6 +57,8 @@ export default function PlatformDialog({ open, onClose, platform, nonce }) {
   };
 
   const mark = { name: form.name || t('fields.platformName'), color: form.color, icon: form.icon };
+  // it is only shown as one while it has the same name everywhere
+  const renamed = platform?.kind === 'custom' && platform.sources?.length > 1 && form.name.trim() !== platform.name;
   const initial = (form.name.trim() || '?').slice(0, 1).toUpperCase();
   return (
     <Dialog open={open} onClose={onClose} dismissible={!saving} title={editing ? t('editor.editPlatform') : t('editor.newPlatform')} size="lg"
@@ -73,9 +78,10 @@ export default function PlatformDialog({ open, onClose, platform, nonce }) {
 
       <div className={s.cols}>
         <div className={s.col}>
-          <Field label={t('fields.platformName')} error={tried && missing ? t('editor.required', { field: t('fields.platformName') }) : null}>
+          <Field label={t('fields.platformName')} error={tried && missing ? t('editor.required', { field: t('fields.platformName') }) : null} hint={renamed && t('editor.renamedIn', { n: platform.sources.length })}>
             <TextInput value={form.name} onChange={(e) => set({ name: e.target.value })} invalid={tried && missing} data-autofocus maxLength={40} />
           </Field>
+          {several && !editing && <Field label={t('fields.library')}><LibrarySelect value={library ?? primary.id} onChange={setLibrary} /></Field>}
           <Field label={t('fields.site')}>
             <TextInput icon="globe" value={form.site} onChange={(e) => set({ site: e.target.value })} placeholder="https://" spellCheck={false} />
           </Field>

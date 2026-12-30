@@ -8,8 +8,10 @@ export function connectionError(t, code, platform) {
 export function errorText(t, error, platform = '') {
   const { code, details, fields } = error ?? {};
   const params = { platform, n: details?.retryAfter ?? 0 };
+  const { reason } = details ?? {};
   const keys = [
-    details?.reason && 'api.' + details.reason,
+    // about a folder. A failed connection has the same name
+    reason && (reason === 'network' ? 'libraries.reasons.network' : 'api.' + reason),
     fields?.includes('password') && code === 'invalid' && 'api.password',
     'api.' + code, 'tasks.errors.' + code, 'api.internal',
   ];

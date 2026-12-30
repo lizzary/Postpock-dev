@@ -67,6 +67,18 @@ func (m *PlatformMap) LocalPlatform(databaseID, id string) (string, error) {
 	}
 }
 
+// Missing returns a merged platform that is not in a library yet.
+func (m *PlatformMap) Missing(databaseID, id string) *Platform {
+	if len(m.LocalIDs(databaseID, []string{id})) > 0 {
+		return nil
+	}
+	i := slices.IndexFunc(m.Platforms, func(p Platform) bool { return p.ID == m.DisplayID(id) })
+	if i < 0 {
+		return nil
+	}
+	return &m.Platforms[i]
+}
+
 func (c Collection) VisiblePlatforms(ctx context.Context) (*PlatformMap, error) {
 	lists := make([][]Platform, len(c))
 	for i, s := range c {

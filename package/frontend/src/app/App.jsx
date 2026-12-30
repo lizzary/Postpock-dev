@@ -1,5 +1,5 @@
 import { Suspense, ViewTransition, useEffect, useLayoutEffect, useState } from 'react';
-import { initialize, preloadPage, settingsActions, useAccess, useDataEvent, useSettings, useStartup, useUseClock } from '../bridge/index.js';
+import { initialize, preloadPage, useAccess, useDataEvent, useSettings, useStartup, useUseClock } from '../bridge/index.js';
 import { errorText } from '../i18n/errors.js';
 import { I18nProvider, useT } from '../i18n/index.jsx';
 import { OverlayProvider, PageMetaProvider, useOverlays } from './shell.jsx';
@@ -10,9 +10,9 @@ import { useNarrow } from '../ui/lib/useNarrow.js';
 import { BottomBar } from '../ui/layout/BottomBar.jsx';
 import { TopBar } from '../ui/layout/TopBar.jsx';
 import { PageErrorBoundary, PageFallback } from '../ui/layout/PageStates.jsx';
-import { FolderPicker } from '../ui/features/folders/FolderPicker.jsx';
 import { Button } from '../ui/components/controls.jsx';
 import { clearToasts, Empty, toast, Toaster } from '../ui/components/feedback.jsx';
+import { Recovery } from '../ui/features/libraries/Recovery.jsx';
 import { Overlays } from '../ui/features/Overlays.jsx';
 import { ContextMenu } from '../ui/features/menu/ContextMenu.jsx';
 import { HomePage } from '../ui/pages/home/HomePage.jsx';
@@ -68,9 +68,6 @@ function Session() {
  */
 function Gate() {
   const { locked, databaseProblem } = useAccess();
-  const settings = useSettings();
-  const [pick, setPick] = useState(true);
-  const t = useT();
   const [phase, setPhase] = useState(locked ? 'login' : 'loading');     // loading → loaded · login → entered
   if (locked && phase !== 'login') setPhase('login');
   useEffect(() => {
@@ -80,15 +77,7 @@ function Gate() {
     (route.name === 'multimedia' ? prepareMultimedia(route) : preloadPage(route)).then(() => { if (alive) setPhase('loaded'); });
     return () => { alive = false; };
   }, [phase, databaseProblem, locked]);
-  if (!locked && databaseProblem) return (
-    <>
-      <Empty title={t('api.databaseUnavailable')} action={<Button onClick={() => setPick(true)}>{t('folders.title.database')}</Button>} />
-      <FolderPicker open={pick} onClose={() => setPick(false)} onPick={async (dbPath) => {
-        const result = await settingsActions.update({ dbPath });
-        if (!result.ok) setPick(true);
-      }} initialPath={settings.dbPath} kind="database" />
-    </>
-  );
+  if (!locked && databaseProblem) return <Recovery />;
   if (phase === 'loading') return <PageFallback />;
   if (phase === 'login') return <LoginPage opening={!locked} onOpened={() => setPhase('entered')} />;
   return <Library fadeIn={phase === 'loaded'} />;

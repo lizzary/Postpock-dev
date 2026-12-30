@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { backupActions, useBackup, useBackupChanges, useTasks } from '../../../bridge/index.js';
+import { backupActions, useBackup, useBackupChanges, useLibraries, useTasks } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { useKept } from '../../lib/useKept.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
+import { LibrarySelect } from '../../components/library.jsx';
 import { Sheet } from '../../components/overlay.jsx';
 import { Spinner, toast, undoToast } from '../../components/feedback.jsx';
 import { Timeline, snapshotTitle } from './Timeline.jsx';
@@ -12,11 +13,27 @@ import { Changes } from './Changes.jsx';
 import { CreateDialog, ExportDialog, ImportFlow, LastDialog, LoadDialog } from './BackupDialogs.jsx';
 import s from './BackupSheet.module.css';
 
-/** Data security: the snapshot timeline, what changed, and taking, loading, exporting and importing snapshots. */
-export default function BackupSheet({ open, onClose, nonce }) {
+/** Data security. Every library has a history of its own: databaseId is the one that is shown first, and that is the primary one if nothing else is asked for. */
+export default function BackupSheet({ open, onClose, databaseId, nonce }) {
+  const t = useT();
+  const { list, primary, several } = useLibraries();
+  const [chosen, setChosen] = useState(databaseId);
+  const [held, setHeld] = useState(false);            // a dialog lies over it
+  useEffect(() => { if (open) setChosen(databaseId); }, [open, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  const library = several ? list.find((l) => l.id === chosen && l.available) ?? primary : undefined;
+  return (
+    <Sheet open={open} onClose={held ? undefined : onClose} label={t('backup.title')}>
+      <Backup key={`${nonce} ${library?.id}`} open={open} library={library} onLibrary={setChosen} onHold={setHeld} onClose={onClose} />
+    </Sheet>
+  );
+}
+
+/** One history: the snapshot timeline, what changed, and taking, loading, exporting and importing snapshots. library: whose it is, while there are several */
+function Backup({ open, library, onLibrary, onHold, onClose }) {
   const t = useT();
   const fmt = useFormat();
-  const { data: fetched, error, refetch } = useBackup(open);
+  const databaseId = library?.id;
+  const { data: fetched, error, refetch } = useBackup(open, databaseId);
   const tasks = useTasks();
   const [selected, setSelected] = useState('now');
   const [dialog, setDialog] = useState(null);         // { kind: 'load' | 'last' | 'export' | 'import', snap? }
@@ -29,7 +46,7 @@ export default function BackupSheet({ open, onClose, nonce }) {
   const timeline = useRef(null);
   const returning = useRef(null);                     // a deleted snapshot that is on its way back
 
-  useEffect(() => { if (open) { setSelected('now'); setDialog(null); known.current = null; } }, [open, nonce]);
+  useEffect(() => { onHold(!!dialog); return () => onHold(false); }, [dialog, onHold]);
   useEffect(() => {
     if (open && !backupDir) backupActions.defaultDirectory().then((dir) => setBackupDir((current) => current || dir), () => {});
   }, [open, backupDir]);
@@ -49,18 +66,18 @@ export default function BackupSheet({ open, onClose, nonce }) {
     return () => clearTimeout(id);
   }, [data]);
 
-  const developing = tasks.find((x) => x.type === 'snapshot-create' && (x.state === 'running' || x.state === 'queued'));
+  const developing = tasks.find((x) => x.type === 'snapshot-create' && (!databaseId || x.databaseId === databaseId) && (x.state === 'running' || x.state === 'queued'));
 
   const snaps = data?.snapshots ?? [];
   const snap = snaps.find((x) => x.id === selected) ?? null;
   useEffect(() => { if (data && selected !== 'now' && !snap && !leaving) setSelected('now'); }, [data, snap, selected, leaving]);
-  const history = useBackupChanges(open && snap ? snap.id : null);
+  const history = useBackupChanges(open && snap ? snap.id : null, databaseId);
   const head = snaps.find((x) => x.id === data?.head) ?? null;
   const pending = data?.pending.total ?? 0;
   const busy = !!developing;
 
   const create = async (name, authorIds) => {
-    const res = await backupActions.create(name, authorIds);
+    const res = await backupActions.create(name, authorIds, databaseId);
     if (res.ok) res.done.then((result) => {
       if (result.ok) toast(t('backup.created'), { tone: 'ok', icon: 'snapshot' });
     });
@@ -76,7 +93,7 @@ export default function BackupSheet({ open, onClose, nonce }) {
       timeline.current.hold();
       timeline.current.focus(next.id);
     }
-    const { ok, error } = await backupActions.remove(target.id);
+    const { ok, error } = await backupActions.remove(target.id, { databaseId });
     if (!ok) {
       setLeaving(null);
       setSelected(target.id);
@@ -91,7 +108,7 @@ export default function BackupSheet({ open, onClose, nonce }) {
     const takeBack = async () => {
       returning.current = target.id;
       timeline.current?.hold();
-      const result = await backupActions.restore(target.id);
+      const result = await backupActions.restore(target.id, databaseId);
       if (!result.ok) {
         returning.current = null;
         if (['notFound', 'conflict'].includes(result.error)) toast(t('common.undoLate'), { tone: 'warn' });
@@ -101,7 +118,7 @@ export default function BackupSheet({ open, onClose, nonce }) {
   };
   /** → are other snapshots in the way right now? */
   const removeLast = async (target) => {
-    const { ok, erased, error } = await backupActions.remove(target.id, { last: true });
+    const { ok, erased, error } = await backupActions.remove(target.id, { databaseId, last: true });
     if (error === 'busy') return true;
     setDialog(null);
     setSelected('now');
@@ -112,11 +129,12 @@ export default function BackupSheet({ open, onClose, nonce }) {
 
   const index = snap ? snaps.indexOf(snap) : -1;
   return (
-    <Sheet open={open} onClose={dialog ? undefined : onClose} label={t('backup.title')}>
+    <>
       <div className={s.sheet}>
         <header className={s.head}>
           <span className={s.mark}><Icon name="snapshot" size={19} /></span>
           <h2 className={s.title}>{t('backup.title')}</h2>
+          {library && <LibrarySelect size="sm" className={s.library} value={databaseId} onChange={onLibrary} />}
           <Button variant="ghost" size="sm" icon="import" onClick={() => setDialog({ kind: 'import' })}>{t('backup.import')}</Button>
           <Button variant="ghost" size="sm" icon="export" disabled={!snaps.length} onClick={() => setDialog({ kind: 'export' })}>{t('backup.export')}</Button>
           <span className={s.headSep} />
@@ -182,12 +200,12 @@ export default function BackupSheet({ open, onClose, nonce }) {
       </div>
 
       <CreateDialog open={naming} onClose={() => setNaming(false)} pending={data?.pending} directory={data?.directory} onCreate={create} />
-      <LoadDialog snap={dialog?.kind === 'load' ? dialog.snap : null} pending={pending} onClose={() => setDialog(null)}
+      <LoadDialog snap={dialog?.kind === 'load' ? dialog.snap : null} library={library} pending={pending} onClose={() => setDialog(null)}
         onLoaded={(x) => { setDialog(null); setSelected(x.id); toast(t('backup.loaded', { name: snapshotTitle(t, fmt, x) }), { tone: 'ok', icon: 'history' }); }} />
       <LastDialog snap={dialog?.kind === 'last' ? dialog.snap : null} storage={data?.storage} onClose={() => setDialog(null)} onConfirm={removeLast} />
-      <ExportDialog open={dialog?.kind === 'export'} initial={dialog?.snap?.id} snapshots={snaps} backupDir={backupDir} onClose={() => setDialog(null)}
+      <ExportDialog open={dialog?.kind === 'export'} initial={dialog?.snap?.id} snapshots={snaps} library={library} backupDir={backupDir} onClose={() => setDialog(null)}
         onStarted={(n, dir) => { setBackupDir(dir); toast(t('backup.exportStarted', { n }), { tone: 'ok', icon: 'export' }); }} />
-      <ImportFlow open={dialog?.kind === 'import'} backupDir={backupDir} onClose={() => setDialog(null)} onStarted={() => toast(t('backup.importStarted'), { tone: 'ok', icon: 'import' })} />
-    </Sheet>
+      <ImportFlow open={dialog?.kind === 'import'} library={library} backupDir={backupDir} onClose={() => setDialog(null)} onStarted={() => toast(t('backup.importStarted'), { tone: 'ok', icon: 'import' })} />
+    </>
   );
 }

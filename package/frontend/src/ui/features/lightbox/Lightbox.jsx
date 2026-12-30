@@ -206,7 +206,7 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   const others = several && <Strip ids={ids} starts={starts} i={i} hidden={!strip} onPick={go} />;
   return (
     <Portal>
-      <div ref={root} className={s.lightbox} data-state={state} data-idle={idle && !busy && !slides.asking} data-details={details && !noting} data-strip={several && strip} data-slides={slides.on} data-noting={drawing} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
+      <div ref={root} className={s.lightbox} data-night="" data-state={state} data-idle={idle && !busy && !slides.asking} data-details={details && !noting} data-strip={several && strip} data-slides={slides.on} data-noting={drawing} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         onPointerMove={wake} onPointerDown={wake} onMouseDown={keepKeys} {...menu}>
         <Glow src={item?.preview} />
         {/* what was pressed to get here begins by itself; what is only passed by waits */}

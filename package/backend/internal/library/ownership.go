@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 )
 
 // Only public identifiers travel outside a library. The SQL integer primary
@@ -94,4 +95,59 @@ func (c Collection) Partition(ctx context.Context, kind, field string, ids []str
 		groups[i] = append(groups[i], id)
 	}
 	return groups, nil
+}
+
+// SameAuthors names authors that two libraries have in common. Loading a
+// snapshot of one library into another gives them the same IDs, and then no
+// request could tell the two apart.
+type SameAuthors struct {
+	DatabaseID string   `json:"databaseId"`
+	Names      []string `json:"names"` // the first few
+	Count      int      `json:"count"`
+}
+
+func (e *SameAuthors) Error() string {
+	return fmt.Sprintf("%d authors are in library %s as well", e.Count, e.DatabaseID)
+}
+
+func (s *Service) AuthorIDs(ctx context.Context) (ids []string, err error) {
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
+		var raw []byte
+		if err := tx.QueryRowContext(ctx, "SELECT json_group_array(id) FROM authors").Scan(&raw); err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, &ids)
+	})
+	return ids, err
+}
+
+// Apart fails with SameAuthors if an author of another library is in this one.
+func (s *Service) Apart(ctx context.Context, ids []string) error {
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	same := &SameAuthors{DatabaseID: s.db.ID}
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT name FROM authors WHERE id IN (SELECT value FROM json_each(?)) ORDER BY coalesce(position,pk)", string(raw))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				return err
+			}
+			same.Count++
+			if len(same.Names) < 3 {
+				same.Names = append(same.Names, name)
+			}
+		}
+		return rows.Err()
+	})
+	if err == nil && same.Count > 0 {
+		return same
+	}
+	return err
 }

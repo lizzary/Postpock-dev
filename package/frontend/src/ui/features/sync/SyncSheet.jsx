@@ -15,12 +15,14 @@ import { ConnectBoard } from '../connections/ConnectBoard.jsx';
 import { ConnectionsPanel } from '../connections/ConnectionsPanel.jsx';
 import { isSigningIn } from '../connections/SignIn.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
+import { LibraryMark } from '../../components/library.jsx';
 import { useTaskText } from '../tasks/TasksPanel.jsx';
 import { AuthorMark, RefreshAuthors, useAuthorListNews } from './AuthorList.jsx';
 import { Checklist } from './Checklist.jsx';
 import { RangePicker } from './RangePicker.jsx';
 import s from './SyncSheet.module.css';
 
+const NONE = [];
 const isNew = (a) => !a.inLibrary;
 const isActive = (task) => task.state === 'running' || task.state === 'queued';
 
@@ -52,11 +54,11 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
     if (scope === 'author' && initial[0]?.checkedAt) setStep('list');
   }, [open, scopeData, scope, authorId, nonce]);
 
-  const platforms = scopeData?.platforms ?? [];
-  const connected = (pid) => platforms.find((p) => p.id === pid)?.connection === 'connected';
+  const accounts = scopeData?.accounts ?? NONE;
+  const connected = (a) => accounts.find((p) => p.id === a.account)?.connection === 'connected';
   const selected = useMemo(() => (scopeData?.authors ?? []).filter((a) => chosen.has(a.id)), [scopeData, chosen]);
   const pending = selected.filter(isNew);
-  const due = selected.filter((a) => a.inLibrary && connected(a.platformId)), checkable = due.map((a) => a.id);
+  const due = selected.filter((a) => a.inLibrary && connected(a)), checkable = due.map((a) => a.id);
   const lists = useChecklists(selected.filter((a) => a.inLibrary).map((a) => a.id));
   const complete = !running && checks.length === checkIds.length && checks.some((task) => task.state === 'done');
   useEffect(() => { if (complete && open) setStep('list'); }, [complete]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -110,7 +112,7 @@ export default function SyncSheet({ open, onClose, scope, authorId, nonce }) {
               {narrow && (error ? <Retry error={error} onRetry={refetch} /> : <Loading />)}
             </section>
           ) : (
-            <ChecklistPane query={lists} selected={selected} nobody={scopeData.authors.length === 0} onCheck={runCheck} checkable={checkable.length} platforms={platforms}
+            <ChecklistPane query={lists} selected={selected} nobody={scopeData.authors.length === 0} onCheck={runCheck} checkable={checkable.length} accounts={accounts}
               busy={busy || running} pending={pending.length} onAdd={add} completed={complete ? checks : null} asked={asked} />
           )}
         </div>
@@ -138,11 +140,11 @@ function ScopePane({ data, chosen, setChosen, onCheck, due, checks, onClose, ran
   const [connectFor, setConnectFor] = useState(null);
   const connectAnchor = useRef(null), pane = useRef(null);
 
-  const platforms = data?.platforms ?? [];
-  const live = (pid) => platforms.find((p) => p.id === pid)?.connection === 'connected';
-  // whose section is opened: that of a platform that has just been connected, and as long as nobody is chosen those of all that are
+  const accounts = data?.accounts ?? NONE;
+  const accountOf = (a) => accounts.find((p) => p.id === a.account), live = (p) => p?.connection === 'connected';
+  // whose section is opened: that of an account that has just been connected, and as long as nobody is chosen those of all that are
   const [reveal, setReveal] = useState(null);
-  const wasLive = useRef(null), liveIds = platforms.filter((p) => p.connection === 'connected').map((p) => p.id);
+  const wasLive = useRef(null), liveIds = accounts.filter(live).map((p) => p.id);
   useEffect(() => {
     if (!data) return;
     const fresh = liveIds.filter((id) => !(wasLive.current ?? (chosen.size || data.authors.some((a) => a.checkedAt) ? liveIds : [])).includes(id));
@@ -152,11 +154,11 @@ function ScopePane({ data, chosen, setChosen, onCheck, due, checks, onClose, ran
   // somebody new on a list is brought into view, once the list that has them is here
   const wanted = useRef(false);
   const [recent, setRecent] = useState({});
-  useAuthorListNews(platforms, (platformId, added) => {
-    setRecent((cur) => ({ ...cur, [platformId]: added }));
+  useAuthorListNews(accounts, (account, added) => {
+    setRecent((cur) => ({ ...cur, [account]: added }));
     if (!added.size) return;
     wanted.current = true;
-    setReveal({ ids: [platformId], others: true, n: Date.now() });
+    setReveal({ ids: [account], others: true, n: Date.now() });
   });
   useEffect(() => {
     if (!wanted.current) return undefined;
@@ -165,35 +167,35 @@ function ScopePane({ data, chosen, setChosen, onCheck, due, checks, onClose, ran
   }, [data, reveal]);
   if (!data) return <aside className={s.scope}><Loading /></aside>;
 
-  const connect = (platformId) => { connectAnchor.current = pane.current.querySelector(`[data-connect="${platformId}"]`); setConnectFor(platformId); };
+  const connect = ({ key }) => { connectAnchor.current = pane.current.querySelector(`[data-connect="${key}"]`); setConnectFor(key); };
   const check = { icon: 'refresh', label: t('sync.check') };
   const authorMenu = (a) => {
-    const platform = platforms.find((p) => p.id === a.platformId);
+    const account = accountOf(a), platform = { ...account, id: a.platformId };
     const action = isNew(a) ? { icon: 'user-plus', label: t('sync.addAuthors', { n: 1 }), onClick: () => onAdd([a]) }
-      : live(a.platformId) && { ...check, onClick: () => onCheck([a.id]) };
+      : live(account) && { ...check, onClick: () => onCheck([a.id]) };
     const also = [[!busy && action, { icon: 'select', label: t('sync.onlyAuthor'), onClick: () => setChosen(new Set([a.id])) }]];
     return a.inLibrary ? { type: 'author', author: a, platform, at: 'sync', leave: onClose, also }
       : { type: 'listed', look: <Avatar src={a.avatar} name={a.name} size={40} />, title: a.name, sub: platform.name, also: [...also, [a.url && { icon: 'arrow-up-right', label: t('author.openOn', { platform: platform.name }), onClick: () => window.open(a.url, '_blank', 'noreferrer') }]] };
   };
   const platformMenu = (p) => ({
-    type: 'platform', platform: p, files: data.authors.some((a) => a.platformId === p.id && a.postCount), leave: onClose,
-    also: [[live(p.id) ? !p.progress && { icon: 'users', label: t('sync.refresh'), onClick: () => syncActions.refreshAuthors(p.id) } : { icon: 'plug', label: t(p.connection === 'expired' ? 'connections.signInAgain' : 'sync.connect'), onClick: () => connect(p.id) }]],
+    type: 'platform', platform: { ...p, id: p.platformId }, databaseId: p.databaseId, files: data.authors.some((a) => a.account === p.id && a.postCount), leave: onClose,
+    also: [[live(p) ? !p.progress && { icon: 'users', label: t('sync.refresh'), onClick: () => syncActions.refreshAuthors(p) } : { icon: 'plug', label: t(p.connection === 'expired' ? 'connections.signInAgain' : 'sync.connect'), onClick: () => connect(p) }]],
   });
   const paneMenu = () => (checkable || chosen.size ? { type: 'listed', here: true, also: [[checkable > 0 && { ...check, onClick: () => onCheck() }, chosen.size > 0 && { icon: 'close', label: t('common.selectNone'), onClick: () => setChosen(new Set()) }]] } : null);
 
   return (
     <aside ref={pane} className={s.scope} {...about(paneMenu)}>
       <div className={s.paneTitle}><span className={s.step}>1</span>{t('sync.scope')}</div>
-      <AuthorSelector layout="stacked" className={s.scopeList} showEmpty reveal={reveal}
-        authors={data.authors} platforms={platforms} value={[...chosen]} onChange={(ids) => setChosen(new Set(ids))}
+      <AuthorSelector layout="stacked" className={s.scopeList} showEmpty byAccount reveal={reveal}
+        authors={data.authors} platforms={accounts} value={[...chosen]} onChange={(ids) => setChosen(new Set(ids))}
         apart={{ is: isNew, label: t('sync.notSaved') }}
         platformProps={(p) => about(() => platformMenu(p))} authorProps={(a) => about(() => authorMenu(a))}
-        platformAside={(p) => (live(p.id) && !isSigningIn(p.status)
-          ? <><RefreshAuthors platform={p} /><StatusDot status="connected" /></>
-          : <button type="button" className={s.connect} data-status={p.status} data-connect={p.id} onClick={(e) => { e.stopPropagation(); connect(p.id); }}>
+        platformAside={(p) => (live(p) && !isSigningIn(p.status)
+          ? <><RefreshAuthors account={p} /><StatusDot status="connected" /></>
+          : <button type="button" className={s.connect} data-status={p.status} data-connect={p.key} onClick={(e) => { e.stopPropagation(); connect(p); }}>
               <StatusDot status={p.status} />{t(isSigningIn(p.status) ? 'connections.signingIn' : 'sync.connect')}
             </button>)}
-        authorMark={(a) => recent[a.platformId]?.has(a.remoteId) && <AuthorMark />}
+        authorMark={(a) => recent[a.account]?.has(a.remoteId) && <AuthorMark />}
         authorMeta={(a) => (
           <span className={s.authorMeta}>
             {isNew(a) ? `${a.handle} · ${t('sync.notSaved')}` : a.checkedAt ? t('sync.checkedAt', { date: fmt.relative(a.checkedAt) }) : t('sync.neverChecked')}
@@ -205,7 +207,7 @@ function ScopePane({ data, chosen, setChosen, onCheck, due, checks, onClose, ran
         {checks.map((task) => isActive(task) ? (
           <div className={s.checking} key={task.id}>
             <div className={s.checkingHead}>
-              <span>{checks.length > 1 && (platforms.find((p) => p.id === task.platformId)?.name ?? task.platformId) + ' · '}{text.stage(task)}</span>
+              <span>{checks.length > 1 && <><LibraryMark id={task.databaseId} size={12} className={s.inLibrary} />{accounts.find((p) => p.platformId === task.platformId)?.name ?? task.platformId} · </>}{text.stage(task)}</span>
               <span className="num">{t('sync.authorProgress', { done: task.processed, total: task.total })}</span>
             </div>
             <ProgressBar value={task.processed} max={task.total} indeterminate={task.stage === 'connecting' || task.state === 'queued'} />
@@ -225,7 +227,7 @@ function ScopePane({ data, chosen, setChosen, onCheck, due, checks, onClose, ran
 }
 
 /** nobody: there is no author at all, neither in the library nor on a list: no platform was connected yet */
-function ChecklistPane({ query, selected, nobody, onCheck, checkable, platforms, busy, pending, onAdd, completed, asked }) {
+function ChecklistPane({ query, selected, nobody, onCheck, checkable, accounts, busy, pending, onAdd, completed, asked }) {
   const t = useT();
   const { data: lists, loading, settled, error, refetch } = query;
   const [connect, setConnect] = useState(null);
@@ -281,13 +283,13 @@ function ChecklistPane({ query, selected, nobody, onCheck, checkable, platforms,
   );
   if (!checked.length) {
     // nothing to show yet: either check now, or connect the platform first
-    const first = !checkable && platforms.find((p) => p.id === selected[0].platformId);
+    const first = !checkable && accounts.find((p) => p.id === selected[0].account);
     return (
       <section className={s.listPane}>
         <div className={s.center}>
           {first ? (
             <Empty title={t('sync.notConnected', { platform: first.name })} action={
-              <Button ref={anchor} variant="primary" icon="plug" onClick={() => setConnect(first.id)}>{t('sync.connect')}</Button>
+              <Button ref={anchor} variant="primary" icon="plug" onClick={() => setConnect(first.key)}>{t('sync.connect')}</Button>
             } />
           ) : (
             <Empty title={t('sync.emptyList')} action={<Button variant="primary" icon="refresh" disabled={busy || !checkable} onClick={() => onCheck()}>{t('sync.check')}</Button>} />
@@ -299,5 +301,5 @@ function ChecklistPane({ query, selected, nobody, onCheck, checkable, platforms,
       </section>
     );
   }
-  return <Checklist lists={checked} platforms={platforms} show={show} period={period} onCheck={onCheck} canCheck={(a) => platforms.find((p) => p.id === a.platformId)?.connection === 'connected'} />;
+  return <Checklist lists={checked} accounts={accounts} show={show} period={period} onCheck={onCheck} canCheck={(a) => accounts.find((p) => p.id === a.account)?.connection === 'connected'} />;
 }

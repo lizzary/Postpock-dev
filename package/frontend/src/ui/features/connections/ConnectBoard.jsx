@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { connectionActions, useConnections } from '../../../bridge/index.js';
+import { connectionActions, useConnections, useLibraries } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { connectionError } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
@@ -16,14 +16,14 @@ import s from './ConnectBoard.module.css';
 const failedLogin = (c) => !!c?.error && c.state !== 'connected';
 
 /**
- * To begin with: the platforms there are, for somebody who has nothing in the library yet. Each is signed in to right here, and once one
+ * To begin with: the platforms there are, for somebody who has nothing in the library yet, and that is the primary one. Each is signed in to right here, and once one
  * is connected it says how many authors were found, and leads on to them.
  * tone 'art': it lies on a painting · onGo(): on to choosing authors; left out where that comes by itself
  */
 export function ConnectBoard({ tone, onGo, className }) {
   const t = useT();
   const fmt = useFormat();
-  const list = useConnections();
+  const { primary } = useLibraries(), all = useConnections(), list = all.filter((c) => !c.databaseId || c.databaseId === primary?.id);
   useShown();
   const [pressed, setPressed] = useState(null);           // the platform that was chosen last
   const [asked, setAsked] = useState(null);               // …and the one whose window is about to open. What is shown below stays until then
@@ -50,7 +50,7 @@ export function ConnectBoard({ tone, onGo, className }) {
     if (c.status === 'connected') { onGo?.(); return; }
     if (!isSigningIn(c.status)) {
       setAsked(c.platformId);
-      try { await connectionActions.startLogin(c.platformId); } finally { setAsked(null); }
+      try { await connectionActions.startLogin(c); } finally { setAsked(null); }
     }
     setPressed(c.platformId);
   };

@@ -75,7 +75,7 @@ func Run(dir, version string, noTUI bool) (err error) {
 	refreshSize := make(chan struct{}, 1)
 	a.bus.OnChange(func(c events.Change) {
 		switch c.Topic {
-		case events.Library, events.Settings, events.Reset, events.Connections:
+		case events.Library, events.Settings, events.Reset, events.Databases, events.Connections:
 			if c.Progress {
 				return
 			}

@@ -1,6 +1,8 @@
 import { request } from './http.js';
 import { events } from './events.js';
 import { fileUrl, previewUrl } from './files.js';
+import { libraries, within } from './libraries.js';
+import { moveUploads } from './uploads.js';
 import { authorInput, fetchAuthor, optional, platformInput, toAuthor, toPlatform, toPostSummary } from './catalog.js';
 import { post, createPost, updatePost } from './posts.js';
 import { waitTask } from './tasks.js';
@@ -14,7 +16,7 @@ async function home() {
     await readView('/views/home', () => readView('/platforms/order', () => request('/home')));
   const list = authors.map(toAuthor);
   return {
-    platforms: platforms.map(toPlatform), authors: list, authorOrders,
+    platforms: platforms.map((p) => toPlatform(p)), authors: list, authorOrders,
     view: { sort: view?.authorOrder?.length ? 'custom' : 'recent', ...view },
     lastViewed: lastPost && {
       post: toPostSummary(lastPost), author: list.find((a) => a.id === lastPost.authorId), viewedAt: lastViewedAt,
@@ -24,6 +26,16 @@ async function home() {
       bytes: overview.bytes, thisWeek: overview.weekPostCount,
     },
   };
+}
+
+/** What is in each of the open libraries: Map(id → { authors, posts, bytes, faces }). faces: authors who can be recognized */
+async function contents() {
+  const found = await Promise.all(libraries.getSnapshot().list.filter((l) => l.available).map(async ({ id }) => {
+    const { authors, overview } = await request(within('/home', id), { quiet: true });
+    const seen = authors.filter((a) => a.avatar).concat(authors.filter((a) => !a.avatar)).slice(0, 3).map(toAuthor);
+    return [id, { authors: overview.authorCount, posts: overview.postCount, bytes: overview.bytes, faces: seen.map((a) => ({ id: a.id, name: a.name, avatar: a.avatar })) }];
+  }).map((one) => one.catch(() => null)));                 // one that was just pulled out must not hide the others
+  return new Map(found.filter(Boolean));
 }
 
 const orders = {
@@ -49,16 +61,26 @@ async function posts(authorId, { page, pageSize, sort }) {
   };
 }
 
+/** form.databaseId: the library a new author is created in; without it that is the primary one */
 async function saveAuthor(id, form, before) {
-  const body = authorInput(form, before);
+  const [banner, avatar, cover] = await moveUploads([form.banner, form.avatar, form.cover], before?.databaseId ?? form.databaseId);
+  const body = authorInput({ ...form, banner, avatar, cover }, before);
   if (id && !Object.keys(body).length) return before;
-  return toAuthor(await request(id ? authorPath(id) : '/authors', { method: id ? 'PATCH' : 'POST', body }));
+  return toAuthor(await request(id ? authorPath(id) : within('/authors', form.databaseId), { method: id ? 'PATCH' : 'POST', body }));
 }
 
-async function savePlatform(id, form) {
-  return toPlatform(await request(id ? platformPath(id) : '/platforms', {
-    method: id ? 'PATCH' : 'POST', body: platformInput(form),
-  }));
+const createPlatform = async (form) => toPlatform(await request(within('/platforms', form.databaseId), { method: 'POST', body: platformInput(form) }));
+
+/**
+ * platform: what is shown now. The libraries that have it each keep a row of their own, and what they look like is taken
+ * from the first. They are only shown as one while they are called the same, so another name goes to all of them.
+ */
+async function updatePlatform(platform, form) {
+  const [first, ...others] = platform.sources ?? [{ id: platform.id }], body = platformInput(form);
+  const change = (source, body) => request(within(platformPath(source.id), source.databaseId), { method: 'PATCH', body });
+  const saved = await change(first, body);
+  if (!platform.builtin && body.name !== platform.name) await Promise.all(others.map((source) => change(source, { name: body.name })));
+  return toPlatform(saved);
 }
 
 // Each request is atomic for at most 200 articles. Keep the completed
@@ -94,25 +116,29 @@ async function restorePosts(tokens) {
   return ids;
 }
 
-async function wouldDelete({ authorId, platformId }) {
+/**
+ * What goes with an author or a platform in one library: { authorId | platformId, databaseId }. A platform has an ID of
+ * its own in every library, see `sources`.
+ */
+async function wouldDelete({ authorId, platformId, databaseId }) {
   const path = authorId ? authorPath(authorId) : platformPath(platformId);
   const [impact, looks, timeline] = await Promise.all([
-    optional(path + '/deletion'),
+    optional(within(path + '/deletion', databaseId)),
     authorId
       ? request('/posts/covers?' + new URLSearchParams({ authorId, limit: 5 })).then((posts) =>
         posts.map((p) => ({ id: p.id, cover: fileUrl(p.coverId) })))
-      : request('/authors').then((authors) => authors.filter((a) => a.platformId === platformId).slice(0, 5)
+      : request(within('/authors', databaseId)).then((authors) => authors.filter((a) => a.platformId === platformId).slice(0, 5)
         .map(toAuthor).map((a) => ({ id: a.id, avatar: a.avatar, cover: a.cover ?? a.banner }))),
-    request('/snapshots'),
+    request(within('/snapshots', databaseId)),
   ]);
   return impact && {
-    ...impact, looks, authors: impact.authorCount, posts: impact.postCount, files: impact.fileCount,
+    ...impact, authorId, platformId, databaseId, looks, authors: impact.authorCount, posts: impact.postCount, files: impact.fileCount,
     snapshot: timeline.snapshots.find((s) => s.id === timeline.currentId),
   };
 }
 
-async function remove(path, { snapshot, onProgress } = {}) {
-  const accepted = await request(path + (snapshot ? '?snapshot=true' : ''), { method: 'DELETE' });
+async function remove(path, { databaseId, snapshot, onProgress } = {}) {
+  const accepted = await request(within(path + (snapshot ? '?snapshot=true' : ''), databaseId), { method: 'DELETE' });
   if (accepted) await waitTask(accepted.taskId, onProgress);
 }
 
@@ -134,6 +160,9 @@ export function saveOrder(path, body) {
   return next;
 }
 
+/** Resolves once every page setting changed so far has been saved. */
+export const viewsSaved = () => Promise.all(pending.values());
+
 export const views = {
   async get(id) {
     const view = await readView(viewPath(id), optional);
@@ -146,8 +175,8 @@ export const views = {
 export const homeView = { save: (view) => saveOrder('/views/home', view) };
 
 export const library = {
-  home,
-  platforms: async () => (await request('/platforms')).map(toPlatform),
+  home, contents,
+  platforms: async () => (await request('/platforms')).map((p) => toPlatform(p)),
   authors: async () => (await request('/authors')).map(toAuthor),
   async author(id) {
     const author = await fetchAuthor(id);
@@ -170,8 +199,7 @@ export const library = {
   },
   createAuthor: (form) => saveAuthor(null, form),
   updateAuthor: saveAuthor,
-  createPlatform: (form) => savePlatform(null, form),
-  updatePlatform: savePlatform,
+  createPlatform, updatePlatform,
   setPlatformOrder: (ids) => saveOrder('/platforms/order', { ids }),
   postIds: async (id) => (await request(authorPath(id) + '/posts?idsOnly=true')).ids,
   deletePosts, restorePosts, wouldDelete,

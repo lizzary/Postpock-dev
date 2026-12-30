@@ -32,7 +32,7 @@ test('Go service: catalog, preferences, browsing, deletion, undo and snapshot be
   assert.equal(platform.authorUrl, 'https://example.org/{handle}');
   await library.setPlatformOrder([platform.id, ...start.platforms.map((p) => p.id)]);
   assert.equal((await library.platforms())[0].id, platform.id);
-  const changed = await library.updatePlatform(platform.id, { ...platform, icon: null, site: '' });
+  const changed = await library.updatePlatform(platform, { ...platform, icon: null, site: '' });
   assert.equal(changed.icon, null);
   assert.equal(changed.site, null);
 

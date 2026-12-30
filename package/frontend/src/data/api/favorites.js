@@ -25,8 +25,8 @@ events.subscribe((topic) => {
   if (topic === 'favorites' || topic === 'refresh') readFavorites().catch(() => {});
 });
 
-function favorite({ id, file, bytes, post, author, platform, addedAt, notes }) {
-  const base = { post, author, platform, addedAt, publishedAt: post.publishedAt };
+function favorite({ id, databaseId, file, bytes, post, author, platform, addedAt, notes }) {
+  const base = { post, author: { ...author, databaseId }, platform, addedAt, publishedAt: post.publishedAt };
   if (!file) return { ...base, ...toPostSummary(post), type: 'post', size: bytes };
   const media = toMedia({ ...file, ...base, notes });
   return { ...media, type: 'file', id, kind: file.kind === 'attachment' ? null : file.kind };
@@ -47,7 +47,7 @@ export const stars = {
     const ids = view.sort === 'added-desc' ? list.ids : await order(view.sort);
     const items = [];
     for (let i = 0; i < ids.length; i += 500) {
-      const rows = await request('/favorites/items', { method: 'POST', body: { ids: ids.slice(i, i + 500) } });
+      const rows = await request('/favorites/items', { method: 'POST', reads: true, body: { ids: ids.slice(i, i + 500) } });
       items.push(...rows.map(favorite));
     }
     return { items, view };

@@ -42,6 +42,7 @@ type databases struct {
 	port       int
 	active     *database
 	members    []member
+	online     []bool // which members could be used at the last look
 	tasks      *tasks.Scheduler
 	models     *models.Manager
 	programDir string
@@ -50,6 +51,7 @@ type databases struct {
 	mu      sync.RWMutex
 	path    string
 	problem error
+	opened  []*database
 }
 
 type database struct {
@@ -120,7 +122,7 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 	// closing that copy must never cancel jobs of the live original.
 	for _, entry := range m.members {
 		if entry.db != nil && entry.ID == db.ID {
-			return nil, errors.Join(workspace.ErrOccupied, db.Close())
+			return nil, errors.Join(workspace.ErrCopy, db.Close())
 		}
 	}
 	if primary != nil {
@@ -162,6 +164,7 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 	files.Index, syncer.Index = index, index
 	d := &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, queue, gate), connections: connections, syncer: syncer, index: index, gate: gate, tasks: queue}
 	d.snapshots = snapshots.New(db, dir.Root, lib, gate, queue, bus, m.log)
+	d.snapshots.Apart = func(ctx context.Context, authors []string) error { return m.apartFrom(ctx, db.ID, authors) }
 	d.keys = access.NewKeys(db, bus)
 	d.stats = stats.New(db, dir.Root, bus, func(ctx context.Context) (int64, error) {
 		n, err := d.snapshots.Size(ctx)
@@ -204,7 +207,20 @@ func (m *databases) start(ctx context.Context, path string) (err error) {
 	}
 	err = m.configure(ctx, member{Path: path, ID: expected}, nil, true)
 	if err != nil {
+		// Nothing is open, but the libraries that belong together stay
+		// known, so that another one of them can become the primary.
 		m.status(path, err)
+		m.members = []member{{ID: expected, Path: path, problem: err}}
+		if expected != "" {
+			for _, path := range cfg.Database.Attachments {
+				id, problem := store.Identity(ctx, filepath.Join(path, "postpock.db"))
+				if problem == nil {
+					problem = workspace.ErrClosed
+				}
+				m.members = append(m.members, member{ID: id, Path: path, problem: problem})
+			}
+		}
+		m.online = make([]bool, len(m.members))
 	}
 	return err
 }
@@ -250,6 +266,7 @@ func (m *databases) close(beforeClose func()) error {
 }
 
 func (m *databases) maintain(ctx context.Context) {
+	m.watch(ctx)
 	services, release, err := m.Acquire(ctx)
 	if err != nil {
 		return

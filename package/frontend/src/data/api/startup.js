@@ -1,4 +1,5 @@
-import { access, settings, initializeAccess, getDatabaseGeneration } from './access.js';
+import { access, initializeAccess } from './access.js';
+import { compareLibraries } from './libraries.js';
 import { readTasks } from './tasks.js';
 import { readConnections } from './connections.js';
 import { readFavorites } from './favorites.js';
@@ -13,8 +14,7 @@ async function probe() {
   const status = await request('/access', { quiet: true });
   emit('access', status);
   if (status.loginRequired) return false;
-  const info = await request('/info', { quiet: true });
-  if (info.databaseDir !== settings.getSnapshot().dbPath || info.databaseGeneration !== getDatabaseGeneration() || info.databaseProblem !== access.getSnapshot().databaseProblem) {
+  if (!await compareLibraries()) {
     emit('reset');
     return false;
   }
@@ -74,7 +74,6 @@ access.subscribe(() => {
 });
 
 events.subscribe((topic, data) => {
-  if (topic === 'databaseChanged') emit('reset');
   if (topic !== 'reset') return;
   generation++;
   preparation = Promise.resolve();

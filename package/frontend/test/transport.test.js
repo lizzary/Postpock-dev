@@ -21,18 +21,21 @@ test('the client preserves problem data and distinguishes a wrong password from 
   await assert.rejects(request('/access/password', { method: 'PUT', quiet: ['unauthorized'] }), { status: 401 });
   await assert.rejects(request('/home'), { code: 'unauthorized', status: 401 });
   assert.deepEqual(seen, ['unauthorized']);
-  globalThis.fetch.mock.mockImplementation(async () => Response.json({
-    code: 'invalid', fields: ['path'], data: { reason: 'nested' }, message: 'Not for display',
-  }, { status: 400 }));
-  await assert.rejects(request('/database'), (error) => {
-    assert.deepEqual(error.fields, ['path']);
-    for (const dict of [zh, en]) {
-      const translate = (key) => key.split('.').reduce((o, part) => o?.[part], dict) ?? key;
-      assert.equal(errorText(translate, error), dict.api.nested);
-    }
-    return true;
-  });
-  assert.deepEqual(seen, ['unauthorized', 'error']);
+  // a folder on a network is not a failed connection, although both are called that
+  for (const [reason, text] of [['access', (dict) => dict.api.access], ['network', (dict) => dict.libraries.reasons.network]]) {
+    globalThis.fetch.mock.mockImplementation(async () => Response.json({
+      code: 'invalid', fields: ['path'], data: { reason }, message: 'Not for display',
+    }, { status: 400 }));
+    await assert.rejects(request('/host/folders?path=x'), (error) => {
+      assert.deepEqual(error.fields, ['path']);
+      for (const dict of [zh, en]) {
+        const translate = (key) => key.split('.').reduce((o, part) => o?.[part], dict) ?? key;
+        assert.equal(errorText(translate, error), text(dict));
+      }
+      return true;
+    });
+  }
+  assert.deepEqual(seen, ['unauthorized', 'error', 'error']);
 });
 
 test('a reset discards a late successful response, even if the transport could not be aborted', async (t) => {

@@ -112,7 +112,8 @@ test('Browser enters a fresh Go library, saves a file post and switches director
     await spectator.getByText('Edited UI article', { exact: true }).first().waitFor();
     await click('设置');
     await click('数据与备份');
-    await page.getByText('更换', { exact: true }).first().click();
+    await page.getByText('管理', { exact: true }).first().click();
+    await click('换成另一个文章库');
     await page.getByText('Second', { exact: true }).click();
     await click('选择此文件夹');
     await button('新增作者').waitFor();

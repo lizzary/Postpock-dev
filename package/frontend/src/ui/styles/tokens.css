@@ -74,6 +74,16 @@
   --kind-audio: #d87a94;
   --kind-document: #813820;
   --kind-other: #a69b86;
+  /* the cloth of a library's pocket (components/library.jsx). The hues stay the same at night; the lightness differs so much
+     because any two of them can lie side by side, for every kind of colour vision */
+  --library-0: #965600;
+  --library-1: #98a639;
+  --library-2: #147a68;
+  --library-3: #57a2ec;
+  --library-4: #004789;
+  --library-5: #815eb6;
+  --library-6: #c988a0;
+  --library-7: #7c204a;
   /* what is painted on the page: its shadows, and how much deeper than the colours above it is painted (0–1) */
   --shade: #6a5a86;
   --dusk: 0;
@@ -180,4 +190,15 @@
   --shadow-3: 0 0 0 1px rgba(232, 227, 214, 0.06), 0 30px 80px -20px rgba(0, 0, 0, 0.8);
   --scrim: rgba(4, 6, 10, 0.6);
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px rgba(148, 172, 222, 0.5);
+}
+/* also in what is dark whatever the theme is */
+:root[data-theme='dark'], [data-night] {
+  --library-0: #e9ae50;
+  --library-1: #7c8e2c;
+  --library-2: #73e4b5;
+  --library-3: #41a0de;
+  --library-4: #226a96;
+  --library-5: #cbbbfe;
+  --library-6: #cf7a95;
+  --library-7: #9c4054;
 }

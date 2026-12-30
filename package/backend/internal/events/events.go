@@ -22,6 +22,7 @@ const (
 	Index       = "index"
 	Snapshots   = "snapshots"
 	Stats       = "stats"
+	Databases   = "databases"
 	Reset       = "reset"
 )
 
@@ -148,7 +149,7 @@ func (s *Subscription) enqueue(c Change) {
 				return false
 			}
 			switch key.topic {
-			case Library, Favorites, MCPKeys, GPU, Checklists, Settings, Tasks, Connections, Index, Snapshots, Stats, Reset:
+			case Library, Favorites, MCPKeys, GPU, Checklists, Settings, Tasks, Connections, Index, Snapshots, Stats, Databases, Reset:
 				return true
 			}
 			return false

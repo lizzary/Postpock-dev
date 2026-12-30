@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternal
 import { useT } from '../../../i18n/index.jsx';
 import { askAnywhere, closeMenu, whatIsAsked } from '../../lib/about.js';
 import { Icon } from '../../icons/Icon.jsx';
+import { LibraryTag } from '../../components/library.jsx';
 import { Portal, useEscape, usePresence } from '../../components/overlay.jsx';
 import { useContents } from './contents.jsx';
 import s from './ContextMenu.module.css';
@@ -98,7 +99,7 @@ function Open({ x, y, byKey, subject, el, state }) {
           {head && (
             <div className={s.head}>
               {head.look}
-              <span className={s.names}><b>{head.title}</b>{head.sub && <small>{head.sub}</small>}</span>
+              <span className={s.names}><b>{head.title}</b>{head.sub && <small>{head.sub}</small>}{head.library && <small><LibraryTag id={head.library} /></small>}</span>
             </div>
           )}
           <span ref={light} className={s.light} aria-hidden="true" />

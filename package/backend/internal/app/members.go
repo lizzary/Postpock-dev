@@ -12,6 +12,7 @@ import (
 	"postpock/internal/config"
 	"postpock/internal/events"
 	"postpock/internal/httpapi"
+	"postpock/internal/library"
 	"postpock/internal/store"
 	"postpock/internal/workspace"
 )
@@ -22,7 +23,8 @@ type member struct {
 	ID, Path string
 	db       *database
 	problem  error
-	retry    bool
+	retry    bool // asked for by the user, who has to hear why it fails
+	create   bool // may start a new library in an empty folder
 }
 
 func (m *databases) Acquire(ctx context.Context) (httpapi.Services, func(), error) {
@@ -132,7 +134,12 @@ func (m *databases) load(ctx context.Context, entry member, primary *database) (
 			return old.db, nil
 		}
 	}
-	existing := primary != nil || entry.ID != ""
+	if entry.create {
+		if _, err := os.Stat(path); err != nil {
+			return nil, err
+		}
+	}
+	existing := entry.ID != "" || primary != nil && !entry.create
 	if existing {
 		if _, err := os.Lstat(filepath.Join(path, "postpock.db")); err != nil {
 			return nil, err
@@ -200,9 +207,15 @@ func (m *databases) configure(ctx context.Context, first member, attachments []m
 	}
 	for _, e := range attachments {
 		if slices.ContainsFunc(next, func(v member) bool { return e.ID != "" && e.ID == v.ID || strings.EqualFold(e.Path, v.Path) }) {
-			return workspace.ErrOccupied
+			return workspace.ErrMounted
 		}
 		d, openErr := m.load(ctx, e, primary)
+		if openErr == nil {
+			openErr = apart(ctx, next, d)
+			if openErr != nil && !containsDB(m.members, d) {
+				openErr = errors.Join(openErr, d.close())
+			}
+		}
 		if openErr != nil {
 			if e.ID == "" || e.retry || ctx.Err() != nil {
 				return openErr
@@ -215,7 +228,7 @@ func (m *databases) configure(ctx context.Context, first member, attachments []m
 			if !containsDB(m.members, d) {
 				_ = d.close()
 			}
-			return workspace.ErrOccupied
+			return workspace.ErrCopy
 		}
 		next = append(next, member{ID: d.db.ID, Path: d.dir.Path, db: d})
 	}
@@ -261,9 +274,12 @@ func (m *databases) configure(ctx context.Context, first member, attachments []m
 	}
 	// Rebind retained services before releasing the previous primary.
 	old := m.members
-	m.active, m.members = primary, next
-	for _, e := range next {
+	m.active, m.members, m.online = primary, next, make([]bool, len(next))
+	var opened []*database
+	for i, e := range next {
+		m.online[i] = e.db != nil
 		if d := e.db; d != nil {
+			opened = append(opened, d)
 			d.syncer.UseSettings(primary.settings)
 			if d == primary {
 				d.index.UseRules(nil)
@@ -274,6 +290,9 @@ func (m *databases) configure(ctx context.Context, first member, attachments []m
 			}
 		}
 	}
+	m.mu.Lock()
+	m.opened = opened
+	m.mu.Unlock()
 	for _, e := range old {
 		if e.db != nil && !containsDB(next, e.db) {
 			if closeErr := e.db.close(); closeErr != nil {
@@ -295,91 +314,218 @@ func (m *databases) configure(ctx context.Context, first member, attachments []m
 	return nil
 }
 
+// Loading a snapshot of one library into another leaves both with the same
+// author IDs. Every request about such an author would be ambiguous.
+func apart(ctx context.Context, open []member, d *database) error {
+	ids, err := d.library.AuthorIDs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, e := range open {
+		if e.db == nil {
+			continue
+		}
+		if err := e.db.library.Apart(ctx, ids); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A task loading a snapshot holds the gate of its own library. Waiting for the
+// gate of the list as well could block both, so read a copy of the list. A
+// library that is closed in the meantime no longer matters.
+func (m *databases) apartFrom(ctx context.Context, own string, ids []string) error {
+	m.mu.RLock()
+	open := slices.Clone(m.opened)
+	m.mu.RUnlock()
+	for _, d := range open {
+		var same *library.SameAuthors
+		if d.db.ID != own && errors.As(d.library.Apart(ctx, ids), &same) {
+			return same
+		}
+	}
+	return ctx.Err()
+}
+
+// Handles stay dead after a drive was pulled out, even when it is back at the
+// same place, and they would keep the lock of the directory. The entry stays.
+func (m *databases) release(i int) {
+	d := m.members[i].db
+	m.members[i].db = nil
+	if i == 0 {
+		m.active = nil
+	}
+	if d == nil {
+		return
+	}
+	if err := d.close(); err != nil {
+		m.log.Warn("Release library", "database", d.db.ID, "error", err)
+	}
+}
+
 func (m *databases) Switch(ctx context.Context, path string) error {
 	return m.Configure(ctx, httpapi.DatabaseChange{Path: path})
 }
 
 func (m *databases) Configure(ctx context.Context, c httpapi.DatabaseChange) error {
+	kept := false
 	err := m.gate.Switch(ctx, func() error {
 		if m.closed {
 			return workspace.ErrUnavailable
 		}
-		if c.Path != "" {
-			first := member{Path: c.Path}
-			// Retrying a failed startup at the same path must never create a
-			// replacement library on an empty drive.
-			if m.active == nil {
-				cfg := m.config.Snapshot()
-				if strings.EqualFold(resolve(m.programDir, cfg.Database.Path), c.Path) {
-					first.ID = cfg.Database.ID
-				}
-			} else if strings.EqualFold(c.Path, m.active.dir.Path) && c.Attachments == nil {
-				if m.active.db.Check(ctx) == nil {
-					return workspace.ErrOccupied
-				}
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				first.ID = m.active.db.ID
-				// Release stale handles before reacquiring the same directory lock.
-				broken := m.active
-				m.active = nil
-				m.members[0].db = nil
-				m.status(first.Path, workspace.ErrUnavailable)
-				if err := m.models.Bind(ctx, nil); err != nil {
-					m.active = broken
-					m.members[0].db = broken
-					return err
-				}
-				if err := broken.close(); err != nil {
-					m.log.Warn("Release unavailable primary", "error", err)
-				}
-			}
-			var list []member
-			if c.Attachments != nil {
-				list = make([]member, 0, len(c.Attachments))
-				for _, path := range c.Attachments {
-					list = append(list, member{Path: path})
-				}
-			}
-			return m.configure(ctx, first, list, false)
-		}
-		if m.active == nil {
-			return workspace.ErrUnavailable
-		}
-		first := m.members[0]
-		list := slices.Clone(m.members[1:])
-		switch {
-		case c.Mount != "":
-			// An offline disk can return to its original path. Retry it with
-			// its saved ID, without accepting an unrelated replacement.
-			i := slices.IndexFunc(list, func(v member) bool { return strings.EqualFold(v.Path, c.Mount) })
-			if i < 0 {
-				list = append(list, member{Path: c.Mount})
-			} else if list[i].db == nil {
-				list[i].retry = true
-			} else {
-				return workspace.ErrOccupied
-			}
-		case c.Detach != "":
-			i := slices.IndexFunc(list, func(v member) bool { return v.ID == c.Detach })
-			if i < 0 {
-				return workspace.ErrOccupied
-			}
-			list = slices.Delete(list, i, i+1)
-		case c.Promote != "":
-			i := slices.IndexFunc(list, func(v member) bool { return v.ID == c.Promote })
-			if i < 0 {
-				return workspace.ErrOccupied
-			}
-			first, list[i] = list[i], first
-		default:
-			return workspace.ErrOccupied
-		}
-		return m.configure(ctx, first, list, false)
+		before := slices.Clone(m.members)
+		err := m.change(ctx, c)
+		kept = err == nil && containsDB(before, m.active)
+		return err
 	})
 	if err == nil {
-		m.bus.Publish(events.Change{Topic: events.Reset})
+		// Whatever a page shows stays valid while its primary was open before:
+		// it only reads again. Anything else is another library altogether.
+		topic := events.Reset
+		if kept {
+			topic = events.Databases
+		}
+		m.bus.Publish(events.Change{Topic: topic})
 	}
 	return err
+}
+
+func (m *databases) change(ctx context.Context, c httpapi.DatabaseChange) error {
+	if c.Path != "" {
+		return m.choose(ctx, c)
+	}
+	if len(m.members) == 0 {
+		return workspace.ErrUnavailable
+	}
+	first := m.members[0]
+	list := slices.Clone(m.members[1:])
+	byID := func(id string) int {
+		return slices.IndexFunc(list, func(v member) bool { return v.ID == id && id != "" })
+	}
+	switch {
+	case c.Mount != "":
+		// An offline disk can return to its original path. Retry it with
+		// its saved ID, without accepting an unrelated replacement.
+		i := slices.IndexFunc(list, func(v member) bool { return strings.EqualFold(v.Path, c.Mount) })
+		if i < 0 {
+			// Windows may also give its drive another letter.
+			id, _ := store.Identity(ctx, filepath.Join(c.Mount, "postpock.db"))
+			if i = byID(id); i >= 0 && list[i].db != nil && list[i].db.db.Check(ctx) == nil {
+				return workspace.ErrCopy
+			} else if i >= 0 {
+				list[i].Path = c.Mount
+			}
+		}
+		switch {
+		case strings.EqualFold(first.Path, c.Mount):
+			return workspace.ErrMounted
+		case i < 0:
+			list = append(list, member{Path: c.Mount, create: c.Create})
+		case list[i].db != nil && list[i].db.db.Check(ctx) == nil:
+			return workspace.ErrMounted
+		default:
+			m.release(i + 1)
+			list[i].db, list[i].retry = nil, true
+		}
+	case c.Detach != "":
+		i := byID(c.Detach)
+		if i < 0 {
+			return library.ErrNotFound
+		}
+		list = slices.Delete(list, i, i+1)
+	case c.Promote != "":
+		i := byID(c.Promote)
+		if i < 0 {
+			return library.ErrNotFound
+		}
+		first, list[i] = list[i], first
+		// Without an identity there is nothing to remember a missing library by.
+		list = slices.DeleteFunc(list, func(v member) bool { return v.ID == "" })
+	default:
+		return workspace.ErrOccupied
+	}
+	return m.configure(ctx, first, list, false)
+}
+
+// choose makes the library at a path the primary one, with the attachments
+// it was given or else those it had the last time.
+func (m *databases) choose(ctx context.Context, c httpapi.DatabaseChange) error {
+	first := member{Path: c.Path}
+	current := len(m.members) > 0 && strings.EqualFold(c.Path, m.members[0].Path)
+	if current {
+		// Retrying a library that is missing must never create a
+		// replacement on an empty drive.
+		first.ID = m.members[0].ID
+		if m.active != nil && m.active.db.Check(ctx) != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			m.status(first.Path, workspace.ErrUnavailable)
+			if err := m.models.Bind(ctx, nil); err != nil {
+				return err
+			}
+			m.release(0)
+		} else if m.active != nil && c.Attachments == nil {
+			return workspace.ErrMounted
+		}
+	}
+	var list []member
+	if c.Attachments != nil {
+		list = make([]member, 0, len(c.Attachments))
+		for _, path := range c.Attachments {
+			list = append(list, member{Path: path})
+		}
+	}
+	// A library that was copied to another place keeps its identity. To go on
+	// with the copy, the one at the old place has to be closed first.
+	if moved := m.copyOf(ctx, c.Path); moved >= 0 && !current {
+		old := m.members[moved]
+		m.release(moved)
+		err := m.configure(ctx, first, list, false)
+		if err != nil && moved == 0 {
+			err = errors.Join(err, m.configure(context.WithoutCancel(ctx), member{ID: old.ID, Path: old.Path}, nil, false))
+		} else if err != nil {
+			err = errors.Join(err, m.change(context.WithoutCancel(ctx), httpapi.DatabaseChange{Mount: old.Path}))
+		}
+		return err
+	}
+	return m.configure(ctx, first, list, false)
+}
+
+func (m *databases) copyOf(ctx context.Context, path string) int {
+	id, err := store.Identity(ctx, filepath.Join(path, "postpock.db"))
+	if err != nil || id == "" {
+		return -1
+	}
+	return slices.IndexFunc(m.members, func(v member) bool { return v.db != nil && v.ID == id && !strings.EqualFold(v.Path, path) })
+}
+
+// Nothing tells the program that a drive was pulled out or is back. Compare
+// what can be used on every maintenance tick, and announce it when that changes.
+func (m *databases) watch(ctx context.Context) {
+	release, err := m.gate.Enter(ctx)
+	if err != nil {
+		return
+	}
+	defer release()
+	changed := false
+	for i, e := range m.members {
+		now := e.db != nil && e.db.db.Check(ctx) == nil
+		if ctx.Err() != nil {
+			return
+		}
+		if now == m.online[i] {
+			continue
+		}
+		m.online[i], changed = now, true
+		if i == 0 && now {
+			m.status(e.Path, nil)
+		} else if i == 0 {
+			m.status(e.Path, workspace.ErrUnavailable)
+		}
+	}
+	if changed {
+		m.bus.Publish(events.Change{Topic: events.Databases})
+	}
 }

@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { access, folders, getDatabaseGeneration, initializeAccess, settings } from '../src/data/api/access.js';
+import { access, folders, initializeAccess, settings } from '../src/data/api/access.js';
 import { emit, events } from '../src/data/api/events.js';
 import { keyActions } from '../src/data/api/keys.js';
+import { libraries } from '../src/data/api/libraries.js';
 
 const state = {
   loginRequired: false, local: true, passwordEnabled: false, firstRun: true,
   serverActive: false, serverEnabled: true, mcpEnabled: false,
   addresses: [{ name: 'LAN', ip: '192.168.1.3', wireless: true, url: 'http://192.168.1.3:3131' }],
 };
-const info = {
-  programDir: 'E:\\PostPock', databaseDir: 'F:\\Library', version: '0.0.1',
-  port: 3131, databaseGeneration: 4, databaseProblem: null,
-};
+const info = { programDir: 'E:\\PostPock', version: '0.0.1', port: 3131 };
+const opened = { generation: 4, databases: [{ id: 'db_1', path: 'F:\\Library', primary: true, available: true }] };
 const prefs = { language: 'zh-CN', theme: 'dark', syncThreads: 4 };
 const failure = (status, code, data) => Response.json({ code, data }, { status });
 
@@ -32,7 +31,7 @@ function responses(t, ...answers) {
 test('a locked page reads only public access, then uses the session cookie for preferences', async (t) => {
   const locked = { ...state, loginRequired: true, passwordEnabled: true };
   const calls = responses(t, locked, failure(401, 'unauthorized'), failure(429, 'rateLimited', { retryAfter: 24 }),
-    { ...locked, loginRequired: false }, info, prefs, locked);
+    { ...locked, loginRequired: false }, info, opened, prefs, locked);
   await initializeAccess();
   assert.equal(access.getSnapshot().locked, true);
   assert.equal(calls.length, 1);
@@ -40,7 +39,8 @@ test('a locked page reads only public access, then uses the session cookie for p
   assert.equal((await access.login('incorrect')).retryIn, 24);
   assert.equal((await access.login('demo')).ok, true);
   assert.deepEqual(calls.slice(3), [
-    ['POST', '/api/session', { password: 'demo' }], ['GET', '/api/info', undefined], ['GET', '/api/settings', undefined],
+    ['POST', '/api/session', { password: 'demo' }], ['GET', '/api/info', undefined],
+    ['GET', '/api/database', undefined], ['GET', '/api/settings', undefined],
   ]);
   assert.equal(access.getSnapshot().locked, false);
   assert.equal(access.getSnapshot().server.running, false);
@@ -49,27 +49,27 @@ test('a locked page reads only public access, then uses the session cookie for p
   assert.equal(access.getSnapshot().mcp.endpoint, 'http://127.0.0.1:3131/mcp');
   assert.equal(settings.getSnapshot().defaultDbPath, 'E:\\PostPock\\data');
   assert.equal(settings.getSnapshot().version, info.version);
-  assert.equal(getDatabaseGeneration(), 4);
+  assert.equal(libraries.getSnapshot().primary.name, 'Library');
   assert.equal((await access.lock()).ok, true);
   assert.equal(access.getSnapshot().locked, true);
-  assert.equal(settings.getSnapshot().dbPath, undefined);
+  assert.equal(settings.getSnapshot().version, undefined);
   assert.deepEqual(calls.at(-1), ['DELETE', '/api/session', undefined]);
 });
 
 test('setup and password updates distinguish old stream revocation from session expiry', async (t) => {
   const active = { ...state, firstRun: false, passwordEnabled: true };
   const locked = { ...active, loginRequired: true };
-  const calls = responses(t, state, info, prefs, active, active, failure(401, 'unauthorized'), active, locked);
+  const calls = responses(t, state, info, opened, prefs, active, active, failure(401, 'unauthorized'), active, locked);
   await initializeAccess();
   const finishing = access.completeSetup({ password: 'demo', server: true, mcp: false });
   emit('access', locked);
   await finishing;
   await setImmediate();
-  assert.deepEqual(calls[3], ['POST', '/api/setup', { password: 'demo', serverEnabled: true, mcpEnabled: false }]);
+  assert.deepEqual(calls[4], ['POST', '/api/setup', { password: 'demo', serverEnabled: true, mcpEnabled: false }]);
   assert.equal(access.getSnapshot().locked, false);
   assert.equal(access.getSnapshot().firstRun, false);
   assert.equal((await access.disablePassword('bad')).error, 'wrong');
-  assert.deepEqual(calls[5], ['PUT', '/api/access/password', { password: '', currentPassword: 'bad' }]);
+  assert.deepEqual(calls[6], ['PUT', '/api/access/password', { password: '', currentPassword: 'bad' }]);
   assert.equal(access.getSnapshot().locked, false);
   emit('access', locked);
   await setImmediate();
@@ -78,7 +78,7 @@ test('setup and password updates distinguish old stream revocation from session 
 
 test('preference writes are ordered, roll back on error, and stop on reset', async (t) => {
   const slow = Promise.withResolvers();
-  const calls = responses(t, state, info, prefs, { ...prefs, theme: 'light' }, failure(400, 'invalid'), slow.promise);
+  const calls = responses(t, state, info, opened, prefs, { ...prefs, theme: 'light' }, failure(400, 'invalid'), slow.promise);
   await initializeAccess();
   const a = settings.update({ theme: 'light' });
   const b = settings.update({ syncThreads: 8 });
@@ -87,7 +87,7 @@ test('preference writes are ordered, roll back on error, and stop on reset', asy
   assert.equal((await a).ok, true);
   assert.equal((await b).ok, false);
   assert.equal(settings.getSnapshot().syncThreads, 4);
-  assert.deepEqual(calls.slice(3), [['PATCH', '/api/settings', { theme: 'light' }], ['PATCH', '/api/settings', { syncThreads: 8 }]]);
+  assert.deepEqual(calls.slice(4), [['PATCH', '/api/settings', { theme: 'light' }], ['PATCH', '/api/settings', { syncThreads: 8 }]]);
   emit('settings', { ...prefs, syncThreads: 2 });
   assert.equal(settings.getSnapshot().syncThreads, 2);
   const pending = [settings.update({ syncThreads: 5 }), settings.update({ syncThreads: 7 })];
@@ -95,23 +95,17 @@ test('preference writes are ordered, roll back on error, and stop on reset', asy
   emit('reset');
   slow.resolve({ ...prefs, syncThreads: 5 });
   await Promise.all(pending);
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 7);
   assert.equal(settings.getSnapshot().syncThreads, undefined);
-  assert.equal(getDatabaseGeneration(), undefined);
+  assert.deepEqual(libraries.getSnapshot().list, []);
 });
 
-test('a broken database can still be replaced, and a failed switch does not clear the page', async (t) => {
-  const calls = responses(t, state, { ...info, databaseProblem: 'locked' }, failure(409, 'conflict'), info);
-  const changes = [];
-  t.after(events.subscribe((topic, data) => { if (topic === 'databaseChanged') changes.push(data); }));
+test('without its primary library the page asks for no settings, and says why it is missing', async (t) => {
+  const gone = { ...opened, databases: [{ ...opened.databases[0], available: false, problem: 'locked' }] };
+  const calls = responses(t, state, info, gone);
   await initializeAccess();
   assert.equal(access.getSnapshot().databaseProblem, 'locked');
-  assert.equal(calls.length, 2);
-  assert.equal((await settings.update({ dbPath: 'F:\\Occupied' })).ok, false);
-  assert.deepEqual(changes, []);
-  assert.equal((await settings.update({ dbPath: 'F:\\New' })).ok, true);
-  assert.deepEqual(calls.at(-1), ['PUT', '/api/database', { path: 'F:\\New' }]);
-  assert.deepEqual(changes, [info]);
+  assert.equal(calls.length, 3);
 });
 
 test('folder requests preserve special characters, extension lists and database flags', async (t) => {

@@ -177,13 +177,7 @@ export function inOrder(items, ids) {
   return ordered;
 }
 
-/** Move `id` so it sits at `index` among the other ids. */
-export function moveTo(ids, id, index) {
-  const others = ids.filter((x) => x !== id);
-  others.splice(Math.max(0, Math.min(index, others.length)), 0, id);
-  return others;
-}
-/** The same where only some of the ids are `shown`, and index counts those: `id` gets the same neighbour among all of them. */
+/** Move `id` so it sits at `index` among the `shown` ids. Where those are only some of them, it gets the same neighbour among all `ids`. */
 export function moveAmong(ids, shown, id, index) {
   const beside = shown.filter((x) => x !== id), others = ids.filter((x) => x !== id);
   others.splice(index < beside.length ? others.indexOf(beside[index]) : others.indexOf(beside.at(-1)) + 1, 0, id);

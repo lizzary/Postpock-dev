@@ -4,6 +4,7 @@ import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { isTouch } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
+import { LibraryMark } from '../../components/library.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { Button } from '../../components/controls.jsx';
 import { Spinner } from '../../components/feedback.jsx';
@@ -44,7 +45,7 @@ export function ScopePicker({ current, onPick }) {
         {found.map((x, i) => (
           <li key={x.id ?? 'whole'} role="option" aria-selected={x.id === current} data-at={i === at} className={s.option} onPointerEnter={() => setAt(i)} onClick={() => pick(x)}>
             {x.type === 'whole' ? <span className={s.whole}><Icon name="layers" size={13} /></span> : x.type === 'platform' ? <PlatformMark platform={x} size={22} /> : <Avatar src={x.avatar} name={x.name} size={24} />}
-            <span className={s.name}>{x.type === 'whole' ? t('stats.whole') : x.name}{x.platform && <span>{x.platform.name}</span>}</span>
+            <span className={s.name}>{x.type === 'whole' ? t('stats.whole') : x.name}{x.type === 'author' && <LibraryMark id={x.databaseId} size={12} className={s.inLibrary} />}{x.platform && <span>{x.platform.name}</span>}</span>
             <span className={`${s.size} num`}>{fmt.bytes(x.bytes)}</span>
           </li>
         ))}

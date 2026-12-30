@@ -14,7 +14,7 @@ async function list(authorId) {
   const groups = new Map();
   for (const { id, title, publishedAt, authorId, author, platformId, status, text, parts } of rows) {
     if (!groups.has(authorId)) groups.set(authorId, {
-      id: authorId, name: author, avatar: authors.get(authorId)?.avatar, platformId,
+      id: authorId, name: author, avatar: authors.get(authorId)?.avatar, databaseId: authors.get(authorId)?.databaseId, platformId,
       platform: platforms.get(platformId)?.name ?? '', posts: [],
     });
     groups.get(authorId).posts.push({

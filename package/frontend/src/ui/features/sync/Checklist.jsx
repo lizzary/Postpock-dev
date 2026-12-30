@@ -12,6 +12,7 @@ import { useRowPicking } from '../../lib/useRowPicking.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Chip, Tick } from '../../components/controls.jsx';
 import { useToastsAbove } from '../../components/feedback.jsx';
+import { LibraryMark } from '../../components/library.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { Popover, Tooltip } from '../../components/overlay.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
@@ -72,7 +73,7 @@ function Rows({ watch, items, children }) {
  * period: { range, days }, when the last check was about certain days: then their posts are listed and nothing else, until the others are wanted as well
  * onCheck(author ids): check the posts of these authors again, canCheck(author)
  */
-export function Checklist({ lists: read, platforms, show, period, onCheck, canCheck }) {
+export function Checklist({ lists: read, accounts, show, period, onCheck, canCheck }) {
   const t = useT();
   const fmt = useFormat();
   const narrow = useSmall(), tight = useSlim() || narrow;
@@ -157,7 +158,7 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
   const unsyncedIn = (some) => some.flatMap((g) => g.unsynced);
   const listAuthors = lists.map((l) => ({ ...l.author, postCount: l.items.length }));
   const authorOf = (i) => lists.find((l) => l.author.id === i.authorId)?.author;
-  const platformOf = (author) => platforms.find((p) => p.id === author.platformId);
+  const platformOf = (author) => ({ ...accounts.find((p) => p.id === author.account), id: author.platformId });
   const focusLabel = !focus.length ? t('picker.allAuthors')
     : focus.length === 1 ? lists.find((l) => l.author.id === focus[0])?.author.name : t('picker.authorsCount', { n: focus.length });
 
@@ -274,7 +275,7 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
         </div>
       </div>
       <Popover open={picking} onClose={() => setPicking(false)} anchor={focusBtn} placement="bottom-end" trapFocus={false} label={t('picker.authors')}>
-        <AuthorSelector authors={listAuthors} platforms={platforms} value={focus} onChange={setFocus} autoFocus />
+        <AuthorSelector byAccount authors={listAuthors} platforms={accounts} value={focus} onChange={setFocus} autoFocus />
       </Popover>
 
       <div ref={(el) => { body.current = el; return scrollsUnlessHeld(el); }} className={s.listBody}>
@@ -295,7 +296,7 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
                 </button>
                 <Avatar src={g.author.avatar} name={g.author.name} size={24} />
                 <div className={s.groupName}>
-                  <span className={s.groupTitle}><span>{g.author.name}</span></span>
+                  <span className={s.groupTitle}><span>{g.author.name}</span><LibraryMark id={g.author.databaseId} size={12} /></span>
                   <span className={s.groupMeta}>{t('sync.checkedAt', { date: fmt.relative(g.checkedAt) })}</span>
                 </div>
                 <span className={`${s.groupCounts} num`}>

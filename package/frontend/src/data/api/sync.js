@@ -1,11 +1,13 @@
 import { toAuthor, toPlatform } from './catalog.js';
 import { connections } from './connections.js';
+import { libraries, within } from './libraries.js';
 import { emit, events, store } from './events.js';
 import { fileUrl } from './files.js';
 import { request } from './http.js';
 import { readTasks } from './tasks.js';
 
-const accountPath = (id) => '/connections/' + encodeURIComponent(id) + '/authors';
+// Every library has an account of its own on a platform, with its own list of authors. account: { platformId, databaseId }
+const accountPath = (account, action = '') => within('/connections/' + encodeURIComponent(account.platformId) + '/authors' + action, account.databaseId);
 const itemKey = (authorId, remoteId) => authorId + ':' + remoteId;
 
 // Send overlapping batches in click order. Only the newest intent for each
@@ -67,8 +69,8 @@ events.subscribe((topic, change) => {
     || (topic === 'library' && !change?.postIds?.length)) directories.clear();
 });
 
-async function directory(platformId) {
-  const path = accountPath(platformId);
+async function directory(account) {
+  const path = accountPath(account);
   if (!directories.has(path)) {
     const pending = request(path, { quiet: ['notConnected'] }).catch((error) => {
       if (directories.get(path) === pending) directories.delete(path);
@@ -83,51 +85,56 @@ async function directory(platformId) {
 
 const webLink = (url) => /^https?:\/\//i.test(url) && URL.canParse(url) ? url : null;
 
+/**
+ * → { accounts, authors }: a platform of a library with everybody whose posts can be synced there. With one library that
+ * is one account for each platform, and its id is the platform's. account: the one an author is listed with
+ */
 async function scope() {
-  const states = connections.getSnapshot();
+  const states = connections.getSnapshot(), { list: open, several } = libraries.getSnapshot();
   const [groups, library, lists] = await Promise.all([
     request('/sync/scope'),
     request('/authors'),
-    Promise.all(states.map(async (c) => [c.platformId, c.state === 'disconnected' ? [] : await directory(c.platformId)])),
+    Promise.all(states.map(async (c) => [c.key, c.state === 'disconnected' ? [] : await directory(c)])),
   ]);
   const local = new Map(library.map((a) => [a.id, a]));
-  const byPlatform = new Map(lists);
-  const platforms = [], authors = [];
-  for (const { id, name, authors: saved } of groups) {
-    const c = states.find((row) => row.platformId === id);
-    const list = byPlatform.get(id) ?? [];
-    const platform = {
-      ...toPlatform({ ...c, id, name, builtin: true }), connection: c?.state ?? 'disconnected',
+  const byAccount = new Map(lists);
+  const accounts = [], authors = [];
+  for (const databaseId of several ? open.filter((l) => l.available).map((l) => l.id) : [undefined]) for (const { id: platformId, name, authors: saved } of groups) {
+    const c = states.find((row) => row.platformId === platformId && (!several || row.databaseId === databaseId));
+    const list = byAccount.get(c?.key) ?? [], id = several ? databaseId + '/' + platformId : platformId;
+    const account = {
+      ...toPlatform({ ...c, id: platformId, name, builtin: true }), id, platformId, databaseId, connection: c?.state ?? 'disconnected',
       refreshing: c?.progress?.kind === 'refresh', accountIds: list.map((a) => a.id),
     };
-    platforms.push(platform);
+    accounts.push(account);
     for (const a of saved) {
+      if (several && a.databaseId !== databaseId) continue;
       const details = local.get(a.id);
-      authors.push({ ...(details && toAuthor(details)), ...a, platformId: id, inLibrary: true });
+      authors.push({ ...(details && toAuthor(details)), ...a, platformId, account: id, inLibrary: true });
     }
     // Only the server knows whether a handle belongs to the same account.
     // Remote IDs are scoped by platform and must never be sent as local IDs.
     for (const a of list) if (!a.inLibrary) {
       authors.push({
-        id: 'account:' + id + ':' + a.id, platformId: id, remoteId: a.id,
+        id: 'account:' + id + ':' + a.id, platformId, databaseId, account: id, remoteId: a.id,
         name: a.name || a.handle, handle: a.handle, inLibrary: false,
-        url: webLink(platform.authorUrl.replace('{handle}', encodeURIComponent(a.handle))),
+        url: webLink(account.authorUrl.replace('{handle}', encodeURIComponent(a.handle))),
       });
     }
   }
-  return { platforms, authors };
+  return { accounts, authors };
 }
 
-// One atomic insert per platform. Keep the successful mappings even if the
-// other account disconnected. The HTTP client already announced any errors.
+// One atomic insert per account. Keep the successful mappings even if the
+// other one disconnected. The HTTP client already announced any errors.
 async function addAuthors(authors) {
-  const groups = Map.groupBy(authors, (a) => a.platformId);
+  const groups = Map.groupBy(authors, (a) => a.account);
   const added = new Map();
-  await Promise.all([...groups].map(async ([id, people]) => {
+  await Promise.all([...groups.values()].map(async (people) => {
     const ids = people.map((a) => a.remoteId);
-    const local = await request(accountPath(id) + '/add', { method: 'POST', body: { ids } }).catch(() => null);
+    const local = await request(accountPath(people[0], '/add'), { method: 'POST', body: { ids } }).catch(() => null);
     if (!local) return;
-    directories.delete(accountPath(id));
+    directories.delete(accountPath(people[0]));
     people.forEach((a, i) => added.set(a.id, local[i]));
   }));
   return added;
@@ -167,7 +174,7 @@ async function enqueue(path, body) {
 
 export const sync = {
   scope, addAuthors, checklists, ignore, pending, acknowledge,
-  refreshAuthors: (id) => request(accountPath(id) + '/refresh', { method: 'POST' }).catch(() => null),
+  refreshAuthors: (account) => request(accountPath(account, '/refresh'), { method: 'POST' }).catch(() => null),
   // Without a range the service reads an author's whole history. Both days
   // count, and they are days of publication in the library's time zone.
   checkStatus: (authorIds, { sinceLastSync, from, to } = {}) => enqueue('checks', { authorIds, sinceLastSync, from, to }),

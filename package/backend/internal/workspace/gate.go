@@ -14,6 +14,7 @@ var (
 	ErrBusy        = errors.New("library is busy")
 	ErrSwitching   = errors.New("switching database directories")
 	ErrUnavailable = errors.New("database is unavailable")
+	ErrOffline     = errors.New("the selected library is not open")
 )
 
 const permits = 1 << 30

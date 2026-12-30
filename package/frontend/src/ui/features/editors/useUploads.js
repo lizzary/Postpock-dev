@@ -16,12 +16,13 @@ function retry(t, name, signal) {
   });
 }
 
-/** Keep one progress value and save guard for all uploads belonging to this editor. */
-export function useUploads(open, draft) {
+/** Keep one progress value and save guard for all uploads belonging to this editor. databaseId: the library what is written there is saved in */
+export function useUploads(open, { draft, databaseId } = {}) {
   const t = useT();
   const pending = useRef(new Map());
   const active = useRef(false);
-  const previews = draft?.uploads;
+  const previews = draft?.uploads, library = useRef(databaseId);
+  library.current = databaseId;
   const [progress, setProgress] = useState(null);
   useEffect(() => {
     active.current = open;
@@ -52,7 +53,7 @@ export function useUploads(open, draft) {
         update(0);
         let result;
         try {
-          result = await libraryActions.importFile(file, update, job.signal);
+          result = await libraryActions.importFile(file, update, job.signal, library.current);
         } catch (err) {
           if (job.signal.aborted || err.name === 'AbortError' || err.status === 401 || !await retry(t, file.name, job.signal)) return null;
           continue;

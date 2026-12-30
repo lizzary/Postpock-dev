@@ -28,7 +28,7 @@ export function store(initial) {
 }
 
 const TOPICS = ['access', 'settings', 'connections', 'tasks', 'models', 'gpu', 'index', 'library',
-  'favorites', 'indexStatus', 'checklists', 'snapshots', 'stats', 'mcpKeys', 'reset'];
+  'favorites', 'indexStatus', 'checklists', 'snapshots', 'stats', 'mcpKeys', 'databases', 'reset'];
 
 // EventSource doesn't expose 401 or reconnect on every HTTP failure. Probe the session
 // on failure and after a hidden interval, and invalidate topics missed while offline.

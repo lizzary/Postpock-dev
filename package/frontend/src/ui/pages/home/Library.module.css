@@ -130,11 +130,14 @@
   column-gap: 14px;
   padding: 0 2px;
 }
-.avatar { grid-column: 1; grid-row: 1 / span 2; margin-top: -24px; transition: transform 480ms var(--ease-back); }
+.avatar { grid-column: 1; grid-row: 1; margin-top: -24px; transition: transform 480ms var(--ease-back); }
 .card:hover .avatar { transform: translateY(-4px) rotate(-5deg); }
 .name { grid-column: 2; grid-row: 1; margin-top: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16.5px; font-weight: 540; letter-spacing: -0.005em; }
-.foot { grid-column: 2; grid-row: 2; display: flex; gap: 10px; margin-top: 2px; font-size: 12.5px; color: var(--ink-3); }
+/* under both of them: beside the avatar there is no room for a date, least of all on a phone */
+.foot { grid-column: 1 / -1; grid-row: 2; display: flex; gap: 10px; margin-top: 5px; font-size: 12.5px; color: var(--ink-3); }
 .foot > span + span::before { content: '·'; margin-right: 10px; color: var(--ink-4); }
+.inLibrary { margin-right: 6px; vertical-align: -2px; }
+.libraries { max-width: 190px; height: 32px; }
 .wingName { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bio { overflow-wrap: anywhere; }
 .bio { grid-column: 1 / -1; grid-row: 3; margin-top: 12px; font-size: 13.5px; line-height: 1.62; color: var(--ink-2); }
@@ -159,7 +162,13 @@
 .addTile:hover .addPlus { transform: rotate(90deg); }
 
 
-@media (max-width: 960px) { .find { width: 140px; } .navSep { display: none; } }
+/* where there is little room the pocket says which library is chosen */
+@media (max-width: 960px) {
+  .find { width: 140px; }
+  .navSep { display: none; }
+  .libraries { flex: none; width: 44px; justify-content: center; padding: 0; }
+  .libraries > span, .libraries > svg:last-child { display: none; }
+}
 
 /* ------------------------------------------------------------------ reordering */
 .marker { position: fixed; z-index: 300; border-radius: 2px; background: var(--star); box-shadow: 0 0 0 2px var(--bg), 0 0 12px color-mix(in srgb, var(--star) 60%, transparent); pointer-events: none; }
@@ -222,6 +231,7 @@
   .find { order: 1; flex: 1; width: auto; min-width: 0; }
   .sort { order: 2; flex: 0 1 auto; height: 44px; padding: 0 9px 0 13px; }
   .sort > svg:first-child { display: none; }
+  .libraries { order: 2; height: 44px; }
   .addPlatform { order: 3; margin: 0 -10px 0 -4px; }
   .nav::before { content: ''; order: 4; flex: 0 0 100%; height: 0; margin-bottom: -6px; }
   .allTab, .tabSep, .tabsWrap { order: 5; }

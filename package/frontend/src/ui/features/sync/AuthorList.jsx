@@ -7,39 +7,41 @@ import { useFormat } from '../../lib/format.js';
 import { IconButton } from '../../components/controls.jsx';
 import { Tooltip } from '../../components/overlay.jsx';
 import { toast } from '../../components/feedback.jsx';
+import { useWithLibrary } from '../../components/library.jsx';
 import s from './AuthorList.module.css';
 
-/** Reads the list of one platform again. platform: see the scope in the sync API */
-export function RefreshAuthors({ platform }) {
+/** Reads the list of one account again. account: see the scope in the sync API */
+export function RefreshAuthors({ account }) {
   const t = useT();
   const fmt = useFormat();
-  const progress = useConnections().find((c) => c.platformId === platform.id)?.progress;
+  const progress = useConnections().find((c) => c.key === account.key)?.progress;
   const [asked, setAsked] = useState(false), busy = asked || progress?.kind === 'refresh';
   const read = async (e) => {
     e.stopPropagation();
     if (busy) return;
     setAsked(true);
-    try { await syncActions.refreshAuthors(platform.id); } finally { setAsked(false); }
+    try { await syncActions.refreshAuthors(account); } finally { setAsked(false); }
   };
   return (
-    <Tooltip label={<>{t(busy ? 'connections.steps.authors' : 'sync.refresh')}<br />{t('connections.authors', { n: fmt.number(busy ? progress?.authors ?? 0 : platform.accountIds.length) })}</>}>
-      <IconButton icon="refresh" size="sm" tip={false} label={`${t('sync.refresh')}: ${platform.name}`} className={s.refresh} aria-busy={busy} onClick={read} />
+    <Tooltip label={<>{t(busy ? 'connections.steps.authors' : 'sync.refresh')}<br />{t('connections.authors', { n: fmt.number(busy ? progress?.authors ?? 0 : account.accountIds.length) })}</>}>
+      <IconButton icon="refresh" size="sm" tip={false} label={`${t('sync.refresh')}: ${account.name}`} className={s.refresh} aria-busy={busy} onClick={read} />
     </Tooltip>
   );
 }
 
 /** Refresh runs in the connection manager. Compare IDs, not just account counts. */
-export function useAuthorListNews(platforms, onRead) {
+export function useAuthorListNews(accounts, onRead) {
   const t = useT();
   const fmt = useFormat();
+  const withLibrary = useWithLibrary();
   const before = useRef([]);
   useEffect(() => {
     const previous = before.current;
-    before.current = platforms;
-    for (const p of platforms) {
+    before.current = accounts;
+    for (const p of accounts) {
       const old = previous.find((x) => x.id === p.id);
       if (!old?.refreshing || p.refreshing || p.accountId !== old.accountId) continue;
-      const platform = p.name;
+      const platform = withLibrary(p.name, p.databaseId);
       if (p.error) {
         toast(t('sync.refreshFailed', { platform, why: connectionError(t, p.error, platform) }), { tone: 'warn' });
         continue;
@@ -51,7 +53,7 @@ export function useAuthorListNews(platforms, onRead) {
       toast(what.length ? t('sync.refreshed', { platform, what: what.join(t('stats.comma')) }) : t('sync.refreshedSame', { platform }), { tone: 'ok', icon: 'users' });
       onRead(p.id, new Set(added));
     }
-  }, [platforms]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [accounts]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 export function AuthorMark() {

@@ -1,7 +1,7 @@
 import { ApiError, request } from './http.js';
 import { fileUrl } from './files.js';
 import { uploadId } from './uploads.js';
-import { toAuthor, toPostSummary } from './catalog.js';
+import { toAuthor, toPlatform, toPostSummary } from './catalog.js';
 
 const fields = ['title', 'body', 'image', 'files', 'notes'];
 const fieldName = (id) => id === 'file' ? 'files' : id;
@@ -19,7 +19,7 @@ function input({ text, domains, fields: selected = domains, fuzzy, picture }) {
 // A favorite can highlight its entire caption, which needs the source offset.
 const ranges = (mark, offset = 0) => mark.ranges.map(({ start, end }) => [start + offset, end + offset]);
 const snippet = (mark) => mark && { text: mark.text, ranges: ranges(mark) };
-const author = (hit) => ({ id: hit.authorId, name: hit.authorName, platformId: hit.platformId });
+const author = (hit) => ({ id: hit.authorId, name: hit.authorName, platformId: hit.platformId, databaseId: hit.databaseId });
 function article(hit) {
   const { id, authorId, publishedAt, coverId, title } = hit;
   return {
@@ -53,6 +53,7 @@ function image(hit) {
 function libraryPart(frame) {
   switch (frame.method) {
     case 'words': return {
+      platforms: (frame.platforms ?? []).map((p) => toPlatform(p)),
       authors: frame.authors.map((a) => ({ ...toAuthor({ ...a, name: a.name.text }), nameRanges: ranges(a.name) })),
       posts: frame.posts.map(exact), total: frame.total,
     };
@@ -63,7 +64,7 @@ function libraryPart(frame) {
 
 function libraryResult({ words, meaning, scenes, picture }) {
   return {
-    authors: words?.authors ?? [], posts: [...(words?.posts ?? []), ...(meaning?.posts ?? [])],
+    platforms: words?.platforms ?? [], authors: words?.authors ?? [], posts: [...(words?.posts ?? []), ...(meaning?.posts ?? [])],
     total: words?.total ?? 0, similar: meaning?.total ?? 0,
     scenes: scenes?.images ?? [], images: picture?.images ?? [], searched: picture?.searched ?? null,
   };
@@ -120,7 +121,7 @@ function client(path, part, join) {
           if (frame.type === 'result') {
             parts[id] = part(frame);
             results = join(parts);
-            const found = frame.images?.length ?? frame.total + (frame.authors?.length ?? 0);
+            const found = frame.images?.length ?? frame.total + (frame.authors?.length ?? 0) + (frame.platforms?.length ?? 0);
             update = { id, state: 'done', found };
           } else if (frame.type === 'status') {
             update = { id, state: frame.status === 'searching' ? 'running' : frame.status, code: frame.code };
@@ -131,7 +132,7 @@ function client(path, part, join) {
       }
       async function run() {
         try {
-          await request(path, { method: 'POST', body: input(query), signal: controller.signal, onFrame, quiet: true });
+          await request(path, { method: 'POST', reads: true, body: input(query), signal: controller.signal, onFrame, quiet: true });
           if (!done) throw new ApiError(0, { code: 'badResponse' });
         } catch (error) {
           if (controller.signal.aborted || error.name === 'AbortError' || done) return;

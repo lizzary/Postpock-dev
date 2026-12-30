@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { libraryActions, previewUrl, usePlatforms } from '../../../bridge/index.js';
+import { libraryActions, previewUrl, useLibraries, usePlatforms } from '../../../bridge/index.js';
 import { navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { DEFAULT_BANNERS, bannerUri, randomBanner, resolveArt } from '../../art/banners/banners.js';
 import { useNarrow } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Field, Segmented, Select, TextArea, TextInput } from '../../components/controls.jsx';
+import { LibrarySelect } from '../../components/library.jsx';
 import { Dialog, Popover } from '../../components/overlay.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
@@ -14,8 +15,8 @@ import s from './AuthorDialog.module.css';
 
 const COVER_RATIO = 16 / 10;
 
-/** New author (no `author`) or edit an existing one. */
-export default function AuthorDialog({ open, onClose, author, platformId, nonce }) {
+/** New author (no `author`; platformId, databaseId: where they are suggested to go) or edit an existing one. */
+export default function AuthorDialog({ open, onClose, author, platformId, databaseId, nonce }) {
   const t = useT();
   const { data: platforms } = usePlatforms();
   const [form, setForm] = useState(null);
@@ -27,7 +28,8 @@ export default function AuthorDialog({ open, onClose, author, platformId, nonce 
   const avatarFile = useRef(null);
   const coverFile = useRef(null);
   const uploads = useRef(new Map());
-  const { bring, busy, progress } = useUploads(open);
+  const { several, primary } = useLibraries(), library = author?.databaseId ?? form?.databaseId ?? primary?.id;
+  const { bring, busy, progress } = useUploads(open, { databaseId: library });
   const editing = !!author;
   const narrow = useNarrow();
 
@@ -37,7 +39,7 @@ export default function AuthorDialog({ open, onClose, author, platformId, nonce 
     setTried(false);
     setForm(author
       ? { platformId: author.platformId, name: author.name, handle: author.handle ?? '', url: author.url ?? '', bio: author.bio ?? '', avatar: author.avatar, banner: author.banner, cover: author.cover, coverFocus: author.coverFocus ?? { x: 0.5, y: 0.5 } }
-      : { platformId, name: '', handle: '', url: '', bio: '', avatar: null, banner: randomBanner(), cover: null, coverFocus: { x: 0.5, y: 0.5 } });
+      : { platformId, databaseId, name: '', handle: '', url: '', bio: '', avatar: null, banner: randomBanner(), cover: null, coverFocus: { x: 0.5, y: 0.5 } });
     return () => {
       for (const img of images.values()) libraryActions.releaseImage(img.url);
       images.clear();
@@ -69,7 +71,7 @@ export default function AuthorDialog({ open, onClose, author, platformId, nonce 
     setTried(true);
     if (nameMissing || !platform || saving || busy) return;
     setSaving(true);
-    const input = { ...form, platformId: platform.id, ...Object.fromEntries(uploads.current) };
+    const input = { ...form, platformId: platform.id, databaseId: library, ...Object.fromEntries(uploads.current) };
     try {
       const saved = editing ? await libraryActions.updateAuthor(author.id, input, author) : await libraryActions.createAuthor(input);
       for (const img of uploads.current.values()) libraryActions.releaseImage(img.url, true);
@@ -78,8 +80,10 @@ export default function AuthorDialog({ open, onClose, author, platformId, nonce 
       else toast(t('editor.authorCreated', { name: saved.name }), { tone: 'ok', icon: 'user-plus' });
       onClose();
       if (!editing) navigate(paths.author(saved.id));
-    } catch { /* The request reports the error. Keep the form and uploads for retry. */ }
-    finally { setSaving(false); }
+    } catch (error) {
+      // The request reports the error. Keep the form and uploads for retry, unless that would save the author twice.
+      if (error.code === 'mcpGrantFailed') onClose();
+    } finally { setSaving(false); }
   };
 
   return (
@@ -123,6 +127,11 @@ export default function AuthorDialog({ open, onClose, author, platformId, nonce 
           <Select value={platform?.id} onChange={(v) => set({ platformId: v })} label={t('fields.platform')}
             options={(platforms ?? []).map((p) => ({ value: p.id, label: p.name }))} />
         </Field>
+        {several && !editing && (
+          <Field label={t('fields.library')}>
+            <LibrarySelect value={library} onChange={(id) => set({ databaseId: id })} />
+          </Field>
+        )}
         <Field label={t('fields.name')} error={tried && nameMissing ? t('editor.required', { field: t('fields.name') }) : null}>
           <TextInput value={form.name} onChange={(e) => set({ name: e.target.value })} invalid={tried && nameMissing} data-autofocus />
         </Field>

@@ -33,7 +33,7 @@ func (s Services) ByID(id string) (Services, error) {
 			return d, nil
 		}
 	}
-	return Services{}, workspace.ErrUnavailable
+	return Services{}, workspace.ErrOffline
 }
 
 func (s Services) Owner(ctx context.Context, kind, id string) (Services, error) {

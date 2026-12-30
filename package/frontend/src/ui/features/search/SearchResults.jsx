@@ -7,7 +7,9 @@ import { isField } from '../../lib/keyboard.js';
 import { calm } from '../../lib/motion.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Skeleton } from '../../components/feedback.jsx';
+import { LibraryMark } from '../../components/library.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
+import { PlatformMark } from '../../components/platform.jsx';
 import { isOver } from './SearchProgress.jsx';
 import s from './SearchResults.module.css';
 
@@ -31,7 +33,7 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
   const t = useT();
   const fmt = useFormat();
   const box = useRef(null);
-  const { ways, done, authors, posts } = found;
+  const { ways, done, platforms, authors, posts } = found;
   const coming = (id) => ways.some((w) => w.id === id && !isOver(w));
   const exact = posts.filter((h) => !h.similar), similar = posts.filter((h) => h.similar);
   useImperativeHandle(ref, () => ({
@@ -60,7 +62,7 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
             <span key={k} className={s.fileHit}><Icon name="note" size={13} /><span className={s.noteHit}><Marked text={n.snippet.text} ranges={n.snippet.ranges} /></span></span>
           ))}
           <span className={s.hitMeta}>
-            <Avatar src={h.author.avatar} name={h.author.name} size={16} />{h.author.name}
+            <Avatar src={h.author.avatar} name={h.author.name} size={16} />{h.author.name}<LibraryMark id={h.author.databaseId} size={12} />
             <span className={s.dot}>·</span>{fmt.dateSmart(h.post.publishedAt)}
             {h.matched.map((m) => <span key={m} className={s.badge}>{t(`search.matched.${m}`)}</span>)}
           </span>
@@ -86,7 +88,7 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
           <button key={x.id} type="button" className={s.imageHit} style={{ '--i': Math.min(i, 14) }} {...row(`${way}:${x.id}`)} {...about(pictureOf(x))}>
             <Picture src={x.url} alt={x.name} className={s.imagePic} />
             <span className={s.imageTitle}>{x.post.title}</span>
-            <span className={s.imageAuthor}><Avatar src={x.author.avatar} name={x.author.name} size={14} />{x.author.name}</span>
+            <span className={s.imageAuthor}><Avatar src={x.author.avatar} name={x.author.name} size={14} />{x.author.name}<LibraryMark id={x.author.databaseId} size={12} /></span>
           </button>
         ))}
         {!pictures[way].length && Array.from({ length: places }, (_, i) => <span key={i} className={s.imageWait} aria-hidden="true"><Skeleton className={s.imagePic} /><Skeleton className={s.line} /></span>)}
@@ -94,13 +96,25 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
     </section>
   );
   const more = similar.length > 0 || pictures.scenes.length > 0 || coming('meaning') || coming('scenes');
-  const wordless = !!words && !coming('words') && !authors.length && !exact.length && more;
+  const wordless = !!words && !coming('words') && !platforms.length && !authors.length && !exact.length && more;
   // a finger on the results: the keyboard makes room for them
   const putAwayKeyboard = () => { if (isField(document.activeElement)) document.activeElement.blur(); };
   return (
     <div ref={box} className={s.results} aria-busy={!done} onTouchMove={putAwayKeyboard}>
       {gallery('picture', t('search.resultsImages'), found.images, 8)}
       {question && gallery('scenes', t('search.resultsScenes'), found.scenes, 4)}
+      {platforms.length > 0 && (
+        <section data-way="words">
+          <h4 className={s.section}>{t('picker.platforms')}</h4>
+          <div className={s.authors}>
+            {platforms.map((p) => (
+              <button key={p.id} type="button" className={s.authorHit} {...row(`platform:${p.id}`)} {...about({ type: 'platform', platform: p, open: () => onChoose(`platform:${p.id}`) })}>
+                <PlatformMark platform={p} size={28} /><span className={s.authorName}>{p.name}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       {authors.length > 0 && (
         <section data-way="words">
           <h4 className={s.section}>{t('search.resultsAuthors')}</h4>
@@ -108,7 +122,7 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
             {authors.map((a) => (
               <button key={a.id} type="button" className={s.authorHit} {...row(`author:${a.id}`)} {...about({ type: 'author', author: a, leave: onLeave })}>
                 <Avatar src={a.avatar} name={a.name} size={34} />
-                <span className={s.authorName}><Marked text={a.name} ranges={a.nameRanges} /></span>
+                <span className={s.authorName}><Marked text={a.name} ranges={a.nameRanges} /></span><LibraryMark id={a.databaseId} />
                 {a.postCount != null && <span className={s.authorMeta}>{t('home.posts', { n: a.postCount })}</span>}
               </button>
             ))}

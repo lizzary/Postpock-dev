@@ -65,11 +65,13 @@ function reminderView(reminder, settings) {
       show();
     }).catch(() => {}); // Optional artwork must not block the reminder.
   }
+  // the rules look at one library after the other: what is said is about those they applied to
+  const those = overview.databases?.filter((d) => d.reminder) ?? [overview], since = those.map((d) => d.lastIndexedAt);
   const background = (reminder.count && settings.count.background) || (reminder.time && settings.time.background);
   return {
     rules: [reminder.count && 'count', reminder.time && 'age'].filter(Boolean),
     started: background && tasks.getSnapshot().some((t) => t.type === 'index' && active(t)),
-    covers: reminderArt.covers,
+    covers: reminderArt.covers, unindexed: those.reduce((n, d) => n + d.unindexed, 0), lastIndexedAt: since.includes(null) ? null : since.sort((a, b) => Date.parse(a) - Date.parse(b))[0],
   };
 }
 
@@ -79,7 +81,10 @@ function show() {
   const available = models.map(modelView);
   const selected = (kind) => available.find((m) => m.kind === kind && m.inUse && m.state === 'ready')?.name ?? null;
   state.set({
-    unindexed, lastIndexedAt, schedule: overview.schedule, coverage: { posts: { total, indexed, none: unindexed } },
+    unindexed, lastIndexedAt, schedule: overview.schedule,
+    // the rules are the same for all libraries that are open, but each of them counts for itself
+    each: (overview.databases ?? []).map((d) => ({ databaseId: d.databaseId, unindexed: d.unindexed, lastIndexedAt: d.lastIndexedAt, schedule: d.schedule })),
+    coverage: { posts: { total, indexed, none: unindexed } },
     ready: { text: selected('text'), image: selected('image') }, models: available, gpu: gpuSettings(),
     settings: {
       onCreate: arrival(s.onCreate), onSync: arrival(s.onSync), remindersOff: !s.reminders,

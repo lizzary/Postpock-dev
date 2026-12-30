@@ -1,18 +1,19 @@
 import { ViewTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useOverlays } from '../../../app/shell.jsx';
-import { libraryActions, usePageOrder } from '../../../bridge/index.js';
+import { libraryActions, useLibraries, usePageOrder } from '../../../bridge/index.js';
 import { Link, cameBack, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { IconButton, Select } from '../../components/controls.jsx';
+import { Button, IconButton, Select } from '../../components/controls.jsx';
+import { LibraryMark, LibrarySelect } from '../../components/library.jsx';
 import { Menu } from '../../components/Menu.jsx';
 import { Popover, Portal } from '../../components/overlay.jsx';
 import { Empty, StatusDot, toast } from '../../components/feedback.jsx';
 import { stickTop } from '../../lib/stick.js';
 import { isTouch, useNarrow } from '../../lib/useNarrow.js';
-import { inOrder, moveAmong, moveTo, useReorder } from '../../lib/useReorder.js';
+import { inOrder, moveAmong, useReorder } from '../../lib/useReorder.js';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { FirstSteps } from './FirstSteps.jsx';
@@ -21,13 +22,20 @@ import s from './Library.module.css';
 const CARD_MIN = 190, GAP = 20; // compact overview cards
 const SWIPED = 8;               // authors of a platform in the overview on a phone, where its row is swiped along
 const norm = (x) => (x || '').normalize('NFKC').toLowerCase();
-// the open tab survives a trip to an author page and back
-const remembered = { get: () => { try { return sessionStorage.getItem('postpock.ui.homeTab') || 'all'; } catch { return 'all'; } },
-  set: (v) => { try { sessionStorage.setItem('postpock.ui.homeTab', v); } catch { /* per-visit only */ } } };
-/** Go to the home page with one platform open, its authors in view. */
-export function showPlatform(id) { remembered.set(id); navigate(paths.home(), { to: '[data-library]' }); }
+// the open tab and the chosen library survive a trip to an author page and back
+const kept = (key, first) => ({ get: () => { try { return sessionStorage.getItem(key) || first; } catch { return first; } },
+  set: (v) => { try { sessionStorage.setItem(key, v ?? ''); } catch { /* per-visit only */ } } });
+const remembered = kept('postpock.ui.homeTab', 'all'), rememberedLibrary = kept('postpock.ui.homeLibrary', null);
+let atHome = null;               // shows a platform on the home page while that is open
+/** One platform on its own with its authors in view, on the home page. */
+export function showPlatform(id) {
+  if (atHome) { atHome(id); return; }
+  remembered.set(id);
+  rememberedLibrary.set(null);
+  navigate(paths.home(), { to: '[data-library]' });
+}
 /** What the menu of a platform is about. g: a group of the library · here: it is open on its own · open(): show only it */
-const platformOf = (g, open, here) => about({ type: 'platform', platform: g.platform, files: g.all.some((a) => a.postCount), here, open });
+const platformOf = (g, open, here) => about({ type: 'platform', platform: g.platform, databaseId: g.databaseId, files: g.own.some((a) => a.postCount), here, open });
 const TABS = 54, FIND = 54;     // px: the platform bar while the page is scrolled, and the row over it that goes with the page on a phone
 
 /** The insertion line shown while dragging (in a portal: the sticky bars' backdrop filters would trap it). */
@@ -54,6 +62,10 @@ export function Library({ home, onPlatform }) {
   const { open } = useOverlays();
   const [tab, setTabState] = useState(remembered.get);
   const [query, setQuery] = useState('');
+  const [wanted, setWanted] = useState(rememberedLibrary.get);
+  const { list, several } = useLibraries();
+  const library = several ? list.find((l) => l.id === wanted && l.available) : undefined, databaseId = library?.id;
+  const setLibrary = (id) => { setWanted(id); rememberedLibrary.set(id); setQuiet(false); };
   // sort + custom author order, and the platform order: both change at once and save in the background
   const [view, setViewLocal] = usePageOrder(home.orderVersion, home.view);
   const setView = (patch) => {
@@ -80,24 +92,24 @@ export function Library({ home, onPlatform }) {
     }
     return groups;
   }, [home.authors, home.authorOrders, view.sort, view.authorOrder]);
+  // all: everybody on it, which is what an order is kept for · own: those in the chosen library · shown: those of them that are looked for
   const groups = useMemo(() => {
     const q = norm(query.trim());
     return platforms.map((p) => {
-      const all = byPlatform.get(p.id) ?? [];
-      const shown = q && !norm(p.name).includes(q) ? all.filter((a) => norm(a.name).includes(q) || norm(a.handle).includes(q)) : all;
-      return { platform: p, all, shown };
-    }).filter((g) => g.all.length || g.platform.kind === 'custom');
-  }, [byPlatform, platforms, query]);
+      const all = byPlatform.get(p.id) ?? [], own = databaseId ? all.filter((a) => a.databaseId === databaseId) : all;
+      const shown = q && !norm(p.name).includes(q) ? own.filter((a) => norm(a.name).includes(q) || norm(a.handle).includes(q)) : own;
+      return { platform: p, databaseId, all, own, shown };
+    }).filter((g) => g.own.length || (g.platform.kind === 'custom' && (!databaseId || g.platform.sources?.some((x) => x.databaseId === databaseId))));
+  }, [byPlatform, platforms, query, databaseId]);
 
   const reorderPlatforms = (id, index) => {
-    const ids = moveTo(groups.map((g) => g.platform.id), id, index);
-    const full = [...ids, ...platforms.map((p) => p.id).filter((x) => !ids.includes(x))];
+    const full = moveAmong(platforms.map((p) => p.id), groups.map((g) => g.platform.id), id, index);
     setOrderLocal(full);
     libraryActions.setPlatformOrder(full);
   };
   const reorderAuthors = (platformId, ids) => {
     if (view.sort !== 'custom') toast(t('home.customOrder'), { icon: 'sort' });
-    setView({ sort: 'custom', authorOrder: groups.flatMap((g) => g.platform.id === platformId ? ids : g.all.map((a) => a.id)) });
+    setView({ sort: 'custom', authorOrder: platforms.flatMap((p) => p.id === platformId ? ids : (byPlatform.get(p.id) ?? []).map((a) => a.id)) });
   };
 
   const current = groups.find((g) => g.platform.id === tab);
@@ -119,6 +131,13 @@ export function Library({ home, onPlatform }) {
     setQuiet(id === 'all');
     placing.current = true;
   };
+  const show = useRef(null);
+  show.current = (id) => {
+    if (!groups.some((g) => g.platform.id === id)) { setQuery(''); setLibrary(null); }
+    setTab(id);
+    window.scrollTo({ top: top.current.getBoundingClientRect().top + window.scrollY - stickTop() + (narrow ? FIND : 0) });
+  };
+  useEffect(() => { atHome = (id) => show.current(id); return () => { atHome = null; }; }, []);
   /** "See all" from the overview: remember where that platform sat on screen, so coming back puts it there again. */
   const seeAll = (id, el) => {
     const offset = Math.max(covered() + 8, el.getBoundingClientRect().top);
@@ -149,27 +168,29 @@ export function Library({ home, onPlatform }) {
   const searching = !!query.trim();
   const visible = (current ? [current] : groups).filter((g) => g.shown.length || (!searching && (current || g.platform.kind === 'custom')));
   const total = groups.reduce((n, g) => n + g.shown.length, 0);
-  const page = about({ type: 'page', also: [[{ icon: 'user-plus', label: t('home.addAuthor'), onClick: () => open('newAuthor', { platformId: alone ?? undefined }) }, { icon: 'plus', label: t('home.addPlatform'), onClick: () => open('newPlatform') }]] });
+  const addAuthor = () => open('newAuthor', { platformId: alone ?? undefined, databaseId }), addPlatform = () => open('newPlatform', { databaseId });
+  const page = about({ type: 'page', also: [[{ icon: 'user-plus', label: t('home.addAuthor'), onClick: addAuthor }, { icon: 'plus', label: t('home.addPlatform'), onClick: addPlatform }]] });
   return (
     <section className={s.library} {...page}>
       <div ref={top} data-library="" />
-      <Navigator groups={groups} tab={tab} setTab={setTab} total={home.authors.length} matched={searching ? total : null}
+      <Navigator groups={groups} tab={tab} setTab={setTab} total={groups.reduce((n, g) => n + g.own.length, 0)} matched={searching ? total : null}
+        library={several ? databaseId ?? null : undefined} setLibrary={setLibrary} onAdd={addPlatform}
         query={query} setQuery={setQuery} sort={view.sort} setSort={(sort) => setView({ sort })} onReorder={reorderPlatforms} />
       <div ref={body} className={s.wings} data-quiet={quiet}>
         {current
           ? <Wing group={current} full onReorder={reorderAuthors} onBack={() => setTab('all')} />
           : visible.map((g, gi) => <Wing key={g.platform.id} group={g} index={gi} limit={searching ? null : narrow ? SWIPED : cols} flash={flash === g.platform.id}
               onMore={(el) => seeAll(g.platform.id, el)} onReorder={reorderAuthors} />)}
-        {!visible.length && <Empty compact title={t('picker.none')} />}
+        {!visible.length && (searching || !library ? <Empty compact title={t('picker.none')} />
+          : <Empty compact title={t('home.emptyLibrary', { name: library.name })} action={<Button icon="user-plus" onClick={addAuthor}>{t('home.addAuthor')}</Button>} />)}
       </div>
     </section>
   );
 }
 
-/** Sticky platform tabs + the jump index, search, sort and "new platform". */
-function Navigator({ groups, tab, setTab, total, matched, query, setQuery, sort, setSort, onReorder }) {
+/** Sticky platform tabs + the jump index, search, sort and "new platform". library: the chosen one, null for all of them, undefined when there is only one */
+function Navigator({ groups, tab, setTab, total, matched, library, setLibrary, onAdd, query, setQuery, sort, setSort, onReorder }) {
   const t = useT();
-  const { open } = useOverlays();
   const strip = useRef(null);
   const indexBtn = useRef(null);
   const [edges, setEdges] = useState({ left: false, right: false });
@@ -206,7 +227,7 @@ function Navigator({ groups, tab, setTab, total, matched, query, setQuery, sort,
             <button key={g.platform.id} type="button" role="tab" aria-selected={tab === g.platform.id} data-on={tab === g.platform.id} data-empty={matched != null && !g.shown.length}
               className={s.tab} onClick={() => setTab(g.platform.id)} {...drag.handle(g.platform.id)} {...platformOf(g, () => setTab(g.platform.id), tab === g.platform.id)}>
               <PlatformMark platform={g.platform} size={16} />{g.platform.name}
-              <span className={`${s.tabCount} num`}>{matched != null ? g.shown.length : g.all.length}</span>
+              <span className={`${s.tabCount} num`}>{matched != null ? g.shown.length : g.own.length}</span>
             </button>
           ))}
         </div>
@@ -223,9 +244,10 @@ function Navigator({ groups, tab, setTab, total, matched, query, setQuery, sort,
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('home.findAuthor')} spellCheck={false} />
         {query && <button type="button" onClick={() => setQuery('')} aria-label={t('common.clear')}><Icon name="close" size={12} /></button>}
       </label>
+      {library !== undefined && <LibrarySelect all size="sm" className={s.libraries} value={library} onChange={setLibrary} />}
       <Select size="sm" icon="sort" className={s.sort} value={sort} onChange={setSort} label={t('author.sort.label')}
         options={['recent', 'name', 'posts', 'custom'].map((v) => ({ value: v, label: t(`home.sort.${v}`) }))} />
-      <IconButton icon="plus" label={t('home.addPlatform')} className={s.addPlatform} onClick={() => open('newPlatform')} />
+      <IconButton icon="plus" label={t('home.addPlatform')} className={s.addPlatform} onClick={onAdd} />
     </div>
   );
 }
@@ -251,7 +273,7 @@ function PlatformIndex({ groups, tab, onPick, onReorder }) {
             <span className={s.indexText}>
               <span className={s.indexName}>{g.platform.name}</span>
               <span className={s.indexMeta}>
-                {t('home.authors', { n: g.all.length })}
+                {t('home.authors', { n: g.own.length })}
                 {g.platform.kind === 'builtin' && <StatusDot status={g.platform.connection} />}
               </span>
             </span>
@@ -270,12 +292,12 @@ function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 
   const { open } = useOverlays();
   const narrow = useNarrow(), swiped = narrow && !full;
   const gridRef = useRef(null);
-  const { platform: p, shown, all } = group;
+  const { platform: p, databaseId, shown, own, all } = group;
   const cards = limit ? shown.slice(0, limit) : shown;
   const hidden = shown.length - cards.length;
-  const files = all.some((a) => a.postCount);
+  const files = own.some((a) => a.postCount);
   const toStats = () => navigate(paths.stats({ platformId: p.id })), toMultimedia = paths.multimedia({ platformId: p.id });
-  const edit = () => open('editPlatform', { platform: p }), remove = () => open('delete', { platform: p }), addAuthor = () => open('newAuthor', { platformId: p.id });
+  const edit = () => open('editPlatform', { platform: p }), remove = () => open('delete', { platform: p, databaseId }), addAuthor = () => open('newAuthor', { platformId: p.id, databaseId });
   // a drop among the visible cards places the author next to the same neighbour in the full list
   const drag = useReorder({
     listRef: gridRef, scrollRef: swiped ? gridRef : undefined, mode: swiped ? 'row' : 'grid', axis: swiped ? 'x' : 'y', inset: { top: () => stickTop() + TABS },
@@ -289,7 +311,7 @@ function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 
       <div className={s.wingHead} {...platformOf(group, onMore && (() => onMore(gridRef.current.closest('[data-wing]'))), full)}>
         <PlatformMark platform={p} size={full ? 30 : 24} />
         <h2 className={s.wingName}>{swiped && onMore && shown.length > 0 ? <button type="button" onClick={(e) => onMore(e.currentTarget.closest('[data-wing]'))}>{p.name}<Icon name="chevron-right" size={16} /></button> : p.name}</h2>
-        <span className={`${s.wingMeta} num`}>{t('home.authors', { n: all.length })}</span>
+        <span className={`${s.wingMeta} num`}>{t('home.authors', { n: own.length })}</span>
         {p.kind === 'builtin'
           ? <span className={s.conn} data-status={p.connection}><StatusDot status={p.connection} /><span>{t(`status.${p.connection}`)}</span></span>
           : <span className={`${s.wingMeta} ${s.custom}`}>{t('status.custom')}</span>}
@@ -297,13 +319,13 @@ function Wing({ group, full, limit, onMore, onBack, onReorder, flash, index = 0 
           <Menu label={p.name} className={s.wingMenu} items={[
             { icon: 'user-plus', label: t('home.addAuthor'), onClick: addAuthor },
             files && { icon: 'multimedia', label: t('multimedia.title'), onClick: () => navigate(toMultimedia) },
-            all.length > 0 && { icon: 'stats', label: t('stats.open'), onClick: toStats },
+            own.length > 0 && { icon: 'stats', label: t('stats.open'), onClick: toStats },
             { icon: 'edit', label: t('editor.editPlatform'), onClick: edit },
             { icon: 'trash', label: t('deletion.platform'), danger: true, onClick: remove },
           ]} />
         ) : (
           <span className={s.wingActions}>
-            {all.length > 0 && <IconButton icon="stats" size="sm" label={t('stats.open')} className={s.editPlatform} onClick={toStats} />}
+            {own.length > 0 && <IconButton icon="stats" size="sm" label={t('stats.open')} className={s.editPlatform} onClick={toStats} />}
             <IconButton icon="edit" size="sm" label={t('editor.editPlatform')} className={s.editPlatform} onClick={edit} />
             <IconButton icon="trash" size="sm" label={t('deletion.platform')} className={`${s.editPlatform} ${s.deletePlatform}`} onClick={remove} />
             {files && <Link to={toMultimedia} className={full ? s.toMultimedia : s.textBtn}><Icon name="multimedia" size={full ? 17 : 15} /><span>{t('multimedia.title')}</span></Link>}
@@ -338,11 +360,11 @@ function AuthorCard({ author, platform, index, compact, drag }) {
           <Picture src={author.cover ?? author.banner} focus={author.cover ? null : author.coverFocus ?? { x: 0.5, y: 0.5 }} className={s.cover} />
         </ViewTransition>
       </div>
-      <div className={s.cardBody}>
+      <div className={s.body}>
         <Avatar src={author.avatar} name={author.name} size={compact ? 38 : 48} ring className={s.avatar} />
         <h3 className={s.name}>{author.name}</h3>
         <div className={s.foot}>
-          <span className="num">{t('home.posts', { n: author.postCount })}</span>
+          <span className="num"><LibraryMark id={author.databaseId} size={13} className={s.inLibrary} />{t('home.posts', { n: author.postCount })}</span>
           {author.lastPostAt && <span>{narrow ? fmt.relative(author.lastPostAt) : t('home.updated', { date: fmt.relative(author.lastPostAt) })}</span>}
         </div>
         {!compact && <p className={`${s.bio} clamp-2`}>{author.bio}</p>}

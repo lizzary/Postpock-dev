@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useAccess, useConnections, useSettings, useTasks, useDataEvent } from '../../bridge/index.js';
+import { useAccess, useConnections, useLibraries, useSettings, useTasks, useDataEvent } from '../../bridge/index.js';
 import { useOverlays, usePageMetaValue } from '../../app/shell.jsx';
 import { Link, leave, paths } from '../../app/router.jsx';
 import { useT } from '../../i18n/index.jsx';
@@ -12,6 +12,7 @@ import { Popover, Tooltip } from '../components/overlay.jsx';
 import { StatusDot } from '../components/feedback.jsx';
 import { TasksPanel } from '../features/tasks/TasksPanel.jsx';
 import { ConnectionsPanel } from '../features/connections/ConnectionsPanel.jsx';
+import { mostTelling } from '../features/connections/SignIn.jsx';
 import { useConnectionNews } from '../features/connections/useConnectionNews.js';
 import { useImportNews } from '../features/importing/useImportNews.js';
 import { ServerPanel } from '../features/server/ServerPanel.jsx';
@@ -103,9 +104,10 @@ export function TopBar({ route }) {
           <IconButton icon="favorites" label={t('favorites.title')} tone={art ? 'art' : undefined} className={s.page} data-pocket="" aria-current={route.name === 'favorites' ? 'page' : undefined} onClick={entries.favorites} />
           <IndexButton art={art} onClick={entries.index} />
           <IconButton icon="stats" label={t('stats.title')} tone={art ? 'art' : undefined} className={s.page} aria-current={route.name === 'stats' ? 'page' : undefined} onClick={entries.stats} />
+          <LibrariesButton art={art} onClick={entries.libraries} />
           <ServerButton art={art} />
           <TasksButton art={art} />
-          <ConnectionButton art={art} platformId={meta.scope === 'home' ? null : meta.platformId} />
+          <ConnectionButton art={art} platformId={meta.scope === 'home' ? null : meta.platformId} databaseId={meta.databaseId} />
           <IconButton icon="settings" label={t('bar.settings')} tone={art ? 'art' : undefined} onClick={entries.settings} />
         </div>
       </div>
@@ -127,7 +129,7 @@ function PhoneBar({ route, meta }) {
           : <Link to={paths.home()} className={s.brand} aria-label="PostPock"><LogoMark size={28} className={s.mark} /><span className={s.word}>PostPock</span></Link>}
         <div className={s.right}>
           <TasksButton art={art} onlyActive />
-          <ConnectionButton art={art} platformId={meta.scope === 'home' ? null : meta.platformId} />
+          <ConnectionButton art={art} platformId={meta.scope === 'home' ? null : meta.platformId} databaseId={meta.databaseId} />
         </div>
       </div>
     </header>
@@ -153,6 +155,22 @@ function IndexButton({ art, onClick }) {
       <IconButton ref={ref} icon="index" label={t('indexing.title')} tone={art ? 'art' : undefined} onClick={onClick} />
       <IndexReminder anchor={ref} />
     </>
+  );
+}
+
+/** Silent while there is only one library; otherwise the way to those that are open together, and a sign when one of them is gone. */
+function LibrariesButton({ art, onClick }) {
+  const t = useT();
+  const { list, several } = useLibraries();
+  if (!several) return null;
+  const gone = list.find((l) => !l.available);
+  return (
+    <Tooltip label={gone ? t('libraries.missing', { name: gone.name }) : `${t('libraries.title')} · ${list.map((l) => l.name).join(t('common.and'))}`}>
+      <button type="button" aria-label={t('libraries.title')} className={`${s.iconBtn} ${art ? s.iconArt : ''}`} onClick={onClick}>
+        <Icon name="libraries" size={19} />
+        {gone && <span className={s.serverDot} data-state="gone" />}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -223,15 +241,15 @@ function TasksButton({ art, onlyActive }) {
   );
 }
 
-/** Home: one dot per supported platform. Author / post pages: that platform, with its name. */
-function ConnectionButton({ art, platformId }) {
+/** Home: one dot per supported platform. Author / post pages: that platform, with its name, as the library of the author is connected to it. */
+function ConnectionButton({ art, platformId, databaseId }) {
   const t = useT();
-  const list = useConnections();
+  const all = useConnections(), list = mostTelling(all);
   const [open, setOpen] = useState(false);
-  const [shown, setShown] = useState(null);               // the platform that there was news of
+  const [shown, setShown] = useState(null);               // the connection that there was news of
   const ref = useRef(null);
-  useConnectionNews((id) => { setShown(id); setOpen(true); });
-  const one = platformId ? list.find((c) => c.platformId === platformId) : null;
+  useConnectionNews((key) => { setShown(key); setOpen(true); });
+  const one = platformId ? all.find((c) => c.platformId === platformId && (!databaseId || c.databaseId === databaseId)) : null;
   const label = one ? `${one.name} · ${t(`status.${one.status}`)}` : list.map((c) => `${c.name} ${t(`status.${c.status}`)}`).join(' · ');
   return (
     <>
@@ -244,7 +262,7 @@ function ConnectionButton({ art, platformId }) {
         </button>
       </Tooltip>
       <Popover open={open} onClose={() => setOpen(false)} anchor={ref} placement="bottom-end" label={t('connections.title')} className={s.panel} headed>
-        <ConnectionsPanel focus={shown ?? platformId} />
+        <ConnectionsPanel focus={shown ?? one?.key} />
       </Popover>
     </>
   );

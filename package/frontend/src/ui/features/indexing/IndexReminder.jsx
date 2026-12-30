@@ -18,10 +18,10 @@ import s from './IndexReminder.module.css';
 export function IndexReminder({ anchor, docked }) {
   const t = useT();
   const fmt = useFormat();
-  const { reminder, unindexed, lastIndexedAt } = useIndexing();
+  const { reminder } = useIndexing();
   const { stack, open } = useOverlays();
-  const hours = useHoursSince(lastIndexedAt);
   const [shown, setShown] = useState(reminder);              // what it says stays readable while it leaves
+  const { unindexed = 0, lastIndexedAt } = shown ?? {}, hours = useHoursSince(lastIndexedAt);
   useEffect(() => { if (reminder) setShown(reminder); }, [reminder]);
   const card = useRef(null);
   const { mounted, state } = usePresence(!!reminder && !Object.values(stack).some((x) => x.open), 260);

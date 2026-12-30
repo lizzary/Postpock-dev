@@ -42,7 +42,7 @@ func (a *API) mcpRoutes() {
 	}
 	refresh()
 	a.Events.OnChange(func(c events.Change) {
-		if c.Topic == events.Reset && c.DatabaseID == "" {
+		if (c.Topic == events.Reset || c.Topic == events.Databases) && c.DatabaseID == "" {
 			before := a.Access.State("").MCPEnabled
 			refresh()
 			if before != a.Access.State("").MCPEnabled {

@@ -6,6 +6,7 @@ import { useFormat } from '../../lib/format.js';
 import { useNarrow } from '../../lib/useNarrow.js';
 import { useFontReady } from '../home/HomeHero.jsx';
 import { Icon } from '../../icons/Icon.jsx';
+import { LibraryMark } from '../../components/library.jsx';
 import { IconButton, Segmented } from '../../components/controls.jsx';
 import { DayCard } from './DayCard.jsx';
 import { DaysDialog } from './DaysDialog.jsx';
@@ -116,7 +117,7 @@ function Scene({ night, stats: { days, snapshots } }) {
     return next;
   };
   const off = () => { setAim(null); stage.current.aim(null); };
-  const enter = (what) => { if (what) { if (what.house != null) open('backup'); else setPicked(what.i); } };
+  const enter = (what) => { if (what) { if (what.house != null) open('backup', { databaseId: night.houses[what.house].snapshots.at(-1).databaseId }); else setPicked(what.i); } };
   const onClick = (e) => {
     const there = pointAt(e);
     if (e.nativeEvent.pointerType === 'touch') off();         // a finger does not go on pointing at it
@@ -168,7 +169,7 @@ function Scene({ night, stats: { days, snapshots } }) {
         {house && (
           <>
             <span className={s.tipDay}><Icon name="snapshot" size={14} />{t('stats.snapshots', { n: house.snapshots.length })}</span>
-            {house.snapshots.slice(-3).map((x) => <span key={x.id} className={`${s.tipRow} num`} data-on="true">{x.name && <b>{x.name}</b>}{fmt.date(x.createdAt)}</span>)}
+            {house.snapshots.slice(-3).map((x) => <span key={x.id} className={`${s.tipRow} num`} data-on="true"><LibraryMark id={x.databaseId} size={12} />{x.name && <b>{x.name}</b>}{fmt.date(x.createdAt)}</span>)}
           </>
         )}
       </div>

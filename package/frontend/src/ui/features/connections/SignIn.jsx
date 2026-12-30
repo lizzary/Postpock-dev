@@ -11,6 +11,11 @@ const UNDER_WAY = new Set(['preparing', 'awaiting', 'verifying', 'blocked']);
 /** Is somebody being signed in, from the opening of the window to the end of the check? */
 export const isSigningIn = (status) => UNDER_WAY.has(status);
 
+const TELLING = ['blocked', 'awaiting', 'verifying', 'preparing', 'expired', 'connected'];
+/** One connection for each platform: of those that several libraries have to it, the one that matters most right now. */
+export const mostTelling = (connections) => [...Map.groupBy(connections, (c) => c.platformId).values()]
+  .map((same) => same.find((c) => c.status === TELLING.find((status) => same.some((x) => x.status === status))) ?? same[0]);
+
 // Canceling a sign-in can also return to "connected" with the previous account.
 export const justConnected = (was, now) => now.status === 'connected' && !now.error &&
   (was.state !== 'connected' || was.accountId !== now.accountId);
@@ -26,7 +31,7 @@ export function SignIn({ connection, wide, children }) {
   const { local } = useAccess();
   const last = useRef(connection);
   if (isSigningIn(connection.status) || connection.status === 'connected') last.current = connection;
-  const { platformId, name, color, status, step, found, again, opened, closed, driver } = last.current;
+  const { name, color, status, step, found, again, opened, closed, driver } = last.current;
   const phase = status === 'verifying' ? step : status === 'connected' ? 'done' : status;
   const box = useSmoothHeight(driver ? 'driver' : closed ? 'closed' : phase);
   const message = () => {
@@ -39,7 +44,7 @@ export function SignIn({ connection, wide, children }) {
     if (again) return t('connections.stillOpen');
     return t(`connections.${status}${local ? '' : 'There'}`, { platform: name });
   };
-  const button = (variant, label, action, icon) => <Button variant={variant} size="sm" icon={icon} data-autofocus={variant === 'primary' || undefined} onClick={() => action(platformId)}>{t(label)}</Button>;
+  const button = (variant, label, action, icon) => <Button variant={variant} size="sm" icon={icon} data-autofocus={variant === 'primary' || undefined} onClick={() => action(connection)}>{t(label)}</Button>;
   return (
     <div className={s.signIn} data-wide={wide}>
       <SignInArt phase={phase} color={color} found={found} opened={opened} />

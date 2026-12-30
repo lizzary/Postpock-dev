@@ -2,11 +2,12 @@
 //   layout 'split'   — platform column + author column + tray of the chosen ones (popovers, dialogs)
 //   layout 'stacked' — collapsible platform sections in one column (narrow side panes, and everywhere on a phone)
 // Search matches author names, IDs and platform names. Shift-click picks a range.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../../i18n/index.jsx';
 import { Icon } from '../icons/Icon.jsx';
 import { isTouch, useNarrow } from '../lib/useNarrow.js';
 import { Tick } from './controls.jsx';
+import { LibraryMark, LibraryTag } from './library.jsx';
 import { Avatar } from './media.jsx';
 import { PlatformMark } from './platform.jsx';
 import s from './AuthorSelector.module.css';
@@ -15,31 +16,33 @@ const norm = (x) => (x || '').normalize('NFKC').toLowerCase();
 const tickState = (n, total) => (!n ? 'off' : n === total ? 'on' : 'mixed');
 
 /** → [{ p, all, shown, usable, others: { all, shown, usable } | null }]: the authors of every platform, and of those the ones that are set apart */
-function useGroups(authors, platforms, query, isDisabled, apart, showEmpty) {
+function useGroups(authors, platforms, query, isDisabled, apart, showEmpty, byAccount) {
   return useMemo(() => {
     const q = norm(query.trim());
     return platforms.map((p) => {
-      const own = authors.filter((a) => a.platformId === p.id), platformHit = q && norm(p.name).includes(q);
+      const own = authors.filter((a) => (byAccount ? a.account : a.platformId) === p.id), platformHit = q && norm(p.name).includes(q);
       const found = !q || platformHit ? own : own.filter((a) => norm(a.name).includes(q) || norm(a.handle).includes(q));
       const those = (is) => ({ all: own.filter(is), shown: found.filter(is), usable: own.filter((a) => is(a) && !isDisabled?.(a)) });
       const both = !!apart && own.some(apart.is) && !own.every(apart.is);
       return { p, ...those(both ? (a) => !apart.is(a) : () => true), others: both ? those(apart.is) : null, listed: own.length ? found.length > 0 : showEmpty && (!q || platformHit) };
     }).filter((g) => g.listed);
-  }, [authors, platforms, query, isDisabled, apart, showEmpty]);
+  }, [authors, platforms, query, isDisabled, apart, showEmpty, byAccount]);
 }
 
 /**
  * For the stacked layout: showEmpty: platforms without anybody are there as well · apart: { is(author), label }: those come after the others of
  * their platform, under a line that unfolds, and the tick of the platform is not about them. Where there is nobody else they are simply listed ·
  * reveal: { ids: of platforms, others: unfold those that are set apart too, n }: opened whenever n is another
+ * byAccount: the platforms are accounts (see api.sync.scope): each belongs to one library, and stands under its name
  * authorMark(author): what stands after a name · authorProps(author), platformProps(platform): for a row, or the head of a section
  */
-export function AuthorSelector({ authors, platforms, value, onChange, layout = 'split', isDisabled, platformAside, platformProps, authorMeta, authorMark, authorProps, apart, showEmpty, reveal, autoFocus, className }) {
+export function AuthorSelector({ authors, platforms, value, onChange, layout = 'split', isDisabled, platformAside, platformProps, authorMeta, authorMark, authorProps, apart, showEmpty, reveal, byAccount, autoFocus, className }) {
   const t = useT();
   const narrow = useNarrow();
   const [query, setQuery] = useState('');
-  const groups = useGroups(authors, platforms, query, isDisabled, apart, showEmpty);
+  const groups = useGroups(authors, platforms, query, isDisabled, apart, showEmpty, byAccount);
   const chosen = useMemo(() => new Set(value), [value]);
+  const mixed = useMemo(() => !byAccount && new Set(authors.map((a) => a.databaseId)).size > 1, [authors, byAccount]);
   const last = useRef(null);
 
   const setMany = (ids, on) => {
@@ -71,13 +74,14 @@ export function AuthorSelector({ authors, platforms, value, onChange, layout = '
   );
   const row = (a, order) => {
     const off = isDisabled?.(a), mark = authorMark?.(a);
+    const name = <><span className={s.authorName}>{a.name}</span>{mixed && <LibraryMark id={a.databaseId} size={12} />}{mark}</>;
     return (
       <button key={a.id} type="button" role="checkbox" aria-checked={chosen.has(a.id)} disabled={off} className={s.author} data-on={chosen.has(a.id)}
         onClick={(e) => clickAuthor(e, a, order)} {...authorProps?.(a)}>
         <Tick state={chosen.has(a.id) ? 'on' : 'off'} size={16} />
         <Avatar src={a.avatar} name={a.name} size={26} />
         <span className={s.authorText}>
-          {mark ? <span className={s.marked}><span className={s.authorName}>{a.name}</span>{mark}</span> : <span className={s.authorName}>{a.name}</span>}
+          <span className={s.marked}>{name}</span>
           {authorMeta ? authorMeta(a) : a.postCount != null && <span className={s.authorMeta}>{t('home.posts', { n: a.postCount })}</span>}
         </span>
       </button>
@@ -94,7 +98,7 @@ export function AuthorSelector({ authors, platforms, value, onChange, layout = '
     );
   };
 
-  if (layout === 'stacked' || narrow) return <Stacked {...{ t, groups, chosen, query, search, row, groupTick, platformAside, platformProps, apart, reveal, className, alone: layout !== 'stacked', onClear: () => onChange([]) }} />;
+  if (layout === 'stacked' || narrow) return <Stacked {...{ t, groups, chosen, query, search, row, groupTick, platformAside, platformProps, apart, reveal, byAccount, className, alone: layout !== 'stacked', onClear: () => onChange([]) }} />;
   return <Split {...{ t, groups, chosen, query, search, row, groupTick, platformAside, className, authors, onChange, setMany, isDisabled }} />;
 }
 
@@ -181,7 +185,7 @@ function Split({ t, groups, chosen, query, search, row, groupTick, platformAside
 const othersOf = (id) => `${id}+`;
 
 /** alone: it is not in a pane that gives it its height */
-function Stacked({ t, groups, chosen, query, search, row, groupTick, platformAside, platformProps, apart, reveal, className, alone, onClear }) {
+function Stacked({ t, groups, chosen, query, search, row, groupTick, platformAside, platformProps, apart, reveal, byAccount, className, alone, onClear }) {
   // sections open where something is chosen; searching opens every match
   const withChosen = () => {
     const has = (part) => !!part?.all.some((a) => chosen.has(a.id));
@@ -204,10 +208,12 @@ function Stacked({ t, groups, chosen, query, search, row, groupTick, platformAsi
     <div className={`${s.stacked} ${className ?? ''}`} data-alone={alone}>
       <div className={s.top}>{search}</div>
       <div className={s.sections}>
-        {groups.map((g) => {
-          const { id, name } = g.p, isOpen = !!query || open.has(id), othersOpen = !!query || open.has(othersOf(id)), nobody = !g.all.length;
+        {groups.map((g, i) => {
+          const { id, name, databaseId } = g.p, isOpen = !!query || open.has(id), othersOpen = !!query || open.has(othersOf(id)), nobody = !g.all.length;
           return (
-            <section key={id} className={s.section} data-open={isOpen && !nobody}>
+            <Fragment key={id}>
+            {byAccount && databaseId !== groups[i - 1]?.p.databaseId && <LibraryTag id={databaseId} className={s.library} />}
+            <section className={s.section} data-open={isOpen && !nobody}>
               <div className={s.sectionHead} data-empty={nobody} {...(nobody ? null : unfolds(id, isOpen))} {...platformProps?.(g.p)}>
                 {groupTick(g)}
                 <PlatformMark platform={g.p} size={18} />
@@ -228,6 +234,7 @@ function Stacked({ t, groups, chosen, query, search, row, groupTick, platformAsi
                 </div>
               )}
             </section>
+            </Fragment>
           );
         })}
         {!groups.length && <div className={s.none}>{t('picker.none')}</div>}

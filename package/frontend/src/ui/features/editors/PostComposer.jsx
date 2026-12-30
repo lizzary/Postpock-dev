@@ -32,7 +32,7 @@ function Composer({ open, onClose, authorId, nonce }) {
   const { data: authors } = useAuthorList();
   const author = authors?.find((a) => a.id === authorId);
   const { draft, begin, change, drop, restore } = useDraft(draftKey(authorId));
-  const { bring, busy, progress } = useUploads(open, draft);
+  const { bring, busy, progress } = useUploads(open, { draft, databaseId: author?.databaseId });
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const title = useRef(null);

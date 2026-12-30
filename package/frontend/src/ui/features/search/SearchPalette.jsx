@@ -14,6 +14,7 @@ import { AuthorSelector } from '../../components/AuthorSelector.jsx';
 import { Popover, Portal, Tooltip, useEscape, usePresence, useScrollLock } from '../../components/overlay.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
+import { showPlatform } from '../../pages/home/Library.jsx';
 import { MissingModel } from './MissingModel.jsx';
 import { SearchLanes, SearchMark } from './SearchProgress.jsx';
 import { SearchResults } from './SearchResults.jsx';
@@ -87,6 +88,7 @@ export default function SearchPalette({ open, onClose, authorId, text: given = '
   }, [found.images, found.scenes, words, whole]);
   const items = useMemo(() => [
     ...Object.entries(pictures).flatMap(([way, list]) => list.map((x) => ({ key: `${way}:${x.id}`, to: paths.post(x.post.id) }))),
+    ...found.platforms.map((p) => ({ key: `platform:${p.id}`, show: () => showPlatform(p.id) })),
     ...found.authors.map((a) => ({ key: `author:${a.id}`, to: paths.author(a.id) })),
     ...found.posts.map((h) => ({ key: `post:${h.post.id}`, to: paths.post(h.post.id) })),
   ], [found, pictures]);
@@ -95,7 +97,7 @@ export default function SearchPalette({ open, onClose, authorId, text: given = '
   if (pin.question !== question || (pin.key == null && items.length)) setPin({ question, key: items[0]?.key ?? null });
   const at = Math.max(0, items.findIndex((x) => x.key === pin.key)), active = items[at]?.key;
   const point = (key) => setPin({ question, key });
-  const choose = (key) => { const item = items.find((x) => x.key === key); if (item) { onClose(); navigate(item.to); } };
+  const choose = (key) => { const item = items.find((x) => x.key === key); if (item) { onClose(); if (item.show) item.show(); else navigate(item.to); } };
   const onKey = (e) => {
     const typing = e.target === input.current;             // on a button these keys are the button's
     if (e.key === 'Backspace' && typing && url && !text) { e.preventDefault(); bring.clear(); }

@@ -48,13 +48,23 @@ type Databases interface {
 	Status() (path string, generation uint64, problem error)
 }
 
-func databaseReason(err error) any {
+// DatabaseReason tells the browser why a library cannot be opened.
+func DatabaseReason(err error) string {
 	var owner *workspace.Owner
+	var same *library.SameAuthors
 	switch {
 	case err == nil:
-		return nil
+		return ""
 	case errors.As(err, &owner):
 		return "locked"
+	case errors.As(err, &same):
+		return "sameAuthors"
+	case errors.Is(err, workspace.ErrCopy):
+		return "copy"
+	case errors.Is(err, workspace.ErrMounted):
+		return "mounted"
+	case errors.Is(err, workspace.ErrClosed):
+		return "closed"
 	case errors.Is(err, workspace.ErrNested):
 		return "nested"
 	case errors.Is(err, workspace.ErrOccupied):
@@ -104,10 +114,18 @@ func storageProblem(w http.ResponseWriter, err error) error {
 	if errors.Is(err, workspace.ErrSwitching) || errors.Is(err, workspace.ErrBusy) {
 		return err
 	}
-	reason := databaseReason(err)
-	p := &problem{status: 400, Code: "invalid", Message: "Cannot use this database directory.", Fields: []string{"path"}, Data: map[string]any{"reason": reason}}
+	if errors.Is(err, library.ErrNotFound) {
+		return err
+	}
+	reason := DatabaseReason(err)
+	data := map[string]any{"reason": reason}
+	p := &problem{status: 400, Code: "invalid", Message: "Cannot use this database directory.", Fields: []string{"path"}, Data: data}
+	var same *library.SameAuthors
+	if errors.As(err, &same) {
+		data["same"] = same
+	}
 	switch reason {
-	case "locked", "invalidDatabase", "occupied":
+	case "locked", "invalidDatabase", "occupied", "mounted", "copy", "sameAuthors":
 		p.status, p.Code = 409, "conflict"
 	case "access", "unavailable":
 		w.(*response).cause = err
@@ -191,6 +209,6 @@ func folderError(err error) error {
 	case errors.Is(err, os.ErrPermission):
 		return &problem{status: 403, Code: "forbidden", Message: "Folder access denied."}
 	default:
-		return &problem{status: 400, Code: "invalid", Message: "Invalid local folder or file extension.", Fields: []string{"path"}, Data: map[string]any{"reason": databaseReason(err)}}
+		return &problem{status: 400, Code: "invalid", Message: "Invalid local folder or file extension.", Fields: []string{"path"}, Data: map[string]any{"reason": DatabaseReason(err)}}
 	}
 }
