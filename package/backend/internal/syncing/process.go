@@ -209,7 +209,7 @@ func (j *run) workers(parent context.Context, items []article) error {
 	defer cancel(nil)
 	queue := make(chan article)
 	var wg sync.WaitGroup
-	for range min(j.prefs.Snapshot().SyncThreads, len(items)) {
+	for range min(j.prefs.Load().Snapshot().SyncThreads, len(items)) {
 		wg.Go(func() {
 			defer func() {
 				if recover() != nil {

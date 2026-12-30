@@ -1,8 +1,23 @@
 package httpapi
 
+import "postpock/internal/connect"
+
+// Each library keeps its own account and login progress for a connector.
+func (s Services) connectionStatuses() []connect.Status {
+	var list []connect.Status
+	for _, db := range s.All() {
+		status := db.Connections.List()
+		for i := range status {
+			status[i].DatabaseID = db.ID
+		}
+		list = append(list, status...)
+	}
+	return list
+}
+
 func (a *API) connectionRoutes() {
 	const base = "/api/connections/{id}"
-	noBody(a, "GET /api/connections", func(o operation) (any, error) { return o.Connections.List(), nil })
+	noBody(a, "GET /api/connections", func(o operation) (any, error) { return o.connectionStatuses(), nil })
 	noBody(a, "POST "+base+"/sign-in", func(o operation) (any, error) { return o.Connections.SignIn(o.id) })
 	noBody(a, "POST "+base+"/sign-in/continue", func(o operation) (any, error) { return o.Connections.Continue(o.id) })
 	noBody(a, "DELETE "+base+"/sign-in", func(o operation) (any, error) { return nil, o.Connections.Cancel(o.id) })

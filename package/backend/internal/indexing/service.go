@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"sync"
+	"sync/atomic"
 
 	"postpock/internal/events"
 	"postpock/internal/models"
@@ -22,13 +23,14 @@ type Provider interface {
 }
 
 type Service struct {
-	db     *store.DB
-	root   *os.Root
-	gate   *workspace.Gate
-	queue  *tasks.Scheduler
-	bus    *events.Bus
-	models Provider
-	rules  sync.Mutex
+	db      *store.DB
+	root    *os.Root
+	gate    *workspace.Gate
+	queue   *tasks.Scheduler
+	bus     *events.Bus
+	models  Provider
+	rules   sync.Mutex
+	primary atomic.Pointer[Service]
 
 	mu     sync.Mutex
 	queued map[string]*job
@@ -36,6 +38,22 @@ type Service struct {
 
 func New(db *store.DB, root *os.Root, gate *workspace.Gate, queue *tasks.Scheduler, bus *events.Bus, models Provider) *Service {
 	return &Service{db: db, root: root, gate: gate, queue: queue, bus: bus, models: models, queued: make(map[string]*job)}
+}
+
+// UseRules binds the source of user preferences. The queue, index entries
+// and reminder progress always belong to the service's own library.
+func (s *Service) UseRules(primary *Service) {
+	if primary == s {
+		primary = nil
+	}
+	s.primary.Store(primary)
+}
+
+func (s *Service) ruleOwner() *Service {
+	if primary := s.primary.Load(); primary != nil {
+		return primary
+	}
+	return s
 }
 
 type Options struct {

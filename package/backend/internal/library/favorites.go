@@ -49,32 +49,34 @@ type FavoriteList struct {
 }
 
 type Favorite struct {
-	ID        string      `json:"id"`
-	AddedAt   time.Time   `json:"addedAt"`
-	Post      PostSummary `json:"post"`
-	Author    MediaOwner  `json:"author"`
-	Platform  MediaOwner  `json:"platform"`
-	File      *File       `json:"file,omitempty"`
-	Notes     []Note      `json:"notes,omitempty"`
-	FileCount int         `json:"fileCount"`
-	Bytes     int64       `json:"bytes"`
+	ID         string      `json:"id"`
+	DatabaseID string      `json:"databaseId,omitempty"`
+	AddedAt    time.Time   `json:"addedAt"`
+	Post       PostSummary `json:"post"`
+	Author     MediaOwner  `json:"author"`
+	Platform   MediaOwner  `json:"platform"`
+	File       *File       `json:"file,omitempty"`
+	Notes      []Note      `json:"notes,omitempty"`
+	FileCount  int         `json:"fileCount"`
+	Bytes      int64       `json:"bytes"`
 }
 
 func (s *Service) ChangeFavorites(ctx context.Context, in FavoriteChange) error {
+	return s.changeFavorites(ctx, in, s.now().UnixMilli(), nil)
+}
+
+func (s *Service) changeFavorites(ctx context.Context, in FavoriteChange, now int64, positions []int) error {
 	n := len(in.Add) + len(in.Remove)
 	if n == 0 || n > 500 {
 		return invalid("ids")
 	}
 	var changed bool
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		lookup, err := tx.PrepareContext(ctx, `SELECT id,pk,NULL FROM posts WHERE id=?1
-			UNION ALL SELECT iif(f.role='cover',p.id,f.id),p.pk,iif(f.role='cover',NULL,f.pk)
-			FROM files f JOIN posts p ON p.pk=f.post_id WHERE f.id=?1 AND `+ArticleFileSQL)
+		lookup, err := tx.PrepareContext(ctx, favoriteLookup)
 		if err != nil {
 			return err
 		}
 		defer lookup.Close()
-		now := s.now().UnixMilli()
 		seen := make(map[string]bool, n)
 		for i, given := range slices.Concat(in.Add, in.Remove) {
 			if given == "" {
@@ -100,6 +102,10 @@ func (s *Service) ChangeFavorites(ctx context.Context, in FavoriteChange) error 
 			seen[id] = add
 			var result sql.Result
 			if add {
+				order := i
+				if positions != nil {
+					order = positions[i]
+				}
 				// An expired tombstone is a new addition, even if the periodic
 				// cleanup has not run yet. Repeated additions never move an item.
 				result, err = tx.ExecContext(ctx, `INSERT INTO favorites(id,post_id,file_id,added_at,batch_order)
@@ -107,7 +113,7 @@ func (s *Service) ChangeFavorites(ctx context.Context, in FavoriteChange) error 
 					added_at=iif(removed_at>?6,added_at,excluded.added_at),
 					batch_order=iif(removed_at>?6,batch_order,excluded.batch_order),
 					position=iif(removed_at>?6,position,NULL),removed_at=NULL
-					WHERE removed_at IS NOT NULL`, id, post, file, now, i, now-favoriteUndo.Milliseconds())
+					WHERE removed_at IS NOT NULL`, id, post, file, now, order, now-favoriteUndo.Milliseconds())
 			} else {
 				result, err = tx.ExecContext(ctx, "UPDATE favorites SET removed_at=? WHERE id=? AND removed_at IS NULL", now, id)
 			}

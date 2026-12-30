@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -53,7 +54,7 @@ func TestFirstRunAndUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := other.Snapshot(); got != s.Snapshot() || !got.Server.LAN || got.Database.Path != `E:\测试目录\我的文章` {
+	if got := other.Snapshot(); !reflect.DeepEqual(got, s.Snapshot()) || !got.Server.LAN || got.Database.Path != `E:\测试目录\我的文章` {
 		t.Errorf("saved settings differ: %+v", got)
 	}
 	if !strings.Contains(readConfig(t, dir), "# ") {
@@ -156,7 +157,7 @@ func TestUpdateRollback(t *testing.T) {
 	if err := s.Update(func(c *Config) error { c.Server.LAN = true; return nil }); err == nil {
 		t.Fatal("expected save to fail")
 	}
-	if s.Snapshot() != before || readConfig(t, dir) != contents {
+	if !reflect.DeepEqual(s.Snapshot(), before) || readConfig(t, dir) != contents {
 		t.Error("failed edit was published")
 	}
 }
@@ -182,7 +183,7 @@ func TestConcurrentUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := reopened.Snapshot(); c != s.Snapshot() || c.Log.KeepDays != 14+edits {
+	if c := reopened.Snapshot(); !reflect.DeepEqual(c, s.Snapshot()) || c.Log.KeepDays != 14+edits {
 		t.Error("lost update")
 	}
 }

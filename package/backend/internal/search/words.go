@@ -41,6 +41,36 @@ type Words struct {
 	fields             fieldMask
 	authors, platforms map[string]bool
 	fuzzy              bool
+	databaseID         string
+	display            *library.PlatformMap
+}
+
+// ForDatabase translates logical platform selections into this library's
+// local IDs. Keep the prepared query immutable: all methods share it.
+func (q Words) ForDatabase(id string, platforms *library.PlatformMap) Words {
+	q.databaseID, q.display = id, platforms
+	if platforms != nil && len(q.platforms) != 0 {
+		ids := make([]string, 0, len(q.platforms))
+		for p := range q.platforms {
+			ids = append(ids, p)
+		}
+		if local := platforms.LocalIDs(id, ids); len(local) != 0 {
+			q.platforms = make(map[string]bool, len(local))
+			for _, p := range local {
+				q.platforms[p] = true
+			}
+		}
+		// With no local match keep the original (unresolved) selections.
+		// An empty filter would mean every author for a picture search.
+	}
+	return q
+}
+
+func (q Words) displayID(id string) string {
+	if q.display != nil {
+		return q.display.DisplayID(id)
+	}
+	return id
 }
 
 func (in WordQuery) Prepare() (Words, error) {
@@ -109,6 +139,7 @@ type WordResult struct {
 }
 
 type AuthorHit struct {
+	DatabaseID string    `json:"databaseId,omitempty"`
 	ID         string    `json:"id"`
 	PlatformID string    `json:"platformId"`
 	Name       Highlight `json:"name"`
@@ -161,6 +192,7 @@ func (q Words) run(ctx context.Context, lib *library.Service, keyID string, auth
 			if !authors {
 				post.AuthorName = ""
 			}
+			post.DatabaseID, post.PlatformID = q.databaseID, q.displayID(post.PlatformID)
 			result.Posts = append(result.Posts, post)
 		}
 		return nil
@@ -176,7 +208,7 @@ func (q Words) matchAuthors(ctx context.Context, tx *sql.Tx, scope map[int64]boo
         FROM authors a JOIN platforms p ON p.pk=a.platform_id`
 	var args []any
 	if keyID != "" {
-		query += " WHERE a.pk IN (" + library.KeyAuthorsSQL + ")"
+		query += " WHERE a.pk IN (" + library.KeyScopeSQL(keyID) + ")"
 		args = append(args, keyID)
 	}
 	rows, err := tx.QueryContext(ctx, query+" ORDER BY a.name,a.id", args...)
@@ -198,6 +230,7 @@ func (q Words) matchAuthors(ctx context.Context, tx *sql.Tx, scope map[int64]boo
 			continue
 		}
 		if q.MatchesName(name) {
+			author.DatabaseID, author.PlatformID = q.databaseID, q.displayID(author.PlatformID)
 			author.Name = highlight(name, q.terms, false)
 			result.Authors = append(result.Authors, author)
 		}
@@ -268,7 +301,7 @@ func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool,
 	}
 	filter, args := q.candidates(posts, files)
 	if keyID != "" {
-		filter += " AND p.author_id IN (" + library.KeyAuthorsSQL + ")"
+		filter += " AND p.author_id IN (" + library.KeyScopeSQL(keyID) + ")"
 		args = append(args, keyID)
 	}
 	all := uint8(1<<len(q.terms) - 1)

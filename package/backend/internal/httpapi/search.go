@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,17 +31,19 @@ type searchSession struct {
 	cache      *search.Cache
 	generation uint64
 	favorites  bool
+	databaseID string
 }
 
 func (a *API) beginSearch(w http.ResponseWriter, r *http.Request, in any) (searchSession, error) {
 	_, generation, _ := a.Databases.Status()
-	if _, err := query(r); err != nil {
+	q, err := query(r, "databaseId")
+	if err != nil {
 		return searchSession{}, err
 	}
 	if err := decode(w, r, in); err != nil {
 		return searchSession{}, err
 	}
-	s := searchSession{dbs: a.Databases, models: a.Models, cache: &a.vectors, generation: generation}
+	s := searchSession{dbs: a.Databases, models: a.Models, cache: &a.vectors, generation: generation, databaseID: q.Get("databaseId")}
 	_, release, err := s.acquire(r.Context())
 	if err != nil {
 		return searchSession{}, err
@@ -60,7 +63,28 @@ func (s searchSession) acquire(ctx context.Context) (Services, func(), error) {
 		release()
 		return Services{}, nil, workspace.ErrSwitching
 	}
+	if s.databaseID != "" {
+		services, err = services.ByID(s.databaseID)
+		if err != nil {
+			release()
+			return Services{}, nil, err
+		}
+	}
 	return services, release, nil
+}
+
+func openQueryPicture(ctx context.Context, services Services, id string) (*os.File, error) {
+	var owner Services
+	var err error
+	if strings.HasPrefix(id, "upload_") {
+		owner, err = services.uploadOwner(id)
+	} else {
+		owner, err = services.Owner(ctx, "file", id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return owner.Files.OpenPicture(ctx, id)
 }
 
 func (s searchSession) vector(ctx context.Context, method string, spec models.Spec, value string, loading func()) (store.Vector, error) {
@@ -71,7 +95,7 @@ func (s searchSession) vector(ctx context.Context, method string, spec models.Sp
 		if err != nil {
 			return v, err
 		}
-		file, err := services.Files.OpenPicture(ctx, value)
+		file, err := openQueryPicture(ctx, services, value)
 		release()
 		if err != nil {
 			return v, err
@@ -79,7 +103,7 @@ func (s searchSession) vector(ctx context.Context, method string, spec models.Sp
 		defer file.Close()
 		in.Image = file
 		v.Threshold = spec.PictureThreshold
-		value = strconv.FormatUint(s.generation, 10) + ":" + value
+		value = strconv.FormatUint(s.generation, 10) + ":" + s.databaseID + ":" + value
 	} else {
 		value = strings.Join(strings.Fields(value), " ")
 		in.Text = value
@@ -148,8 +172,8 @@ type searchUpdate struct {
 }
 
 type exactMatches struct {
-	words     search.WordResult
-	favorites []search.FavoriteHit
+	words     map[string]search.WordResult
+	favorites map[string][]search.FavoriteHit
 }
 
 func (s searchSession) stream(w http.ResponseWriter, r *http.Request, in search.WordQuery, words search.Words) {
@@ -252,41 +276,96 @@ func (s searchSession) runMethod(ctx context.Context, m searchMethod, in search.
 		return exact, err
 	}
 	defer release()
-	var hasPictures bool
-	switch {
-	case s.favorites:
-		var hits []search.FavoriteHit
-		if m.name == "words" {
-			hits, err = words.FavoriteWords(ctx, services.Library)
-			exact.favorites = hits
-		} else {
-			hits, err = words.FavoriteVectors(ctx, services.Library, v, m.name == "meaning", exact.favorites)
-		}
-		frame["total"], frame["favorites"] = len(hits), hits
-		hasPictures = len(hits) > 0
-	case m.name == "words":
-		exact.words, err = words.Run(ctx, services.Library)
-		frame["total"], frame["posts"], frame["authors"] = exact.words.Total, exact.words.Posts, exact.words.Authors
-	case m.name == "meaning":
-		var hits search.MeaningResult
-		hits, err = words.Meaning(ctx, services.Library, v, exact.words)
-		frame["total"], frame["posts"] = hits.Total, hits.Posts
-	default:
-		var images []search.ImageHit
-		images, err = words.Images(ctx, services.Library, v, m.name == "picture")
-		frame["images"] = images
-		hasPictures = len(images) > 0
-	}
-	if m.name == "picture" && err == nil {
-		if !hasPictures {
-			hasPictures, err = words.HasIndexedPictures(ctx, services.Library, v.Model, s.favorites)
-		}
-		frame["hasIndexedPictures"] = hasPictures
-	}
+	exact, err = s.searchLibraries(ctx, services, m.name, words, v, exact, frame)
 	if m.name != "words" && err == nil && s.models.Current(m.spec.Kind) != m.spec {
 		err = models.ErrGone
 	}
 	return exact, err
+}
+
+// One vector and one stream frame per method. Exclusions stay keyed by
+// database even if a drive disappears between two lease acquisitions.
+func (s searchSession) searchLibraries(ctx context.Context, services Services, method string, words search.Words, v store.Vector, exact exactMatches, frame map[string]any) (exactMatches, error) {
+	members := services.All()
+	var platforms *library.PlatformMap
+	var err error
+	if len(members) > 1 || method == "words" && !s.favorites {
+		platforms, err = services.Libraries().VisiblePlatforms(ctx)
+		if err != nil {
+			return exact, err
+		}
+	}
+	if method == "words" {
+		exact = exactMatches{words: make(map[string]search.WordResult), favorites: make(map[string][]search.FavoriteHit)}
+	}
+	var literal []search.WordResult
+	var similar []search.MeaningResult
+	favorites := []search.FavoriteHit{}
+	images := []search.ImageHit{}
+	picture := method == "picture"
+	hasPictures := false
+	for _, db := range members {
+		q := words
+		if len(members) > 1 {
+			q = words.ForDatabase(db.ID, platforms)
+		}
+		switch {
+		case s.favorites:
+			var hits []search.FavoriteHit
+			if method == "words" {
+				hits, err = q.FavoriteWords(ctx, db.Library)
+				exact.favorites[db.ID] = hits
+			} else {
+				hits, err = q.FavoriteVectors(ctx, db.Library, v, method == "meaning", exact.favorites[db.ID])
+			}
+			favorites = append(favorites, hits...)
+		case method == "words":
+			var hits search.WordResult
+			hits, err = q.Run(ctx, db.Library)
+			exact.words[db.ID] = hits
+			literal = append(literal, hits)
+		case method == "meaning":
+			var hits search.MeaningResult
+			hits, err = q.Meaning(ctx, db.Library, v, exact.words[db.ID])
+			similar = append(similar, hits)
+		default:
+			var hits []search.ImageHit
+			hits, err = q.Images(ctx, db.Library, v, picture)
+			images = append(images, hits...)
+		}
+		if picture && err == nil && !hasPictures {
+			hasPictures = len(images)+len(favorites) != 0
+			if !hasPictures {
+				hasPictures, err = q.HasIndexedPictures(ctx, db.Library, v.Model, s.favorites)
+			}
+		}
+		if err != nil {
+			return exact, err
+		}
+	}
+	switch {
+	case s.favorites:
+		frame["total"], frame["favorites"] = len(favorites), search.MergeFavorites(favorites)
+	case method == "words":
+		hits := search.MergeWords(literal)
+		frame["total"], frame["posts"], frame["authors"] = hits.Total, hits.Posts, hits.Authors
+		matches := []library.Platform{}
+		for _, p := range platforms.Platforms {
+			if words.MatchesName(p.Name) {
+				matches = append(matches, p)
+			}
+		}
+		frame["platforms"] = matches
+	case method == "meaning":
+		hits := search.MergeMeaning(similar)
+		frame["total"], frame["posts"] = hits.Total, hits.Posts
+	default:
+		frame["images"] = search.MergeImages(images, picture)
+	}
+	if picture {
+		frame["hasIndexedPictures"] = hasPictures
+	}
+	return exact, nil
 }
 
 func searchError(err error) string {
@@ -304,6 +383,10 @@ func searchError(err error) string {
 		return "switching"
 	case errors.Is(err, library.ErrNotFound):
 		return "notFound"
+	case errors.Is(err, library.ErrConflict):
+		return "conflict"
+	case errors.Is(err, workspace.ErrUnavailable):
+		return "databaseUnavailable"
 	case errors.As(err, &field):
 		return "invalid"
 	default:

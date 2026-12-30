@@ -88,22 +88,29 @@ type progress struct {
 	Bucket       int
 	Since, Fired time.Time
 	Reminder     *Reminder
+	// Track which thresholds produced the local progress. A rule may
+	// have changed while this disk was detached.
+	CountRule, TimeRule Rule
 }
 
-func loadRules(ctx context.Context, tx *sql.Tx) (Settings, progress, error) {
+func loadSettings(ctx context.Context, tx *sql.Tx) (Settings, error) {
 	cfg := Settings{Automatic: true, Reminders: true, Count: Rule{Every: 10, Remind: true}, Time: Rule{Every: 168, Remind: true}}
-	var state progress
-	var settingsJSON, stateJSON string
-	err := tx.QueryRowContext(ctx, `SELECT
-  COALESCE((SELECT value FROM settings WHERE key='index'), '{}'),
-  COALESCE((SELECT value FROM app_state WHERE key='indexRules'), '{}')`).Scan(&settingsJSON, &stateJSON)
-	if err == nil {
-		err = json.Unmarshal([]byte(settingsJSON), &cfg)
+	var data string
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT value FROM settings WHERE key='index'), '{}')").Scan(&data); err != nil {
+		return cfg, err
 	}
-	if err == nil {
-		err = json.Unmarshal([]byte(stateJSON), &state)
+	err := json.Unmarshal([]byte(data), &cfg)
+	return cfg, err
+}
+
+func loadProgress(ctx context.Context, tx *sql.Tx, cfg Settings) (progress, error) {
+	state := progress{CountRule: cfg.Count, TimeRule: cfg.Time}
+	var data string
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT value FROM app_state WHERE key='indexRules'), '{}')").Scan(&data); err != nil {
+		return state, err
 	}
-	return cfg, state, err
+	err := json.Unmarshal([]byte(data), &state)
+	return state, err
 }
 
 func saveRules(ctx context.Context, tx *sql.Tx, cfg Settings, state progress) error {
@@ -127,16 +134,32 @@ func saveProgress(ctx context.Context, tx *sql.Tx, state progress) error {
 }
 
 func (s *Service) rulesSnapshot(ctx context.Context) (cfg Settings, p progress, err error) {
+	owner := s.ruleOwner()
+	if owner != s {
+		cfg, err = s.Settings(ctx)
+		if err != nil {
+			return
+		}
+	}
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
-		cfg, p, err = loadRules(ctx, tx)
+		if owner == s {
+			cfg, err = loadSettings(ctx, tx)
+			if err != nil {
+				return err
+			}
+		}
+		p, err = loadProgress(ctx, tx, cfg)
 		return err
 	})
 	return
 }
 
-func (s *Service) Settings(ctx context.Context) (Settings, error) {
-	cfg, _, err := s.rulesSnapshot(ctx)
-	return cfg, err
+func (s *Service) Settings(ctx context.Context) (cfg Settings, err error) {
+	err = s.ruleOwner().db.Read(ctx, func(tx *sql.Tx) error {
+		cfg, err = loadSettings(ctx, tx)
+		return err
+	})
+	return
 }
 
 func (s *Service) Overview(ctx context.Context) (Overview, error) {
@@ -144,6 +167,7 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
+	p.align(cfg, time.Now().UTC())
 	stats, err := s.Stats(ctx)
 	if s.models.Current("text").ID == "" || stats.Pending == 0 {
 		p.Reminder = nil
@@ -183,8 +207,7 @@ func (s *Service) Update(ctx context.Context, in Patch) (Settings, error) {
 	if in == (Patch{}) {
 		return Settings{}, settings.InvalidField("body")
 	}
-	return s.editRules(ctx, func(c *Settings, p *progress) error {
-		old := *c
+	return s.ruleOwner().editRules(ctx, func(c *Settings) error {
 		if in.OnCreate != nil {
 			c.OnCreate = *in.OnCreate
 		}
@@ -203,52 +226,75 @@ func (s *Service) Update(ctx context.Context, in Patch) (Settings, error) {
 		if err := c.Time.apply(in.Time, "time"); err != nil {
 			return err
 		}
-		if c.Count != old.Count {
-			p.Bucket = 0
-		}
-		if c.Time != old.Time {
-			p.Since = time.Now().UTC()
-			p.Fired = time.Time{}
-		}
-		if reminder := p.Reminder; reminder != nil {
-			reminder.Count = reminder.Count && c.Count == old.Count
-			reminder.Time = reminder.Time && c.Time == old.Time
-			if !reminder.Time && !reminder.Count {
-				p.Reminder = nil
-			}
-		}
-		if !c.Automatic || !c.Reminders {
-			p.Reminder = nil
-		}
 		return nil
 	})
+}
+
+func (p *progress) align(c Settings, now time.Time) {
+	if p.CountRule != c.Count {
+		p.Bucket = 0
+	}
+	if p.TimeRule != c.Time {
+		p.Since = now
+		p.Fired = time.Time{}
+	}
+	if !c.Automatic || !c.Reminders {
+		p.Reminder = nil
+	} else if p.Reminder != nil && (p.CountRule != c.Count || p.TimeRule != c.Time) {
+		r := *p.Reminder
+		r.Count = r.Count && c.Count == p.CountRule
+		r.Time = r.Time && c.Time == p.TimeRule
+		if r.Count || r.Time {
+			p.Reminder = &r
+		} else {
+			p.Reminder = nil
+		}
+	}
+	p.CountRule, p.TimeRule = c.Count, c.Time
 }
 
 func (s *Service) Dismiss(ctx context.Context, never bool) error {
-	_, err := s.editRules(ctx, func(c *Settings, p *progress) error {
-		p.Reminder = nil
-		if never {
-			c.Reminders = false
+	if never {
+		_, err := s.Update(ctx, Patch{Reminders: new(false)})
+		if err != nil || s.ruleOwner() == s {
+			return err
 		}
-		return nil
+	}
+	s.rules.Lock()
+	defer s.rules.Unlock()
+	cfg, p, err := s.rulesSnapshot(ctx)
+	if err != nil || p.Reminder == nil {
+		return err
+	}
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+		p.align(cfg, time.Now().UTC())
+		p.Reminder = nil
+		return saveProgress(ctx, tx, p)
 	})
+	if err == nil {
+		s.bus.Publish(events.Change{Topic: events.Index})
+	}
 	return err
 }
 
-func (s *Service) editRules(ctx context.Context, edit func(*Settings, *progress) error) (Settings, error) {
+func (s *Service) editRules(ctx context.Context, edit func(*Settings) error) (Settings, error) {
 	s.rules.Lock()
 	defer s.rules.Unlock()
 	var cfg Settings
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		var p progress
 		var err error
-		cfg, p, err = loadRules(ctx, tx)
+		cfg, err = loadSettings(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if err := edit(&cfg, &p); err != nil {
+		p, err := loadProgress(ctx, tx, cfg)
+		if err != nil {
 			return err
 		}
+		if err := edit(&cfg); err != nil {
+			return err
+		}
+		p.align(cfg, time.Now().UTC())
 		return saveRules(ctx, tx, cfg, p)
 	})
 	if err == nil {
@@ -297,15 +343,19 @@ func (s *Service) CheckRules(ctx context.Context, now time.Time) error {
 	s.rules.Lock()
 	defer s.rules.Unlock()
 	c, p, err := s.rulesSnapshot(ctx)
-	if err != nil || !c.Automatic || !c.Count.Enabled && !c.Time.Enabled {
-		return err
-	}
-	stats, err := s.Stats(ctx)
 	if err != nil {
 		return err
 	}
 	previous := p
-	background := p.evaluate(c, stats, now.UTC())
+	p.align(c, now.UTC())
+	background := false
+	if c.Automatic && (c.Count.Enabled || c.Time.Enabled) {
+		stats, err := s.Stats(ctx)
+		if err != nil {
+			return err
+		}
+		background = p.evaluate(c, stats, now.UTC())
+	}
 	if p == previous {
 		return nil
 	}

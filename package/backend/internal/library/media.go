@@ -27,13 +27,58 @@ type MediaItem struct {
 		PublishedAt time.Time `json:"publishedAt"`
 		ArchivedAt  time.Time `json:"archivedAt"`
 	} `json:"post"`
-	Author   MediaOwner `json:"author"`
-	Platform MediaOwner `json:"platform"`
+	Author     MediaOwner `json:"author"`
+	Platform   MediaOwner `json:"platform"`
+	DatabaseID string     `json:"databaseId,omitempty"`
 }
 
 type MediaOwner struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+}
+
+func (m *PlatformMap) PresentMedia(platform *MediaOwner) {
+	id := m.DisplayID(platform.ID)
+	for _, p := range m.Platforms {
+		if p.ID == id {
+			platform.ID, platform.Name = p.ID, p.Name
+			return
+		}
+	}
+}
+
+// Fetch one batch per database and restore request order. Deleted media
+// stays absent. A file ID present in two restored copies requires a source.
+func (c Collection) MediaItems(ctx context.Context, ids []string) ([]MediaItem, error) {
+	if len(c) == 1 {
+		return c[0].MediaItems(ctx, ids)
+	}
+	platforms, err := c.VisiblePlatforms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]MediaItem)
+	for _, lib := range c {
+		items, err := lib.MediaItems(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range items {
+			if _, ok := byID[item.ID]; ok {
+				return nil, ErrConflict
+			}
+			item.DatabaseID = lib.DatabaseID()
+			platforms.PresentMedia(&item.Platform)
+			byID[item.ID] = item
+		}
+	}
+	items := make([]MediaItem, 0, len(byID))
+	for _, id := range ids {
+		if item, ok := byID[id]; ok {
+			items = append(items, item)
+		}
+	}
+	return items, nil
 }
 
 func (s *Service) MediaItems(ctx context.Context, ids []string) ([]MediaItem, error) {

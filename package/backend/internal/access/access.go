@@ -2,6 +2,7 @@
 package access
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"time"
@@ -34,10 +35,12 @@ type Service struct {
 	credentials sync.Mutex
 	failures    map[string]failures
 
-	mu        sync.Mutex
-	sessions  map[string]*session
-	anonymous chan struct{} // 无密码时供所有匿名连接共用
-	closed    bool
+	mu         sync.Mutex
+	primary    func(context.Context) (*Keys, func(), error)
+	mcpEnabled bool
+	sessions   map[string]*session
+	anonymous  chan struct{} // 无密码时供所有匿名连接共用
+	closed     bool
 }
 
 func New(store *config.Store, changed func()) (*Service, error) {
@@ -84,6 +87,9 @@ func (s *Service) State(token string) State {
 		ServerEnabled:   c.Server.LAN,
 		ServerActive:    s.serverActive,
 		MCPEnabled:      c.MCP.Enabled,
+	}
+	if s.primary != nil {
+		state.MCPEnabled = s.mcpEnabled
 	}
 	if state.PasswordEnabled && c.Security.PasswordChangedAt != "" {
 		state.PasswordChangedAt = &c.Security.PasswordChangedAt
@@ -163,12 +169,19 @@ func (s *Service) Setup(token, password string, server, mcp bool) (string, error
 
 // 读取请求体或计算密码期间设备可能已锁定。持有 mu 复核会话并提交，
 // 只有终端操作允许 token 为 nil。
-func (s *Service) updateLocked(token *string, edit func(*config.Config) error) error {
+func (s *Service) checkLocked(token *string) error {
 	if s.closed {
 		return ErrConflict
 	}
 	if token != nil && s.anonymous == nil && s.lookup(*token) == nil {
 		return ErrUnauthorized
+	}
+	return nil
+}
+
+func (s *Service) updateLocked(token *string, edit func(*config.Config) error) error {
+	if err := s.checkLocked(token); err != nil {
+		return err
 	}
 	return s.store.Update(edit)
 }
@@ -181,7 +194,11 @@ func (s *Service) save(token *string, hash string, first *setup) (string, error)
 		if first != nil {
 			c.Setup.Done = true
 			c.Server.LAN = first.server
-			c.MCP.Enabled = first.mcp
+			if s.primary == nil {
+				c.MCP.Enabled = first.mcp
+			} else if err := s.setMCP(first.mcp); err != nil {
+				return err
+			}
 		}
 		passwordChanged = hash != c.Security.PasswordHash
 		if passwordChanged {
@@ -240,8 +257,18 @@ func (s *Service) SetServer(token *string, enabled bool) error {
 }
 
 func (s *Service) SetMCP(token *string, enabled bool) error {
-	return s.toggle(token, func(c *config.Config) error {
-		c.MCP.Enabled = enabled
-		return nil
-	})
+	s.mu.Lock()
+	err := s.checkLocked(token)
+	if err == nil {
+		if s.primary != nil {
+			err = s.setMCP(enabled)
+		} else {
+			err = s.store.Update(func(c *config.Config) error { c.MCP.Enabled = enabled; return nil })
+		}
+	}
+	s.mu.Unlock()
+	if err == nil {
+		s.changed()
+	}
+	return err
 }

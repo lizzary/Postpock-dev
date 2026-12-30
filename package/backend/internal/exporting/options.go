@@ -1,9 +1,11 @@
 package exporting
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"postpock/internal/library"
@@ -16,6 +18,7 @@ type OptionsRequest struct {
 }
 
 type Choices struct {
+	platform        string
 	Authors         []Author    `json:"authors"`
 	Extensions      []Extension `json:"extensions"`
 	Days            []Day       `json:"days"`
@@ -25,6 +28,7 @@ type Choices struct {
 }
 
 type Author struct {
+	DatabaseID string  `json:"databaseId,omitempty"`
 	ID         string  `json:"id"`
 	Name       string  `json:"name"`
 	PlatformID string  `json:"platformId"`
@@ -49,6 +53,7 @@ type DayRequest struct {
 }
 
 type Post struct {
+	DatabaseID  string    `json:"databaseId,omitempty"`
 	ID          string    `json:"id"`
 	AuthorID    string    `json:"authorId"`
 	Title       string    `json:"title"`
@@ -96,7 +101,11 @@ func (r Request) readKeys(ctx context.Context, tx *sql.Tx, lang string, custom, 
 		c.reason = new("noAuthors")
 	case platform == -1:
 		c.reason = new("mixedPlatforms")
-	case custom:
+	default:
+		err = tx.QueryRowContext(ctx, "SELECT CASE builtin WHEN 1 THEN 'id:'||id ELSE 'name:'||name END FROM platforms WHERE pk=?", platform).Scan(&c.platform)
+		if err != nil || !custom {
+			return c, err
+		}
 		var scope []string
 		if r.keyID != "" {
 			// An MCP template must not discover other authors' keys or translations.
@@ -119,6 +128,7 @@ func Options(ctx context.Context, lib *library.Service, req OptionsRequest, lang
 		if err != nil {
 			return err
 		}
+		out.platform = keys.platform
 		out.Keys, out.CustomAvailable, out.CustomReason = keys.keys, keys.reason == nil, keys.reason
 		rows, err := tx.QueryContext(ctx, `SELECT a.id,a.name,p.id,NULLIF(a.handle,''),NULLIF(a.avatar,'') FROM authors a
             JOIN platforms p ON p.pk=a.platform_id ORDER BY p.position,coalesce(a.position,a.pk)`)
@@ -221,4 +231,88 @@ func DayPosts(ctx context.Context, lib *library.Service, req DayRequest) ([]Post
 		return rows.Err()
 	})
 	return posts, err
+}
+
+func (c Collection) Options(ctx context.Context, in OptionsRequest, lang string) (Choices, error) {
+	if len(c) == 1 {
+		return Options(ctx, c[0].lib, in, lang)
+	}
+	groups, err := c.partition(ctx, in.AuthorIDs, "author", "authorIds")
+	if err != nil {
+		return Choices{}, err
+	}
+	libs := make(library.Collection, len(c))
+	for i, s := range c {
+		libs[i] = s.lib
+	}
+	platforms, err := libs.VisiblePlatforms(ctx)
+	if err != nil {
+		return Choices{}, err
+	}
+	out := Choices{Authors: []Author{}, Extensions: []Extension{}, Days: []Day{}}
+	days, exts := map[string]int{}, map[string]int{}
+	keys := catalog{keys: standardKeys(lang, ResolveMode(in.Mode)), reason: new("noAuthors")}
+	for i, s := range c {
+		local := in
+		local.AuthorIDs = groups[i]
+		result, err := Options(ctx, s.lib, local, lang)
+		if err != nil {
+			return Choices{}, err
+		}
+		for _, a := range result.Authors {
+			a.DatabaseID = s.lib.DatabaseID()
+			a.PlatformID = platforms.DisplayID(a.PlatformID)
+			out.Authors = append(out.Authors, a)
+		}
+		selected := len(in.AuthorIDs) == 0 || len(groups[i]) > 0
+		if selected {
+			keys.merge(catalog{platform: result.platform, keys: result.Keys, reason: result.CustomReason})
+			for _, d := range result.Days {
+				days[d.Day] += d.Count
+			}
+		}
+		if selected || in.Home {
+			for _, e := range result.Extensions {
+				exts[e.Extension] += e.Count
+			}
+		}
+	}
+	for day, count := range days {
+		out.Days = append(out.Days, Day{day, count})
+	}
+	for ext, count := range exts {
+		out.Extensions = append(out.Extensions, Extension{ext, count})
+	}
+	slices.SortFunc(out.Days, func(a, b Day) int { return cmp.Compare(b.Day, a.Day) })
+	slices.SortFunc(out.Extensions, func(a, b Extension) int { return cmp.Compare(a.Extension, b.Extension) })
+	out.Keys, out.CustomReason, out.CustomAvailable = keys.keys, keys.reason, keys.reason == nil
+	return out, nil
+}
+
+func (c Collection) DayPosts(ctx context.Context, in DayRequest) ([]Post, error) {
+	if len(c) == 1 {
+		return DayPosts(ctx, c[0].lib, in)
+	}
+	groups, err := c.partition(ctx, in.AuthorIDs, "author", "authorIds")
+	if err != nil {
+		return nil, err
+	}
+	out := []Post{}
+	for i, s := range c {
+		if len(in.AuthorIDs) > 0 && len(groups[i]) == 0 {
+			continue
+		}
+		local := in
+		local.AuthorIDs = groups[i]
+		posts, err := DayPosts(ctx, s.lib, local)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range posts {
+			p.DatabaseID = s.lib.DatabaseID()
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(a, b Post) int { return cmp.Or(b.PublishedAt.Compare(a.PublishedAt), cmp.Compare(b.ID, a.ID)) })
+	return out, nil
 }

@@ -34,13 +34,14 @@ type App struct {
 	changed chan struct{}
 	quit    chan struct{}
 
-	mu        sync.RWMutex
-	service   tui.Service
-	api       *httpapi.API
-	web       httpapi.Web
-	library   tui.Library
-	language  string
-	platforms []tui.Platform
+	mu           sync.RWMutex
+	service      tui.Service
+	api          *httpapi.API
+	web          httpapi.Web
+	library      tui.Library
+	libraryPaths []string
+	language     string
+	platforms    []tui.Platform
 }
 
 var _ tui.App = (*App)(nil)
@@ -131,7 +132,7 @@ func Run(dir, version string, noTUI bool) (err error) {
 	}
 	if openErr := dbs.start(ctx, path); openErr != nil {
 		var owner *workspace.Owner
-		if errors.As(openErr, &owner) {
+		if errors.As(openErr, &owner) && len(cfg.Database.Attachments) == 0 {
 			a.log.Logger().Warn("PostPock is already running", "pid", owner.PID, "url", owner.Address)
 			if owner.Address != "" && cfg.Server.OpenBrowser {
 				return host.OpenBrowser(owner.Address)

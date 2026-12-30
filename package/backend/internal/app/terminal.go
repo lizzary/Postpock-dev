@@ -29,6 +29,7 @@ func (a *App) step(step tui.Step) {
 // once for a burst of changes, outside the terminal lock.
 func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 	var state tui.Library
+	var paths []string
 	var language string
 	var platforms []tui.Platform
 	services, release, err := m.Acquire(ctx)
@@ -40,14 +41,18 @@ func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 	if err == nil {
 		defer release()
 		language = services.Prefs.Snapshot().Language
-		home, readErr := services.Library.Home(ctx)
+		home, readErr := services.Libraries().Home(ctx)
 		problem = readErr
 		state.Authors = home.Overview.AuthorCount
 		state.Posts = home.Overview.PostCount
 		state.Files = home.Overview.FileCount
 		state.Size = -1
 		states := map[string]tui.Connection{connect.Connected: tui.Connected, connect.Expired: tui.Expired}
-		connections := services.Connections.List()
+		var connections []connect.Status
+		for _, d := range services.All() {
+			paths = append(paths, d.Path)
+			connections = append(connections, d.Connections.List()...)
+		}
 		for _, p := range home.Platforms {
 			for _, c := range connections {
 				if p.ID == c.PlatformID {
@@ -69,10 +74,10 @@ func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 		state.Problem = &tui.Problem{Kind: kind, Detail: problem.Error()}
 	}
 	a.mu.Lock()
-	if a.library.Path == state.Path && a.library.Problem == nil {
+	if slices.Equal(a.libraryPaths, paths) && a.library.Problem == nil {
 		state.Size = a.library.Size
 	}
-	a.library, a.language, a.platforms = state, language, platforms
+	a.library, a.libraryPaths, a.language, a.platforms = state, paths, language, platforms
 	a.mu.Unlock()
 	a.notify()
 }
@@ -82,13 +87,22 @@ func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 func (a *App) measureSize(ctx context.Context, changes <-chan struct{}) {
 	for {
 		a.mu.RLock()
-		path, problem := a.library.Path, a.library.Problem
+		paths, problem := a.libraryPaths, a.library.Problem
 		a.mu.RUnlock()
-		if problem == nil && path != "" {
-			n, err := stats.DirectorySize(ctx, path)
+		if problem == nil && len(paths) > 0 {
+			var n int64
+			var err error
+			for _, path := range paths {
+				var size int64
+				size, err = stats.DirectorySize(ctx, path)
+				if err != nil {
+					break
+				}
+				n += size
+			}
 			if err == nil {
 				a.mu.Lock()
-				if a.library.Path == path {
+				if slices.Equal(a.libraryPaths, paths) {
 					a.library.Size = n
 				}
 				a.mu.Unlock()

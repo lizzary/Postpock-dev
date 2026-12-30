@@ -360,7 +360,7 @@ func TestMCPRechecksQueuedExport(t *testing.T) {
 	block, release := context.WithCancel(t.Context())
 	defer release()
 	for range 2 {
-		_, err := c.Tasks.Submit(tasks.Job{Type: "export", Run: func(ctx context.Context, _ *tasks.Task) (tasks.Result, error) {
+		_, err := c.dbs.active.tasks.Submit(tasks.Job{Type: "export", Run: func(ctx context.Context, _ *tasks.Task) (tasks.Result, error) {
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()

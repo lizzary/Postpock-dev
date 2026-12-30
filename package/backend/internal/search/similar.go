@@ -15,6 +15,7 @@ type MeaningResult struct {
 }
 
 type MeaningHit struct {
+	DatabaseID  string    `json:"databaseId,omitempty"`
 	ID          string    `json:"id"`
 	PlatformID  string    `json:"platformId"`
 	AuthorID    string    `json:"authorId"`
@@ -29,6 +30,8 @@ type MeaningHit struct {
 }
 
 type ImageHit struct {
+	DatabaseID string `json:"databaseId,omitempty"`
+	original   string
 	ID         string  `json:"id"`
 	Name       string  `json:"name"`
 	Extension  string  `json:"extension"`
@@ -152,6 +155,7 @@ func (q Words) Meaning(ctx context.Context, lib *library.Service, vector store.V
 				return err
 			}
 			h.PublishedAt = time.UnixMilli(published)
+			h.DatabaseID, h.PlatformID = q.databaseID, q.displayID(h.PlatformID)
 			result.Posts = append(result.Posts, h)
 		}
 		return nil
@@ -194,6 +198,8 @@ func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Ve
 				return false
 			}
 			if picture || !seen[key] {
+				item.DatabaseID, item.PlatformID = q.databaseID, q.displayID(item.PlatformID)
+				item.original = key
 				hits = append(hits, item)
 				seen[key] = true
 			}

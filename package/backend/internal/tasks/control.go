@@ -14,24 +14,28 @@ func (s *Scheduler) List() []View {
 	defer s.mu.Unlock()
 	out := make([]View, 0, len(s.live)+len(s.history))
 	for _, t := range s.live {
-		if t.view.State == Active {
+		if t.view.State == Active && s.includes(&t.view) {
 			out = append(out, t.view)
 		}
 	}
-	queues := make(map[string]int)
+	queues := make(map[laneKey]int)
 	for _, t := range s.live {
-		if v := t.view; v.State == Queued {
+		if v := t.view; v.State == Queued && s.includes(&v) {
 			queues[t.lane]++
 			v.Queue = queues[t.lane]
 			out = append(out, v)
 		}
 	}
 	for _, c := range slices.Backward(s.history) {
+		if !s.includes(&c.View) {
+			continue
+		}
 		v := c.View
 		v.Result = maps.Clone(v.Result)
 		out = append(out, v)
 	}
 	for i := range out {
+		out[i].DatabaseIDs = slices.Clone(out[i].DatabaseIDs)
 		out[i].Authors = slices.Clone(out[i].Authors)
 		out[i].Issues = slices.Clone(out[i].Issues)
 		out[i].Imports = slices.Clone(out[i].Imports)
@@ -52,7 +56,7 @@ func copyTime(t *time.Time) *time.Time {
 
 func (s *Scheduler) ClearHistory() {
 	s.mu.Lock()
-	s.history = nil
+	s.history = slices.DeleteFunc(s.history, func(v completion) bool { return s.includes(&v.View) })
 	s.mu.Unlock()
 	s.changed(false)
 }
@@ -62,7 +66,7 @@ func (s *Scheduler) ClearHistory() {
 func (s *Scheduler) Cancel(id string) error {
 	s.mu.Lock()
 	for _, t := range s.live {
-		if t.view.ID != id {
+		if t.view.ID != id || !s.includes(&t.view) {
 			continue
 		}
 		if !t.view.Cancelable {
@@ -81,13 +85,13 @@ func (s *Scheduler) Cancel(id string) error {
 		if queued {
 			t.execute()
 		} else {
-			s.changed(false)
+			t.s.changed(false)
 		}
 		return nil
 	}
 	defer s.mu.Unlock()
 	for _, v := range s.history {
-		if v.ID == id {
+		if v.ID == id && s.includes(&v.View) {
 			return ErrConflict
 		}
 	}
@@ -112,7 +116,9 @@ func (s *Scheduler) cancelLibrary(ctx context.Context, except *Task) error {
 	}
 	s.mu.Lock()
 	before := len(s.history)
-	s.history = slices.DeleteFunc(s.history, func(v completion) bool { return v.Type != "model-download" })
+	s.history = slices.DeleteFunc(s.history, func(v completion) bool {
+		return s.includes(&v.View) && v.Type != "model-download"
+	})
 	changed := len(s.history) != before
 	s.mu.Unlock()
 	if changed {
@@ -128,12 +134,16 @@ func (s *Scheduler) Shutdown(ctx context.Context) error {
 func (s *Scheduler) stop(ctx context.Context, all bool, except *Task) error {
 	s.mu.Lock()
 	if all {
-		s.closed = true
+		if s.databaseID == "" {
+			s.closed = true
+		} else {
+			s.stopped = true
+		}
 	}
 	var waiting, queued []*Task
 	// Mark every queued item before a worker can promote its successor.
 	for _, t := range s.live {
-		if t == except || !all && t.job.Type == "model-download" {
+		if t == except || !s.includes(&t.view) || !all && t.job.Type == "model-download" {
 			continue
 		}
 		waiting = append(waiting, t)

@@ -21,14 +21,14 @@ func (a *API) mediaRoutes() {
 	})
 	a.mux.HandleFunc("POST /api/media/query", a.endpoint(a.mediaQuery))
 	route(a, "POST /api/media/items", func(o operation, in idList) (any, error) {
-		items, err := o.Library.MediaItems(o, in.IDs)
+		items, err := o.Libraries().MediaItems(o, in.IDs)
 		if err != nil {
 			return nil, err
 		}
 		image, text := a.Models.Current("image"), a.Models.Current("text")
-		status := func(id, current, model, selected string) string {
+		status := func(db Services, id, current, model, selected string) string {
 			switch {
-			case o.Index != nil && o.Index.Queued(id):
+			case db.Index != nil && db.Index.Queued(id):
 				return "queued"
 			case current == "indexed" && model != selected:
 				return "stale"
@@ -36,9 +36,16 @@ func (a *API) mediaRoutes() {
 			return current
 		}
 		for i, item := range items {
-			items[i].IndexStatus = status(item.ID, item.IndexStatus, item.IndexModel, image.ID)
+			db := o.Services
+			if item.DatabaseID != "" {
+				db, err = o.ByID(item.DatabaseID)
+				if err != nil {
+					return nil, err
+				}
+			}
+			items[i].IndexStatus = status(db, item.ID, item.IndexStatus, item.IndexModel, image.ID)
 			if item.NotesIndex != "" {
-				items[i].NotesIndex = status(item.Post.ID, item.NotesIndex, item.NotesModel, text.ID)
+				items[i].NotesIndex = status(db, item.Post.ID, item.NotesIndex, item.NotesModel, text.ID)
 			}
 		}
 		return items, nil
@@ -55,7 +62,7 @@ func (a *API) mediaRoutes() {
 				return nil, invalid("seed")
 			}
 		}
-		return search.MediaPicks(o, o.Library, seed, limit)
+		return search.MediaPicksAll(o, o.Libraries(), seed, limit)
 	}, "seed", "limit")
 }
 
@@ -93,7 +100,7 @@ func (a *API) mediaQuery(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	defer release()
-	out, err := in.Run(ctx, services.Library)
+	out, err := in.RunAll(ctx, services.Libraries())
 	if err == nil && (image.ID != "" && s.models.Current("image") != image || text.ID != "" && s.models.Current("text") != text) {
 		return nil, models.ErrGone
 	}

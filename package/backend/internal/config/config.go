@@ -9,10 +9,12 @@ import (
 	"time"
 )
 
-// Config contains only value types so callers can use a snapshot without locks.
+// Config snapshots own their copy of the attachment list.
 type Config struct {
 	Database struct {
-		Path string `toml:"path" comment:"文章库目录。相对路径从 postpock.exe 所在目录算起。"`
+		ID          string   `toml:"id,omitempty" comment:"上次打开的主库标识。用于检测离线或被替换的磁盘。"`
+		Attachments []string `toml:"attachments,omitempty" comment:"附加库路径备份。实际挂载清单保存在主库。"`
+		Path        string   `toml:"path" comment:"文章库目录。相对路径从 postpock.exe 所在目录算起。"`
 	} `toml:"database"`
 	Server struct {
 		Port        int  `toml:"port" comment:"起始端口。被占用时依次尝试后续端口，最多尝试 10 次。"`

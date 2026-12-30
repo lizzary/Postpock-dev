@@ -74,18 +74,12 @@ func (s *server) posts() {
 	add(s, "list_posts", "List accessible posts, optionally from one author.", access.PostRead, func(ctx context.Context, o Scope, in postList) (any, error) {
 		q := library.PostQuery{Page: in.Page, PageSize: in.PageSize, Sort: in.Sort, Order: in.Order}
 		if in.AuthorID == "" {
-			return o.Library.PostsForKey(ctx, o.Key.ID, q)
-		}
-		if !o.Key.Allows(in.AuthorID) {
-			return nil, library.ErrNotFound
+			return o.libraries().PostsForKey(ctx, o.Key.Filter, q)
 		}
 		return o.Library.Posts(ctx, in.AuthorID, q)
 	})
 	add(s, "get_post", "Read an accessible post, its structured body and file list.", access.PostRead, readPost)
 	add(s, "create_post", "Submit a post without files. Paragraphs use runs containing text. Returns postId and taskId.", access.PostCreate, func(ctx context.Context, o Scope, in newPost) (any, error) {
-		if !o.Key.Allows(in.AuthorID) {
-			return nil, library.ErrNotFound
-		}
 		for _, block := range in.Body {
 			if block.FileID != "" || block.PosterID != "" {
 				return nil, library.InvalidField("body")
@@ -113,7 +107,7 @@ func (s *server) posts() {
 
 func checkPost(ctx context.Context, tx *sql.Tx, keyID, id string) error {
 	var allowed bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM posts WHERE id=? AND author_id IN (`+library.KeyAuthorsSQL+"))", id, keyID).Scan(&allowed)
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM posts WHERE id=? AND author_id IN (`+library.KeyScopeSQL(keyID)+"))", id, keyID).Scan(&allowed)
 	if err == nil && !allowed {
 		return library.ErrNotFound
 	}
@@ -121,7 +115,7 @@ func checkPost(ctx context.Context, tx *sql.Tx, keyID, id string) error {
 }
 
 func (o Scope) checkPost(ctx context.Context, id string) error {
-	return o.Library.Read(ctx, func(tx *sql.Tx) error { return checkPost(ctx, tx, o.Key.ID, id) })
+	return o.Library.Read(ctx, func(tx *sql.Tx) error { return checkPost(ctx, tx, o.filter(), id) })
 }
 
 func editPost(ctx context.Context, o Scope, id string, patch library.PostPatch) (any, error) {
@@ -146,26 +140,26 @@ func editPost(ctx context.Context, o Scope, id string, patch library.PostPatch) 
 func readPost(ctx context.Context, o Scope, in byID) (any, error) {
 	var p library.Post
 	err := o.Library.Read(ctx, func(tx *sql.Tx) error {
-		if err := checkPost(ctx, tx, o.Key.ID, in.ID); err != nil {
+		if err := checkPost(ctx, tx, o.filter(), in.ID); err != nil {
 			return err
 		}
 		var err error
 		// Do not resolve cards into other authors' titles, excerpts or covers.
 		p, err = library.ReadPost(ctx, tx, in.ID)
-		if err != nil {
-			return err
-		}
-		allowed, err := o.linkTargets(ctx, tx, p.Body)
-		if err != nil {
-			return err
-		}
-		maskLinks(p.Body, allowed)
-		return nil
+		return err
 	})
-	return p, err
+	if err != nil {
+		return nil, err
+	}
+	allowed, err := o.linkTargets(ctx, p.Body)
+	if err != nil {
+		return nil, err
+	}
+	maskLinks(p.Body, allowed)
+	return p, nil
 }
 
-func (o Scope) linkTargets(ctx context.Context, tx *sql.Tx, body content.Body) (map[string]bool, error) {
+func (o Scope) linkTargets(ctx context.Context, body content.Body) (map[string]bool, error) {
 	var targets []string
 	for _, link := range body.Links() {
 		if link.PostID != "" {
@@ -179,36 +173,45 @@ func (o Scope) linkTargets(ctx context.Context, tx *sql.Tx, body content.Body) (
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM posts WHERE id IN (SELECT value FROM json_each(?))
-		AND author_id IN (`+library.KeyAuthorsSQL+")", string(data), o.Key.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	allowed := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+	for _, m := range o.Members {
+		filter := o.Key.Filter(m.Library.DatabaseID())
+		err := m.Library.Read(ctx, func(tx *sql.Tx) error {
+			rows, err := tx.QueryContext(ctx, `SELECT id,author_id IN (`+library.KeyScopeSQL(filter)+`)
+               FROM posts WHERE id IN (SELECT value FROM json_each(?))`, filter, string(data))
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id string
+				var visible bool
+				if err := rows.Scan(&id, &visible); err != nil {
+					return err
+				}
+				_, ambiguous := allowed[id]
+				allowed[id] = visible && !ambiguous
+			}
+			return rows.Err()
+		})
+		if err != nil {
 			return nil, err
 		}
-		allowed[id] = true
 	}
-	return allowed, rows.Err()
+	return allowed, nil
 }
 
 func (o Scope) checkLinks(ctx context.Context, body content.Body) error {
-	return o.Library.Read(ctx, func(tx *sql.Tx) error {
-		allowed, err := o.linkTargets(ctx, tx, body)
-		if err != nil {
-			return err
+	allowed, err := o.linkTargets(ctx, body)
+	if err != nil {
+		return err
+	}
+	for _, link := range body.Links() {
+		if link.PostID != "" && (!o.Key.Can(access.PostRead) || !allowed[link.PostID]) {
+			return library.ErrNotFound
 		}
-		for _, link := range body.Links() {
-			if link.PostID != "" && (!o.Key.Can(access.PostRead) || !allowed[link.PostID]) {
-				return library.ErrNotFound
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 func maskLinks(body content.Body, allowed map[string]bool) {

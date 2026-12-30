@@ -1,10 +1,12 @@
 package exporting
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -85,6 +87,51 @@ func standardKeys(lang, mode string) []Key {
 
 const customPrefix = "custom:"
 
+// Builtins share an ID despite customized display names. User platforms
+// correspond by name. Never mix local integer platform or post keys.
+func (c *catalog) merge(other catalog) {
+	if other.reason != nil && *other.reason == "noAuthors" {
+		return
+	}
+	if c.reason != nil && *c.reason == "noAuthors" {
+		*c = other
+		return
+	}
+	if c.reason != nil || other.reason != nil || c.platform != other.platform {
+		c.reason = new("mixedPlatforms")
+		c.keys = c.keys[:len(builtins)]
+		return
+	}
+	for _, key := range other.keys[len(builtins):] {
+		i := slices.IndexFunc(c.keys, func(k Key) bool { return key.ID == k.ID })
+		if i < 0 {
+			c.keys = append(c.keys, key)
+			continue
+		}
+		target := &c.keys[i]
+		if target.Label == strings.TrimPrefix(key.ID, customPrefix) {
+			target.Label = key.Label
+		}
+		target.Values = append(target.Values, key.Values...)
+		slices.SortStableFunc(target.Values, func(a, b Value) int {
+			if a.ID == b.ID {
+				return cmp.Compare(labelRank(a), labelRank(b))
+			}
+			return cmp.Compare(a.ID, b.ID)
+		})
+		target.Values = slices.CompactFunc(target.Values, func(a, b Value) bool { return a.ID == b.ID })
+	}
+	slices.SortFunc(c.keys[len(builtins):], func(a, b Key) int { return cmp.Compare(a.ID, b.ID) })
+}
+
+// Prefer translated labels when only one library has a translation.
+func labelRank(v Value) int {
+	if v.ID == v.Label {
+		return 1
+	}
+	return 0
+}
+
 // Labels belong to the connector's platform, even when the post carrying
 // the translation isn't in this particular export.
 type translations struct {
@@ -93,9 +140,10 @@ type translations struct {
 }
 
 type catalog struct {
-	keys   []Key
-	reason *string
-	values map[int64]map[string]string
+	platform string
+	keys     []Key
+	reason   *string
+	values   map[int64]map[string]string
 }
 
 func (c *catalog) load(ctx context.Context, tx *sql.Tx, platform int64, lang string, retainValues bool, scope []string) error {
@@ -152,22 +200,23 @@ func (c *catalog) load(ctx context.Context, tx *sql.Tx, platform int64, lang str
 			c.values[pk][key.ID] = v
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if retainValues {
-		// Shared IDs always expand to the same label, including when only
-		// some posts supplied translations.
-		names := make(map[string]map[string]string)
-		for _, k := range c.keys {
-			for _, v := range k.Values {
-				if names[k.ID] == nil {
-					names[k.ID] = make(map[string]string)
-				}
-				names[k.ID][v.ID] = v.Label
+	return rows.Err()
+}
+
+// Translate once the full catalog is known. A label supplied by one
+// selected library must apply to the same value in every other one.
+func (sel selection) translate(ctx context.Context, keys []Key) error {
+	names := make(map[string]map[string]string)
+	for _, k := range keys {
+		for _, v := range k.Values {
+			if names[k.ID] == nil {
+				names[k.ID] = make(map[string]string)
 			}
+			names[k.ID][v.ID] = v.Label
 		}
-		for _, post := range c.values {
+	}
+	for _, p := range sel {
+		for _, post := range p.keys.values {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

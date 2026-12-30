@@ -13,6 +13,8 @@ import (
 )
 
 type PostHit struct {
+	DatabaseID  string `json:"databaseId,omitempty"`
+	rank        fieldMask
 	ID          string    `json:"id"`
 	PlatformID  string    `json:"platformId"`
 	AuthorID    string    `json:"authorId"`
@@ -43,7 +45,7 @@ type NoteHit struct {
 // Decode original blocks only for the first page, after scoring the
 // normalized index. All reads share the snapshot used for the count.
 func (q Words) details(ctx context.Context, tx *sql.Tx, hit postMatch) (PostHit, error) {
-	p := PostHit{Files: []FileHit{}, Notes: []NoteHit{}, PublishedAt: time.UnixMilli(hit.published)}
+	p := PostHit{rank: hit.fields, Files: []FileHit{}, Notes: []NoteHit{}, PublishedAt: time.UnixMilli(hit.published)}
 	var title, subtitle string
 	var raw []byte
 	err := tx.QueryRowContext(ctx, `SELECT p.id,a.id,a.name,l.id,p.title,p.subtitle,p.body,

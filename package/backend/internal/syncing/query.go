@@ -24,11 +24,12 @@ type Counts struct {
 }
 
 type Author struct {
-	ID        string     `json:"id"`
-	Handle    string     `json:"handle"`
-	Name      string     `json:"name"`
-	CheckedAt *time.Time `json:"checkedAt"`
-	Counts    Counts     `json:"counts"`
+	DatabaseID string     `json:"databaseId,omitempty"`
+	ID         string     `json:"id"`
+	Handle     string     `json:"handle"`
+	Name       string     `json:"name"`
+	CheckedAt  *time.Time `json:"checkedAt"`
+	Counts     Counts     `json:"counts"`
 }
 
 type Platform struct {
@@ -74,7 +75,7 @@ func (s *Service) Scope(ctx context.Context) ([]Platform, error) {
 			}
 			if aid != nil {
 				p := &result[len(result)-1]
-				p.Authors = append(p.Authors, Author{*aid, *handle, *author, localTime(checked), n})
+				p.Authors = append(p.Authors, Author{DatabaseID: s.db.ID, ID: *aid, Handle: *handle, Name: *author, CheckedAt: localTime(checked), Counts: n})
 			}
 		}
 		return rows.Err()
@@ -83,9 +84,10 @@ func (s *Service) Scope(ctx context.Context) ([]Platform, error) {
 }
 
 type Checklist struct {
-	AuthorID  string     `json:"authorId"`
-	CheckedAt *time.Time `json:"checkedAt"`
-	Items     []Item     `json:"items"`
+	DatabaseID string     `json:"databaseId,omitempty"`
+	AuthorID   string     `json:"authorId"`
+	CheckedAt  *time.Time `json:"checkedAt"`
+	Items      []Item     `json:"items"`
 }
 
 type Item struct {
@@ -160,7 +162,7 @@ func (s *Service) Checklists(ctx context.Context, ids []string) ([]Checklist, er
 				return library.InvalidField("authorIds")
 			}
 			if len(result) == 0 || result[len(result)-1].AuthorID != aid {
-				result = append(result, Checklist{aid, localTime(checked), []Item{}})
+				result = append(result, Checklist{DatabaseID: s.db.ID, AuthorID: aid, CheckedAt: localTime(checked), Items: []Item{}})
 			}
 			if remote == nil {
 				continue

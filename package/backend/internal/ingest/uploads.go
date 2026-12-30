@@ -18,6 +18,7 @@ import (
 	"postpock/internal/indexing"
 	"postpock/internal/library"
 	"postpock/internal/media"
+	"postpock/internal/store"
 	"postpock/internal/tasks"
 	"postpock/internal/workspace"
 )
@@ -151,6 +152,14 @@ func (s *Service) inspect(ctx context.Context, src *os.File, f *filestore.File) 
 	return s.processor.Inspect(ctx, src, f)
 }
 
+func (s *Service) HasUpload(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, available := s.available[id]
+	_, staged := s.conflicts[id]
+	return available || staged
+}
+
 func (s *Service) Discard(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -275,7 +284,7 @@ func (s *Service) Author(ctx context.Context, id string, in library.AuthorInput)
 		installed[dst] = f.Temporary()
 	}
 	a, err := s.lib.SaveAuthor(ctx, id, create, in, pictures)
-	saved = err == nil
+	saved = err == nil || errors.Is(err, store.ErrAuthorGrant)
 	return a, err
 }
 

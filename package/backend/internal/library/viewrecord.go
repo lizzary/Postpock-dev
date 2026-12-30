@@ -10,7 +10,8 @@ import (
 func lastPost(ctx context.Context, tx *sql.Tx) (*PostSummary, *time.Time, error) {
 	var p PostSummary
 	var viewed sql.NullInt64
-	row := tx.QueryRowContext(ctx, "SELECT "+summaryColumns+",p.last_viewed_at"+postFrom+`
+	row := tx.QueryRowContext(ctx, "SELECT "+summaryColumns+`,coalesce(
+		(SELECT CAST(value AS INTEGER) FROM app_state WHERE key='lastPostAt'),p.last_viewed_at)`+postFrom+`
         WHERE p.id=(SELECT value FROM app_state WHERE key='lastPostId')`)
 	if err := p.scan(row, &viewed); err != nil {
 		if errors.Is(err, ErrNotFound) {
@@ -36,8 +37,10 @@ func (s *Service) RecordView(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO app_state(key,value) VALUES('lastPostId',?)
-            ON CONFLICT(key) DO UPDATE SET value=excluded.value`, id); err != nil {
+		// Keep actual visit time separate from the 30-minute statistics window
+		// so a quick return to this library wins the combined "last post" slot.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO app_state(key,value) VALUES('lastPostId',?),('lastPostAt',?)
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value`, id, now.UnixMilli()); err != nil {
 			return err
 		}
 		// 短时间内重开仍需更新首页，只有统计次数需要去重。

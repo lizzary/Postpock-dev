@@ -98,7 +98,7 @@ func TestSnapshotSelectionAndVisibility(t *testing.T) {
 	}
 	c.call(t, "DELETE snapshots/"+first, "", 409, `"code":"last"`)
 	blocked := make(chan struct{})
-	_, err := c.Tasks.Submit(tasks.Job{Type: "snapshot-export", Run: func(ctx context.Context, _ *tasks.Task) (tasks.Result, error) {
+	_, err := c.dbs.active.tasks.Submit(tasks.Job{Type: "snapshot-export", Run: func(ctx context.Context, _ *tasks.Task) (tasks.Result, error) {
 		select {
 		case <-blocked:
 		case <-ctx.Done():
@@ -400,7 +400,7 @@ func TestSnapshotRetriesConcurrentEditAndCancels(t *testing.T) {
 		t.Fatal("canceled snapshot was published")
 	}
 	waiting := make(chan struct{})
-	_, err = c.Tasks.Submit(tasks.Job{Type: "index", Run: func(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
+	_, err = c.dbs.active.tasks.Submit(tasks.Job{Type: "index", Run: func(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
 		<-ctx.Done()
 		close(waiting)
 		return nil, ctx.Err()

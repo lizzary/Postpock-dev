@@ -47,7 +47,8 @@ func New(db *store.DB, root *os.Root, lib *library.Service, gate *workspace.Gate
 }
 
 type Accepted struct {
-	TaskID string `json:"taskId"`
+	TaskID  string   `json:"taskId"`
+	TaskIDs []string `json:"taskIds,omitempty"`
 }
 
 func (s *Service) busy() bool {
@@ -90,7 +91,7 @@ func (s *Service) submit(kind, subject, unit string, run func(context.Context, *
 		}
 		return nil, tasks.Fail(code, err)
 	}})
-	return Accepted{id}, err
+	return Accepted{TaskID: id}, err
 }
 
 // ErrorCode is shared by task failures and synchronous snapshot reads.

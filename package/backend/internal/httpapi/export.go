@@ -15,21 +15,29 @@ type selection struct {
 	FileIDs []string `json:"fileIds"`
 }
 
+func (s Services) exportServices() exporting.Collection {
+	var out exporting.Collection
+	for _, db := range s.All() {
+		out = append(out, db.Exports)
+	}
+	return out
+}
+
 func (a *API) exportRoutes() {
 	route(a, "POST /api/exports/options", func(o operation, in exporting.OptionsRequest) (any, error) {
-		return exporting.Options(o, o.Library, in, o.Prefs.Snapshot().Language)
+		return o.exportServices().Options(o, in, o.Prefs.Snapshot().Language)
 	})
 	route(a, "POST /api/exports/day-posts", func(o operation, in exporting.DayRequest) (any, error) {
-		return exporting.DayPosts(o, o.Library, in)
+		return o.exportServices().DayPosts(o, in)
 	})
 	route(a, "POST /api/exports/preview", func(o operation, in exporting.Request) (any, error) {
-		return exporting.Preview(o, o.Library, in, o.Prefs.Snapshot().Language, time.Now())
+		return o.exportServices().Preview(o, in, o.Prefs.Snapshot().Language, time.Now())
 	})
 	route(a, "POST /api/exports", func(o operation, in exporting.Request) (any, error) {
-		return o.Exports.Submit(o, in, o.Prefs.Snapshot().Language)
+		return o.exportServices().SubmitForKey(o, in, o.Prefs.Snapshot().Language, "")
 	})
 	route(a, "POST /api/downloads", func(o operation, in selection) (any, error) {
-		token, err := o.Exports.Register(o, in.FileIDs)
+		token, err := o.exportServices().Register(o, in.FileIDs)
 		return map[string]string{"token": token}, err
 	})
 	a.mux.HandleFunc("GET /api/downloads/{token}", a.archive)
@@ -58,7 +66,7 @@ func (a *API) archive(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		id = r.PathValue("token")
-		reader, err = services.Exports.Open(r.Context(), id)
+		reader, err = services.exportServices().Open(r.Context(), id)
 	}
 	release()
 	if err != nil {

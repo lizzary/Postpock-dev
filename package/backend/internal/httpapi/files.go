@@ -24,27 +24,37 @@ func (a *API) fileRoutes() {
 }
 
 func (a *API) upload(w http.ResponseWriter, r *http.Request) (any, error) {
-	q, err := query(r, "name")
+	q, err := query(r, "name", "databaseId", "authorId", "postId")
 	if err != nil {
 		return nil, err
 	}
 	if q.Get("name") == "" {
 		return nil, invalid("name")
 	}
-	if r.ContentLength > 0 {
-		dir, _, dbProblem := a.Databases.Status()
-		if dbProblem == nil {
-			free, err := host.FreeSpace(dir)
-			if err == nil && uint64(r.ContentLength) > free {
-				return nil, &problem{status: 507, Code: "diskFull", Message: "Not enough free disk space.", Data: map[string]uint64{"additionalBytes": uint64(r.ContentLength) - free}}
-			}
-		}
-	}
 	services, release, err := a.Databases.Acquire(r.Context())
 	if err != nil {
 		return nil, err
 	}
+	if id := q.Get("databaseId"); id != "" {
+		services, err = services.ByID(id)
+	}
+	if author := q.Get("authorId"); err == nil && author != "" {
+		services, err = services.Owner(r.Context(), "author", author)
+	}
+	if post := q.Get("postId"); err == nil && post != "" {
+		services, err = services.Owner(r.Context(), "post", post)
+	}
 	release()
+	if err != nil {
+		return nil, err
+	}
+	if r.ContentLength > 0 && services.Path != "" {
+		dir := services.Path
+		free, err := host.FreeSpace(dir)
+		if err == nil && uint64(r.ContentLength) > free {
+			return nil, &problem{status: 507, Code: "diskFull", Message: "Not enough free disk space.", Data: map[string]uint64{"additionalBytes": uint64(r.ContentLength) - free}}
+		}
+	}
 	// The ordinary JSON read deadline is too short for a multi-GB stream.
 	input := &uploadReader{r.Body, http.NewResponseController(w)}
 	result, err := services.Files.Upload(r.Context(), q.Get("name"), input)
@@ -89,6 +99,18 @@ func (a *API) openFile(r *http.Request, id, size string) (io.ReadSeeker, string,
 		return nil, "", "", err
 	}
 	defer release()
+	if dbID := r.URL.Query().Get("databaseId"); dbID != "" {
+		services, err = services.ByID(dbID)
+	} else if len(services.All()) > 1 {
+		if preview != "" {
+			services, err = services.uploadOwner(preview)
+		} else {
+			services, err = services.Owner(r.Context(), "file", id)
+		}
+	}
+	if err != nil {
+		return nil, "", "", err
+	}
 	if preview != "" {
 		return services.Files.OpenPreview(r.Context(), preview)
 	}
@@ -96,7 +118,7 @@ func (a *API) openFile(r *http.Request, id, size string) (io.ReadSeeker, string,
 }
 
 func (a *API) streamFile(w http.ResponseWriter, r *http.Request) error {
-	if _, err := query(r); err != nil {
+	if _, err := query(r, "databaseId"); err != nil {
 		return err
 	}
 	size := r.PathValue("size")

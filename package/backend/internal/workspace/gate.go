@@ -19,12 +19,25 @@ var (
 const permits = 1 << 30
 
 type Gate struct {
+	// For a member gate, a successful snapshot restore also invalidates
+	// in-flight requests that started before they acquired the topology.
+	parent     *Gate
+	available  func() bool
 	sem        *semaphore.Weighted
 	switching  atomic.Bool
 	generation atomic.Uint64
+	closed     bool // protected by sem
 }
 
 func NewGate() *Gate { return &Gate{sem: semaphore.NewWeighted(permits)} }
+
+// Member gives one library an independent maintenance lock. Background jobs
+// enter only this lock. Requests also lease the current membership through g.
+func (g *Gate) Member(available func() bool) *Gate {
+	child := NewGate()
+	child.parent, child.available = g, available
+	return child
+}
 
 func (g *Gate) Generation() uint64 { return g.generation.Load() }
 
@@ -61,6 +74,10 @@ func (g *Gate) enter(ctx context.Context, task bool) (func(), error) {
 		g.sem.Release(1)
 		return nil, ErrSwitching
 	}
+	if g.closed || g.available != nil && !g.available() {
+		g.sem.Release(1)
+		return nil, ErrUnavailable
+	}
 	return func() { g.sem.Release(1) }, nil
 }
 
@@ -73,10 +90,16 @@ func (g *Gate) Switch(ctx context.Context, fn func() error) error {
 		return err
 	}
 	defer g.sem.Release(permits)
+	if g.closed || g.available != nil && !g.available() {
+		return ErrUnavailable
+	}
 	if err := fn(); err != nil {
 		return err
 	}
 	g.generation.Add(1)
+	if g.parent != nil {
+		g.parent.generation.Add(1)
+	}
 	return nil
 }
 
@@ -87,6 +110,9 @@ func (g *Gate) Publish(ctx context.Context, fn func() error) error {
 		return err
 	}
 	defer g.sem.Release(permits)
+	if g.closed || g.available != nil && !g.available() {
+		return ErrUnavailable
+	}
 	return fn()
 }
 
@@ -96,5 +122,6 @@ func (g *Gate) Close(fn func() error) error {
 		return err
 	}
 	defer g.sem.Release(permits)
+	g.closed = true
 	return fn()
 }

@@ -12,10 +12,13 @@ import (
 )
 
 type FavoriteHit struct {
-	ID      string     `json:"id"`
-	Field   string     `json:"field"`
-	Score   float32    `json:"score,omitempty"`
-	Excerpt *Highlight `json:"excerpt,omitempty"`
+	DatabaseID string `json:"databaseId,omitempty"`
+	rank       fieldMask
+	added      int64
+	ID         string     `json:"id"`
+	Field      string     `json:"field"`
+	Score      float32    `json:"score,omitempty"`
+	Excerpt    *Highlight `json:"excerpt,omitempty"`
 }
 
 type favoriteMatch struct {
@@ -120,16 +123,19 @@ func (q Words) FavoriteWords(ctx context.Context, lib *library.Service) ([]Favor
 		all := uint8(1<<len(q.terms) - 1)
 		for _, h := range found {
 			if h.found == all {
+				h.DatabaseID = q.databaseID
+				h.rank, h.added = h.fields, h.published
 				hits = append(hits, h.FavoriteHit)
 			}
 		}
-		slices.SortFunc(hits, func(a, b FavoriteHit) int {
-			x, y := found[a.ID], found[b.ID]
-			return cmp.Or(cmp.Compare(y.fields, x.fields), cmp.Compare(y.published, x.published), cmp.Compare(a.ID, b.ID))
-		})
+		slices.SortFunc(hits, compareFavorite)
 		return nil
 	})
 	return hits, err
+}
+
+func compareFavorite(a, b FavoriteHit) int {
+	return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(b.rank, a.rank), cmp.Compare(b.added, a.added), cmp.Compare(a.ID, b.ID))
 }
 
 // Map each vector to all of its eligible targets before selecting the best
@@ -206,7 +212,7 @@ func (q Words) FavoriteVectors(ctx context.Context, lib *library.Service, v stor
 						continue
 					}
 					seen[id] = true
-					hits = append(hits, FavoriteHit{ID: id, Field: field, Score: n.Score})
+					hits = append(hits, FavoriteHit{ID: id, Field: field, Score: n.Score, DatabaseID: q.databaseID})
 				}
 			}
 			emit(posts[n.Post])

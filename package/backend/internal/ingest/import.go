@@ -64,7 +64,7 @@ func (s *Service) checkTarget(ctx context.Context, d library.ImportTarget) error
 		return err
 	}
 	defer release()
-	return s.lib.Read(ctx, func(tx *sql.Tx) error { return d.Check(ctx, tx) })
+	return s.lib.Read(ctx, func(tx *sql.Tx) error { return s.lib.CheckImport(ctx, tx, d) })
 }
 
 // Plan IDs before processing bodies so self-links, forward links and cycles

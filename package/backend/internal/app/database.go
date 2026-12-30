@@ -18,7 +18,6 @@ import (
 	"postpock/internal/events"
 	"postpock/internal/exporting"
 	"postpock/internal/filestore"
-	"postpock/internal/httpapi"
 	"postpock/internal/indexing"
 	"postpock/internal/ingest"
 	"postpock/internal/library"
@@ -42,6 +41,7 @@ type databases struct {
 	log        *slog.Logger
 	port       int
 	active     *database
+	members    []member
 	tasks      *tasks.Scheduler
 	models     *models.Manager
 	programDir string
@@ -65,7 +65,8 @@ type database struct {
 	index       *indexing.Service
 	snapshots   *snapshots.Service
 	stats       *stats.Service
-	models      *models.Manager
+	gate        *workspace.Gate
+	tasks       *tasks.Scheduler
 }
 
 func (m *databases) Status() (string, uint64, error) {
@@ -80,22 +81,6 @@ func (m *databases) status(path string, err error) {
 	m.path, m.problem = path, err
 }
 
-func (m *databases) Acquire(ctx context.Context) (httpapi.Services, func(), error) {
-	release, err := m.gate.Enter(ctx)
-	if err != nil {
-		return httpapi.Services{}, nil, err
-	}
-	if m.active == nil {
-		release()
-		return httpapi.Services{}, nil, workspace.ErrUnavailable
-	}
-	d := m.active
-	return httpapi.Services{
-		Keys: d.keys, Library: d.library, Prefs: d.settings, Files: d.ingest, Exports: d.exports,
-		Connections: d.connections, Sync: d.syncer, Index: d.index, Snapshots: d.snapshots, Stats: d.stats,
-	}, release, nil
-}
-
 // Only preferences travel to a fresh library. In particular, reminder
 // progress and the last completed index belong to the old collection.
 type inherited struct {
@@ -106,7 +91,7 @@ type inherited struct {
 func (d *database) preferences(ctx context.Context) (*inherited, error) {
 	p := &inherited{values: d.settings.Snapshot(), index: make(map[string]string)}
 	err := d.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT key,value FROM settings WHERE key IN ('index','model.text','model.image','gpu')")
+		rows, err := tx.QueryContext(ctx, "SELECT key,value FROM settings WHERE key IN ('index','model.text','model.image','gpu','mcp.enabled')")
 		if err != nil {
 			return err
 		}
@@ -123,11 +108,29 @@ func (d *database) preferences(ctx context.Context) (*inherited, error) {
 	return p, err
 }
 
-func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit *inherited) (*database, error) {
+func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit *inherited, primary *database, expected string) (*database, error) {
 	db, err := store.Open(ctx, dir.File(), m.config.Snapshot().Parallelism())
 	if err != nil {
 		return nil, err
 	}
+	if expected != "" && db.ID != expected {
+		return nil, errors.Join(store.ErrInvalidDatabase, db.Close())
+	}
+	// Reject a second physical copy before constructing a scoped scheduler:
+	// closing that copy must never cancel jobs of the live original.
+	for _, entry := range m.members {
+		if entry.db != nil && entry.ID == db.ID {
+			return nil, errors.Join(workspace.ErrOccupied, db.Close())
+		}
+	}
+	if primary != nil {
+		db.Primary.Store(primary.db)
+	}
+	gate := m.gate.Member(func() bool {
+		p := db.Primary.Load()
+		return db.Available() && (p == nil || p.Available())
+	})
+	queue, bus := m.tasks.ForDatabase(db.ID), m.bus.ForDatabase(db.ID)
 	var values *settings.Values
 	if inherit != nil {
 		values = &inherit.values
@@ -143,24 +146,24 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 			return nil, errors.Join(err, db.Close())
 		}
 	}
-	s, err := settings.Open(ctx, db, m.bus, values)
+	s, err := settings.Open(ctx, db, bus, values)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	connections, err := connect.New(ctx, db, dir.Root, m.gate, m.bus, browser.New(m.programDir, m.config.Snapshot()), m.log)
+	connections, err := connect.New(ctx, db, dir.Root, gate, bus, browser.New(m.programDir, m.config.Snapshot()), m.log)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	lib := library.New(db, dir.Root, m.bus, m.log)
-	processor := &filestore.Processor{Root: dir.Root, Media: media.New(m.programDir), Tasks: m.tasks, Log: m.log}
-	files := ingest.New(lib, processor, m.gate)
-	syncer := syncing.New(db, lib, processor, s, m.gate, m.bus, connections)
-	index := indexing.New(db, dir.Root, m.gate, m.tasks, m.bus, m.models)
+	lib := library.New(db, dir.Root, bus, m.log)
+	processor := &filestore.Processor{Root: dir.Root, Media: media.New(m.programDir), Tasks: queue, Log: m.log}
+	files := ingest.New(lib, processor, gate)
+	syncer := syncing.New(db, lib, processor, s, gate, bus, connections)
+	index := indexing.New(db, dir.Root, gate, queue, bus, m.models)
 	files.Index, syncer.Index = index, index
-	d := &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, m.tasks, m.gate), connections: connections, syncer: syncer, index: index, models: m.models}
-	d.snapshots = snapshots.New(db, dir.Root, lib, m.gate, m.tasks, m.bus, m.log)
-	d.keys = access.NewKeys(db, m.bus)
-	d.stats = stats.New(db, dir.Root, m.bus, func(ctx context.Context) (int64, error) {
+	d := &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, queue, gate), connections: connections, syncer: syncer, index: index, gate: gate, tasks: queue}
+	d.snapshots = snapshots.New(db, dir.Root, lib, gate, queue, bus, m.log)
+	d.keys = access.NewKeys(db, bus)
+	d.stats = stats.New(db, dir.Root, bus, func(ctx context.Context) (int64, error) {
 		n, err := d.snapshots.Size(ctx)
 		if err != nil && ctx.Err() == nil {
 			m.log.Warn("Measure snapshot storage", "error", err)
@@ -168,9 +171,6 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 		}
 		return n, err
 	})
-	if err := m.models.Bind(ctx, db); err != nil {
-		return nil, errors.Join(err, d.disconnect())
-	}
 	return d, nil
 }
 
@@ -182,45 +182,31 @@ func (d *database) prepare(ctx context.Context) error {
 	return d.library.PurgeExpired(ctx)
 }
 
-func (d *database) stopServices() error {
-	d.connections.Close()
-	d.ingest.Close()
-	d.library.Wait()
-	return d.models.Bind(context.Background(), nil)
-}
-
-func (d *database) disconnect() error {
-	return errors.Join(d.stopServices(), d.db.Close())
+func (d *database) close() error {
+	if err := d.tasks.CancelLibrary(context.Background()); err != nil {
+		return err
+	}
+	return d.gate.Close(func() error {
+		d.connections.Close()
+		d.ingest.Close()
+		d.library.Wait()
+		return errors.Join(d.db.Close(), d.dir.Close())
+	})
 }
 
 func (m *databases) start(ctx context.Context, path string) (err error) {
 	cfg := m.config.Snapshot()
 	m.models = models.New(resolve(m.programDir, cfg.Models.Directory), cfg.Sources.HuggingFace, filepath.Join(m.programDir, "dependence", "onnxruntime.dll"), cfg.Parallelism(), m.tasks, m.bus)
 	m.models.InitGPU(filepath.Join(m.programDir, "dependence", "gpu"), cfg.Sources.NuGet)
-	defer func() { m.status(path, err) }()
-	dir, err := workspace.Check(path)
+	expected := ""
+	if strings.EqualFold(resolve(m.programDir, cfg.Database.Path), path) {
+		expected = cfg.Database.ID
+	}
+	err = m.configure(ctx, member{Path: path, ID: expected}, nil, true)
 	if err != nil {
-		return err
+		m.status(path, err)
 	}
-	path = dir
-	lock, err := workspace.Reserve(dir)
-	if err != nil {
-		return err
-	}
-	d, err := m.open(ctx, lock, nil)
-	if err == nil {
-		err = d.prepare(ctx)
-	}
-	if err != nil {
-		if d != nil {
-			err = errors.Join(err, d.disconnect())
-		}
-		return errors.Join(err, lock.Close())
-	}
-	m.active = d
-	m.startIngest(d)
-	d.ingest.Activate()
-	return nil
+	return err
 }
 
 func (m *databases) startIngest(d *database) {
@@ -231,96 +217,16 @@ func (m *databases) startIngest(d *database) {
 
 func (m *databases) listen(port int) error {
 	m.port = port
-	if m.active == nil {
-		return nil
-	}
-	return m.active.dir.Advertise(port)
-}
-
-func (m *databases) Switch(ctx context.Context, path string) error {
-	target, err := workspace.Check(path)
-	if err != nil {
-		return err
-	}
-	var opening *database
-	err = m.gate.Switch(ctx, func() error {
-		if m.closed {
-			return workspace.ErrUnavailable
-		}
-		old := m.active
-		if old != nil && strings.EqualFold(old.dir.Path, target) {
-			return workspace.ErrOccupied
-		}
-		dir, err := workspace.Reserve(target)
-		if err != nil {
-			return err
-		}
-
-		var inherit *inherited
-		if old != nil {
-			if dir.New {
-				inherit, err = old.preferences(ctx)
-				if err != nil {
-					return errors.Join(err, dir.Close())
+	for i, entry := range m.members {
+		if d := entry.db; d != nil {
+			if err := d.dir.Advertise(port); err != nil {
+				if i == 0 {
+					return err
 				}
-			}
-			if err := m.tasks.CancelLibrary(context.WithoutCancel(ctx)); err != nil {
-				return errors.Join(err, dir.Close())
-			}
-			err = old.disconnect()
-		}
-		var next *database
-		if err == nil {
-			next, err = m.open(ctx, dir, inherit)
-		}
-		if err == nil {
-			err = next.prepare(ctx)
-		}
-		if err == nil {
-			err = dir.Advertise(m.port)
-		}
-		if err == nil {
-			err = m.config.Update(func(c *config.Config) error {
-				c.Database.Path = target
-				return ctx.Err()
-			})
-		}
-		if err != nil {
-			if next != nil {
-				err = errors.Join(err, next.disconnect())
-			}
-			err = errors.Join(err, dir.Close())
-			if old != nil {
-				// A disconnected client cannot cancel recovery of the original DB.
-				restored, reopenErr := m.open(context.WithoutCancel(ctx), old.dir, nil)
-				m.active = restored
-				if reopenErr != nil {
-					m.status(old.dir.Path, reopenErr)
-					return errors.Join(err, fmt.Errorf("reopen original library: %w", reopenErr), old.dir.Close())
-				}
-				opening = restored
-				m.startIngest(restored)
-			}
-			return err
-		}
-		m.active = next
-		opening = next
-		m.startIngest(next)
-		m.status(target, nil)
-		if old != nil {
-			if err := old.dir.Close(); err != nil {
-				m.log.Warn("Release previous database lock", "error", err)
+				m.log.Warn("Publish attachment address", "error", err)
 			}
 		}
-		return nil
-	})
-	if opening != nil {
-		opening.ingest.Activate()
 	}
-	if err != nil {
-		return fmt.Errorf("switch database: %w", err)
-	}
-	m.bus.Publish(events.Change{Topic: events.Reset})
 	return nil
 }
 
@@ -330,17 +236,15 @@ func (m *databases) close(beforeClose func()) error {
 	}
 	return m.gate.Close(func() error {
 		m.closed = true
-		old := m.active
 		m.active = nil
-		var err error
-		if old != nil {
-			err = old.stopServices()
-		}
-		err = errors.Join(err, m.models.Close())
+		err := m.models.Close()
 		beforeClose()
-		if old != nil {
-			err = errors.Join(err, old.db.Close(), old.dir.Close())
+		for _, entry := range m.members {
+			if entry.db != nil {
+				err = errors.Join(err, entry.db.close())
+			}
 		}
+		m.members = nil
 		return err
 	})
 }
@@ -351,11 +255,13 @@ func (m *databases) maintain(ctx context.Context) {
 		return
 	}
 	defer release()
-	services.Files.Expire(time.Now())
-	if err := services.Index.CheckRules(ctx, time.Now()); err != nil {
-		m.log.Error("Check automatic indexing rules", "error", err)
-	}
-	if err := services.Library.PurgeExpired(ctx); err != nil {
-		m.log.Error("Purge expired posts", "error", err)
+	for _, services := range services.All() {
+		services.Files.Expire(time.Now())
+		if err := services.Index.CheckRules(ctx, time.Now()); err != nil {
+			m.log.Error("Check automatic indexing rules", "error", err)
+		}
+		if err := services.Library.PurgeExpired(ctx); err != nil {
+			m.log.Error("Purge expired posts", "error", err)
+		}
 	}
 }

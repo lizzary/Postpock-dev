@@ -56,6 +56,7 @@ func (p *MediaPart) include(f mediaRow) {
 type MediaAuthor struct {
 	MediaPart
 	PlatformID string `json:"platformId"`
+	DatabaseID string `json:"databaseId,omitempty"`
 }
 
 type MediaResult struct {
@@ -120,23 +121,29 @@ type mediaOrder struct {
 
 // Read page preferences once per author. A missing or unrecognized preference
 // falls back to the article list's default, newest publication first.
-func mediaOrderByAuthor(ctx context.Context, tx *sql.Tx) (map[int64]*mediaOrder, error) {
-	rows, err := tx.QueryContext(ctx, `WITH home AS MATERIALIZED (
+func mediaOrderByAuthor(ctx context.Context, tx *sql.Tx, merged bool) (map[int64]*mediaOrder, error) {
+	query := `SELECT a.pk,a.id,a.name,l.id,l.name,coalesce(json_extract(v.value,'$.sort'),''),
+            coalesce(json_extract(v.value,'$.order')='asc',0)
+        FROM authors a JOIN platforms l ON l.pk=a.platform_id
+        LEFT JOIN view_prefs v ON v.scope='author:'||a.id`
+	// The joint home order already accounts for all authors. Attached
+	// libraries contribute only each author's local article preferences.
+	if !merged {
+		query = `WITH home AS MATERIALIZED (
           SELECT value,coalesce(json_extract(value,'$.sort'),'custom') AS sort FROM view_prefs WHERE scope='home'
         ), ordering AS MATERIALIZED (
           SELECT value,key FROM json_each((SELECT value FROM home WHERE sort='custom'),'$.authorOrder')
         )
-        SELECT a.pk,a.id,a.name,l.id,l.name,coalesce(json_extract(v.value,'$.sort'),''),
-            coalesce(json_extract(v.value,'$.order')='asc',0)
-        FROM authors a JOIN platforms l ON l.pk=a.platform_id
+        ` + query + `
         LEFT JOIN home h ON true
         LEFT JOIN ordering o ON o.value=a.id
-        LEFT JOIN view_prefs v ON v.scope='author:'||a.id
         ORDER BY l.position,o.key NULLS LAST,
             CASE WHEN h.sort='name' THEN a.name END COLLATE NOCASE,
-            CASE h.sort WHEN 'posts' THEN `+library.AuthorPostCountSQL+`
-                WHEN 'name' THEN NULL ELSE `+library.AuthorLatestSQL+` END DESC,
-            `+library.AuthorPositionSQL)
+            CASE h.sort WHEN 'posts' THEN ` + library.AuthorPostCountSQL + `
+                WHEN 'name' THEN NULL ELSE ` + library.AuthorLatestSQL + ` END DESC,
+            ` + library.AuthorPositionSQL
+	}
+	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +183,8 @@ func (q MediaQuery) compare(a, b mediaRow) int {
 		c = cmp.Compare(a.archived, b.archived)
 	default:
 		if a.owner != b.owner {
-			return cmp.Compare(a.owner.rank, b.owner.rank)
+			return cmp.Or(cmp.Compare(a.owner.rank, b.owner.rank), cmp.Compare(a.owner.author.ID, b.owner.author.ID),
+				cmp.Compare(a.owner.author.DatabaseID, b.owner.author.DatabaseID))
 		}
 		asc = a.owner.asc
 		switch a.owner.sort {
@@ -201,13 +209,64 @@ func (q MediaQuery) compare(a, b mediaRow) int {
 }
 
 func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult, error) {
+	return q.RunAll(ctx, library.Collection{lib})
+}
+
+// Vector indexes and row numbers are local. Accumulate eligible files
+// before ranking, limiting and computing article offsets across libraries.
+func (q MediaQuery) RunAll(ctx context.Context, libs library.Collection) (MediaResult, error) {
+	var platforms *library.PlatformMap
+	var ranks map[string]int
+	var err error
+	if len(libs) > 1 {
+		platforms, err = libs.VisiblePlatforms(ctx)
+		if err != nil {
+			return MediaResult{}, err
+		}
+		if q.Sort == "" || q.Sort == "library" {
+			home, err := libs.Home(ctx)
+			if err != nil {
+				return MediaResult{}, err
+			}
+			ranks = home.AuthorRanks()
+		}
+	}
 	var files []mediaRow
 	result := MediaResult{Counts: map[string]int{"image": 0, "video": 0, "audio": 0}}
+	for _, lib := range libs {
+		local := q
+		if platforms != nil && len(q.PlatformIDs) > 0 {
+			local.PlatformIDs = platforms.LocalIDs(lib.DatabaseID(), q.PlatformIDs)
+			if len(local.PlatformIDs) == 0 && len(q.AuthorIDs) == 0 {
+				continue
+			}
+		}
+		files, err = local.readMedia(ctx, lib, platforms, ranks, &result, files)
+		if err != nil {
+			return MediaResult{}, err
+		}
+	}
+	return q.sorted(ctx, files, result)
+}
+
+func (q MediaQuery) readMedia(ctx context.Context, lib *library.Service, platforms *library.PlatformMap, ranks map[string]int, result *MediaResult, files []mediaRow) ([]mediaRow, error) {
 	terms := splitTerms(q.Text)
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
-		owners, err := mediaOrderByAuthor(ctx, tx)
+		owners, err := mediaOrderByAuthor(ctx, tx, platforms != nil)
 		if err != nil {
 			return err
+		}
+		if platforms != nil {
+			for _, owner := range owners {
+				owner.author.DatabaseID = lib.DatabaseID()
+				platforms.PresentMedia(&owner.platform.MediaOwner)
+				owner.author.PlatformID = owner.platform.ID
+				if rank, ok := ranks[owner.author.ID]; ok {
+					owner.rank = rank
+				} else {
+					owner.rank = len(ranks)
+				}
+			}
 		}
 		scores, err := q.mediaScores(ctx, tx, owners)
 		if err != nil {
@@ -269,9 +328,10 @@ func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult,
 		}
 		return rows.Err()
 	})
-	if err != nil {
-		return MediaResult{}, err
-	}
+	return files, err
+}
+
+func (q MediaQuery) sorted(ctx context.Context, files []mediaRow, result MediaResult) (MediaResult, error) {
 	if q.Sort == "random" {
 		rand.New(rand.NewPCG(uint64(q.Seed), 0)).Shuffle(len(files), func(i, j int) { files[i], files[j] = files[j], files[i] })
 	} else {
@@ -419,14 +479,19 @@ func (r *MediaResult) collect(files []mediaRow, order string) {
 }
 
 type MediaPick struct {
-	ID       string `json:"id"`
-	PostID   string `json:"postId"`
-	AuthorID string `json:"authorId"`
+	ID         string `json:"id"`
+	PostID     string `json:"postId"`
+	AuthorID   string `json:"authorId"`
+	DatabaseID string `json:"databaseId,omitempty"`
 }
 
 // Select one image uniformly within each post before sampling the posts.
 // An illustration set therefore has the same chance as a single picture.
 func MediaPicks(ctx context.Context, lib *library.Service, seed int64, limit int) ([]MediaPick, error) {
+	return MediaPicksAll(ctx, library.Collection{lib}, seed, limit)
+}
+
+func MediaPicksAll(ctx context.Context, libs library.Collection, seed int64, limit int) ([]MediaPick, error) {
 	if limit == 0 {
 		limit = 6
 	}
@@ -435,6 +500,18 @@ func MediaPicks(ctx context.Context, lib *library.Service, seed int64, limit int
 	}
 	random := rand.New(rand.NewPCG(uint64(seed), 0))
 	picks := []MediaPick{}
+	for _, lib := range libs {
+		var err error
+		picks, err = samplePosts(ctx, lib, random, picks)
+		if err != nil {
+			return nil, err
+		}
+	}
+	random.Shuffle(len(picks), func(i, j int) { picks[i], picks[j] = picks[j], picks[i] })
+	return picks[:min(limit, len(picks))], nil
+}
+
+func samplePosts(ctx context.Context, lib *library.Service, random *rand.Rand, picks []MediaPick) ([]MediaPick, error) {
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT f.id,p.id,a.id FROM files f
             JOIN posts p ON p.pk=f.post_id JOIN authors a ON a.pk=p.author_id
@@ -443,14 +520,14 @@ func MediaPicks(ctx context.Context, lib *library.Service, seed int64, limit int
 			return err
 		}
 		defer rows.Close()
-		var pick MediaPick
+		pick := MediaPick{DatabaseID: lib.DatabaseID()}
 		count := 0
 		for rows.Next() {
 			if err := rows.Scan(&pick.ID, &pick.PostID, &pick.AuthorID); err != nil {
 				return err
 			}
 			last := len(picks) - 1
-			if last < 0 || picks[last].PostID != pick.PostID {
+			if count == 0 || picks[last].PostID != pick.PostID {
 				picks = append(picks, pick)
 				count = 1
 			} else {
@@ -462,9 +539,5 @@ func MediaPicks(ctx context.Context, lib *library.Service, seed int64, limit int
 		}
 		return rows.Err()
 	})
-	if err != nil {
-		return nil, err
-	}
-	random.Shuffle(len(picks), func(i, j int) { picks[i], picks[j] = picks[j], picks[i] })
-	return picks[:min(limit, len(picks))], nil
+	return picks, err
 }

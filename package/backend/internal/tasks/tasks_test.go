@@ -310,3 +310,108 @@ func TestIndependentResourceLimits(t *testing.T) {
 		}
 	})
 }
+
+func TestLibraryIsolation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := scheduler()
+		defer s.Shutdown(t.Context())
+		a, b := s.ForDatabase("A"), s.ForDatabase("B")
+		model := submit(t, s, Job{Type: "model-download", Run: block})
+		sync := Job{Type: "sync", Platform: "x", Run: block, Remove: func(_, _ []string) bool { return true }}
+		submit(t, a, sync)
+		submit(t, a, sync)
+		other := submit(t, b, sync)
+		submit(t, b, sync)
+		synctest.Wait()
+		for _, queue := range []*Scheduler{a, b} {
+			list := queue.List()
+			if len(list) != 2 || list[0].State != Active || list[1].Queue != 1 || list[0].DatabaseID != queue.databaseID {
+				t.Fatalf("coupled platform lanes: %+v", list)
+			}
+		}
+		if err := a.Cancel(other); err != ErrNotFound {
+			t.Fatalf("other library accepted cancellation: %v", err)
+		}
+		s.bus.ForDatabase("A").Publish(events.Change{Topic: events.Checklists, Deleted: true, AuthorIDs: []string{"author"}})
+		synctest.Wait()
+		if a.List()[0].State != Canceled || b.List()[0].State != Active || b.List()[1].State != Queued {
+			t.Fatalf("wrong library removed: %+v", s.List())
+		}
+		if err := a.CancelLibrary(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(a.List()) != 0 || len(b.List()) != 2 || len(s.List()) != 3 || s.List()[0].ID != model {
+			t.Fatalf("detach lost tasks: %+v", s.List())
+		}
+		if err := s.CancelLibrary(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.List(); len(got) != 1 || got[0].ID != model || len(s.running) != 1 {
+			t.Fatalf("switch did not clean up all libraries: %+v", got)
+		}
+	})
+}
+
+func TestSnapshotCancelsOnlyDependentWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := scheduler()
+		defer s.Shutdown(t.Context())
+		a, b := s.ForDatabase("A"), s.ForDatabase("B")
+		done := func(context.Context, *Task) (Result, error) { return nil, nil }
+		submit(t, a, Job{Type: "export", DatabaseIDs: []string{"B"}, Run: done})
+		kept := submit(t, a, Job{Type: "index", Run: done})
+		synctest.Wait()
+		ids := []string{"B"}
+		submit(t, a, Job{Type: "export", DatabaseIDs: ids, Run: block})
+		ids[0] = "C"
+		b.List()[0].DatabaseIDs[0] = "C"
+		submit(t, b, Job{Type: "index", Run: block})
+		running := submit(t, a, Job{Type: "index", Run: block})
+		snapshot := submit(t, b, Job{Type: "snapshot-load", Run: func(ctx context.Context, task *Task) (Result, error) {
+			return nil, task.CancelOthers(ctx)
+		}})
+		synctest.Wait()
+		if got := a.List(); len(got) != 2 || got[0].ID != running || got[0].State != Active || got[1].ID != kept {
+			t.Fatalf("unexpected remaining work: %+v", got)
+		}
+		if got := b.List(); len(got) != 1 || got[0].ID != snapshot || got[0].State != Done {
+			t.Fatalf("snapshot did not drain dependent tasks/history: %+v", got)
+		}
+		b.ClearHistory()
+		if len(s.List()) != 2 {
+			t.Fatal("clearing one library affected another")
+		}
+	})
+}
+
+func TestScopedResourcesAndShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := scheduler()
+		defer s.Shutdown(t.Context())
+		a, b := s.ForDatabase("A"), s.ForDatabase("B")
+		release, err := a.Document(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		deadline, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if _, err := b.Document(deadline); err != context.DeadlineExceeded {
+			t.Fatalf("second document slot acquired across libraries: %v", err)
+		}
+		release()
+		submit(t, a, Job{Type: "ingest", Run: block})
+		if err := a.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Submit(Job{Type: "ingest", Run: block}); err != ErrStopped {
+			t.Fatalf("accepted work in closed library: %v", err)
+		}
+		submit(t, b, Job{Type: "ingest", Run: block})
+		if err := s.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.Submit(Job{Type: "ingest", Run: block}); err != ErrStopped {
+			t.Fatalf("accepted work after shutdown: %v", err)
+		}
+	})
+}

@@ -44,6 +44,9 @@ var permissions = []string{
 }
 
 type Key struct {
+	// Group by library for internal authorization even if IDs were copied
+	// via a snapshot. Only the union is presented in the management API.
+	scopes               map[string][]string
 	ID                   string     `json:"id"`
 	Name                 string     `json:"name"`
 	Suffix               string     `json:"suffix"`
@@ -76,8 +79,9 @@ func (k Key) Allows(authorID string) bool {
 }
 
 type Keys struct {
-	db  *store.DB
-	bus *events.Bus
+	attached []*store.DB
+	db       *store.DB
+	bus      *events.Bus
 }
 
 func NewKeys(db *store.DB, bus *events.Bus) *Keys {
@@ -127,9 +131,25 @@ func (s *Keys) List(ctx context.Context) ([]Key, error) {
 			}
 			list = append(list, k)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for i := range list {
+			if err := s.readGrants(ctx, tx, &list[i]); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
-	return list, err
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if err := s.resolve(ctx, &list[i]); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
 }
 
 func (in KeyInput) validate() error {
@@ -210,7 +230,11 @@ func (s *Keys) Save(ctx context.Context, id string, in KeyInput, rotate bool) (I
 			if _, err = tx.ExecContext(ctx, "DELETE FROM mcp_key_authors WHERE key_id=?", pk); err != nil {
 				return err
 			}
-			authors, err := json.Marshal(*in.AuthorIDs)
+			local, err := s.replaceGrants(ctx, tx, id, *in.AuthorIDs)
+			if err != nil {
+				return err
+			}
+			authors, err := json.Marshal(local)
 			if err != nil {
 				return err
 			}
@@ -223,12 +247,18 @@ func (s *Keys) Save(ctx context.Context, id string, in KeyInput, rotate bool) (I
 			if err != nil {
 				return err
 			}
-			if int(count) != len(*in.AuthorIDs) {
+			if int(count) != len(local) {
 				return library.InvalidField("authorIds")
 			}
 		}
 		out.Key, err = scanKey(tx.QueryRowContext(ctx, keyQuery+" WHERE k.pk=?", pk))
-		return err
+		if err != nil {
+			return err
+		}
+		if err := s.readGrants(ctx, tx, &out.Key); err != nil {
+			return err
+		}
+		return s.resolve(ctx, &out.Key)
 	})
 	if err != nil {
 		return Issued{}, err
@@ -244,6 +274,10 @@ func (s *Keys) Delete(ctx context.Context, id string) error {
 		if errors.Is(err, sql.ErrNoRows) {
 			return library.ErrNotFound
 		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM library_refs WHERE kind='mcp' AND scope=?", id)
 		return err
 	})
 	if err == nil {
@@ -260,12 +294,18 @@ func (s *Keys) Authenticate(ctx context.Context, secret string) (Key, error) {
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
 		key, err = scanKey(tx.QueryRowContext(ctx, keyQuery+" WHERE k.digest=?", sum[:]))
-		return err
+		if err != nil {
+			return err
+		}
+		return s.readGrants(ctx, tx, &key)
 	})
 	if errors.Is(err, library.ErrNotFound) {
 		return Key{}, ErrUnauthorized
 	}
 	if err != nil {
+		return Key{}, err
+	}
+	if err := s.resolve(ctx, &key); err != nil {
 		return Key{}, err
 	}
 	now := time.Now()

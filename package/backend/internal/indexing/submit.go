@@ -22,18 +22,23 @@ type Request struct {
 }
 
 type Accepted struct {
-	TaskID      string `json:"taskId,omitempty"`
-	Accepted    int    `json:"accepted"`
-	Skipped     int    `json:"skipped"`
-	Unavailable int    `json:"unavailable"`
+	TaskID      string   `json:"taskId,omitempty"`
+	TaskIDs     []string `json:"taskIds,omitempty"`
+	Accepted    int      `json:"accepted"`
+	Skipped     int      `json:"skipped"`
+	Unavailable int      `json:"unavailable"`
 }
 
 func (s *Service) Submit(ctx context.Context, in Request) (Accepted, error) {
-	return s.submit(ctx, in, false)
+	return Collection{s}.Submit(ctx, in)
 }
 
 func (s *Service) Automatic(ctx context.Context, in Request) (Accepted, error) {
-	return s.submit(ctx, in, true)
+	return Collection{s}.submit(ctx, in, true)
+}
+
+func (c Collection) Submit(ctx context.Context, in Request) (Accepted, error) {
+	return c.submit(ctx, in, false)
 }
 
 // All selected targets are reserved before publishing the task. The reservation
@@ -45,8 +50,9 @@ type target struct {
 type job struct {
 	*Service
 	selection
-	items []target
-	force bool
+	items  []target
+	owners []tasks.Author
+	force  bool
 }
 
 func enabled(b *bool) bool { return b == nil || *b }
@@ -62,7 +68,32 @@ func idSet(ids []string) map[string]bool {
 	return out
 }
 
-func (s *Service) submit(ctx context.Context, in Request, auto bool) (Accepted, error) {
+type batch struct {
+	in                     Request
+	auto                   bool
+	posts, files, excluded map[string]bool
+	result                 Accepted
+}
+
+// An explicit ID starts out unaccounted for. Its first match claims it,
+// and a second match would make the write ambiguous.
+func (b *batch) claim(ids map[string]bool, id string) (bool, error) {
+	pending, requested := ids[id]
+	if !requested {
+		return false, nil
+	}
+	if !pending {
+		return false, library.ErrConflict
+	}
+	ids[id] = false
+	b.result.Unavailable--
+	return true, nil
+}
+
+// Resolve explicit IDs in batches before starting any worker. A missing
+// target counts once for the entire request. An ambiguous target requires
+// the caller to select its database.
+func (c Collection) submit(ctx context.Context, in Request, auto bool) (Accepted, error) {
 	var out Accepted
 	posts, files, excluded := idSet(in.PostIDs), idSet(in.FileIDs), idSet(in.ExcludeFileIDs)
 	if posts == nil || files == nil || excluded == nil || in.All == (len(posts)+len(files) > 0) {
@@ -89,21 +120,50 @@ func (s *Service) submit(ctx context.Context, in Request, auto bool) (Accepted, 
 			args = append(args, string(data))
 		}
 	}
-	c := s.current()
-	rows, err := s.read(ctx, c, fileDetails, where, args...)
-	if err != nil {
-		return out, err
+	var jobs []*job
+	b := batch{in: in, auto: auto, posts: posts, files: files, excluded: excluded}
+	b.result.Unavailable = len(posts) + len(files)
+	for _, s := range c {
+		j := &job{Service: s, selection: s.current(), force: in.Reindex}
+		rows, err := s.read(ctx, j.selection, fileDetails, where, args...)
+		if err != nil {
+			return Accepted{}, err
+		}
+		if err := b.plan(j, rows); err != nil {
+			return Accepted{}, err
+		}
+		if len(j.items) > 0 {
+			jobs = append(jobs, j)
+		}
 	}
-	j := &job{Service: s, selection: c, force: in.Reindex}
+	out = b.result
+	for _, j := range jobs {
+		id, err := j.enqueue(&out)
+		if err != nil {
+			return out, err
+		}
+		if id != "" {
+			if out.TaskID == "" {
+				out.TaskID = id
+			}
+			if len(c) > 1 {
+				out.TaskIDs = append(out.TaskIDs, id)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (b *batch) plan(j *job, rows []article) error {
+	in := b.in
 	var images []target
-	var owners []tasks.Author
 	seen := map[string]bool{}
 	add := func(a article, id, kind string, e Entry) {
 		switch {
-		case e.Status == queued || !in.Reindex && e.Status == indexed || auto && e.Status == failed:
-			out.Skipped++
-		case c.spec(kind).ID == "":
-			out.Unavailable++
+		case e.Status == queued || !in.Reindex && e.Status == indexed || b.auto && e.Status == failed:
+			b.result.Skipped++
+		case j.spec(kind).ID == "":
+			b.result.Unavailable++
 		default:
 			work := target{id, a.ID, a.AuthorID, kind}
 			if kind == "image" {
@@ -113,18 +173,23 @@ func (s *Service) submit(ctx context.Context, in Request, auto bool) (Accepted, 
 			}
 			if !seen[a.AuthorID] {
 				seen[a.AuthorID] = true
-				owners = append(owners, tasks.Author{ID: a.AuthorID, Name: a.Author})
+				j.owners = append(j.owners, tasks.Author{ID: a.AuthorID, Name: a.Author})
 			}
 		}
 	}
 	for _, a := range rows {
-		selected := in.All || posts[a.ID]
-		delete(posts, a.ID)
+		requested, err := b.claim(b.posts, a.ID)
+		if err != nil {
+			return err
+		}
+		selected := in.All || requested
 		text := selected
 		for _, f := range a.files {
-			explicit := files[f.ID]
-			delete(files, f.ID)
-			if excluded[f.ID] || !explicit && !(selected && enabled(in.Files)) {
+			explicit, err := b.claim(b.files, f.ID)
+			if err != nil {
+				return err
+			}
+			if b.excluded[f.ID] || !explicit && !(selected && enabled(in.Files)) {
 				continue
 			}
 			if explicit && f.Noted {
@@ -141,7 +206,7 @@ func (s *Service) submit(ctx context.Context, in Request, auto bool) (Accepted, 
 				}
 			default:
 				if explicit && !f.Noted {
-					out.Unavailable++
+					b.result.Unavailable++
 				}
 			}
 		}
@@ -149,8 +214,12 @@ func (s *Service) submit(ctx context.Context, in Request, auto bool) (Accepted, 
 			add(a, a.ID, "text", a.Text)
 		}
 	}
-	out.Unavailable += len(posts) + len(files)
 	j.items = append(j.items, images...)
+	return nil
+}
+
+func (j *job) enqueue(out *Accepted) (string, error) {
+	s := j.Service
 	s.mu.Lock()
 	j.items = slices.DeleteFunc(j.items, func(t target) bool {
 		if s.queued[t.id] != nil {
@@ -161,18 +230,18 @@ func (s *Service) submit(ctx context.Context, in Request, auto bool) (Accepted, 
 		return false
 	})
 	s.mu.Unlock()
-	out.Accepted = len(j.items)
-	if out.Accepted == 0 {
-		return out, nil
+	if len(j.items) == 0 {
+		return "", nil
 	}
-	out.TaskID, err = s.queue.Submit(tasks.Job{Type: "index", Unit: "items", Total: int64(out.Accepted), Authors: owners,
+	id, err := s.queue.Submit(tasks.Job{Type: "index", Unit: "items", Total: int64(len(j.items)), Authors: j.owners,
 		Run: j.run, Remove: j.remove, OnCancel: func(error) { j.release() }})
 	if err != nil {
 		j.release()
-		return Accepted{}, err
+		return "", err
 	}
+	out.Accepted += len(j.items)
 	s.bus.Publish(events.Change{Topic: events.Index})
-	return out, nil
+	return id, nil
 }
 
 func (j *job) remove(authors, posts []string) bool {

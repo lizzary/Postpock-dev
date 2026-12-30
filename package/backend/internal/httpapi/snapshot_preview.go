@@ -25,7 +25,8 @@ func (a *API) snapshotPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) readSnapshotPreview(r *http.Request) ([]byte, string, error) {
-	if _, err := query(r); err != nil {
+	q, err := query(r, "databaseId")
+	if err != nil {
 		return nil, "", err
 	}
 	free, err := a.Tasks.Compute(r.Context())
@@ -38,5 +39,13 @@ func (a *API) readSnapshotPreview(r *http.Request) ([]byte, string, error) {
 		return nil, "", err
 	}
 	defer release()
+	if id := q.Get("databaseId"); id != "" {
+		services, err = services.ByID(id)
+	} else if len(services.All()) > 1 {
+		services, err = services.Owner(r.Context(), "snapshot", r.PathValue("id"))
+	}
+	if err != nil {
+		return nil, "", err
+	}
 	return services.Snapshots.Preview(r.Context(), r.PathValue("id"), r.PathValue("fileId"))
 }

@@ -10,9 +10,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/mattn/go-sqlite3"
+	"github.com/oklog/ulid/v2"
 )
 
 const (
@@ -60,9 +62,14 @@ func init() {
 }
 
 type DB struct {
-	uri    string
-	reader *sql.DB
-	writer *sql.DB
+	path     string
+	identity os.FileInfo
+	closed   atomic.Bool
+	ID       string
+	Primary  atomic.Pointer[DB] // non-nil only while attached to another primary
+	uri      string
+	reader   *sql.DB
+	writer   *sql.DB
 }
 
 // Open initializes only files it has created exclusively.
@@ -86,7 +93,11 @@ func Open(ctx context.Context, path string, parallelism int) (*DB, error) {
 	// SQLite's URI parser unchanged.
 	uri := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(path)}
 	dsn := uri.String() + "?_busy_timeout=5000&_foreign_keys=on"
-	db := &DB{uri: uri.String()}
+	db := &DB{uri: uri.String(), path: path}
+	db.identity, err = os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
 	if err := db.open(ctx, dsn, fresh, max(4, parallelism)); err != nil {
 		_ = db.Close()
 		if fresh {
@@ -94,7 +105,59 @@ func Open(ctx context.Context, path string, parallelism int) (*DB, error) {
 		}
 		return nil, fmt.Errorf("open database %q: %w", path, err)
 	}
+	if err := db.identify(ctx); err != nil {
+		return nil, errors.Join(fmt.Errorf("read library identity: %w", err), db.Close())
+	}
 	return db, nil
+}
+
+// A live SQLite handle can still serve cached pages after its disk has
+// gone away. Check that the path still names the file we opened.
+func (db *DB) Available() bool {
+	if db.closed.Load() {
+		return false
+	}
+	info, err := os.Stat(db.path)
+	return err == nil && os.SameFile(info, db.identity)
+}
+
+func (db *DB) Check(ctx context.Context) error {
+	if !db.Available() {
+		return os.ErrNotExist
+	}
+	var id string
+	if err := db.reader.QueryRowContext(ctx, "SELECT value FROM app_state WHERE key='database.id'").Scan(&id); err != nil {
+		return err
+	}
+	if id != db.ID {
+		return ErrInvalidDatabase
+	}
+	return nil
+}
+
+// Use a persistent identity: a detached disk may later have a different
+// drive letter. Snapshot restores deliberately leave app_state identity alone.
+func (db *DB) identify(ctx context.Context) error {
+	return db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO app_state(key,value) VALUES('database.id',?) ON CONFLICT DO NOTHING`, "db_"+ulid.Make().String()); err != nil {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, "SELECT value FROM app_state WHERE key='database.id'").Scan(&db.ID); err != nil {
+			return err
+		}
+		if len(db.ID) != 29 || db.ID[:3] != "db_" {
+			return ErrInvalidDatabase
+		}
+		if _, err := ulid.ParseStrict(db.ID[3:]); err != nil {
+			return ErrInvalidDatabase
+		}
+		_, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS library_refs (
+            kind TEXT NOT NULL, scope TEXT NOT NULL, database_id TEXT NOT NULL, object_id TEXT NOT NULL,
+            value TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(kind, scope, database_id, object_id)
+        ) WITHOUT ROWID`)
+		return err
+	})
 }
 
 func (db *DB) open(ctx context.Context, dsn string, fresh bool, readers int) error {
@@ -177,6 +240,7 @@ func transact(ctx context.Context, pool *sql.DB, fn func(*sql.Tx) error) error {
 }
 
 func (db *DB) Close() error {
+	db.closed.Store(true)
 	var err error
 	if db.reader != nil {
 		err = db.reader.Close()

@@ -17,14 +17,9 @@ type ImportTarget struct {
 
 // A queued import can outlive a change of platform, key or author scope.
 // Repeat the check inside the transaction that creates each post.
-func (d ImportTarget) Check(ctx context.Context, tx *sql.Tx) error {
+func (s *Service) CheckImport(ctx context.Context, tx *sql.Tx, d ImportTarget) error {
 	var platform string
-	err := tx.QueryRowContext(ctx, `SELECT p.id FROM authors a JOIN platforms p ON p.pk=a.platform_id
-		WHERE a.id=? AND (?='' OR EXISTS (
-			SELECT 1 FROM mcp_keys k JOIN mcp_key_authors m ON m.key_id=k.pk
-			WHERE k.id=? AND m.author_id=a.pk AND EXISTS (
-				SELECT 1 FROM json_each(k.permissions) WHERE value='post.create')))`,
-		d.AuthorID, d.KeyID, d.KeyID).Scan(&platform)
+	err := tx.QueryRowContext(ctx, `SELECT p.id FROM authors a JOIN platforms p ON p.pk=a.platform_id WHERE a.id=?`, d.AuthorID).Scan(&platform)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -34,23 +29,38 @@ func (d ImportTarget) Check(ctx context.Context, tx *sql.Tx) error {
 	if platform != d.PlatformID {
 		return invalid("platformId")
 	}
-	if d.KeyID != "" && len(d.Existing) != 0 {
+	if d.KeyID == "" {
+		return nil
+	}
+	authors := []string{d.AuthorID}
+	if len(d.Existing) > 0 {
 		ids, err := json.Marshal(d.Existing)
 		if err != nil {
 			return err
 		}
-		var denied bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(
-			SELECT value FROM json_each(?) EXCEPT SELECT id FROM posts WHERE author_id IN (`+KeyAuthorsSQL+`))`,
-			string(ids), d.KeyID).Scan(&denied)
+		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT a.id FROM json_each(?) j LEFT JOIN posts p ON p.id=j.value
+     LEFT JOIN authors a ON a.pk=p.author_id`, string(ids))
 		if err != nil {
 			return err
 		}
-		if denied {
-			return ErrNotFound
+		defer rows.Close()
+		for rows.Next() {
+			var id sql.NullString
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			if !id.Valid {
+				return ErrNotFound
+			}
+			if id.String != d.AuthorID {
+				authors = append(authors, id.String)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
 		}
 	}
-	return nil
+	return s.CheckMCP(ctx, tx, d.KeyID, authors, "post.create")
 }
 
 // Preserve the source address for re-export without claiming the platform's

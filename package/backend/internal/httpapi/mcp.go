@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"postpock/internal/access"
+	"postpock/internal/events"
 	"postpock/internal/mcpserver"
+	"postpock/internal/store"
 	"postpock/internal/workspace"
 )
 
@@ -17,15 +19,46 @@ func mcpPath(path string) bool {
 	return path == "/mcp" || strings.HasPrefix(path, "/mcp/exports/")
 }
 
+func (s Services) keyStore() *access.Keys {
+	if len(s.Members) < 2 {
+		return s.Primary().Keys
+	}
+	attached := make([]*store.DB, 0, len(s.Members)-1)
+	for _, db := range s.Members[1:] {
+		attached = append(attached, db.DB)
+	}
+	return s.Primary().Keys.WithAttachments(attached)
+}
+
 func (a *API) mcpRoutes() {
-	noBody(a, "GET /api/mcp/keys", func(o operation) (any, error) { return o.Keys.List(o) })
-	route(a, "POST /api/mcp/keys", func(o operation, in access.KeyInput) (any, error) { return o.Keys.Save(o, "", in, false) })
+	refresh := func() {
+		err := a.Access.BindMCP(func(ctx context.Context) (*access.Keys, func(), error) {
+			services, release, err := a.Databases.Acquire(ctx)
+			return services.Keys, release, err
+		})
+		if err != nil && !errors.Is(err, workspace.ErrUnavailable) {
+			a.Logger.Warn("Read MCP setting", "error", err)
+		}
+	}
+	refresh()
+	a.Events.OnChange(func(c events.Change) {
+		if c.Topic == events.Reset && c.DatabaseID == "" {
+			before := a.Access.State("").MCPEnabled
+			refresh()
+			if before != a.Access.State("").MCPEnabled {
+				a.Events.Publish(events.Change{Topic: events.Access})
+			}
+		}
+	})
+
+	noBody(a, "GET /api/mcp/keys", func(o operation) (any, error) { return o.keyStore().List(o) })
+	route(a, "POST /api/mcp/keys", func(o operation, in access.KeyInput) (any, error) { return o.keyStore().Save(o, "", in, false) })
 	route(a, "PATCH /api/mcp/keys/{id}", func(o operation, in access.KeyInput) (any, error) {
-		out, err := o.Keys.Save(o, o.id, in, false)
+		out, err := o.keyStore().Save(o, o.id, in, false)
 		return out.Key, err
 	})
-	noBody(a, "DELETE /api/mcp/keys/{id}", func(o operation) (any, error) { return nil, o.Keys.Delete(o, o.id) })
-	noBody(a, "POST /api/mcp/keys/{id}/regenerate", func(o operation) (any, error) { return o.Keys.Save(o, o.id, access.KeyInput{}, true) })
+	noBody(a, "DELETE /api/mcp/keys/{id}", func(o operation) (any, error) { return nil, o.keyStore().Delete(o, o.id) })
+	noBody(a, "POST /api/mcp/keys/{id}/regenerate", func(o operation) (any, error) { return o.keyStore().Save(o, o.id, access.KeyInput{}, true) })
 	a.mux.HandleFunc("/mcp", a.mcpRequest)
 	a.mux.HandleFunc("GET /mcp/exports/{taskId}", a.mcpRequest)
 }
@@ -61,13 +94,29 @@ func (a *API) mcpRequest(w http.ResponseWriter, r *http.Request) {
 			release()
 			return mcpserver.Scope{}, nil, workspace.ErrSwitching
 		}
-		key, err := services.Keys.Authenticate(ctx, token)
+		enabled, err := services.Keys.Enabled(ctx)
+		if err != nil || !enabled {
+			release()
+			if err == nil {
+				err = access.ErrUnauthorized
+			}
+			return mcpserver.Scope{}, nil, err
+		}
+		key, err := services.keyStore().Authenticate(ctx, token)
 		if err != nil {
 			release()
 			return mcpserver.Scope{}, nil, err
 		}
-		return mcpserver.Scope{Key: key, Library: services.Library, Files: services.Files, Exports: services.Exports,
-			Tasks: a.Tasks, Language: services.Prefs.Snapshot().Language, BaseURL: "http://" + r.Host}, release, nil
+		scope := mcpserver.Scope{Key: key, Tasks: a.Tasks, Language: services.Prefs.Snapshot().Language, BaseURL: "http://" + r.Host}
+		for _, db := range services.All() {
+			scope.Members = append(scope.Members, mcpserver.Member{Library: db.Library, Files: db.Files, Exports: db.Exports})
+		}
+		scope.Member = scope.Members[0]
+		scope.Owner = func(ctx context.Context, kind, id string) (string, error) {
+			db, err := services.Owner(ctx, kind, id)
+			return db.ID, err
+		}
+		return scope, release, nil
 	}
 	scope, release, err := acquire(r.Context())
 	if errors.Is(err, access.ErrUnauthorized) {

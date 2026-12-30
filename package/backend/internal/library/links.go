@@ -43,6 +43,7 @@ func withPlatformLinks(src content.Body) content.Body {
 // Links 与正文中出现的链接一一对应。派生信息不写回正文，否则目标文章改名
 // 会使引用它的文章产生本地修改，编辑保存还会丢掉原始的远端标识。
 type ResolvedLink struct {
+	DatabaseID  string  `json:"databaseId,omitempty"`
 	Kind        string  `json:"kind"`
 	URL         *string `json:"url"`
 	PostID      *string `json:"postId"`
@@ -154,4 +155,36 @@ func (p *postRow) resolveLinks(ctx context.Context, tx *sql.Tx, links []content.
 		}
 	}
 	return result, rows.Err()
+}
+
+// ResolveMissing enriches HTTP output only. The stored post remains portable
+// and a detached target simply returns to its ordinary missing state.
+func (s *Service) ResolveMissing(ctx context.Context, post *Post) {
+	links := post.Body.Links()
+	var positions []int
+	var targets []content.Link
+	for i, link := range links {
+		if link.PostID != "" && i < len(post.Links) && post.Links[i].Kind == "missing" {
+			targets = append(targets, link)
+			positions = append(positions, i)
+		}
+	}
+	if len(positions) == 0 {
+		return
+	}
+	var resolved []ResolvedLink
+	err := s.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		resolved, err = (&postRow{}).resolveLinks(ctx, tx, targets)
+		return err
+	})
+	if err != nil {
+		return
+	}
+	for i, r := range resolved {
+		if r.Kind == "internal" {
+			r.DatabaseID = s.db.ID
+			post.Links[positions[i]] = r
+		}
+	}
 }

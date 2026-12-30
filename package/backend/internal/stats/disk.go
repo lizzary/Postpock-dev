@@ -6,8 +6,11 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/windows"
 
 	"postpock/internal/filestore"
 )
@@ -19,6 +22,18 @@ type Disk struct {
 	Posts     int64 `json:"posts"`
 	Other     int64 `json:"other"`
 	Total     int64 `json:"total"`
+}
+
+// Two directories and even two drive letters can share one free-space pool.
+func volume(path string) string {
+	p, err := windows.UTF16PtrFromString(path)
+	var root [32768]uint16
+	var name [64]uint16
+	if err == nil && windows.GetVolumePathName(p, &root[0], uint32(len(root))) == nil &&
+		windows.GetVolumeNameForVolumeMountPoint(&root[0], &name[0], uint32(len(name))) == nil {
+		return windows.UTF16ToString(name[:])
+	}
+	return strings.ToUpper(filepath.VolumeName(path))
 }
 
 // dbstat reads every page in each B-tree. Include secondary indexes by their

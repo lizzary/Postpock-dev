@@ -191,7 +191,7 @@ func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, 
 	titleKey := content.TitleKey(p.Title)
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		if e.importTarget != nil {
-			if err := e.importTarget.Check(ctx, tx); err != nil {
+			if err := s.CheckImport(ctx, tx, *e.importTarget); err != nil {
 				return err
 			}
 		}

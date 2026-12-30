@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -11,24 +12,27 @@ import (
 
 	"postpock/internal/events"
 	"postpock/internal/filestore"
+	"postpock/internal/store"
 )
 
 type Author struct {
-	ID         string     `json:"id"`
-	PlatformID string     `json:"platformId"`
-	Handle     *string    `json:"handle"`
-	Name       string     `json:"name"`
-	Bio        *string    `json:"bio"`
-	URL        *string    `json:"url"`
-	Avatar     *string    `json:"avatar"`
-	Header     *string    `json:"header"`
-	Cover      *string    `json:"cover"`
-	Crop       float64    `json:"crop"`
-	PostCount  int        `json:"postCount"`
-	LastPostAt *time.Time `json:"lastPostAt"`
-	MediaCount int        `json:"mediaCount"`
-	FileCount  int        `json:"fileCount"`
-	Bytes      int64      `json:"bytes"`
+	ID              string     `json:"id"`
+	PlatformID      string     `json:"platformId"`
+	Handle          *string    `json:"handle"`
+	Name            string     `json:"name"`
+	Bio             *string    `json:"bio"`
+	URL             *string    `json:"url"`
+	Avatar          *string    `json:"avatar"`
+	Header          *string    `json:"header"`
+	Cover           *string    `json:"cover"`
+	Crop            float64    `json:"crop"`
+	PostCount       int        `json:"postCount"`
+	LastPostAt      *time.Time `json:"lastPostAt"`
+	MediaCount      int        `json:"mediaCount"`
+	FileCount       int        `json:"fileCount"`
+	Bytes           int64      `json:"bytes"`
+	DatabaseID      string     `json:"databaseId,omitempty"`
+	LocalPlatformID string     `json:"localPlatformId,omitempty"`
 }
 
 type AuthorInput struct {
@@ -67,7 +71,7 @@ func authors(ctx context.Context, tx *sql.Tx, id, keyID string) ([]Author, error
 		q += " WHERE a.id=?"
 		args = append(args, id)
 	} else if keyID != "" {
-		q += " WHERE a.pk IN (" + KeyAuthorsSQL + ")"
+		q += " WHERE a.pk IN (" + KeyScopeSQL(keyID) + ")"
 		args = append(args, keyID)
 	}
 	rows, err := tx.QueryContext(ctx, q+" ORDER BY p.position,"+AuthorPositionSQL, args...)
@@ -202,9 +206,12 @@ func (s *Service) saveAuthor(ctx context.Context, id string, create bool, in Aut
 		return Author{}, err
 	}
 	var result Author
-	var granted bool
+	var added *[]string
+	if create {
+		added = &[]string{id}
+	}
 	var removed []filestore.File
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+	granted, err := s.db.WriteAuthors(ctx, added, keyID, func(tx *sql.Tx) error {
 		var oldPlatform, platform, pk int64
 		var name string
 		edited := "[]"
@@ -269,14 +276,6 @@ func (s *Service) saveAuthor(ctx context.Context, id string, create bool, in Aut
 		if err != nil {
 			return err
 		}
-		if keyID != "" {
-			// The trigger may already have granted the key access.
-			if _, err := tx.ExecContext(ctx, `INSERT INTO mcp_key_authors(key_id,author_id)
-				VALUES((SELECT pk FROM mcp_keys WHERE id=?),(SELECT pk FROM authors WHERE id=?))
-				ON CONFLICT DO NOTHING`, keyID, id); err != nil {
-				return err
-			}
-		}
 		for role, ref := range in.Pictures() {
 			if ref == nil {
 				continue
@@ -308,13 +307,9 @@ func (s *Service) saveAuthor(ctx context.Context, id string, create bool, in Aut
 			}
 		}
 		result, err = author(ctx, tx, id)
-		if err == nil && create {
-			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mcp_key_authors WHERE
-				author_id=(SELECT pk FROM authors WHERE id=?))`, id).Scan(&granted)
-		}
 		return err
 	})
-	if err == nil {
+	if err == nil || errors.Is(err, store.ErrAuthorGrant) {
 		s.removeFiles(id, "", removed)
 		s.changed([]string{id}, nil)
 		if granted {

@@ -37,17 +37,19 @@ type Entry struct {
 }
 
 type Post struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	PlatformID   string    `json:"platformId"`
-	AuthorID     string    `json:"authorId"`
-	Author       string    `json:"author"`
-	PublishedAt  time.Time `json:"publishedAt"`
-	Status       string    `json:"status"`
-	Text         Entry     `json:"text"`
-	Files        int       `json:"files"`
-	IndexedFiles int       `json:"indexedFiles"`
-	Parts        *Parts    `json:"parts,omitempty"`
+	ID              string    `json:"id"`
+	DatabaseID      string    `json:"databaseId,omitempty"`
+	LocalPlatformID string    `json:"localPlatformId,omitempty"`
+	Title           string    `json:"title"`
+	PlatformID      string    `json:"platformId"`
+	AuthorID        string    `json:"authorId"`
+	Author          string    `json:"author"`
+	PublishedAt     time.Time `json:"publishedAt"`
+	Status          string    `json:"status"`
+	Text            Entry     `json:"text"`
+	Files           int       `json:"files"`
+	IndexedFiles    int       `json:"indexedFiles"`
+	Parts           *Parts    `json:"parts,omitempty"`
 }
 
 // Parts is the compact selection list. Names, sizes and failure diagnostics

@@ -73,7 +73,7 @@ func (db *DB) RestoreSnapshot(ctx context.Context, filename string, fn func(*sql
 		return err
 	}
 	defer tx.Rollback()
-	if err = fn(tx); err != nil {
+	if err = db.authorChanges(ctx, tx, fn); err != nil {
 		return err
 	}
 	return tx.Commit()

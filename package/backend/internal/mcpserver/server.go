@@ -15,16 +15,23 @@ import (
 	"postpock/internal/exporting"
 	"postpock/internal/ingest"
 	"postpock/internal/library"
+	"postpock/internal/store"
 	"postpock/internal/tasks"
 	"postpock/internal/workspace"
 )
 
+type Member struct {
+	Library *library.Service
+	Files   *ingest.Service
+	Exports *exporting.Service
+}
+
 // Scope is valid until the workspace lease returned by Acquire is released.
 type Scope struct {
+	Member
+	Members           []Member
+	Owner             func(context.Context, string, string) (string, error)
 	Key               access.Key
-	Library           *library.Service
-	Files             *ingest.Service
-	Exports           *exporting.Service
 	Tasks             *tasks.Scheduler
 	Language, BaseURL string
 }
@@ -89,6 +96,9 @@ func add[T any](s *server, name, description, permission string, run func(contex
 		if scope.Key.ID != s.key.ID || !permitted(scope.Key, permission) {
 			return nil, nil, library.ErrNotFound
 		}
+		if err := scope.route(ctx, permission, in); err != nil {
+			return nil, nil, s.toolError(err)
+		}
 		out, err := run(ctx, scope, in)
 		if err != nil {
 			return nil, nil, s.toolError(err)
@@ -106,6 +116,8 @@ func (s *server) toolError(err error) error {
 		return field
 	case errors.Is(err, library.ErrNotFound), errors.Is(err, access.ErrUnauthorized):
 		return library.ErrNotFound
+	case errors.Is(err, store.ErrAuthorGrant):
+		return store.ErrAuthorGrant
 	case errors.Is(err, library.ErrConflict):
 		return library.ErrConflict
 	case errors.Is(err, library.ErrTooLarge):

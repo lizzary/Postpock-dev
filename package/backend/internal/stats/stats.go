@@ -56,9 +56,10 @@ type Day struct {
 }
 
 type Snapshot struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"createdAt"`
+	DatabaseID string    `json:"databaseId,omitempty"`
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 
 type Overview struct {
@@ -70,8 +71,11 @@ type Overview struct {
 }
 
 func (s *Service) Overview(ctx context.Context) (Overview, error) {
+	return s.overview(ctx, s.now().Local().Format(time.DateOnly))
+}
+
+func (s *Service) overview(ctx context.Context, today string) (Overview, error) {
 	out := Overview{Snapshots: []Snapshot{}}
-	today := s.now().Local().Format(time.DateOnly)
 	var live map[string]bool
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		if err := out.calendar(ctx, tx, today); err != nil {
@@ -163,12 +167,16 @@ func (o *Overview) calendar(ctx context.Context, tx *sql.Tx, today string) error
 			break
 		}
 	}
+	o.growth()
+	return nil
+}
+
+func (o *Overview) growth() {
 	var growth int64
 	for _, day := range o.Days[max(0, len(o.Days)-90):] {
 		growth += day.Bytes
 	}
 	o.AverageDailyBytes = float64(growth) / 90
-	return nil
 }
 
 type Page struct {
@@ -193,6 +201,7 @@ func (p Page) bounds() (int, int, error) {
 }
 
 type Archive struct {
+	DatabaseID string    `json:"databaseId,omitempty"`
 	ID         string    `json:"id"`
 	Title      string    `json:"title"`
 	CoverID    *string   `json:"coverId"`
@@ -210,6 +219,10 @@ type PostPage struct {
 }
 
 func (s *Service) Day(ctx context.Context, day string, page Page) (PostPage, error) {
+	return Collection{Services: []*Service{s}}.Day(ctx, day, page)
+}
+
+func (c Collection) Day(ctx context.Context, day string, page Page) (PostPage, error) {
 	date, err := time.Parse(time.DateOnly, day)
 	if err != nil || date.Year() == 0 {
 		return PostPage{}, library.InvalidField("day")
@@ -218,8 +231,15 @@ func (s *Service) Day(ctx context.Context, day string, page Page) (PostPage, err
 	if err != nil {
 		return PostPage{}, err
 	}
+	if len(c.Services) == 1 {
+		return c.Services[0].day(ctx, day, offset, limit)
+	}
+	return c.mergedDay(ctx, day, offset, limit)
+}
+
+func (s *Service) day(ctx context.Context, day string, offset, limit int) (PostPage, error) {
 	out := PostPage{Posts: []Archive{}}
-	err = s.db.Read(ctx, func(tx *sql.Tx) error {
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM posts WHERE local_date(archived_at)=?`, day).Scan(&out.Total); err != nil {
 			return err
 		}

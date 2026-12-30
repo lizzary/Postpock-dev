@@ -151,3 +151,33 @@ func TestConcurrentPublishAndClose(t *testing.T) {
 		t.Fatalf("got %d domain changes, want 800", got)
 	}
 }
+
+func TestLibraryRevisionsAndResets(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var bus Bus
+		a, b := bus.ForDatabase("A"), bus.ForDatabase("B")
+		stream := bus.Subscribe()
+		defer stream.Close()
+		change := Change{Topic: Library, PostIDs: []string{"post"}}
+		a.Publish(change)
+		if a.Revision() != 1 || b.Revision() != 0 {
+			t.Fatal("edit invalidated another library's snapshot")
+		}
+		b.Publish(change)
+		editA, editB := change, change
+		editA.DatabaseID, editB.DatabaseID = "A", "B"
+		take(t, stream, editA, editB)
+		a.Publish(change)
+		b.Publish(change)
+		a.Publish(Change{Topic: Reset})
+		a.Publish(change)
+		take(t, stream, Change{Topic: Reset, DatabaseID: "A"}, editA)
+		time.Sleep(300 * time.Millisecond)
+		synctest.Wait()
+		take(t, stream, editB)
+		b.Publish(change)
+		bus.Publish(Change{Topic: Reset})
+		b.Publish(change)
+		take(t, stream, Change{Topic: Reset}, editB)
+	})
+}

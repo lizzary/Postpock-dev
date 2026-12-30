@@ -26,6 +26,10 @@ import (
 
 // Services belong to one library generation and share a single gate lease.
 type Services struct {
+	ID, Path    string
+	DB          *store.DB
+	Members     []Services
+	Selected    bool
 	Keys        *access.Keys
 	Library     *library.Service
 	Prefs       *settings.Service
@@ -73,7 +77,8 @@ func (a *API) changeDatabase(w http.ResponseWriter, r *http.Request) (any, error
 		return nil, err
 	}
 	var in struct {
-		Path string `json:"path"`
+		Path        string   `json:"path"`
+		Attachments []string `json:"attachments"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		return nil, err
@@ -81,22 +86,34 @@ func (a *API) changeDatabase(w http.ResponseWriter, r *http.Request) (any, error
 	if in.Path == "" {
 		return nil, invalid("path")
 	}
-	if err := a.Databases.Switch(r.Context(), in.Path); err != nil {
-		if errors.Is(err, workspace.ErrSwitching) || errors.Is(err, workspace.ErrBusy) {
-			return nil, err
-		}
-		reason := databaseReason(err)
-		p := &problem{status: 400, Code: "invalid", Message: "Cannot use this database directory.", Fields: []string{"path"}, Data: map[string]any{"reason": reason}}
-		switch reason {
-		case "locked", "invalidDatabase", "occupied":
-			p.status, p.Code = 409, "conflict"
-		case "access", "unavailable":
-			w.(*response).cause = err
-			p.status, p.Code = 503, "databaseUnavailable"
-		}
-		return nil, p
+	var err error
+	if in.Attachments == nil {
+		err = a.Databases.Switch(r.Context(), in.Path)
+	} else if manager, ok := a.Databases.(Storage); ok {
+		err = manager.Configure(r.Context(), DatabaseChange{Path: in.Path, Attachments: in.Attachments})
+	} else {
+		return nil, workspace.ErrUnavailable
+	}
+	if err != nil {
+		return nil, storageProblem(w, err)
 	}
 	return a.info(w, r)
+}
+
+func storageProblem(w http.ResponseWriter, err error) error {
+	if errors.Is(err, workspace.ErrSwitching) || errors.Is(err, workspace.ErrBusy) {
+		return err
+	}
+	reason := databaseReason(err)
+	p := &problem{status: 400, Code: "invalid", Message: "Cannot use this database directory.", Fields: []string{"path"}, Data: map[string]any{"reason": reason}}
+	switch reason {
+	case "locked", "invalidDatabase", "occupied":
+		p.status, p.Code = 409, "conflict"
+	case "access", "unavailable":
+		w.(*response).cause = err
+		p.status, p.Code = 503, "databaseUnavailable"
+	}
+	return p
 }
 
 func query(r *http.Request, allowed ...string) (url.Values, error) {

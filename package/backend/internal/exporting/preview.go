@@ -39,8 +39,16 @@ func folder(name string) *Folder {
 }
 
 func Preview(ctx context.Context, lib *library.Service, req Request, lang string, now time.Time) (Tree, error) {
+	return single(lib).Preview(ctx, req, lang, now)
+}
+
+func (c Collection) Preview(ctx context.Context, req Request, lang string, now time.Time) (Tree, error) {
 	req.preview = true
-	entries, err := Plan(ctx, lib, req, lang, now)
+	sel, err := c.selectAuthors(ctx, req)
+	if err != nil {
+		return Tree{}, err
+	}
+	entries, _, err := sel.plan(ctx, lang, now)
 	if err != nil {
 		return Tree{}, err
 	}

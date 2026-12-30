@@ -26,16 +26,61 @@ const eligibleTarget = ` FROM authors a JOIN checklist_items i ON i.author_id=a.
 // SetIgnored returns only transitions made by this request. An undo must not
 // reverse an earlier action in another tab or change an already saved post.
 func (s *Service) SetIgnored(ctx context.Context, items []Target, ignored bool) ([]Target, error) {
+	return Collection{s}.SetIgnored(ctx, items, ignored)
+}
+
+func (c Collection) SetIgnored(ctx context.Context, items []Target, ignored bool) ([]Target, error) {
 	if len(items) == 0 {
 		return nil, library.InvalidField("items")
 	}
 	seen := make(map[Target]bool, len(items))
+	authors := map[string]bool{}
+	var ids []string
 	for _, item := range items {
 		if strings.TrimSpace(item.AuthorID) == "" || strings.TrimSpace(item.RemoteID) == "" || seen[item] {
 			return nil, library.InvalidField("items")
 		}
 		seen[item] = true
+		if !authors[item.AuthorID] {
+			authors[item.AuthorID] = true
+			ids = append(ids, item.AuthorID)
+		}
 	}
+	if len(c) == 1 {
+		return c[0].setIgnored(ctx, items, ignored)
+	}
+	owners, err := c.owners(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	groups := make(map[*Service][]Target)
+	for _, item := range items {
+		s := owners[item.AuthorID]
+		groups[s] = append(groups[s], item)
+	}
+	updated := make(map[Target]bool)
+	for _, s := range c {
+		if len(groups[s]) == 0 {
+			continue
+		}
+		changed, err := s.setIgnored(ctx, groups[s], ignored)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range changed {
+			updated[item] = true
+		}
+	}
+	out := []Target{}
+	for _, item := range items {
+		if updated[item] {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) setIgnored(ctx context.Context, items []Target, ignored bool) ([]Target, error) {
 	query := `DELETE FROM app_state WHERE key=(SELECT ` + library.IgnoredPostKeySQL + eligibleTarget + `)`
 	if ignored {
 		query = `INSERT OR IGNORE INTO app_state(key,value) SELECT ` + library.IgnoredPostKeySQL + `,a.pk||':'||a.platform_id` + eligibleTarget

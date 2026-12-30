@@ -1,11 +1,13 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"postpock/internal/content"
@@ -13,6 +15,7 @@ import (
 
 type PostSummary struct {
 	ID              string     `json:"id"`
+	DatabaseID      string     `json:"databaseId,omitempty"`
 	AuthorID        string     `json:"authorId"`
 	Title           string     `json:"title"`
 	Subtitle        string     `json:"subtitle"`
@@ -302,4 +305,51 @@ func (s *Service) Covers(ctx context.Context, authorID string, limit int) ([]Pos
 		return err
 	})
 	return result, err
+}
+
+// Sample across posts, not drives. Each member emits at most limit rows
+// with their random keys. The global winners must be among those rows.
+func (c Collection) Sample(ctx context.Context, covers bool, limit int) ([]PostSummary, error) {
+	if limit == 0 {
+		limit = 6
+	}
+	if limit < 1 || limit > 200 {
+		return nil, invalid("limit")
+	}
+	type sample struct {
+		post PostSummary
+		key  int64
+	}
+	var all []sample
+	where := ""
+	if covers {
+		where = " WHERE " + PostCoverSQL + " IS NOT NULL"
+	}
+	for _, s := range c {
+		err := s.db.Read(ctx, func(tx *sql.Tx) error {
+			rows, err := tx.QueryContext(ctx, "SELECT "+summaryColumns+",random() AS rank"+postFrom+where+" ORDER BY rank LIMIT ?", limit)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var item sample
+				if err := item.post.scan(rows, &item.key); err != nil {
+					return err
+				}
+				item.post.DatabaseID = s.DatabaseID()
+				all = append(all, item)
+			}
+			return rows.Err()
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	slices.SortFunc(all, func(a, b sample) int { return cmp.Compare(a.key, b.key) })
+	out := make([]PostSummary, min(limit, len(all)))
+	for i := range out {
+		out[i] = all[i].post
+	}
+	return out, nil
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	pw "github.com/mxschmitt/playwright-go"
@@ -42,7 +43,7 @@ type Service struct {
 	root      *os.Root
 	lib       *library.Service
 	processor *filestore.Processor
-	prefs     *settings.Service
+	prefs     atomic.Pointer[settings.Service]
 	queue     *tasks.Scheduler
 	gate      *workspace.Gate
 	bus       *events.Bus
@@ -51,13 +52,17 @@ type Service struct {
 }
 
 func New(db *store.DB, lib *library.Service, p *filestore.Processor, prefs *settings.Service, gate *workspace.Gate, bus *events.Bus, connections *connect.Service) *Service {
-	s := &Service{db: db, root: p.Root, lib: lib, processor: p, prefs: prefs, queue: p.Tasks, gate: gate, bus: bus, log: p.Log, sites: make(map[string]*site)}
+	s := &Service{db: db, root: p.Root, lib: lib, processor: p, queue: p.Tasks, gate: gate, bus: bus, log: p.Log, sites: make(map[string]*site)}
+	s.UseSettings(prefs)
 	for _, p := range connector.All() {
 		id := p.Info().ID
 		s.sites[id] = &site{Platform: p, open: func(ctx context.Context) (session, error) { return connections.Batch(ctx, id) }}
 	}
 	return s
 }
+
+// A primary switch can happen while another library is still syncing.
+func (s *Service) UseSettings(primary *settings.Service) { s.prefs.Store(primary) }
 
 type Scope struct {
 	PlatformIDs   []string `json:"platformIds"`
@@ -72,27 +77,33 @@ type Accepted struct {
 }
 
 func (s *Service) Checks(ctx context.Context, in Scope) (Accepted, error) {
+	return Collection{s}.Checks(ctx, in)
+}
+
+func (c Collection) Checks(ctx context.Context, in Scope) (Accepted, error) {
 	period, err := in.checkRange(time.Local)
 	if err != nil {
 		return Accepted{}, err
 	}
 	ids := slices.Clone(in.AuthorIDs)
 	if len(in.PlatformIDs) > 0 {
-		list, err := s.Scope(ctx)
+		list, err := c.Scope(ctx)
 		if err != nil {
 			return Accepted{}, err
 		}
+		seen := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			seen[id] = true
+		}
 		for _, id := range in.PlatformIDs {
-			if s.sites[id] == nil {
+			i := slices.IndexFunc(list, func(p Platform) bool { return p.ID == id })
+			if i < 0 {
 				return Accepted{}, library.InvalidField("platformIds")
 			}
-			for _, pl := range list {
-				if pl.ID == id {
-					for _, a := range pl.Authors {
-						if !slices.Contains(ids, a.ID) {
-							ids = append(ids, a.ID)
-						}
-					}
+			for _, a := range list[i].Authors {
+				if !seen[a.ID] {
+					ids = append(ids, a.ID)
+					seen[a.ID] = true
 				}
 			}
 		}
@@ -100,10 +111,14 @@ func (s *Service) Checks(ctx context.Context, in Scope) (Accepted, error) {
 	if len(ids) == 0 {
 		return Accepted{}, library.InvalidField("authorIds")
 	}
-	return s.submit(ctx, "status-check", ids, nil, period)
+	return c.submit(ctx, "status-check", ids, nil, period)
 }
 
 func (s *Service) Submit(ctx context.Context, items []Selection, update bool) (Accepted, error) {
+	return Collection{s}.Submit(ctx, items, update)
+}
+
+func (c Collection) Submit(ctx context.Context, items []Selection, update bool) (Accepted, error) {
 	if len(items) == 0 {
 		return Accepted{}, library.InvalidField("items")
 	}
@@ -123,12 +138,11 @@ func (s *Service) Submit(ctx context.Context, items []Selection, update bool) (A
 		}
 		seen[v.AuthorID][v.RemoteID] = true
 	}
-	return s.submit(ctx, kind, ids, items, checkRange{})
+	return c.submit(ctx, kind, ids, items, checkRange{})
 }
 
-// Validate the complete request before enqueueing any platform. Remember the
-// local post ID so a queued update cannot recreate a deleted article.
-func (s *Service) submit(ctx context.Context, kind string, ids []string, items []Selection, period checkRange) (Accepted, error) {
+// Remember the local post ID so a queued update cannot recreate a deleted article.
+func (s *Service) prepare(ctx context.Context, kind string, ids []string, items []Selection, period checkRange) ([]*run, error) {
 	byID := make(map[string]author)
 	groups := make(map[string]*run)
 	included := make(map[string]bool)
@@ -183,8 +197,35 @@ func (s *Service) submit(ctx context.Context, kind string, ids []string, items [
 		}
 		return nil
 	})
+	return jobs, err
+}
+
+// Validate the whole request before enqueueing any library or platform.
+func (c Collection) submit(ctx context.Context, kind string, ids []string, items []Selection, period checkRange) (Accepted, error) {
+	owners, err := c.owners(ctx, ids)
 	if err != nil {
 		return Accepted{}, err
+	}
+	byID := make(map[*Service][]string)
+	byItem := make(map[*Service][]Selection)
+	for _, id := range ids {
+		s := owners[id]
+		byID[s] = append(byID[s], id)
+	}
+	for _, item := range items {
+		s := owners[item.AuthorID]
+		byItem[s] = append(byItem[s], item)
+	}
+	var jobs []*run
+	for _, s := range c {
+		if len(byID[s]) == 0 {
+			continue
+		}
+		group, err := s.prepare(ctx, kind, byID[s], byItem[s], period)
+		if err != nil {
+			return Accepted{}, err
+		}
+		jobs = append(jobs, group...)
 	}
 	out := Accepted{TaskIDs: []string{}}
 	for _, j := range jobs {
@@ -196,7 +237,7 @@ func (s *Service) submit(ctx context.Context, kind string, ids []string, items [
 			job.Authors = append(job.Authors, tasks.Author{ID: a.local, Name: a.Name})
 		}
 		j.total = job.Total
-		id, err := s.queue.Submit(job)
+		id, err := j.queue.Submit(job)
 		if err != nil {
 			return Accepted{}, err
 		}

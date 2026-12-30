@@ -11,6 +11,7 @@ import (
 
 	"postpock/internal/connector"
 	"postpock/internal/events"
+	"postpock/internal/store"
 )
 
 var ErrInvalidIDs = errors.New("select authors from this account's list")
@@ -110,8 +111,7 @@ func (s *storage) add(ctx context.Context, platform string, ids []string) ([]str
 		return nil, ErrInvalidIDs
 	}
 	var local, added []string
-	var granted bool
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+	granted, err := s.db.WriteAuthors(ctx, &added, "", func(tx *sql.Tx) error {
 		list, err := listedAuthors(ctx, tx, platform, ids)
 		if err != nil {
 			return err
@@ -142,12 +142,9 @@ func (s *storage) add(ctx context.Context, platform string, ids []string) ([]str
 			}
 			local, added = append(local, id), append(added, id)
 		}
-		if len(added) > 0 {
-			return tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM mcp_keys WHERE all_authors=1)").Scan(&granted)
-		}
 		return nil
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, store.ErrAuthorGrant) {
 		return nil, err
 	}
 	if len(added) != 0 {
@@ -157,5 +154,5 @@ func (s *storage) add(ctx context.Context, platform string, ids []string) ([]str
 		}
 		s.bus.Publish(events.Change{Topic: events.Stats, AuthorIDs: added})
 	}
-	return local, nil
+	return local, err
 }

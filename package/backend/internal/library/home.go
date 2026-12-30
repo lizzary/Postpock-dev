@@ -26,6 +26,10 @@ type Overview struct {
 }
 
 func (s *Service) Home(ctx context.Context) (Home, error) {
+	return s.home(ctx, true)
+}
+
+func (s *Service) home(ctx context.Context, localView bool) (Home, error) {
 	var home Home
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -35,19 +39,21 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 		if home.Authors, err = authors(ctx, tx, "", ""); err != nil {
 			return err
 		}
-		// Switching order is immediate, even offline. Keep the manual order
-		// in the view separate from each complete list of author IDs.
-		var orders []byte
-		if err = tx.QueryRowContext(ctx, `SELECT json_object(
+		if localView {
+			// Switching order is immediate, even offline. Keep the manual order
+			// in the view separate from each complete list of author IDs.
+			var orders []byte
+			if err = tx.QueryRowContext(ctx, `SELECT json_object(
 			'recent',json_group_array(a.id ORDER BY p.position,`+AuthorLatestSQL+` DESC,`+AuthorPositionSQL+`),
 			'posts',json_group_array(a.id ORDER BY p.position,`+AuthorPostCountSQL+` DESC,`+AuthorPositionSQL+`),
 			'name',json_group_array(a.id ORDER BY p.position,a.name COLLATE NOCASE,`+AuthorPositionSQL+`))
 			FROM authors a JOIN platforms p ON a.platform_id=p.pk`).Scan(&orders); err != nil {
-			return err
-		}
-		home.AuthorOrders = orders
-		if home.View, err = view(ctx, tx, "home"); err != nil {
-			return err
+				return err
+			}
+			home.AuthorOrders = orders
+			if home.View, err = view(ctx, tx, "home"); err != nil {
+				return err
+			}
 		}
 		if home.LastPost, home.LastViewedAt, err = lastPost(ctx, tx); err != nil {
 			return err

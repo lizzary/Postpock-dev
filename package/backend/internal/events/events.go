@@ -28,19 +28,28 @@ const (
 // Change is immutable once published. Empty ID lists together mean that
 // everything in the topic changed. Value topics are read afresh on delivery.
 type Change struct {
-	Topic     string
-	AuthorIDs []string
-	PostIDs   []string
-	Progress  bool // byte and item counts can wait, a stage change cannot
-	Deleted   bool // only synchronous domain listeners need this flag
+	DatabaseID string
+	Topic      string
+	AuthorIDs  []string
+	PostIDs    []string
+	Progress   bool // byte and item counts can wait, a stage change cannot
+	Deleted    bool // only synchronous domain listeners need this flag
 }
 
 // The zero value is ready to use.
 type Bus struct {
-	mu        sync.Mutex
-	listeners []func(Change)
-	streams   map[*Subscription]struct{}
-	revision  uint64
+	parent     *Bus
+	databaseID string
+	mu         sync.Mutex
+	listeners  []func(Change)
+	streams    map[*Subscription]struct{}
+	revision   uint64
+}
+
+// ForDatabase creates a library-local revision counter. Only the library
+// holds a reference to the child bus, so detach needs no listener cleanup.
+func (b *Bus) ForDatabase(id string) *Bus {
+	return &Bus{parent: b, databaseID: id}
 }
 
 // Revision tracks inputs to snapshot publication, including page settings.
@@ -59,6 +68,9 @@ func (b *Bus) OnChange(fn func(Change)) {
 }
 
 func (b *Bus) Publish(c Change) {
+	if b.parent != nil {
+		c.DatabaseID = b.databaseID
+	}
 	b.mu.Lock()
 	if c.Topic == Library || c.Topic == Snapshots || c.Topic == Favorites {
 		b.revision++
@@ -69,6 +81,9 @@ func (b *Bus) Publish(c Change) {
 	// re-read. Never hold the bus lock across a call into another module.
 	for _, fn := range listeners {
 		fn(c)
+	}
+	if b.parent != nil {
+		b.parent.Publish(c)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -81,11 +96,19 @@ type Subscription struct {
 	bus     *Bus
 	ready   chan struct{}
 	pending []*batch
-	last    map[string]time.Time
+	last    map[deliveryKey]time.Time
+}
+
+type deliveryKey struct {
+	databaseID, topic string
+}
+
+func (c Change) key() deliveryKey {
+	return deliveryKey{c.DatabaseID, c.Topic}
 }
 
 func (b *Bus) Subscribe() *Subscription {
-	s := &Subscription{bus: b, ready: make(chan struct{}, 1), last: make(map[string]time.Time)}
+	s := &Subscription{bus: b, ready: make(chan struct{}, 1), last: make(map[deliveryKey]time.Time)}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.streams == nil {
@@ -118,27 +141,33 @@ func (s *Subscription) signal() {
 
 func (s *Subscription) enqueue(c Change) {
 	if c.Topic == Reset {
-		// IDs from the old library must never be delivered after the reset.
+		// A snapshot load invalidates its own library. A topology change
+		// invalidates all pending library data, including scoped resets.
+		stale := func(key deliveryKey) bool {
+			if c.DatabaseID != "" && key.databaseID != c.DatabaseID {
+				return false
+			}
+			switch key.topic {
+			case Library, Favorites, MCPKeys, GPU, Checklists, Settings, Tasks, Connections, Index, Snapshots, Stats, Reset:
+				return true
+			}
+			return false
+		}
 		s.pending = slices.DeleteFunc(s.pending, func(p *batch) bool {
-			switch p.Topic {
-			case Library, Favorites, MCPKeys, GPU, Checklists, Settings, Tasks, Connections, Index, Snapshots, Stats:
+			if stale(p.key()) {
 				p.cancelDelay()
 				return true
 			}
 			return false
 		})
-		delete(s.last, Library)
-		delete(s.last, Favorites)
-		delete(s.last, GPU)
-		delete(s.last, Checklists)
-		delete(s.last, Tasks)
-		delete(s.last, Connections)
-		delete(s.last, Index)
-		delete(s.last, Stats)
-		delete(s.last, Snapshots)
+		for key := range s.last {
+			if stale(key) {
+				delete(s.last, key)
+			}
+		}
 	}
 	for _, p := range s.pending {
-		if p.Topic == c.Topic {
+		if p.key() == c.key() {
 			p.merge(c)
 			if p.Progress && !c.Progress {
 				p.Progress = false
@@ -148,10 +177,10 @@ func (s *Subscription) enqueue(c Change) {
 			return
 		}
 	}
-	p := &batch{Change: Change{Topic: c.Topic, Progress: c.Progress}}
+	p := &batch{Change: Change{DatabaseID: c.DatabaseID, Topic: c.Topic, Progress: c.Progress}}
 	p.merge(c)
 	s.pending = append(s.pending, p)
-	p.due = s.last[c.Topic].Add(c.interval())
+	p.due = s.last[c.key()].Add(c.interval())
 	if delay := time.Until(p.due); delay > 0 {
 		p.timer = time.AfterFunc(delay, s.signal)
 	} else {
@@ -172,7 +201,7 @@ func (s *Subscription) Drain() []Change {
 			keep = append(keep, p)
 			continue
 		}
-		s.last[p.Topic] = now
+		s.last[p.key()] = now
 		out = append(out, p.Change)
 	}
 	clear(s.pending[len(keep):])

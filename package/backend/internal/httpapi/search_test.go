@@ -121,14 +121,16 @@ func queryFixture(t *testing.T) (searchSession, *queryEncoder, *ingest.Service) 
 	files := ingest.New(lib, &filestore.Processor{Root: root, Media: media.New(dir), Tasks: queue, Log: slog.Default()}, gate)
 	t.Cleanup(files.Close)
 	encoder := &queryEncoder{}
-	return searchSession{dbs: queryDatabase{Services{Library: lib, Files: files}, gate}, models: encoder, cache: &search.Cache{}}, encoder, files
+	return searchSession{dbs: queryDatabase{Services{ID: db.ID, DB: db, Library: lib, Files: files}, gate}, models: encoder, cache: &search.Cache{}}, encoder, files
 }
 
 type queryFrame struct {
-	Type, Method, Status, Code string
-	Running                    []string
-	HasIndexedPictures         bool
-	Posts, Images              []struct{ ID string }
+	Type, Method, Status, Code        string
+	Running                           []string
+	HasIndexedPictures                bool
+	Total                             int
+	Platforms                         []library.Platform
+	Posts, Images, Authors, Favorites []struct{ ID, DatabaseID, PlatformID string }
 }
 
 func runQuery(t *testing.T, s searchSession, in search.WordQuery) []queryFrame {

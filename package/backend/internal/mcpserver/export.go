@@ -39,7 +39,14 @@ func exportPosts(ctx context.Context, o Scope, in selection) (any, error) {
 	}
 	req := exporting.Request{Mode: in.Mode, AuthorIDs: in.AuthorIDs, From: in.From, To: in.To,
 		PostIDs: in.PostIDs, Extensions: in.Extensions, Template: in.Template}
-	return o.Exports.SubmitForKey(ctx, req, o.Language, o.Key.ID)
+	if len(o.Members) == 1 {
+		return o.Exports.SubmitForKey(ctx, req, o.Language, o.Key.ID)
+	}
+	collection := make(exporting.Collection, len(o.Members))
+	for i, m := range o.Members {
+		collection[i] = m.Exports
+	}
+	return collection.SubmitForKey(ctx, req, o.Language, o.Key.ID)
 }
 
 type taskID struct {

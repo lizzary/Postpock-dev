@@ -88,7 +88,7 @@ func TestTransactionRules(t *testing.T) {
 			return errors.New("read transaction accepted a write")
 		}
 		var n int
-		if err := tx.QueryRow("SELECT count(*) FROM app_state").Scan(&n); err != nil {
+		if err := tx.QueryRow("SELECT count(*) FROM app_state WHERE key IN ('key','x')").Scan(&n); err != nil {
 			return err
 		}
 		if n != 0 {
@@ -123,7 +123,7 @@ func TestWALWithFiftyReaders(t *testing.T) {
 	}
 	checkSnapshot := func(tx *sql.Tx) error {
 		var n int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM app_state").Scan(&n); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM app_state WHERE key='key'").Scan(&n); err != nil {
 			return err
 		}
 		if n != 0 {

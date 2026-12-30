@@ -118,3 +118,42 @@ func TestStatisticsInputAndPermissions(t *testing.T) {
 	}
 	c.call(t, "POST stats/usage", `{"seconds":1}`, 401, `"code":"unauthorized"`)
 }
+
+func TestStatisticsMembershipAndActivity(t *testing.T) {
+	c := client(t)
+	first, second := c.dbs.active.dir.Path, filepath.Join(c.ProgramDir, "archive")
+	a := field(t, c.call(t, "GET database", "", 200), "primaryId")
+	c.call(t, "PUT database", databasePath(second), 200)
+	b := field(t, c.call(t, "GET database", "", 200), "primaryId")
+	author := field(t, c.call(t, "POST authors", `{"platformId":"x","name":"Writer"}`, 200), "id")
+	post := decodePost(t, c.saved(t, "POST authors/"+author+"/posts", `{"title":"Archive","body":[]}`))
+	c.call(t, "POST stats/usage", `{"seconds":5}`, 200)
+	c.call(t, "PUT database", databasePath(first), 200)
+	c.call(t, "POST database/mount", databasePath(second), 200)
+	c.call(t, "POST stats/usage", `{"seconds":7}`, 200)
+	c.call(t, "POST posts/"+post.ID+"/views", "", 200)
+	check := func(filter string, wantSeconds, wantViews int64, wantPosts int) {
+		t.Helper()
+		var totals stats.Overview
+		if err := json.Unmarshal([]byte(c.call(t, "GET stats/overview"+filter, "", 200)), &totals); err != nil {
+			t.Fatal(err)
+		}
+		var seconds, views int64
+		var posts int
+		for _, day := range totals.Days {
+			seconds += day.Seconds
+			views += day.Views
+			posts += day.PostCount
+		}
+		if seconds != wantSeconds || views != wantViews || posts != wantPosts {
+			t.Fatalf("overview %q: %+v", filter, totals.Days)
+		}
+	}
+	check("", 12, 1, 1)
+	check("?databaseId="+a, 7, 0, 0)
+	check("?databaseId="+b, 5, 1, 1)
+	c.call(t, "GET stats/space?platformId=x&details=true", "", 200, author, post.ID, b)
+	c.call(t, "DELETE database/mount/"+b, "", 200)
+	check("", 7, 0, 0)
+	c.call(t, "GET stats/space?authorId="+author, "", 404)
+}

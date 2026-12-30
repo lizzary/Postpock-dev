@@ -11,15 +11,23 @@ import (
 )
 
 type Platform struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	Color       string  `json:"color"`
-	Icon        *string `json:"icon"`
-	URL         *string `json:"url"`
-	AuthorURL   *string `json:"authorUrl"`
-	Position    int     `json:"position"`
-	Builtin     bool    `json:"builtin"`
-	Connectable bool    `json:"connectable"`
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	Color       string           `json:"color"`
+	Icon        *string          `json:"icon"`
+	URL         *string          `json:"url"`
+	AuthorURL   *string          `json:"authorUrl"`
+	Position    int              `json:"position"`
+	Builtin     bool             `json:"builtin"`
+	Connectable bool             `json:"connectable"`
+	DatabaseID  string           `json:"databaseId,omitempty"`
+	Sources     []PlatformSource `json:"sources,omitempty"`
+}
+
+// Sources retain the actual mutation targets behind a single display entry.
+type PlatformSource struct {
+	DatabaseID string `json:"databaseId"`
+	ID         string `json:"id"`
 }
 
 type PlatformInput struct {

@@ -68,22 +68,24 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 		}
 		return send("event: " + topic + "\ndata: " + string(data) + "\n\n")
 	}
+	multi := false
 	pushLibraryValue := func(topic string) bool {
 		services, release, err := a.Databases.Acquire(r.Context())
 		if err != nil {
 			return true
 		}
+		multi = len(services.Members) > 1
 		var value any
 		switch topic {
 		case events.Index:
-			value, err = services.Index.Overview(r.Context())
+			value, err = services.indexes().Overview(r.Context())
 			if err != nil {
 				release()
 				a.Logger.Error("Read index overview", "error", err)
 				return true
 			}
 		case events.Connections:
-			value = services.Connections.List()
+			value = services.connectionStatuses()
 		default:
 			value = services.Prefs.Snapshot()
 		}
@@ -115,6 +117,9 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 			}
 		case <-sub.Ready():
 			for _, c := range sub.Drain() {
+				if !multi {
+					c.DatabaseID = ""
+				}
 				switch c.Topic {
 				case events.Access:
 					if !push() {
@@ -138,9 +143,10 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 					}
 				case events.Library, events.Favorites, events.MCPKeys, events.Checklists, events.Index, events.Snapshots, events.Stats:
 					affected := struct {
-						AuthorIDs []string `json:"authorIds,omitempty"`
-						PostIDs   []string `json:"postIds,omitempty"`
-					}{c.AuthorIDs, c.PostIDs}
+						DatabaseID string   `json:"databaseId,omitempty"`
+						AuthorIDs  []string `json:"authorIds,omitempty"`
+						PostIDs    []string `json:"postIds,omitempty"`
+					}{c.DatabaseID, c.AuthorIDs, c.PostIDs}
 					if c.Topic != events.Index && !emit(c.Topic, affected) {
 						return
 					}
@@ -153,7 +159,9 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 				case events.Reset:
-					if !emit(c.Topic, struct{}{}) || !initial() {
+					if !emit(c.Topic, struct {
+						DatabaseID string `json:"databaseId,omitempty"`
+					}{c.DatabaseID}) || !initial() {
 						return
 					}
 				}

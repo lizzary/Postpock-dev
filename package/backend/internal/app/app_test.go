@@ -4,12 +4,15 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"postpock/internal/access"
 	"postpock/internal/config"
+	"postpock/internal/events"
+	"postpock/internal/store"
 )
 
 // Use a separate process so Run sees real redirected standard handles and
@@ -48,14 +51,27 @@ func TestLogModeLifecycle(t *testing.T) {
 		}
 	}
 
+	checkMCP := func(want bool) {
+		t.Helper()
+		db, err := store.Open(t.Context(), filepath.Join(dir, "data", "postpock.db"), 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		got, err := access.NewKeys(db, &events.Bus{}).Enabled(t.Context())
+		if err != nil || got != want {
+			t.Fatalf("saved primary MCP switch = %v, want %v: %v", got, want, err)
+		}
+	}
 	run("no_tui", "/server on\n/mcp on\n/access\n/log warn\n",
 		"no_tui=true logMode=true", "API only", "Listening", "http://127.0.0.1:",
 		"LAN: false (saved: true)", "MCP: true http://127.0.0.1:", "/mcp", "WARN app API only")
+	checkMCP(true)
 	store, err := config.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := store.Snapshot(); !c.Server.LAN || !c.MCP.Enabled {
+	if c := store.Snapshot(); !c.Server.LAN || c.MCP.Enabled {
 		t.Fatal("server and MCP settings did not persist")
 	}
 
@@ -80,11 +96,12 @@ func TestLogModeLifecycle(t *testing.T) {
 		"no_tui=false logMode=true", "Password: true", "MCP: true",
 		"Disable the password", "Reset canceled", "Password: true",
 		"Disable the password", "Password disabled", "Password: false")
+	checkMCP(false)
 	store, err = config.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := store.Snapshot(); c.Security.PasswordHash != "" || c.MCP.Enabled || !c.Setup.Done {
+	if c := store.Snapshot(); c.Security.PasswordHash != "" || !c.Setup.Done {
 		t.Fatal("reset or MCP setting did not persist")
 	}
 }

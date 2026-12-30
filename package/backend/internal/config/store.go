@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -69,18 +71,23 @@ func Open(programDir string) (*Store, error) {
 func (s *Store) Snapshot() Config {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.value
+	return s.value.clone()
+}
+
+func (c Config) clone() Config {
+	c.Database.Attachments = slices.Clone(c.Database.Attachments)
+	return c
 }
 
 // Update serializes read-modify-write operations. A failed edit never becomes visible.
 func (s *Store) Update(edit func(*Config) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	next := s.value
+	next := s.value.clone()
 	if err := edit(&next); err != nil {
 		return err
 	}
-	if next == s.value {
+	if reflect.DeepEqual(next, s.value) {
 		return nil
 	}
 	if key, err := next.validate(); err != nil {
@@ -97,7 +104,7 @@ func (s *Store) save(c Config) error {
 	if err := host.ReplaceFile(s.path, data); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
-	s.value, s.lines = c, fieldLines(data)
+	s.value, s.lines = c.clone(), fieldLines(data)
 	return nil
 }
 

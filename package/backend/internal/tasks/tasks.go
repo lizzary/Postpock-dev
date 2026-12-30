@@ -68,7 +68,8 @@ type Author struct {
 // queued, OnCancel runs instead. ErrStopped distinguishes an interrupted
 // operation from a user cancellation, which may require different cleanup.
 type Job struct {
-	OwnerID                                           string // Optional credential ID, never exposed to web clients.
+	DatabaseIDs                                       []string // Additional libraries needed by a joint export.
+	OwnerID                                           string   // Optional credential ID, never exposed to web clients.
 	ExportMode                                        string
 	Type, Platform, AuthorID, Author, Subject, PostID string
 	Authors                                           []Author
@@ -81,6 +82,8 @@ type Job struct {
 }
 
 type View struct {
+	DatabaseID   string         `json:"databaseId,omitempty"`
+	DatabaseIDs  []string       `json:"databaseIds,omitempty"`
 	OwnerID      string         `json:"-"`
 	ExportMode   string         `json:"exportMode,omitempty"`
 	ID           string         `json:"id"`
@@ -112,13 +115,24 @@ type View struct {
 }
 
 type Scheduler struct {
+	*schedulerState
+	databaseID string
+	stopped    bool // protected by the shared lock
+}
+
+type laneKey struct {
+	databaseID string
+	name       string
+}
+
+type schedulerState struct {
 	bus               *events.Bus
 	log               *slog.Logger
 	compute, document *semaphore.Weighted
 
 	mu      sync.Mutex
 	closed  bool
-	running map[string]int
+	running map[laneKey]int
 	live    []*Task      // submission order, including queued work
 	history []completion // completion order, without workers or open files
 }
@@ -134,7 +148,7 @@ type Task struct {
 	s         *Scheduler
 	view      View
 	job       Job
-	lane      string
+	lane      laneKey
 	ctx       context.Context
 	cancel    context.CancelCauseFunc
 	skipIndex context.CancelFunc
@@ -143,13 +157,23 @@ type Task struct {
 }
 
 func New(parallelism int, bus *events.Bus, log *slog.Logger) *Scheduler {
-	s := &Scheduler{
-		bus: bus, log: log, running: make(map[string]int),
+	s := &Scheduler{schedulerState: &schedulerState{
+		bus: bus, log: log, running: make(map[laneKey]int),
 		compute:  semaphore.NewWeighted(int64(parallelism)),
 		document: semaphore.NewWeighted(1),
-	}
+	}}
 	bus.OnChange(s.dropDeleted)
 	return s
+}
+
+// ForDatabase shares process-wide compute limits and history. Each library
+// has independent queues and can drain them without stopping other libraries.
+func (s *Scheduler) ForDatabase(id string) *Scheduler {
+	return &Scheduler{schedulerState: s.schedulerState, databaseID: id}
+}
+
+func (s *Scheduler) includes(v *View) bool {
+	return s.databaseID == "" || s.databaseID == v.DatabaseID || slices.Contains(v.DatabaseIDs, s.databaseID)
 }
 
 func (s *Scheduler) dropDeleted(c events.Change) {
@@ -160,7 +184,7 @@ func (s *Scheduler) dropDeleted(c events.Change) {
 	live := slices.Clone(s.live)
 	s.mu.Unlock()
 	for _, t := range live {
-		if t.job.Remove != nil && t.job.Remove(c.AuthorIDs, c.PostIDs) {
+		if t.view.DatabaseID == c.DatabaseID && t.job.Remove != nil && t.job.Remove(c.AuthorIDs, c.PostIDs) {
 			_ = s.Cancel(t.view.ID)
 		}
 	}
@@ -209,12 +233,13 @@ func lane(j Job) (string, int, error) {
 }
 
 func (s *Scheduler) Submit(j Job) (string, error) {
-	key, limit, err := lane(j)
+	name, limit, err := lane(j)
 	if err != nil {
 		return "", err
 	}
+	key := laneKey{s.databaseID, name}
 	s.mu.Lock()
-	if s.closed {
+	if s.closed || s.stopped {
 		s.mu.Unlock()
 		return "", ErrStopped
 	}
@@ -222,7 +247,8 @@ func (s *Scheduler) Submit(j Job) (string, error) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	t := &Task{
 		s: s, job: j, lane: key, ctx: ctx, cancel: cancel, finished: make(chan struct{}),
-		view: View{ID: id, OwnerID: j.OwnerID, ExportMode: j.ExportMode, Type: j.Type, State: Queued, Cancelable: true,
+		view: View{ID: id, DatabaseID: s.databaseID, DatabaseIDs: slices.Clone(j.DatabaseIDs),
+			OwnerID: j.OwnerID, ExportMode: j.ExportMode, Type: j.Type, State: Queued, Cancelable: true,
 			Platform: j.Platform, AuthorID: j.AuthorID, Author: j.Author, Subject: j.Subject, PostID: j.PostID,
 			Authors: slices.Clone(j.Authors), Unit: j.Unit, Total: j.Total},
 	}
@@ -245,7 +271,7 @@ func (t *Task) start() {
 }
 
 func (s *Scheduler) changed(progress bool) {
-	s.bus.Publish(events.Change{Topic: events.Tasks, Progress: progress})
+	s.bus.Publish(events.Change{Topic: events.Tasks, DatabaseID: s.databaseID, Progress: progress})
 }
 
 func (t *Task) execute() {
@@ -346,14 +372,14 @@ func (t *Task) SetDownload(open func(context.Context) io.ReadSeekCloser) {
 func (s *Scheduler) Download(ctx context.Context, id string) (io.ReadSeekCloser, error) {
 	s.mu.Lock()
 	for _, c := range s.history {
-		if c.ID == id && c.download != nil {
+		if c.ID == id && s.includes(&c.View) && c.download != nil {
 			s.mu.Unlock()
 			return c.download(ctx), nil
 		}
 	}
 	defer s.mu.Unlock()
 	for _, t := range s.live {
-		if t.view.ID == id && t.view.Type == "export" {
+		if t.view.ID == id && s.includes(&t.view) && t.view.Type == "export" {
 			return nil, ErrConflict
 		}
 	}
@@ -377,13 +403,16 @@ func (t *Task) finish(result Result, err error) {
 				break
 			}
 		}
+		if s.running[t.lane] == 0 {
+			delete(s.running, t.lane)
+		}
 	}
 	switch {
 	case t.ctx.Err() != nil:
 		v.State = Canceled
 	case err != nil:
 		v.State, v.Error = Failed, "internal"
-		if t.lane == "snapshot" {
+		if t.lane.name == "snapshot" {
 			v.Message = err.Error()
 		}
 		var f *failure

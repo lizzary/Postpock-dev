@@ -9,15 +9,15 @@ import (
 )
 
 func importPosts(ctx context.Context, o Scope, in ingest.ImportRequest) (any, error) {
-	if !o.Key.Allows(in.AuthorID) {
-		return nil, library.ErrNotFound
+	if err := o.localPlatform(ctx, &in.PlatformID); err != nil {
+		return nil, err
 	}
 	return o.Files.Import(ctx, in, o.Key.ID)
 }
 
 func importStatus(_ context.Context, o Scope, in taskID) (any, error) {
 	for _, v := range o.Tasks.List() {
-		if v.ID == in.TaskID && v.Type == "import" && v.OwnerID == o.Key.ID && o.Key.Allows(v.AuthorID) {
+		if v.ID == in.TaskID && v.Type == "import" && v.OwnerID == o.Key.ID && o.Key.AllowsIn(v.DatabaseID, v.AuthorID) {
 			return struct {
 				TaskID  string               `json:"taskId"`
 				State   string               `json:"state"`
