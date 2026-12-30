@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"postpock/internal/content"
 	"postpock/internal/doctext"
@@ -386,22 +387,99 @@ func TestSnapshotCanonicalViews(t *testing.T) {
 		t.Fatal("preference key order or precision changed")
 	}
 }
+
+func TestSnapshotMigration(t *testing.T) {
+	ctx := t.Context()
+	s := testLibrary(t)
+	testAuthor(t, s)
+	filename, want := buildSnapshot(t, s, nil)
+	exec := func(query string) {
+		t.Helper()
+		db, err := sql.Open("sqlite3", filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("UPDATE snapshot_meta SET version='0.0.0'; CREATE TABLE legacy(value TEXT)")
+	if err := CheckSnapshotVersion(ctx, filename); err != nil {
+		t.Fatal(err)
+	}
+	m := snapshotMigration
+	m.Minimum = "0.0.1"
+	files := fstest.MapFS{
+		"migration/v0.0.1-rc.1.sql": {Data: []byte("ALTER TABLE legacy RENAME TO intermediate")},
+	}
+	m.Scripts = files
+	before, err := os.ReadFile(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []SnapshotRecord
+	visit := func(r SnapshotRecord) error { got = append(got, r); return nil }
+	for _, tt := range []struct{ sql, reason string }{
+		{"", "no migration path"},
+		{"DROP TABLE legacy", "v0.0.1.sql"},
+		{"SELECT 1", "schema"},
+		{"DROP TABLE intermediate; UPDATE authors SET name=''", "validate snapshot"},
+	} {
+		if tt.sql != "" {
+			files["migration/v0.0.1.sql"] = &fstest.MapFile{Data: []byte(tt.sql)}
+		}
+		err := readSnapshot(ctx, filename, m, visit)
+		if !errors.Is(err, ErrSnapshotVersion) || !strings.Contains(err.Error(), tt.reason) {
+			t.Fatalf("expected %s: %v", tt.reason, err)
+		}
+		if after, err := os.ReadFile(filename); err != nil || !bytes.Equal(before, after) || len(got) != 0 {
+			t.Fatalf("published failed trial: %v", err)
+		}
+	}
+	files["migration/v0.0.1.sql"] = &fstest.MapFile{Data: []byte("DROP TABLE intermediate")}
+	exec("CREATE TRIGGER trap AFTER UPDATE ON snapshot_meta BEGIN DELETE FROM authors; END")
+	if err := readSnapshot(ctx, filename, m, visit); err == nil || !strings.Contains(err.Error(), "before migration") {
+		t.Fatalf("accepted trigger: %v", err)
+	}
+	exec("DROP TRIGGER trap")
+	if err := readSnapshot(ctx, filename, m, visit); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("migrated records differ: %v", err)
+	}
+	if err := store.ReadSnapshot(ctx, filename, func(tx *sql.Tx) error {
+		var version string
+		if err := tx.QueryRow(m.ReadVersion).Scan(&version); err != nil {
+			return err
+		}
+		if version != m.Minimum {
+			t.Errorf("stored version %s", version)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	if err := readSnapshot(ctx, filename, m, visit); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("reopen: %v", err)
+	}
+}
+
 func TestSnapshotVersion(t *testing.T) {
 	for _, tc := range []struct {
 		version, minimum string
-		reject           bool
+		migrate          bool
 	}{
 		{"0.0.0", "", false},
-		{"", "", true},
-		{"invalid", "", true},
+		{"1.10.0", "", false},
 		{"1.9.0", "1.10.0", true},
 		{"1.10.0-rc.2", "1.10.0", true},
 		{"1.10.0", "1.10.0", false},
 		{"1.10.0", "1.9.0", false},
 	} {
-		err := checkSnapshotVersion(tc.version, tc.minimum)
-		if tc.reject && !errors.Is(err, ErrSnapshotVersion) || !tc.reject && err != nil {
-			t.Fatalf("snapshot %q, minimum %q: %v", tc.version, tc.minimum, err)
+		m := snapshotMigration
+		m.Minimum = tc.minimum
+		if m.NeedsMigration(tc.version) != tc.migrate {
+			t.Fatalf("snapshot %q, minimum %q: expected migrate=%t", tc.version, tc.minimum, tc.migrate)
 		}
 	}
 	s := testLibrary(t)
@@ -424,7 +502,10 @@ func TestSnapshotVersion(t *testing.T) {
 	}
 	for _, tt := range []struct{ query, reason string }{
 		{"UPDATE snapshot_meta SET version='invalid'", "invalid snapshot version"},
-		{"UPDATE snapshot_meta SET version='" + postpock.Version() + "'; CREATE TABLE extra(id INTEGER)", "schema"},
+		{"UPDATE snapshot_meta SET version=''", "invalid snapshot version"},
+		{"UPDATE snapshot_meta SET version='999.0.0'; CREATE TABLE newer(id INTEGER)", "please update PostPock"},
+		{"DROP TABLE newer; UPDATE snapshot_meta SET version='0.0.1'; INSERT INTO snapshot_meta VALUES('0.0.1')", "read snapshot version"},
+		{"DELETE FROM snapshot_meta WHERE rowid=2; UPDATE snapshot_meta SET version='" + postpock.Version() + "'; CREATE TABLE extra(id INTEGER)", "schema"},
 		{"DROP TABLE extra; UPDATE authors SET platform_id='missing'", "reference"},
 		{"UPDATE authors SET platform_id='x',name=''", "validate"},
 	} {
@@ -432,6 +513,11 @@ func TestSnapshotVersion(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := ReadSnapshot(t.Context(), path, func(SnapshotRecord) error { return nil })
+		if strings.Contains(tt.reason, "version") || strings.Contains(tt.reason, "update PostPock") {
+			if !errors.Is(err, ErrSnapshotVersion) || !errors.Is(CheckSnapshotVersion(t.Context(), path), ErrSnapshotVersion) {
+				t.Fatalf("wrong version error: %v", err)
+			}
+		}
 		if err == nil || !strings.Contains(err.Error(), tt.reason) {
 			t.Fatal(tt.query, err)
 		}

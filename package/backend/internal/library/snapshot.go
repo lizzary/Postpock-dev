@@ -3,12 +3,10 @@ package library
 import (
 	"context"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"errors"
 	"fmt"
 	"strings"
-
-	"golang.org/x/mod/semver"
 
 	"postpock"
 	"postpock/internal/store"
@@ -22,6 +20,18 @@ var ErrSnapshotVersion = errors.New("unsupported snapshot version")
 // Set this to the first compatible release only when older snapshots need
 // migration. Leave it empty until then, and keep it across routine releases.
 const minSnapshotVersion = ""
+
+//go:embed migration
+var snapshotScripts embed.FS
+
+var snapshotMigration = store.Migration{
+	Kind:         "snapshot",
+	ErrVersion:   ErrSnapshotVersion,
+	Minimum:      minSnapshotVersion,
+	Scripts:      snapshotScripts,
+	ReadVersion:  "SELECT version FROM snapshot_meta WHERE (SELECT count(*) FROM snapshot_meta)=1",
+	WriteVersion: "UPDATE snapshot_meta SET version=? WHERE version=?",
+}
 
 // The same projections drive INSERT SELECT and the working diff. Foreign
 // keys are public IDs in snapshots. Never copy a live page or a local rowid.
@@ -143,55 +153,75 @@ func (t snapshotTable) selection(source string, current int) string {
 	return "SELECT " + cols + " FROM " + source + " r WHERE " + condition
 }
 
-func checkSnapshotVersion(version, minimum string) error {
-	if !semver.IsValid("v" + version) {
-		return fmt.Errorf("%w: invalid snapshot version %q", ErrSnapshotVersion, version)
+// CheckSnapshotVersion lets the timeline detect a newer snapshot without
+// building a catalog or running migrations on every historical blob.
+func CheckSnapshotVersion(ctx context.Context, filename string) error {
+	return store.ReadSnapshot(ctx, filename, func(tx *sql.Tx) error {
+		_, err := snapshotVersion(ctx, tx, snapshotMigration)
+		return err
+	})
+}
+
+func snapshotVersion(ctx context.Context, tx *sql.Tx, m store.Migration) (string, error) {
+	// The version marker is the only table read before matching the full
+	// schema. Never resolve it through a view or virtual table from an import.
+	var plain bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema
+        WHERE name='snapshot_meta' AND type='table' AND sql LIKE 'CREATE TABLE %')`).Scan(&plain); err != nil {
+		return "", err
 	}
-	if minimum == "" {
-		return nil
+	if !plain {
+		return "", errors.New("invalid snapshot metadata schema")
 	}
-	if !semver.IsValid("v" + minimum) {
-		return fmt.Errorf("invalid minimum snapshot version %q", minimum)
-	}
-	if semver.Compare("v"+version, "v"+minimum) < 0 {
-		return fmt.Errorf("%w: snapshot %q requires migration, minimum supported version %q", ErrSnapshotVersion, version, minimum)
-	}
-	return nil
+	return m.Version(ctx, tx)
 }
 
 // ReadSnapshot only accepts plain tables with the declared constraints.
 // In particular an imported file cannot supply views, triggers or virtual
 // tables that might run SQL on the library's writer during a restore.
 func ReadSnapshot(ctx context.Context, filename string, visit func(SnapshotRecord) error) error {
-	return store.ReadSnapshot(ctx, filename, func(tx *sql.Tx) error {
+	return readSnapshot(ctx, filename, snapshotMigration, visit)
+}
+
+func readSnapshot(ctx context.Context, filename string, m store.Migration, visit func(SnapshotRecord) error) error {
+	validate := func(tx *sql.Tx) error {
 		if err := checkSnapshotSchema(ctx, tx); err != nil {
 			return err
 		}
-		var version string
-		if err := tx.QueryRowContext(ctx, "SELECT version FROM snapshot_meta WHERE (SELECT count(*) FROM snapshot_meta)=1").Scan(&version); err != nil {
-			return fmt.Errorf("read snapshot version: %w", err)
-		}
-		if err := checkSnapshotVersion(version, minSnapshotVersion); err != nil {
-			return err
-		}
-		var result string
-		if err := tx.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&result); err != nil {
-			return err
-		}
-		if result != "ok" {
-			return fmt.Errorf("snapshot integrity check: %s", result)
-		}
-		var table string
-		if err := tx.QueryRowContext(ctx, `SELECT "table" FROM pragma_foreign_key_check LIMIT 1`).Scan(&table); err == nil {
-			return fmt.Errorf("broken snapshot reference in %s", table)
-		} else if err != sql.ErrNoRows {
-			return err
+		if err := store.CheckIntegrity(ctx, tx); err != nil {
+			return fmt.Errorf("snapshot: %w", err)
 		}
 		if err := validateSnapshot(ctx, tx); err != nil {
 			return fmt.Errorf("validate snapshot: %w", err)
 		}
 		return snapshotRecordsFrom(ctx, tx, false, visit)
+	}
+	var from string
+	err := store.ReadSnapshot(ctx, filename, func(tx *sql.Tx) error {
+		version, err := snapshotVersion(ctx, tx, m)
+		if err != nil {
+			return err
+		}
+		if !m.NeedsMigration(version) {
+			return validate(tx)
+		}
+		// Old columns may differ, but the migration must never fire SQL
+		// supplied by an archive when it updates tables in the trial copy.
+		var unsafe bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema
+            WHERE sql IS NOT NULL AND (type!='table' OR sql NOT LIKE 'CREATE TABLE %'))`).Scan(&unsafe); err != nil {
+			return err
+		}
+		if unsafe {
+			return errors.New("unexpected snapshot database schema before migration")
+		}
+		from = version
+		return nil
 	})
+	if err != nil || from == "" {
+		return err
+	}
+	return m.Apply(ctx, filename, from, validate)
 }
 
 // Match each declared table independently of creation order or line endings.

@@ -32,6 +32,9 @@ func (m *databases) DatabasesList(ctx context.Context) ([]httpapi.DatabaseInfo, 
 			info.FreeBytes, _ = host.FreeSpace(e.Path)
 		} else {
 			info.Problem = httpapi.DatabaseReason(problem)
+			if info.Problem == "databaseVersion" {
+				info.Message = problem.Error()
+			}
 		}
 		out = append(out, info)
 	}

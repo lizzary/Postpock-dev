@@ -333,21 +333,16 @@ func openSnapshot(ctx context.Context, repo *git.Repository, commit plumbing.Has
 	if !ok {
 		return db, fmt.Errorf("missing snapshot.db pack for %s", h)
 	}
-	tmp, err := os.CreateTemp(filepath.Join(filepath.Dir(history), "temp"), "snapshot_*.db")
+	db.filename, err = pack.extract(ctx, root.FS(), filepath.Join(filepath.Dir(history), "temp"))
 	if err != nil {
 		return db, err
 	}
-	db.filename = tmp.Name()
 	success := false
 	defer func() {
 		if !success {
 			db.close()
 		}
 	}()
-	err = pack.stream(ctx, root.FS(), io.Discard, tmp)
-	if err = errors.Join(err, tmp.Close()); err != nil {
-		return db, fmt.Errorf("read snapshot.db: %w", err)
-	}
 	db.catalog, err = databaseCatalog(ctx, db.filename)
 	if err != nil {
 		return db, fmt.Errorf("read snapshot.db: %w", err)

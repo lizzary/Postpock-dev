@@ -142,12 +142,7 @@ func (ar *snapshotArchive) copy(ctx context.Context, h plumbing.Hash, kind plumb
 	return obj, nil
 }
 
-func inspectArchive(ctx context.Context, filename string) ([]*object.Commit, error) {
-	f, ar, err := openArchive(ctx, filename)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
+func (ar *snapshotArchive) commits(ctx context.Context) ([]*object.Commit, error) {
 	commits := make([]*object.Commit, 0, len(ar.ids))
 	for _, id := range ar.ids {
 		obj, err := ar.copy(ctx, plumbing.NewHash(id), plumbing.CommitObject, io.Discard)

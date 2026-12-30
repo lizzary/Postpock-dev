@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/oklog/ulid/v2"
 
+	"postpock"
 	"postpock/internal/events"
 	"postpock/internal/library"
 	"postpock/internal/workspace"
@@ -268,17 +270,61 @@ func (s *Service) ensure(ctx context.Context) error {
 	return nil
 }
 
+// Imported history may have no anchor at all. Check every referenced
+// database (including hidden refs) before changing Git or the projection.
+// Creation and import validate the database before publishing its immutable
+// commit, so a projection checked by this build can skip known hashes.
+func (s *Service) checkVersions(ctx context.Context, repo *git.Repository, commits []*object.Commit, known map[string]bool) error {
+	src, err := fs.Sub(s.root.FS(), "history")
+	if err != nil {
+		return err
+	}
+	var packs map[plumbing.Hash]databasePack
+	checked := make(map[plumbing.Hash]bool)
+	for _, co := range commits {
+		if known[co.Hash.String()] {
+			continue
+		}
+		if packs == nil {
+			packs, err = databasePacks(ctx, src)
+			if err != nil {
+				return err
+			}
+		}
+		tree, err := repo.TreeObject(co.TreeHash)
+		if err != nil {
+			return err
+		}
+		entry, err := tree.FindEntry(databaseName)
+		if err != nil {
+			return fmt.Errorf("missing snapshot.db in commit %s: %w", co.Hash, err)
+		}
+		if checked[entry.Hash] {
+			continue
+		}
+		pack, ok := packs[entry.Hash]
+		if !ok {
+			return fmt.Errorf("missing snapshot.db pack for %s", entry.Hash)
+		}
+		if err := pack.checkVersion(ctx, src, filepath.Join(s.root.Name(), "temp")); err != nil {
+			return fmt.Errorf("commit %s: %w", co.Hash, err)
+		}
+		checked[entry.Hash] = true
+	}
+	return nil
+}
+
 // The repository is authoritative. Rebuild the SQLite projection even when
 // history was copied from another machine or a ref changed before a crash.
 func (s *Service) reconcile(ctx context.Context) error {
 	repo, err := s.repository(false)
 	var all []Snapshot
+	var commits []*object.Commit
 	if err == nil {
 		refs, err := repo.Branches()
 		if err != nil {
 			return err
 		}
-		var commits []*object.Commit
 		err = refs.ForEach(func(ref *plumbing.Reference) error {
 			co, err := repo.CommitObject(ref.Hash())
 			if err != nil {
@@ -303,13 +349,11 @@ func (s *Service) reconcile(ctx context.Context) error {
 			return err
 		}
 		slices.SortFunc(all, byTime)
-		if err := syncShallow(repo, commits); err != nil {
-			return err
-		}
 	} else if !errors.Is(err, git.ErrRepositoryNotExists) {
 		return err
 	}
 	var anchor string
+	known := make(map[string]bool)
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		if repo == nil {
 			var existing bool
@@ -327,7 +371,22 @@ func (s *Service) reconcile(ctx context.Context) error {
 				return fmt.Errorf("%w: unrecognized snapshot repository", errCorrupt)
 			}
 		}
-		var err error
+		rows, err := tx.QueryContext(ctx, `SELECT commit_hash FROM snapshots
+			WHERE (SELECT value FROM app_state WHERE key='snapshotCheckedWith')=?`, postpock.Version())
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var hash string
+			if err := rows.Scan(&hash); err != nil {
+				return err
+			}
+			known[hash] = true
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		anchor, err = getState(ctx, tx, "snapshotAnchor")
 		return err
 	})
@@ -346,10 +405,17 @@ func (s *Service) reconcile(ctx context.Context) error {
 			if base, files, err = readCatalog(ctx, repo, x.hash); err != nil {
 				return err
 			}
+			known[x.hash.String()] = true
 			break
 		}
 	} else if anchor != "" {
 		return fmt.Errorf("%w: missing snapshot anchor %s", errCorrupt, anchor)
+	}
+	if err := s.checkVersions(ctx, repo, commits, known); err != nil {
+		return fmt.Errorf("%w: %w", errCorrupt, err)
+	}
+	if err := syncShallow(repo, commits); err != nil {
+		return err
 	}
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM snapshots"); err != nil {
@@ -369,6 +435,9 @@ func (s *Service) reconcile(ctx context.Context) error {
 			return err
 		}
 		if err := state(ctx, tx, "snapshotAnchor", anchor); err != nil {
+			return err
+		}
+		if err := state(ctx, tx, "snapshotCheckedWith", postpock.Version()); err != nil {
 			return err
 		}
 		return setBaseline(ctx, tx, current, base)
@@ -415,7 +484,7 @@ func (s *Service) Visibility(ctx context.Context, id string, hide, confirm bool)
 			return false, err
 		}
 		err = s.db.Write(ctx, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `DELETE FROM snapshots; DELETE FROM snapshot_baseline; DELETE FROM snapshot_objects; DELETE FROM app_state WHERE key IN ('snapshotAnchor','snapshotCurrent','snapshotLoading')`)
+			_, err := tx.ExecContext(ctx, `DELETE FROM snapshots; DELETE FROM snapshot_baseline; DELETE FROM snapshot_objects; DELETE FROM app_state WHERE key IN ('snapshotAnchor','snapshotCurrent','snapshotLoading','snapshotCheckedWith')`)
 			return err
 		})
 		if err != nil {

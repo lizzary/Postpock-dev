@@ -273,6 +273,42 @@ func TestRecoverAtStartup(t *testing.T) {
 	c.call(t, "GET home", "", 200, "Fanbox")
 }
 
+func TestNewerDatabaseRequiresUpdate(t *testing.T) {
+	base := t.TempDir()
+	var newer, otherID string
+	if !t.Run("prepare", func(t *testing.T) {
+		var c *libraryClient
+		c, newer, _, _, otherID = federated(t, base)
+		if err := c.dbs.active.db.Write(t.Context(), func(tx *sql.Tx) error {
+			_, err := tx.Exec("UPDATE app_state SET value='999.0.0' WHERE key='database.version'")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}) {
+		return
+	}
+
+	c := openClient(t, base, newer)
+	requireUpdate := func(data string) {
+		t.Helper()
+		if !strings.Contains(data, "999.0.0") || !strings.Contains(strings.ToLower(data), "update") {
+			t.Fatalf("missing program update instructions: %s", data)
+		}
+	}
+	requireUpdate(c.call(t, "GET info", "", 200, `"databaseProblem":"databaseVersion"`, `"databaseMessage":`))
+	requireUpdate(c.call(t, "GET database", "", 200, `"available":false`, `"problem":"databaseVersion"`, `"message":`))
+	requireUpdate(c.call(t, "GET home", "", 422, `"code":"databaseVersion"`))
+
+	// Recovery still works. A rejected switch or mount must keep this library active.
+	requireUpdate(c.call(t, "PUT database/primary", fmt.Sprintf(`{"id":%q}`, otherID), 200, `"problem":"databaseVersion"`))
+	for _, route := range []string{"PUT database", "POST database/mount"} {
+		requireUpdate(c.call(t, route, databasePath(newer), 422, `"code":"databaseVersion"`, `"reason":"databaseVersion"`))
+		c.call(t, "GET home", "", 200, "On B", `"authorCount":1`)
+		c.call(t, "GET info", "", 200, `"databaseGeneration":1`, `"databaseProblem":null`)
+	}
+}
+
 func TestLibraryResponseTimes(t *testing.T) {
 	c := client(t)
 	ctx := t.Context()

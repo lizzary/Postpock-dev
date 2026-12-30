@@ -20,6 +20,8 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/format/packfile"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 	"github.com/oklog/ulid/v2"
+
+	"postpock/internal/library"
 )
 
 // One independent pack per distinct database keeps a selective export
@@ -221,6 +223,31 @@ func databasePacks(ctx context.Context, src fs.FS) (map[plumbing.Hash]databasePa
 // the uncompressed database, including when the destination already has it.
 func (p databasePack) copy(ctx context.Context, src fs.FS, dst io.Writer) error {
 	return p.stream(ctx, src, dst, io.Discard)
+}
+
+// Materialize only verified bytes in the library's temporary directory.
+// ReadSnapshot may replace this working file during migration. The Git
+// blob, its commit hash and any exported copies stay immutable.
+func (p databasePack) extract(ctx context.Context, src fs.FS, dir string) (string, error) {
+	tmp, err := os.CreateTemp(dir, "snapshot_*.db")
+	if err != nil {
+		return "", err
+	}
+	err = p.stream(ctx, src, io.Discard, tmp)
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", fmt.Errorf("read snapshot.db: %w", err)
+	}
+	return tmp.Name(), nil
+}
+
+func (p databasePack) checkVersion(ctx context.Context, src fs.FS, dir string) error {
+	filename, err := p.extract(ctx, src, dir)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(filename)
+	return library.CheckSnapshotVersion(ctx, filename)
 }
 
 func (p databasePack) stream(ctx context.Context, src fs.FS, packed, unpacked io.Writer) error {

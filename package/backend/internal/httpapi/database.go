@@ -75,6 +75,8 @@ func DatabaseReason(err error) string {
 		return "network"
 	case errors.Is(err, host.ErrPath):
 		return "invalidPath"
+	case errors.Is(err, store.ErrDatabaseVersion):
+		return "databaseVersion"
 	case errors.Is(err, store.ErrInvalidDatabase):
 		return "invalidDatabase"
 	case errors.Is(err, os.ErrPermission):
@@ -116,7 +118,7 @@ func storageProblem(w http.ResponseWriter, err error) error {
 	if errors.Is(err, workspace.ErrSwitching) || errors.Is(err, workspace.ErrBusy) {
 		return err
 	}
-	if errors.Is(err, library.ErrNotFound) {
+	if errors.Is(err, library.ErrNotFound) || errors.Is(err, store.ErrDatabaseVersion) {
 		return err
 	}
 	reason := DatabaseReason(err)

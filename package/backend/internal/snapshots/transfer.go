@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/go-git/go-git/v5/plumbing"
@@ -27,7 +28,10 @@ type Archived struct {
 }
 
 func (s *Service) Inspect(ctx context.Context, path string) ([]Archived, error) {
-	commits, err := inspectArchive(ctx, path)
+	if err := s.ensure(ctx); err != nil {
+		return nil, err
+	}
+	f, ar, err := openArchive(ctx, path)
 	if err != nil {
 		if errors.Is(err, errInvalidArchive) {
 			return nil, fmt.Errorf("%w: %w", library.InvalidField("path"), err)
@@ -39,6 +43,18 @@ func (s *Service) Inspect(ctx context.Context, path string) ([]Archived, error) 
 			return nil, library.InvalidField("path")
 		}
 		return nil, err
+	}
+	defer f.Close()
+	commits, err := ar.commits(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", library.InvalidField("path"), err)
+	}
+	// Check the databases without unpacking any original media. Import
+	// still verifies the selected content, since the archive can change.
+	for _, pack := range ar.packs {
+		if err := pack.checkVersion(ctx, ar.zip, filepath.Join(s.root.Name(), "temp")); err != nil {
+			return nil, fmt.Errorf("%w: inspect snapshot.db %s: %w", errCorrupt, pack.blob, err)
+		}
 	}
 	out := make([]Archived, 0, len(commits))
 	seen := map[string]bool{}
@@ -71,9 +87,6 @@ func (s *Service) Transfer(ctx context.Context, in ArchiveRequest, importing boo
 	if len(in.IDs) == 0 && (!importing || in.IDs != nil) {
 		return Accepted{}, library.InvalidField("ids")
 	}
-	if err := s.ensure(ctx); err != nil {
-		return Accepted{}, err
-	}
 	kind := "export"
 	var list []Snapshot
 	if importing {
@@ -86,6 +99,9 @@ func (s *Service) Transfer(ctx context.Context, in ArchiveRequest, importing boo
 			list = append(list, v.Snapshot)
 		}
 	} else {
+		if err := s.ensure(ctx); err != nil {
+			return Accepted{}, err
+		}
 		err := s.db.Read(ctx, func(tx *sql.Tx) error {
 			var err error
 			list, err = timeline(ctx, tx)

@@ -6,20 +6,16 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
-	"net/url"
-	"path/filepath"
 )
 
 func snapshotURI(filename string) string {
-	u := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(filename)}
-	return u.String() + "?mode=ro&immutable=1"
+	return fileURI(filename) + "?mode=ro&immutable=1"
 }
 
 // A dedicated connection writes only the new database. The live WAL remains
 // readable at a consistent revision while normal writers continue to work.
 func (db *DB) BuildSnapshot(ctx context.Context, filename, previous string, fn func(*sql.Tx) error) error {
-	u := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(filename)}
-	target, err := sql.Open(driverName, u.String()+"?mode=rw&_foreign_keys=on&_busy_timeout=5000")
+	target, err := sql.Open(driverName, fileURI(filename)+"?mode=rw&_foreign_keys=on&_busy_timeout=5000")
 	if err != nil {
 		return err
 	}

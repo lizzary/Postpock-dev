@@ -62,6 +62,8 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 401, Code: "unauthorized", Message: "A valid session or password is required."}
 	case errors.Is(err, access.ErrPasswordLength):
 		p = &problem{status: 400, Code: "invalid", Message: "Password must contain 4 to 128 characters.", Fields: []string{"password"}}
+	case errors.Is(err, store.ErrDatabaseVersion):
+		p = &problem{status: 422, Code: "databaseVersion", Message: err.Error(), Data: map[string]string{"reason": "databaseVersion"}}
 	case snapshots.ErrorCode(err) != "":
 		p = &problem{status: 422, Code: snapshots.ErrorCode(err), Message: err.Error()}
 	case errors.As(err, &field):

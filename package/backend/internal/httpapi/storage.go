@@ -19,6 +19,7 @@ type DatabaseInfo struct {
 	Primary   bool   `json:"primary"`
 	Available bool   `json:"available"`
 	Problem   string `json:"problem,omitempty"`
+	Message   string `json:"message,omitempty"`
 	FreeBytes uint64 `json:"freeBytes,omitempty"`
 }
 

@@ -176,7 +176,7 @@ func (a *API) info(w http.ResponseWriter, r *http.Request) (any, error) {
 	if problem != nil {
 		reason = new(DatabaseReason(problem))
 	}
-	return map[string]any{
+	info := map[string]any{
 		"version": a.Version, "port": a.Port,
 		"programDir": a.ProgramDir, "databaseDir": path, "modelDir": a.ModelDir,
 		"databaseGeneration": generation, "databaseProblem": reason,
@@ -186,5 +186,9 @@ func (a *API) info(w http.ResponseWriter, r *http.Request) (any, error) {
 			"onnxRuntime": exists("onnxruntime.dll"),
 			"ffmpeg":      exists("ffmpeg/ffmpeg.exe"), "ffprobe": exists("ffmpeg/ffprobe.exe"),
 		},
-	}, nil
+	}
+	if reason != nil && *reason == "databaseVersion" {
+		info["databaseMessage"] = problem.Error()
+	}
+	return info, nil
 }

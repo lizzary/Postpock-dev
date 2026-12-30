@@ -89,6 +89,15 @@ func archiveFixture(t *testing.T) (history string, ids []string, media plumbing.
 	return history, ids, media
 }
 
+func inspectArchive(ctx context.Context, filename string) ([]*object.Commit, error) {
+	f, ar, err := openArchive(ctx, filename)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return ar.commits(ctx)
+}
+
 func TestArchiveSelectionAndRestoreShallowHistory(t *testing.T) {
 	history, ids, _ := archiveFixture(t)
 	out := t.TempDir()

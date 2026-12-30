@@ -33,7 +33,11 @@ func (m *databases) Acquire(ctx context.Context) (httpapi.Services, func(), erro
 		return httpapi.Services{}, nil, err
 	}
 	if m.active == nil {
+		_, _, problem := m.Status()
 		leave()
+		if errors.Is(problem, store.ErrDatabaseVersion) {
+			return httpapi.Services{}, nil, problem
+		}
 		return httpapi.Services{}, nil, workspace.ErrUnavailable
 	}
 	var leases []func()
