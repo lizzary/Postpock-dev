@@ -9,6 +9,7 @@ import { library } from '../src/data/api/library.js';
 import { sync } from '../src/data/api/sync.js';
 import { importFile, moveUploads, releaseImage } from '../src/data/api/uploads.js';
 import { databaseNames, databaseSlots, drivesOf } from '../src/data/domain/databases.js';
+import { arrange, volumesFor } from '../src/ui/art/land/books.js';
 
 const row = (id, path, values) => ({ id, path, primary: false, available: true, ...values });
 const a = row('db_a', 'C:\\PostPock\\data', { primary: true, freeBytes: 9 }), b = row('db_b', 'D:\\Archive'), c = row('db_c', 'E:\\Photos\\2026');
@@ -45,6 +46,24 @@ test('a database keeps its number whatever order they are in, and no two share o
   assert.deepEqual(databaseSlots([...ids].reverse()), slots);
   assert.equal(new Set(ids.slice(0, 8).map((id) => databaseSlots(ids.slice(0, 8)).get(id))).size, 8);
   assert.ok([...slots.values()].every((n) => n >= 0 && n < 8));
+});
+
+test('a database has more books the more authors are in it, and an empty one has a book too', () => {
+  assert.deepEqual([0, 1, 2, 3].map(volumesFor), [1, 1, 2, 3]);
+  const counts = Array.from({ length: 1000 }, (_, authors) => volumesFor(authors));
+  assert.ok(counts.every((n, i) => Number.isInteger(n) && (i === 0 || (n >= counts[i - 1] && n <= counts[i - 1] + 1))));
+  assert.equal(counts.at(-1), 7);
+});
+
+test('a set takes no more room than there is for it, on its shelf and on the desk, whichever one it is', () => {
+  for (let seed = 0; seed < 997; seed += 7) for (let count = 1; count <= 7; count++) {
+    const shelf = arrange('standing', seed, count, 78), desk = arrange('lying', seed, count, 152);
+    assert.equal(shelf.volumes.length, count);
+    assert.ok(shelf.wide > 0 && shelf.volumes.every((v) => v.x + v.w < 124), `shelf ${seed}/${count}`);          // 118 px for the books, 16 px to the words
+    assert.ok(desk.volumes.every((v) => v.x > -110 && v.x + v.w < 110 && v.y > -215 && v.y + v.h < 40), `desk ${seed}/${count}`);
+    // the same volumes in the same order: they are recognized on their way from one to the other
+    assert.deepEqual(shelf.volumes.map((v) => [v.nr, v.tone]), desk.volumes.map((v) => [v.nr, v.tone]));
+  }
 });
 
 test('mounting and unmounting only reads again, another primary database starts anew, and nothing is told twice', async (t) => {

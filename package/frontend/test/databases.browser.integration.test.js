@@ -24,6 +24,9 @@ test('Browser opens a second database beside the first, works in both, and finds
   const click = (name, within = page) => within.getByRole('button', { name, exact: true }).first().click();
   const databases = async () => (await (await fetch('/api/database')).json()).databases;
   const row = (name) => page.locator('[data-id]').filter({ hasText: name });
+  /** The books of a database on its shelf, once they are painted, and whose books are on the desk. */
+  const books = async (name) => { await row(name).locator('[data-there="true"]').waitFor(); return row(name).locator('[data-volume]').count(); };
+  const onDesk = () => page.locator('[data-night] [data-books]').getAttribute('data-books');
   // they are looked after in the settings, and not in the crowded toolbar
   const openDatabases = async () => {
     await click('Settings', page.locator('header'));
@@ -54,6 +57,8 @@ test('Browser opens a second database beside the first, works in both, and finds
     await row('Second').waitFor();
     const [first, second] = await databases();
     assert.equal(second.available, true);
+    assert.equal(await onDesk(), first.id);
+    assert.equal(await books('Second'), 1);
     await page.keyboard.press('Escape');
 
     await click('New custom platform');
@@ -81,6 +86,7 @@ test('Browser opens a second database beside the first, works in both, and finds
     await click('Make primary', top);
     await page.getByText('“Second” is now the primary database').waitFor();
     assert.equal((await databases())[0].id, second.id);
+    assert.equal(await onDesk(), second.id);
     await page.keyboard.press('Escape');
 
     // its folder goes away: nothing works without it, but the other one can take its place

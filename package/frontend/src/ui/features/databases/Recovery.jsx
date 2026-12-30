@@ -5,7 +5,7 @@ import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
 import { Spinner } from '../../components/feedback.jsx';
 import { FolderPicker } from '../folders/FolderPicker.jsx';
-import { PaintedDrum } from './PaintedDrum.jsx';
+import { Books, SOME } from './Books.jsx';
 import { reasonText, refusal } from './words.js';
 import s from './Recovery.module.css';
 
@@ -29,7 +29,7 @@ export function Recovery() {
   return (
     <main className={s.page}>
       <div className={s.box}>
-        <PaintedDrum database={primary} w={104} />
+        <Books database={primary} pose="lying" size={112} />
         <h1>{t('databases.recovery.title')}</h1>
         <p className={s.path}>{primary.path}</p>
         <p className={s.why} role="alert"><Icon name="alert" size={16} />{problem?.path === primary.path ? problem.text : reasonText(t, primary.problem)}</p>
@@ -45,7 +45,7 @@ export function Recovery() {
               {others.map((d) => (
                 <li key={d.id}>
                   <button type="button" disabled={!!busy} onClick={() => run(d.id, d.path, () => storageActions.promote(d.id))}>
-                    <PaintedDrum database={{ ...d, available: true }} w={44} />
+                    <Books database={{ ...d, available: true }} authors={SOME} size={44} />
                     <span className={s.names}><b>{d.name}</b><small>{d.path}</small></span>
                     {busy === d.id ? <Spinner size={17} /> : <Icon name="arrow-right" size={17} />}
                   </button>

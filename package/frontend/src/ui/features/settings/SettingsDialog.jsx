@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { settingsActions, useAccess, useDatabases, useSettingsBackup, useSettings, useSettingsStorage } from '../../../bridge/index.js';
+import { settingsActions, useAccess, useDatabaseContents, useDatabases, useSettingsBackup, useSettings, useSettingsStorage } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
@@ -10,7 +10,7 @@ import { Drum } from '../../components/database.jsx';
 import { Dialog } from '../../components/overlay.jsx';
 import { navigate, paths } from '../../../app/router.jsx';
 import { StackMark, useStorageWords } from '../../pages/stats/Storage.jsx';
-import { PaintedDrum } from '../databases/PaintedDrum.jsx';
+import { Books, Shelf, authorsIn } from '../databases/Books.jsx';
 import { PasswordSetting, ServerSetting } from './AccessSettings.jsx';
 import { McpSetting } from './McpSettings.jsx';
 import { IndexSetting } from './IndexSettings.jsx';
@@ -140,14 +140,19 @@ function Data({ onOpenDatabases, onOpenBackup, onOpenStats }) {
   );
 }
 
+const SMALL = 36, ROOM = 132;    // px: how long a tall volume is there, and how much room there is for all of them. Most are 0.185 as thick as they are long
 /** Where the database is, or which ones are open together, and the way to change that. */
 function DatabasesCard({ onOpen }) {
   const t = useT();
   const { list, primary, several } = useDatabases();
+  const contents = useDatabaseContents(true);
   const gone = list.find((d) => !d.available), shown = list.slice(0, 4);
   return (
     <button type="button" className={s.backup} onClick={onOpen}>
-      <span className={`${s.mini} ${s.drums}`} data-n={shown.length}>{shown.map((d) => <PaintedDrum key={d.id || d.path} database={d} w={shown.length > 3 ? 24 : shown.length > 1 ? 32 : 38} />)}</span>
+      <span className={`${s.mini} ${s.books}`}>
+        {shown.map((d) => <Books key={d.id || d.path} database={d} authors={authorsIn(contents, d)} size={SMALL} most={Math.floor((ROOM / shown.length - 10) / (SMALL * 0.185))} />)}
+        <Shelf scale={0.6} />
+      </span>
       <span className={s.backupText}>
         <span className={s.backupTitle}><Icon name="database" size={16} />{t('databases.title')}</span>
         <span className={s.backupMeta}>{several ? t('databases.count', { n: list.length }) : primary?.path}</span>

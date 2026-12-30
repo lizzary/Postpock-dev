@@ -1,12 +1,13 @@
 // Paints the pictures of the statistics, the multimedia page, the favorites and the databases away from the pages themselves: one job in, one picture out.
 import { Painter, litCanvas } from '../starry/engine.js';
+import { SHELF, paintBooks, paintShelf } from './books.js';
 import { paintCoat, paintPocket } from './coat.js';
 import { paintField } from './crops.js';
-import { DRUM, paintDrum, paintYard } from './drums.js';
 import { HOUSE, STAR, paintHome, paintLand, paintSky, paintStar, paintWind } from './night.js';
 import { FRAME_ROOM, paintFrame, paintRoom } from './room.js';
 import { STACK_RATIO, paintStack } from './stacks.js';
 import { EDGE } from './strips.js';
+import { paintStudy } from './study.js';
 
 /** Every job has S, the pixels to a unit, and is laid out in units; what is not painted stays clear. */
 function on(S, x, y, w, h, paint) {
@@ -35,8 +36,10 @@ const JOBS = {
   },
   field: ({ S, colours, dusk, ...field }) => on(S, -EDGE, -EDGE, field.w + 2 * EDGE, field.h + 2 * EDGE, (P) => paintField(P, field, colours, dusk)),
   stack: ({ S, w, room, ...stack }) => on(S, -room / 2, -w * STACK_RATIO - 6, room, w * STACK_RATIO + 6 + w * 0.12 + 4, (P) => paintStack(P, { w, ...stack })),
-  drum: ({ S, w, ...drum }) => on(S, -w * (0.5 + DRUM.side), -w * (DRUM.ratio + DRUM.top), w * (1 + 2 * DRUM.side), w * (DRUM.ratio + DRUM.top + DRUM.foot), (P) => paintDrum(P, { w, ...drum })),
-  yard: ({ S, w, h, ...yard }) => on(S, 0, 0, w, h, (P) => paintYard(P, { w, h, ...yard })),
+  /** All parts of a set side by side, see arrange. */
+  books: paintBooks,
+  shelf: ({ S, w, scale, ...shelf }) => on(S, 0, 0, w, SHELF * scale, (P) => paintShelf(P, { w, scale, ...shelf })),
+  study: ({ S, w, h, ...study }) => on(S, 0, 0, w, h, (P) => paintStudy(P, { w, h, ...study })),
   room: ({ S, w, h, ...room }) => on(S, 0, 0, w, h, (P) => paintRoom(P, { w, h, ...room })),
   coat: ({ S, w, h, ...coat }) => on(S, 0, 0, w, h, (P) => paintCoat(P, { w, h, ...coat })),
   /** Its front alone, down to h; rim: room around it for the ends of the strokes. */
