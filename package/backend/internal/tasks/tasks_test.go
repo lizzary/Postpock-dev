@@ -317,16 +317,16 @@ func TestLibraryIsolation(t *testing.T) {
 		defer s.Shutdown(t.Context())
 		a, b := s.ForDatabase("A"), s.ForDatabase("B")
 		model := submit(t, s, Job{Type: "model-download", Run: block})
-		sync := Job{Type: "sync", Platform: "x", Run: block, Remove: func(_, _ []string) bool { return true }}
-		submit(t, a, sync)
-		submit(t, a, sync)
-		other := submit(t, b, sync)
-		submit(t, b, sync)
+		index := Job{Type: "index", Run: block, Remove: func(_, _ []string) bool { return true }}
+		submit(t, a, index)
+		submit(t, a, index)
+		other := submit(t, b, index)
+		submit(t, b, index)
 		synctest.Wait()
 		for _, queue := range []*Scheduler{a, b} {
 			list := queue.List()
 			if len(list) != 2 || list[0].State != Active || list[1].Queue != 1 || list[0].DatabaseID != queue.databaseID {
-				t.Fatalf("coupled platform lanes: %+v", list)
+				t.Fatalf("coupled index lanes: %+v", list)
 			}
 		}
 		if err := a.Cancel(other); err != ErrNotFound {

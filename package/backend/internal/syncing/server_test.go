@@ -289,7 +289,7 @@ func (f *fixture) open(t *testing.T) {
 	files := ingest.New(lib, processor, gate)
 	f.files = files
 	files.Activate()
-	f.Service = New(db, lib, processor, prefs, gate, bus, nil)
+	f.Service = New(db, lib, processor, NewPlatforms(prefs, nil), gate, bus)
 	f.sites["fanbox"].open = func(context.Context) (session, error) { return mockSession{}, nil }
 	f.close = func() {
 		must(t, queue.Shutdown(context.Background()))

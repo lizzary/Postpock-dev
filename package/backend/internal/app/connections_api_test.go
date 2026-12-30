@@ -66,7 +66,7 @@ func connectionClient(t *testing.T) (*libraryClient, *connectionDriver) {
 	c := client(t)
 	m := c.dbs
 	db := m.active
-	db.connections.Close()
+
 	sealed, err := host.Protect([]byte(`{"cookies":[{"domain":".x.com","name":"sid","value":"private-login-token"}],"origins":[]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -83,11 +83,12 @@ func connectionClient(t *testing.T) (*libraryClient, *connectionDriver) {
 		t.Fatal(err)
 	}
 	d := &connectionDriver{windows: make(chan *connectionWindow, 4), restored: make(chan bool, 4)}
-	service, err := connect.New(t.Context(), db.db, db.dir.Root, m.gate, m.bus, d, m.log)
+	service, err := connect.New(t.Context(), db.db, db.dir.Root, db.gate, db.bus, d, m.log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.connections = service
+	m.bindConnections(db, service)
+	db.bindSync(m.platforms)
 	return c, d
 }
 

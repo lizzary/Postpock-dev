@@ -35,18 +35,20 @@ import (
 // Only the gate protects the active connections. Status remains readable
 // while a switch is in progress or no library could be opened.
 type databases struct {
-	gate       *workspace.Gate
-	config     *config.Store
-	bus        *events.Bus
-	log        *slog.Logger
-	port       int
-	active     *database
-	members    []member
-	online     []bool // which members could be used at the last look
-	tasks      *tasks.Scheduler
-	models     *models.Manager
-	programDir string
-	closed     bool
+	gate        *workspace.Gate
+	config      *config.Store
+	bus         *events.Bus
+	log         *slog.Logger
+	port        int
+	active      *database
+	connections *connect.Service // only the primary owns platform sessions
+	platforms   *syncing.Platforms
+	members     []member
+	online      []bool // which members could be used at the last look
+	tasks       *tasks.Scheduler
+	models      *models.Manager
+	programDir  string
+	closed      bool
 
 	mu      sync.RWMutex
 	path    string
@@ -55,20 +57,21 @@ type databases struct {
 }
 
 type database struct {
-	keys        *access.Keys
-	dir         *workspace.Directory
-	db          *store.DB
-	library     *library.Service
-	settings    *settings.Service
-	ingest      *ingest.Service
-	exports     *exporting.Service
-	connections *connect.Service
-	syncer      *syncing.Service
-	index       *indexing.Service
-	snapshots   *snapshots.Service
-	stats       *stats.Service
-	gate        *workspace.Gate
-	tasks       *tasks.Scheduler
+	keys      *access.Keys
+	dir       *workspace.Directory
+	db        *store.DB
+	library   *library.Service
+	settings  *settings.Service
+	ingest    *ingest.Service
+	exports   *exporting.Service
+	bus       *events.Bus
+	processor *filestore.Processor
+	syncer    *syncing.Service
+	index     *indexing.Service
+	snapshots *snapshots.Service
+	stats     *stats.Service
+	gate      *workspace.Gate
+	tasks     *tasks.Scheduler
 }
 
 func (m *databases) Status() (string, uint64, error) {
@@ -152,17 +155,12 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	connections, err := connect.New(ctx, db, dir.Root, gate, bus, browser.New(m.programDir, m.config.Snapshot()), m.log)
-	if err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
 	lib := library.New(db, dir.Root, bus, m.log)
 	processor := &filestore.Processor{Root: dir.Root, Media: media.New(m.programDir), Tasks: queue, Log: m.log}
 	files := ingest.New(lib, processor, gate)
-	syncer := syncing.New(db, lib, processor, s, gate, bus, connections)
 	index := indexing.New(db, dir.Root, gate, queue, bus, m.models)
-	files.Index, syncer.Index = index, index
-	d := &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, queue, gate), connections: connections, syncer: syncer, index: index, gate: gate, tasks: queue}
+	files.Index = index
+	d := &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, queue, gate), bus: bus, processor: processor, index: index, gate: gate, tasks: queue}
 	d.snapshots = snapshots.New(db, dir.Root, lib, gate, queue, bus, m.log)
 	d.snapshots.Apart = func(ctx context.Context, authors []string) error { return m.apartFrom(ctx, db.ID, authors) }
 	d.keys = access.NewKeys(db, bus)
@@ -175,6 +173,32 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 		return n, err
 	})
 	return d, nil
+}
+
+func (m *databases) openConnections(ctx context.Context, d *database) (*connect.Service, error) {
+	return connect.New(ctx, d.db, d.dir.Root, d.gate, d.bus, browser.New(m.programDir, m.config.Snapshot()), m.log)
+}
+
+// Drain only jobs that could still use the outgoing account. A queued
+// selection must never silently run under a different primary's login.
+func (m *databases) closeConnections() {
+	if m.connections == nil {
+		return
+	}
+	m.tasks.CancelSync()
+	m.connections.Close()
+	m.connections, m.platforms = nil, nil
+}
+
+func (m *databases) bindConnections(primary *database, connections *connect.Service) {
+	m.closeConnections()
+	m.connections = connections
+	m.platforms = syncing.NewPlatforms(primary.settings, connections)
+}
+
+func (d *database) bindSync(platforms *syncing.Platforms) {
+	d.syncer = syncing.New(d.db, d.library, d.processor, platforms, d.gate, d.bus)
+	d.syncer.Index = d.index
 }
 
 func (d *database) prepare(ctx context.Context) error {
@@ -190,7 +214,6 @@ func (d *database) close() error {
 		return err
 	}
 	return d.gate.Close(func() error {
-		d.connections.Close()
 		d.ingest.Close()
 		d.library.Wait()
 		return errors.Join(d.db.Close(), d.dir.Close())
@@ -252,6 +275,7 @@ func (m *databases) close(beforeClose func()) error {
 	}
 	return m.gate.Close(func() error {
 		m.closed = true
+		m.closeConnections()
 		m.active = nil
 		err := m.models.Close()
 		beforeClose()

@@ -8,7 +8,6 @@ import (
 	"os"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	pw "github.com/mxschmitt/playwright-go"
@@ -43,26 +42,32 @@ type Service struct {
 	root      *os.Root
 	lib       *library.Service
 	processor *filestore.Processor
-	prefs     atomic.Pointer[settings.Service]
-	queue     *tasks.Scheduler
-	gate      *workspace.Gate
-	bus       *events.Bus
-	log       *slog.Logger
-	sites     map[string]*site
+	*Platforms
+	queue *tasks.Scheduler
+	gate  *workspace.Gate
+	bus   *events.Bus
+	log   *slog.Logger
 }
 
-func New(db *store.DB, lib *library.Service, p *filestore.Processor, prefs *settings.Service, gate *workspace.Gate, bus *events.Bus, connections *connect.Service) *Service {
-	s := &Service{db: db, root: p.Root, lib: lib, processor: p, queue: p.Tasks, gate: gate, bus: bus, log: p.Log, sites: make(map[string]*site)}
-	s.UseSettings(prefs)
+// Platforms is shared by all content stores for the lifetime of a primary.
+// The browser session and rate-limit cooldown both belong to the account.
+type Platforms struct {
+	prefs *settings.Service
+	sites map[string]*site
+}
+
+func NewPlatforms(prefs *settings.Service, connections *connect.Service) *Platforms {
+	shared := &Platforms{prefs: prefs, sites: make(map[string]*site)}
 	for _, p := range connector.All() {
 		id := p.Info().ID
-		s.sites[id] = &site{Platform: p, open: func(ctx context.Context) (session, error) { return connections.Batch(ctx, id) }}
+		shared.sites[id] = &site{Platform: p, open: func(ctx context.Context) (session, error) { return connections.Batch(ctx, id) }}
 	}
-	return s
+	return shared
 }
 
-// A primary switch can happen while another library is still syncing.
-func (s *Service) UseSettings(primary *settings.Service) { s.prefs.Store(primary) }
+func New(db *store.DB, lib *library.Service, p *filestore.Processor, platforms *Platforms, gate *workspace.Gate, bus *events.Bus) *Service {
+	return &Service{db: db, root: p.Root, lib: lib, processor: p, Platforms: platforms, queue: p.Tasks, gate: gate, bus: bus, log: p.Log}
+}
 
 type Scope struct {
 	PlatformIDs   []string `json:"platformIds"`

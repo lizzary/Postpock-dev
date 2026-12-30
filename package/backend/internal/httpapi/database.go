@@ -11,6 +11,7 @@ import (
 
 	"postpock/internal/access"
 	"postpock/internal/connect"
+	"postpock/internal/events"
 	"postpock/internal/exporting"
 	"postpock/internal/host"
 	"postpock/internal/indexing"
@@ -28,6 +29,7 @@ import (
 type Services struct {
 	ID, Path    string
 	DB          *store.DB
+	Bus         *events.Bus
 	Members     []Services
 	Selected    bool
 	Keys        *access.Keys

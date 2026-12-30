@@ -111,7 +111,7 @@ func (t *Task) CancelOthers(ctx context.Context) error {
 }
 
 func (s *Scheduler) cancelLibrary(ctx context.Context, except *Task) error {
-	if err := s.stop(ctx, false, except); err != nil {
+	if err := s.stop(ctx, stopLibrary, except); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -128,12 +128,26 @@ func (s *Scheduler) cancelLibrary(ctx context.Context, except *Task) error {
 }
 
 func (s *Scheduler) Shutdown(ctx context.Context) error {
-	return s.stop(ctx, true, nil)
+	return s.stop(ctx, stopAll, nil)
 }
 
-func (s *Scheduler) stop(ctx context.Context, all bool, except *Task) error {
+// CancelSync is called with submissions paused while switching primary.
+// Keep task history, unrelated work and the global scheduler alive.
+func (s *Scheduler) CancelSync() {
+	_ = s.stop(context.Background(), stopSync, nil)
+}
+
+type stopMode int
+
+const (
+	stopLibrary stopMode = iota
+	stopSync
+	stopAll
+)
+
+func (s *Scheduler) stop(ctx context.Context, mode stopMode, except *Task) error {
 	s.mu.Lock()
-	if all {
+	if mode == stopAll {
 		if s.databaseID == "" {
 			s.closed = true
 		} else {
@@ -143,7 +157,10 @@ func (s *Scheduler) stop(ctx context.Context, all bool, except *Task) error {
 	var waiting, queued []*Task
 	// Mark every queued item before a worker can promote its successor.
 	for _, t := range s.live {
-		if t == except || !s.includes(&t.view) || !all && t.job.Type == "model-download" {
+		if t == except || !s.includes(&t.view) {
+			continue
+		}
+		if mode == stopLibrary && t.job.Type == "model-download" || mode == stopSync && !t.job.usesConnection() {
 			continue
 		}
 		waiting = append(waiting, t)

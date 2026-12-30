@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,11 +14,11 @@ import (
 	"postpock/internal/tasks"
 )
 
-func TestSyncAPIUsesOwningConnection(t *testing.T) {
+func TestSyncAPIUsesPrimaryConnection(t *testing.T) {
 	c := syncClient(t)
 	b := c.dbs.active
-	// No live account needed. B's expired login distinguishes its jobs from
-	// the disconnected primary even though both authors use the same handle.
+	// B has a different saved login. Its state should only become visible
+	// after promotion, including for A's authors.
 	err := b.db.Write(t.Context(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(`INSERT INTO connections(platform_id,account,browser,session,invalid)
 			VALUES(2,'{"id":"75","name":"Archive account"}','chrome',NULL,1);
@@ -32,11 +34,15 @@ func TestSyncAPIUsesOwningConnection(t *testing.T) {
 	author := field(t, c.call(t, "POST authors", `{"name":"X","platformId":"x","handle":"user_x"}`, 200), "id")
 	c.call(t, "POST database/mount", fmt.Sprintf(`{"path":%q}`, b.dir.Path), 200)
 	events := connectionStream(t, c)
-	events("connections", "Archive account")
+	events("connections", `"state":"disconnected"`)
 	onlyB := "?databaseId=" + b.db.ID
-	c.call(t, "GET connections", "", 200, a.db.ID, b.db.ID, "Archive account")
-	c.call(t, "GET connections/x/authors", "", 409, "notConnected")
-	c.call(t, "GET connections/x/authors"+onlyB, "", 200, "artist")
+	for _, suffix := range []string{"", onlyB} {
+		data := c.call(t, "GET connections"+suffix, "", 200)
+		if strings.Count(data, `"state":"disconnected"`) != 2 || strings.Contains(data, "Archive account") || strings.Contains(data, "databaseId") {
+			t.Fatal(data)
+		}
+		c.call(t, "GET connections/x/authors"+suffix, "", 409, "notConnected")
+	}
 	c.call(t, "PUT platforms/order", `{"ids":["x","fanbox","fantia","patreon"]}`, 200)
 	c.call(t, "GET sync/scope", "", 200, `[{"id":"x"`, author, "author_x", a.db.ID, b.db.ID)
 	if scoped := c.call(t, "GET sync/scope"+onlyB, "", 200, "author_x"); strings.Contains(scoped, author) {
@@ -44,19 +50,155 @@ func TestSyncAPIUsesOwningConnection(t *testing.T) {
 	}
 	c.call(t, "GET sync/checklists?authorIds="+author+",author_x", "", 200, author, "post_author_x_42")
 	c.call(t, "GET sync/checklists?authorIds=author_x&databaseId="+a.db.ID, "", 400)
-	data := c.call(t, "POST sync/checks", `{"platformIds":["x"]}`, 202)
-	var accepted syncing.Accepted
-	if err := json.Unmarshal([]byte(data), &accepted); err != nil || len(accepted.TaskIDs) != 2 {
-		t.Fatalf("expected one task per account: %v %s", err, data)
-	}
-	want := map[string]string{a.db.ID: "notConnected", b.db.ID: "connectionExpired"}
-	for _, id := range accepted.TaskIDs {
-		v := waitTask(t, c, id, tasks.Failed)
-		if code, ok := want[v.DatabaseID]; !ok || code != v.Error {
-			t.Fatalf("unexpected account used: %+v", v)
+	check := func(code string) {
+		t.Helper()
+		data := c.call(t, "POST sync/checks", `{"platformIds":["x"]}`, 202)
+		var accepted syncing.Accepted
+		if err := json.Unmarshal([]byte(data), &accepted); err != nil || len(accepted.TaskIDs) != 2 {
+			t.Fatalf("expected one task per content library: %v %s", err, data)
 		}
-		delete(want, v.DatabaseID)
+		owners := map[string]bool{a.db.ID: true, b.db.ID: true}
+		for _, id := range accepted.TaskIDs {
+			v := waitTask(t, c, id, tasks.Failed)
+			if !owners[v.DatabaseID] || v.Error != code {
+				t.Fatalf("wrong connection for %s: %+v", v.DatabaseID, v)
+			}
+			delete(owners, v.DatabaseID)
+		}
 	}
-	c.call(t, "DELETE connections/x"+onlyB, "", 200)
+	check("notConnected")
+	c.call(t, "PUT database/primary", fmt.Sprintf(`{"id":%q}`, b.db.ID), 200)
+	events("connections", "Archive account")
+	c.call(t, "GET connections/x/authors?databaseId="+a.db.ID, "", 200, "artist")
+	check("connectionExpired")
+	c.call(t, "GET sync/checklists?authorIds=author_x", "", 200, "post_author_x_42")
+	c.call(t, "DELETE connections/x?databaseId="+a.db.ID, "", 200)
 	c.call(t, "GET connections/x/authors"+onlyB, "", 409, "notConnected")
+	check("notConnected")
+}
+
+func TestPrimaryRosterAndLoginSurviveAttachmentChanges(t *testing.T) {
+	c, driver := connectionClient(t)
+	primary := c.dbs.active
+	events := connectionStream(t, c)
+	events("connections", "Reader")
+	c.call(t, "POST connections/x/sign-in", "", 202)
+	events("connections", `"stage":"waiting"`)
+	path := t.TempDir()
+	c.call(t, "POST database/mount", fmt.Sprintf(`{"path":%q,"create":true}`, path), 200)
+	b := c.dbs.members[1].db
+	q := "?databaseId=" + b.db.ID
+	c.call(t, "GET connections"+q, "", 200, "Reader", `"stage":"waiting"`)
+	c.call(t, "GET connections/x/authors"+q, "", 200, "artist", `"inLibrary":false`)
+	data := c.call(t, "POST connections/x/authors/add"+q, `{"ids":["101"]}`, 200)
+	var ids []string
+	if err := json.Unmarshal([]byte(data), &ids); err != nil || len(ids) != 1 {
+		t.Fatal(data)
+	}
+	c.call(t, "GET connections/x/authors"+q, "", 200, ids[0], `"inLibrary":true`)
+	c.call(t, "GET connections/x/authors", "", 200, `"inLibrary":false`)
+	c.call(t, "GET authors/"+ids[0]+"?databaseId="+primary.db.ID, "", 404)
+	c.call(t, "GET authors/"+ids[0]+q, "", 200, "Creator")
+	c.call(t, "GET platforms/x/deletion"+q, "", 200, `"account":null`)
+	c.call(t, "DELETE platforms/x"+q, "", 200)
+	c.call(t, "GET connections", "", 200, "Reader", `"stage":"waiting"`)
+	c.call(t, "DELETE database/mount/"+b.db.ID, "", 200)
+	c.call(t, "GET connections", "", 200, "Reader", `"stage":"waiting"`)
+	c.call(t, "POST database/mount", fmt.Sprintf(`{"path":%q}`, path), 200)
+	c.call(t, "PUT database/primary", fmt.Sprintf(`{"id":%q}`, b.db.ID), 200)
+	driver.checkClosed(t)
+	if data := c.call(t, "GET connections", "", 200); strings.Contains(data, "Reader") || strings.Count(data, `"state":"disconnected"`) != 2 {
+		t.Fatal(data)
+	}
+	c.call(t, "PUT database/primary", fmt.Sprintf(`{"id":%q}`, primary.db.ID), 200)
+	c.call(t, "GET connections", "", 200, "Reader", `"progress":null`)
+}
+
+func TestDormantLoginStaysUntouched(t *testing.T) {
+	c := client(t)
+	a := c.dbs.active.dir.Path
+	b := filepath.Join(c.ProgramDir, "archive")
+	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, b), 200)
+	// Loading this invalid session through connect.New would expire and erase it.
+	if err := c.dbs.active.db.Write(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO connections(platform_id,account,browser,session,invalid)
+ VALUES(2,'{"id":"75","name":"Inactive"}','chrome',x'ABCD',0)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q,"attachments":[%q]}`, a, b), 200)
+	archive := c.dbs.members[1].db
+	q := "?databaseId=" + archive.db.ID
+	// Force config replacement to fail after the candidate was loaded.
+	file := filepath.Join(c.ProgramDir, "config.toml")
+	if err := os.Rename(file, file+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(file, 0700); err != nil {
+		t.Fatal(err)
+	}
+	original := c.dbs.connections
+	c.call(t, "PUT database/primary", fmt.Sprintf(`{"id":%q}`, archive.db.ID), 503)
+	if c.dbs.connections != original {
+		t.Fatal("failed promotion replaced the active login")
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(file+".old", file); err != nil {
+		t.Fatal(err)
+	}
+	c.call(t, "GET platforms/x/deletion"+q, "", 200, `"account":null`)
+	c.call(t, "DELETE platforms/x"+q, "", 200)
+	if err := archive.db.Read(t.Context(), func(tx *sql.Tx) error {
+		var ok bool
+		if err := tx.QueryRow(`SELECT invalid=0 AND session=x'ABCD' FROM connections WHERE platform_id=2`).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			t.Fatal("dormant session modified")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPromotionCancelsOnlyPlatformWork(t *testing.T) {
+	c := client(t)
+	c.call(t, "POST database/mount", fmt.Sprintf(`{"path":%q,"create":true}`, t.TempDir()), 200)
+	a, b := c.dbs.active, c.dbs.members[1].db
+	if a.syncer.Platforms != b.syncer.Platforms {
+		t.Fatal("expected shared account and limiter")
+	}
+	old := c.dbs.connections
+	submit := func(d *database, kind string) string {
+		id, err := d.tasks.Submit(tasks.Job{Type: kind, Platform: "x", Run: func(ctx context.Context, _ *tasks.Task) (tasks.Result, error) { <-ctx.Done(); return nil, ctx.Err() }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	running := submit(a, "sync")
+	queued := submit(b, "sync")
+	checking := submit(b, "status-check")
+	indexing := submit(b, "index")
+	defer c.Tasks.Cancel(indexing)
+	if list := b.tasks.List(); len(list) != 3 || list[2].ID != queued || list[2].State != tasks.Queued {
+		t.Fatalf("expected shared sync lane: %+v", list)
+	}
+	c.call(t, "PUT database/primary", fmt.Sprintf(`{"id":%q}`, b.db.ID), 200)
+	if old == c.dbs.connections || a.syncer.Platforms != b.syncer.Platforms {
+		t.Fatal("connection not rebound")
+	}
+	for _, id := range []string{running, queued, checking} {
+		waitTask(t, c, id, tasks.Canceled)
+	}
+	for _, v := range c.Tasks.List() {
+		if v.ID == indexing && v.State == tasks.Active {
+			return
+		}
+	}
+	t.Fatal("primary change interrupted indexing")
 }

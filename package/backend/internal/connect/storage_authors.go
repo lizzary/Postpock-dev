@@ -22,20 +22,62 @@ type ListedAuthor struct {
 	AuthorID  *string `json:"authorId"`
 }
 
-func (s *storage) authors(ctx context.Context, platform string) ([]ListedAuthor, error) {
-	var list []ListedAuthor
-	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+// AuthorsIn always reads the primary account's roster. Only membership
+// is relative to the library selected as the destination.
+func (s *Service) AuthorsIn(ctx context.Context, platform string, target *store.DB) ([]ListedAuthor, error) {
+	if target == nil || target == s.db.db {
+		return s.Authors(ctx, platform)
+	}
+	list, err := s.roster(ctx, platform, nil)
+	if err != nil {
+		return nil, err
+	}
+	err = target.Read(ctx, func(tx *sql.Tx) error { return markMembers(ctx, tx, platform, list) })
+	return list, err
+}
+
+// AddTo takes a snapshot of the primary roster before the destination's
+// write transaction. The destination's own account is never consulted.
+func (s *Service) AddTo(ctx context.Context, platform string, ids []string, target *store.DB, bus *events.Bus) ([]string, error) {
+	if target == nil || target == s.db.db {
+		return s.Add(ctx, platform, ids)
+	}
+	if len(ids) == 0 {
+		return nil, ErrInvalidIDs
+	}
+	list, err := s.roster(ctx, platform, ids)
+	if err != nil {
+		return nil, err
+	}
+	return newStorage(target, bus).addSelected(ctx, platform, ids, list)
+}
+
+func (s *Service) roster(ctx context.Context, platform string, ids []string) (list []ListedAuthor, err error) {
+	if s.sites[platform] == nil {
+		return nil, ErrPlatform
+	}
+	err = s.db.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		list, err = listedAuthors(ctx, tx, platform, nil)
+		list, err = accountAuthors(ctx, tx, platform, ids)
 		return err
 	})
 	return list, err
 }
 
-// Resolve membership in the same snapshot used for display or insertion.
-// A manual author may only have a handle. Once a stable ID is known on both
-// sides, a recycled handle must never identify the old account.
-func listedAuthors(ctx context.Context, tx *sql.Tx, platform string, ids []string) ([]ListedAuthor, error) {
+func (s *storage) authors(ctx context.Context, platform string) ([]ListedAuthor, error) {
+	var list []ListedAuthor
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		list, err = accountAuthors(ctx, tx, platform, nil)
+		if err != nil {
+			return err
+		}
+		return markMembers(ctx, tx, platform, list)
+	})
+	return list, err
+}
+
+func accountAuthors(ctx context.Context, tx *sql.Tx, platform string, ids []string) ([]ListedAuthor, error) {
 	var pk int64
 	err := tx.QueryRowContext(ctx, `SELECT platform_id FROM connections c
         JOIN platforms p ON p.pk=c.platform_id WHERE p.id=?`, platform).Scan(&pk)
@@ -43,27 +85,6 @@ func listedAuthors(ctx context.Context, tx *sql.Tx, platform string, ids []strin
 		return nil, ErrNotConnected
 	}
 	if err != nil {
-		return nil, err
-	}
-	byID, byHandle, manual := map[string]string{}, map[string]string{}, map[string]string{}
-	rows, err := tx.QueryContext(ctx, "SELECT id,lower(handle),coalesce(remote_id,'') FROM authors WHERE platform_id=? ORDER BY pk", pk)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, handle, remote string
-		if err := rows.Scan(&id, &handle, &remote); err != nil {
-			return nil, err
-		}
-		byHandle[handle] = id
-		if remote != "" {
-			byID[remote] = id
-		} else {
-			manual[handle] = id
-		}
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	query := "SELECT remote_id,handle,name,profile FROM account_authors WHERE platform_id=?"
@@ -76,7 +97,7 @@ func listedAuthors(ctx context.Context, tx *sql.Tx, platform string, ids []strin
 		query += " AND remote_id IN (SELECT value FROM json_each(?))"
 		args = append(args, string(data))
 	}
-	rows, err = tx.QueryContext(ctx, query+" ORDER BY rowid", args...)
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY rowid", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +112,38 @@ func listedAuthors(ctx context.Context, tx *sql.Tx, platform string, ids []strin
 		if err := json.Unmarshal(profile, &a.Author); err != nil {
 			return nil, err
 		}
+		list = append(list, a)
+	}
+	return list, rows.Err()
+}
+
+// A manual author may only have a handle. Once a stable ID is known on both
+// sides, a recycled handle must never identify the old account.
+func markMembers(ctx context.Context, tx *sql.Tx, platform string, list []ListedAuthor) error {
+	byID, byHandle, manual := map[string]string{}, map[string]string{}, map[string]string{}
+	rows, err := tx.QueryContext(ctx, `SELECT id,lower(handle),coalesce(remote_id,'') FROM authors
+    WHERE platform_id=(SELECT pk FROM platforms WHERE id=?) ORDER BY pk`, platform)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, handle, remote string
+		if err := rows.Scan(&id, &handle, &remote); err != nil {
+			return err
+		}
+		byHandle[handle] = id
+		if remote != "" {
+			byID[remote] = id
+		} else {
+			manual[handle] = id
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range list {
+		a := &list[i]
 		key := strings.ToLower(a.Handle)
 		id := byID[a.ID]
 		if a.StableID() == "" {
@@ -101,19 +154,29 @@ func listedAuthors(ctx context.Context, tx *sql.Tx, platform string, ids []strin
 		if id != "" {
 			a.AuthorID, a.InLibrary = &id, true
 		}
-		list = append(list, a)
 	}
-	return list, rows.Err()
+	return nil
 }
 
 func (s *storage) add(ctx context.Context, platform string, ids []string) ([]string, error) {
+	return s.addSelected(ctx, platform, ids, nil)
+}
+
+func (s *storage) addSelected(ctx context.Context, platform string, ids []string, list []ListedAuthor) ([]string, error) {
 	if len(ids) == 0 {
 		return nil, ErrInvalidIDs
 	}
 	var local, added []string
 	granted, err := s.db.WriteAuthors(ctx, &added, "", func(tx *sql.Tx) error {
-		list, err := listedAuthors(ctx, tx, platform, ids)
-		if err != nil {
+		// Same-library calls read the roster and check membership atomically.
+		if list == nil {
+			var err error
+			list, err = accountAuthors(ctx, tx, platform, ids)
+			if err != nil {
+				return err
+			}
+		}
+		if err := markMembers(ctx, tx, platform, list); err != nil {
 			return err
 		}
 		selected := make(map[string]ListedAuthor, len(list))

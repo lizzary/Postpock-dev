@@ -40,7 +40,6 @@ type Status struct {
 	AuthorCount int                `json:"authorCount"`
 	Progress    *Progress          `json:"progress"`
 	Error       string             `json:"error,omitempty"`
-	DatabaseID  string             `json:"databaseId,omitempty"`
 }
 
 type Progress struct {

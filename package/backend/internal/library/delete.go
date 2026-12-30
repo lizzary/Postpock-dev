@@ -56,7 +56,7 @@ func (s *Service) Deletion(ctx context.Context, kind, id string) (Impact, error)
                 (SELECT count(*) FROM files f WHERE f.author_id IN (SELECT pk FROM selected) AND `+ArticleFileSQL+`),
                 (SELECT coalesce(sum(size),0) FROM files WHERE author_id IN (SELECT pk FROM selected)),
                 (SELECT coalesce(nullif(account->>'name',''),account->>'id') FROM connections
-                    WHERE ?1='platform' AND platform_id=?2 AND invalid=0)`, kind, pk).
+                    WHERE ?1='platform' AND platform_id=?2 AND invalid=0 AND ?3)`, kind, pk, s.db.Primary.Load() == nil).
 			Scan(&impact.AuthorCount, &impact.PostCount, &impact.HiddenCount, &impact.FileCount, &impact.Bytes, &impact.Account)
 		if err != nil {
 			return err
@@ -172,7 +172,7 @@ func (s *Service) deleteCatalog(ctx context.Context, kind, id string, emptyOnly 
 			if _, err := tx.ExecContext(ctx, "DELETE FROM view_prefs WHERE scope=?", "media:platform:"+id); err != nil {
 				return err
 			}
-			if err := deletePlatform(ctx, tx, pk, builtin); err != nil {
+			if err := s.deletePlatform(ctx, tx, pk, builtin); err != nil {
 				return err
 			}
 		}
@@ -196,7 +196,7 @@ func (s *Service) deleteCatalog(ctx context.Context, kind, id string, emptyOnly 
 	return nil
 }
 
-func deletePlatform(ctx context.Context, tx *sql.Tx, pk int64, builtin bool) error {
+func (s *Service) deletePlatform(ctx context.Context, tx *sql.Tx, pk int64, builtin bool) error {
 	if !builtin {
 		if _, err := tx.ExecContext(ctx, `UPDATE platforms SET position=position-1,revision=revision+1
             WHERE position>(SELECT position FROM platforms WHERE pk=?)`, pk); err != nil {
@@ -205,8 +205,11 @@ func deletePlatform(ctx context.Context, tx *sql.Tx, pk int64, builtin bool) err
 		_, err := tx.ExecContext(ctx, "DELETE FROM platforms WHERE pk=?", pk)
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM connections WHERE platform_id=?", pk); err != nil {
-		return err
+	// An attachment's dormant account is independent of the active login.
+	if s.db.Primary.Load() == nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM connections WHERE platform_id=?", pk); err != nil {
+			return err
+		}
 	}
 	var from, to int
 	if err := tx.QueryRowContext(ctx, `SELECT p.position,b.position FROM platforms p JOIN builtin_platforms b USING(id)

@@ -85,7 +85,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 				return true
 			}
 		case events.Connections:
-			value = services.connectionStatuses()
+			value = services.Connections.List()
 		default:
 			value = services.Prefs.Snapshot()
 		}

@@ -17,6 +17,7 @@ func TestCollectionOwnsEachChecklistAndTask(t *testing.T) {
 	b := &fixture{dir: t.TempDir(), remote: a.remote, id: "author_01ARZ3NDEKTSV4RRFFQ69G5FAW"}
 	b.open(t)
 	t.Cleanup(b.close)
+	b.Platforms = a.Platforms
 	profile := library.AuthorInput{Handle: new("artist"), PlatformID: new("fanbox"), Name: new("My artist")}
 	_, err := b.lib.SaveAuthor(ctx, b.id, true, profile, nil)
 	must(t, err)

@@ -26,7 +26,7 @@ func deleteCatalog(o operation, kind string) (any, error) {
 	lib, connections, id := o.Library, o.Connections, o.id
 	remove := func(ctx context.Context) error {
 		drop := func() error { return lib.Delete(ctx, kind, id) }
-		if kind == "platform" {
+		if kind == "platform" && o.ID == o.Primary().ID {
 			return connections.Reset(id, drop)
 		}
 		return drop()

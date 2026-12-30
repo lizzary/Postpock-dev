@@ -166,8 +166,8 @@ func New(parallelism int, bus *events.Bus, log *slog.Logger) *Scheduler {
 	return s
 }
 
-// ForDatabase shares process-wide compute limits and history. Each library
-// has independent queues and can drain them without stopping other libraries.
+// ForDatabase scopes cancellation and history to a content library. Platform
+// lanes and compute limits are shared across the process.
 func (s *Scheduler) ForDatabase(id string) *Scheduler {
 	return &Scheduler{schedulerState: s.schedulerState, databaseID: id}
 }
@@ -205,6 +205,10 @@ func (s *Scheduler) Document(ctx context.Context) (func(), error) {
 	return acquire(ctx, s.document)
 }
 
+func (j Job) usesConnection() bool {
+	return j.Type == "sync" || j.Type == "status-check" || j.Type == "update-check"
+}
+
 func lane(j Job) (string, int, error) {
 	switch j.Type {
 	case "ingest", "export":
@@ -238,6 +242,11 @@ func (s *Scheduler) Submit(j Job) (string, error) {
 		return "", err
 	}
 	key := laneKey{s.databaseID, name}
+	// All libraries now use one platform account. Keep its concurrency
+	// limits independent of how many storage directories are mounted.
+	if j.usesConnection() {
+		key.databaseID = ""
+	}
 	s.mu.Lock()
 	if s.closed || s.stopped {
 		s.mu.Unlock()

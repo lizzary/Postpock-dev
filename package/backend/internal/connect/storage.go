@@ -106,6 +106,11 @@ func (s *storage) load(ctx context.Context, platform string) (record, error) {
 		// Another Windows user cannot decrypt this session. Preserve the
 		// account and list and let the user explicitly reconnect.
 		r.invalid = true
+		// A promotion is validated before the primary switch commits. Never
+		// erase a dormant session if the user cannot complete the switch.
+		if s.db.Primary.Load() != nil {
+			return r, nil
+		}
 		return r, s.expire(ctx, platform, r.revision)
 	}
 	return r, nil

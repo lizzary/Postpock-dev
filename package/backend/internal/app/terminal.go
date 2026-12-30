@@ -48,10 +48,10 @@ func (a *App) refreshLibrary(ctx context.Context, m *databases) {
 		state.Files = home.Overview.FileCount
 		state.Size = -1
 		states := map[string]tui.Connection{connect.Connected: tui.Connected, connect.Expired: tui.Expired}
-		var connections []connect.Status
+		connections := services.Connections.List()
 		for _, d := range services.All() {
 			paths = append(paths, d.Path)
-			connections = append(connections, d.Connections.List()...)
+
 		}
 		for _, p := range home.Platforms {
 			for _, c := range connections {

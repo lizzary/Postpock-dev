@@ -73,7 +73,7 @@ func (m *databases) Acquire(ctx context.Context) (httpapi.Services, func(), erro
 		leases = append(leases, done)
 		members = append(members, httpapi.Services{ID: entry.ID, Path: entry.Path, DB: d.db,
 			Keys: m.active.keys, Library: d.library, Prefs: m.active.settings, Files: d.ingest, Exports: d.exports,
-			Connections: d.connections, Sync: d.syncer, Index: d.index, Snapshots: d.snapshots, Stats: d.stats})
+			Connections: m.connections, Bus: d.bus, Sync: d.syncer, Index: d.index, Snapshots: d.snapshots, Stats: d.stats})
 	}
 	root := members[0]
 	root.Members = members
@@ -232,7 +232,19 @@ func (m *databases) configure(ctx context.Context, first member, attachments []m
 		}
 		next = append(next, member{ID: d.db.ID, Path: d.dir.Path, db: d})
 	}
+	connections := m.connections
 	if primary != m.active {
+		// Validate the candidate before retiring the previous login. Mounting
+		// an attachment never opens, decrypts or updates its saved account.
+		connections, err = m.openConnections(ctx, primary)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil {
+				connections.Close()
+			}
+		}()
 		if err = m.models.Bind(ctx, primary.db); err != nil {
 			return err
 		}
@@ -274,13 +286,18 @@ func (m *databases) configure(ctx context.Context, first member, attachments []m
 	}
 	// Rebind retained services before releasing the previous primary.
 	old := m.members
+	if primary != m.active {
+		m.bindConnections(primary, connections)
+	}
 	m.active, m.members, m.online = primary, next, make([]bool, len(next))
 	var opened []*database
 	for i, e := range next {
 		m.online[i] = e.db != nil
 		if d := e.db; d != nil {
 			opened = append(opened, d)
-			d.syncer.UseSettings(primary.settings)
+			if d.syncer == nil || d.syncer.Platforms != m.platforms {
+				d.bindSync(m.platforms)
+			}
 			if d == primary {
 				d.index.UseRules(nil)
 				d.db.Primary.Store(nil)
@@ -354,6 +371,7 @@ func (m *databases) release(i int) {
 	d := m.members[i].db
 	m.members[i].db = nil
 	if i == 0 {
+		m.closeConnections()
 		m.active = nil
 	}
 	if d == nil {

@@ -8,7 +8,7 @@ import (
 )
 
 // Collection is the request's set of online services, primary first. A run
-// keeps only its owning Service, including that library's platform account.
+// writes through its owning Service and shares the primary account.
 type Collection []*Service
 
 func (c Collection) Scope(ctx context.Context) ([]Platform, error) {
