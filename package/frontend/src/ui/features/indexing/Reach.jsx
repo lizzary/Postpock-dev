@@ -6,15 +6,20 @@ import s from './Reach.module.css';
  * What the indexes are good for right now: how much of the library fuzzy search and searching by image can find, or
  * what they are waiting for. A drawing for each, dashed while that way to search does not work.
  */
-export function Reach({ coverage: { posts, images, documents }, ready, onModels }) {
+export function Reach({ coverage, ready, onModels }) {
   const t = useT();
   const fmt = useFormat();
-  const some = (kind, c) => t(`indexing.reach.${c.indexed === c.total && c.total > 1 ? 'all' : 'some'}.${kind}`, { n: fmt.number(c.indexed), total: fmt.number(c.total) });
-  const text = documents.total ? t('indexing.reach.both', { posts: some('posts', posts), documents: some('documents', documents) }) : some('posts', posts);
+  /** "all 7 posts, 2 of 3 documents and …": how much of each kind there is can be found */
+  const finds = (kinds) => {
+    const what = kinds.filter((k) => coverage[k].total).map((k) => { const { indexed: n, total } = coverage[k]; return t(`indexing.reach.${n === total && total > 1 ? 'all' : 'some'}.${k}`, { n: fmt.number(n), total: fmt.number(total) }); });
+    return t('indexing.reach.finds', { what: [what.slice(0, -1).join(t('indexing.reach.comma')), what.at(-1)].filter(Boolean).join(t('indexing.reach.and')) });
+  };
+  const text = ['posts', 'documents', 'notes'], image = ['images', 'videos'], { indexed } = coverage.images;
+  const busy = (kinds) => kinds.some((k) => coverage[k].queued > 0);
   const ways = [
-    { id: 'text', Art: Words, name: t('indexing.reach.text'), says: ready.text ? t('indexing.reach.finds', { what: text }) : t('indexing.needsTextModel'), busy: posts.queued + documents.queued > 0 },
-    { id: 'image', Art: Pictures, name: t('indexing.reach.image'), busy: images.queued > 0,
-      says: !ready.image ? t(images.indexed ? 'indexing.reach.imagesWait' : 'indexing.reach.noImageModel', { n: fmt.number(images.indexed) }) : images.total ? t('indexing.reach.finds', { what: some('images', images) }) : t('indexing.reach.noImages') },
+    { id: 'text', Art: Words, name: t('indexing.reach.text'), says: ready.text ? finds(text) : t('indexing.needsTextModel'), busy: busy(text) },
+    { id: 'image', Art: Pictures, name: t('indexing.reach.image'), busy: busy(image),
+      says: !ready.image ? t(indexed ? 'indexing.reach.imagesWait' : 'indexing.reach.noImageModel', { n: fmt.number(indexed) }) : image.some((k) => coverage[k].total) ? finds(image) : t('indexing.reach.noImages') },
   ];
   return (
     <ul className={s.reach}>

@@ -11,8 +11,8 @@ const SLOT = 62, SMALL = 52;     // px from one picture to the next
 const BLOCK = 8;                 // pictures are put in and taken out so many at a time
 const ENDS = 72, SMALL_ENDS = 20; // px before the first and after the last, which are clear of the top bar that way
 
-/** The files before and after this one, to run along and pick from. Only those that can be seen are there, however long the list is. hidden: put away */
-export function Strip({ ids, starts, i, hidden, onPick }) {
+/** The files before and after this one, to run along and pick from. Only those that can be seen are there, however long the list is. moments: see Lightbox · hidden: put away */
+export function Strip({ ids, starts, i, moments, hidden, onPick }) {
   const fmt = useFormat();
   const flat = useNarrow(), slot = flat ? SMALL : SLOT, ends = flat ? SMALL_ENDS : ENDS;   // along the bottom, or down the side
   const box = useRef(null);
@@ -42,7 +42,7 @@ export function Strip({ ids, starts, i, hidden, onPick }) {
             const n = from + k, item = get(id);
             return (
               <button key={id} type="button" tabIndex={-1} className={s.one} data-on={n === i} data-new={n > 0 && postAt({ ids, starts }, n).from === n} style={{ [flat ? 'left' : 'top']: n * slot }} onClick={() => onPick(n)} aria-label={fmt.number(n + 1)} title={item?.post.title}>
-                <span>{item?.preview ? <img src={previewUrl(item.previewSource, slot * window.devicePixelRatio)} alt="" draggable={false} decoding="async" /> : item && <Icon name={item.kind} size={18} />}{item && item.kind !== 'image' && <Icon name={item.kind === 'video' ? 'play' : 'music'} size={11} className={s.kind} />}</span>
+                <span>{item?.preview ? <img src={moments?.[id]?.frame ?? previewUrl(item.previewSource, slot * window.devicePixelRatio)} alt="" draggable={false} decoding="async" /> : item && <Icon name={item.kind} size={18} />}{item && item.kind !== 'image' && <Icon name={item.kind === 'video' ? 'play' : 'music'} size={11} className={s.kind} />}</span>
               </button>
             );
           })}

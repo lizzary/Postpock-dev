@@ -50,17 +50,17 @@ test('Go service: index map, exact file selection, model catalog, GPU probe and 
   assert.equal(author.platform, 'X');
   const [row] = author.posts;
   assert.equal(row.cover, '/media/' + pic.id);
-  assert.equal(row.notes, 1);
   assert.equal(row.others, 1);
-  assert.deepEqual(row.files.map((f) => [f.kind, f.status]), [['image', 'none'], ['text', 'none']]);
+  // the note belongs to the picture, which therefore has two indexes
+  assert.deepEqual(row.files.map((f) => [f.kind, f.text, f.image]), [['image', 'none', 'none'], ['attachment', 'none', undefined]]);
   assert.deepEqual(await indexing.author(author.id), { unindexed: 1, states: { [article.id]: 'none' } });
   const tray = await indexing.files(article.id);
   assert.deepEqual(tray.map((f) => f.name), ['garden.png', 'book.txt', 'other.bin']);
   assert.equal(tray[0].size, png.length);
-  assert.equal(tray[2].kind, null);
+  assert.deepEqual(tray.map((f) => [f.kind, f.notes, f.text, f.image]), [['image', 1, 'none', 'none'], ['attachment', 0, 'none', undefined], ['attachment', 0, undefined, undefined]]);
   assert.equal((await indexing.submit([row.id, doc.id])).unavailable, 2);
   assert.equal((await indexing.submit([doc.id])).unavailable, 1);
-  assert.equal((await indexing.submit([pic.id])).unavailable, 2); // The note also requires article text.
+  assert.equal((await indexing.submit([pic.id])).unavailable, 2); // The picture itself, and the text of its note.
   await Promise.all([
     indexing.updateSettings({ onSync: { enabled: true } }),
     indexing.updateSettings({ onSync: { files: false } }),

@@ -94,17 +94,21 @@ export function PostsPane({ hidden, start, onModels }) {
     const out = { posts: 0, files: 0, todo: [], done: [], without: { text: 0, image: 0 } };
     for (const [id, own] of picked) {
       if (!own.size) continue;
-      for (const p of map?.find((a) => a.id === id)?.posts ?? []) for (const x of partsOf(p)) {
-        if (!own.has(x.id)) continue;
-        if (x.id === p.id) out.posts++; else out.files++;
-        if (x.status === 'queued') continue;
-        if (!ready[x.kind]) out.without[x.kind]++; else (x.status === 'indexed' ? out.done : out.todo).push(x.id);
+      for (const p of map?.find((a) => a.id === id)?.posts ?? []) {
+        if (own.has(p.id)) out.posts++;
+        for (const f of p.files) if (own.has(f.id)) out.files++;
+        const parts = partsOf(p).filter((x) => own.has(x.id) && x.status !== 'queued'), able = parts.filter((x) => ready[x.kind]);
+        for (const x of parts) if (!ready[x.kind]) out.without[x.kind]++;
+        const todo = able.filter((x) => x.status !== 'indexed').map((x) => x.id);
+        out.todo.push(...todo);
+        // a file of which only the notes are up to date is not one that can be left out
+        out.done.push(...able.map((x) => x.id).filter((id) => !todo.includes(id)));
       }
     }
     return out;
   }, [picked, map, ready.text, ready.image]); // eslint-disable-line react-hooks/exhaustive-deps
   const again = !chosen.todo.length && chosen.done.length > 0;
-  const ids = again ? chosen.done : chosen.todo;
+  const ids = again ? chosen.done : chosen.todo;             // a file is in there once for each of its indexes, which is how the work is counted
 
   const run = async () => {
     setSending(true);

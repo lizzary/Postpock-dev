@@ -19,8 +19,18 @@
 .fileHit > svg { flex-shrink: 0; color: var(--ink-3); }
 .fileHit > b { flex-shrink: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; font-weight: 540; color: var(--ink); }
 .fileHit > span { overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); }
-.fileHit > .noteHit { color: inherit; }
-.hit mark { padding: 0 1px; border-radius: 2px; background: var(--star-soft); color: inherit; box-shadow: 0 1px 0 var(--star); }
+/* the notes that were found stand under their post, in line with its title */
+.notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 2px 6px; margin: 0 12px 6px 114px; }
+.note { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 6px 10px 6px 8px; border-radius: var(--r-3); text-align: left; transition: background-color var(--dur-1); }
+.note[data-active='true'] { background: var(--hover); }
+.still { position: relative; flex-shrink: 0; width: 88px; aspect-ratio: 16 / 9.5; overflow: hidden; border-radius: var(--r-1); }
+.still[data-kind='audio'] { background: color-mix(in srgb, var(--kind-audio) 20%, var(--bg-sunken)); }
+.flag { position: absolute; left: 7px; bottom: 6px; }
+.wave { position: absolute; inset: 9px 9px 8px; display: flex; align-items: center; gap: 2px; }
+.wave i { flex: 1; border-radius: 1px; background: color-mix(in srgb, var(--kind-audio) 62%, transparent); }
+.said { min-width: 0; font-size: 14.5px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
+.moreNotes { align-self: center; padding: 0 8px; font-size: 12.5px; color: var(--ink-3); }
+:is(.hit, .note) mark { padding: 0 1px; border-radius: 2px; background: var(--star-soft); color: inherit; box-shadow: 0 1px 0 var(--star); }
 .hitMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; white-space: nowrap; font-size: 12.5px; color: var(--ink-3); }
 .dot { color: var(--ink-4); }
 .badge { margin-left: 4px; padding: 1px 6px; border-radius: var(--r-1); background: var(--field); font-size: 11.5px; color: var(--ink-2); }
@@ -33,6 +43,8 @@
 @keyframes hitIn { from { opacity: 0; transform: translateY(8px); } }
 .imageHit[data-active='true'] { background: var(--hover); }
 .imagePic { aspect-ratio: 4 / 3; border-radius: var(--r-2); box-shadow: 0 0 0 1px var(--line); }
+.marks { position: absolute; left: 7px; bottom: 6px; display: flex; align-items: flex-end; gap: 7px; }
+.play { display: grid; place-items: center; width: 21px; height: 19px; border-radius: var(--r-1); background: rgba(14, 18, 30, 0.62); color: #f6f1e4; backdrop-filter: blur(6px); }
 .imageTitle { margin-top: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 540; }
 .imageAuthor { display: flex; align-items: center; gap: 5px; margin-top: 2px; overflow: hidden; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
 /* as high as a picture with its two lines */
@@ -56,6 +68,9 @@
   .authorHit { min-height: 50px; }
   .hit { gap: 12px; padding: 9px 10px; }
   .hitCover { width: 84px; }
+  .notes { grid-template-columns: minmax(0, 1fr); margin: 0 4px 6px 98px; }
+  .note { min-height: 58px; padding-left: 0; }
+  .still { width: 80px; }
   .go { display: none; }
   .images { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 2px 8px; }
 }

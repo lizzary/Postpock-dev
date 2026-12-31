@@ -1,6 +1,7 @@
 package search
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -143,5 +144,85 @@ func TestNoteFrameTextHitsAndMissingModels(t *testing.T) {
 		if err != nil || !slices.Equal(got.IDs, tc.ids) {
 			t.Fatalf("%s %+v %v", tc.model, got, err)
 		}
+	}
+}
+
+// A note can be found by its words, by its meaning or by its frame. Each way
+// leads to the moment of that note, with its picture once it is indexed.
+func TestNoteMomentsInMediaAndFavorites(t *testing.T) {
+	ctx := t.Context()
+	lib := mediaLibrary(t, videoSearchFixture+`
+		INSERT INTO files(id,author_id,post_id,position,size,role,kind,name,extension) VALUES('song',2,2,2,104,'audio','audio','Fourth','mp3');
+		INSERT INTO notes(file_id,position,data) VALUES(4,1,'{"atMs":70,"title":"Verse","text":"ＳＫＹ and sea"}'),(3,1,'{"text":"sky, painted"}'),(2,2,'{"atMs":500,"text":"clear sky"}');
+		INSERT INTO fts_posts(rowid,title,body) SELECT pk,title_key,'' FROM posts;
+		INSERT INTO fts_files(rowid,name,text,notes) VALUES (1,'first.mp4','','intro sky'),(2,'second.mkv','','forest clear sky'),(3,'third.jpg','','sky, painted'),(4,'fourth.mp3','','verse sky and sea');
+		INSERT INTO text_chunks(post_id,file_id,field,at_ms,position,text,hash) VALUES(1,2,3,222,0,'forest','a'),(2,4,3,70,0,'Verse sea','b');
+		INSERT INTO vec_qwen3_06b_int8(rowid,vector,author_id,field) VALUES(1,vec1_from_json('[1,0,0,0]'),1,3),(2,vec1_from_json('[2,1,0,0]'),2,3);
+		INSERT INTO favorites(id,post_id,file_id,added_at,batch_order) VALUES('p2',2,NULL,1,3),('song',2,4,1,4);`)
+	frames := func(q MediaQuery, want map[string]VideoFrame) {
+		t.Helper()
+		got, err := q.Run(ctx, lib)
+		if err != nil || !reflect.DeepEqual(got.Frames, want) {
+			t.Fatalf("%q in %v: %+v, %v", q.Text, q.Fields, got, err)
+		}
+	}
+	clip := VideoFrame{new(int64(300)), "/media/clip/frames/300"}
+	unsaved := VideoFrame{AtMS: new(int64(500))}
+	song := VideoFrame{AtMS: new(int64(70))}
+	frames(MediaQuery{Text: "sky"}, map[string]VideoFrame{"clip": clip, "attachment": unsaved, "song": song})
+	frames(MediaQuery{Text: "sky SEA"}, map[string]VideoFrame{"song": song})
+	frames(MediaQuery{Text: "sky", Kind: "video"}, map[string]VideoFrame{"clip": clip, "attachment": unsaved})
+	frames(MediaQuery{Text: "sky", Fields: []string{"title", "name"}}, nil)
+	frames(MediaQuery{Text: "first"}, nil)
+	// Of several notes the one with the most words counts, then the earliest.
+	forest := VideoFrame{new(int64(222)), "/media/attachment/frames/222"}
+	frames(MediaQuery{Text: "forest clear sky"}, map[string]VideoFrame{"attachment": unsaved})
+	frames(MediaQuery{Text: "forest sky"}, map[string]VideoFrame{"attachment": forest})
+	// With a picture to compare, its closest frame is shown and not the note.
+	frames(MediaQuery{Text: "sky", Picture: imageQuery}, map[string]VideoFrame{
+		"clip": {new(int64(0)), "/media/clip/frames/0"}, "attachment": {nil, "/media/attachment/medium"},
+	})
+	frames(MediaQuery{Text: "woods", Meaning: textQuery}, map[string]VideoFrame{"attachment": forest, "song": song})
+
+	find := func(text string) Words {
+		t.Helper()
+		q, err := (WordQuery{Text: text, Fields: []string{"notes"}}).Prepare()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q
+	}
+	check := func(hits []FavoriteHit, err error, want map[string]FavoriteHit) {
+		t.Helper()
+		if err != nil || len(hits) != len(want) {
+			t.Fatal(hits, err)
+		}
+		for _, h := range hits {
+			w := want[h.ID]
+			if h.FileID != w.FileID || h.FileKind != w.FileKind || h.Excerpt == nil || h.Excerpt.Text != w.Excerpt.Text || !reflect.DeepEqual(h.VideoFrame, w.VideoFrame) {
+				t.Fatalf("%s: %+v, want %+v", h.ID, h, w)
+			}
+		}
+	}
+	words := func(text string) *Highlight { return &Highlight{Text: text} }
+	hits, err := find("sky").FavoriteWords(ctx, lib)
+	check(hits, err, map[string]FavoriteHit{
+		"p1":         {FileID: "clip", FileKind: "video", VideoFrame: clip, Excerpt: words("sky")},
+		"clip":       {FileID: "clip", FileKind: "video", VideoFrame: clip, Excerpt: words("sky")},
+		"attachment": {FileID: "attachment", FileKind: "video", VideoFrame: unsaved, Excerpt: words("clear sky")},
+		"p2":         {FileID: "photo", FileKind: "image", Excerpt: words("sky, painted")},
+		"song":       {FileID: "song", FileKind: "audio", VideoFrame: song, Excerpt: words("Verse ＳＫＹ and sea")},
+	})
+	hits, err = find("woods").FavoriteVectors(ctx, lib, textQuery, true, nil)
+	check(hits, err, map[string]FavoriteHit{
+		"p1":         {FileID: "attachment", FileKind: "video", VideoFrame: forest, Excerpt: words("forest")},
+		"attachment": {FileID: "attachment", FileKind: "video", VideoFrame: forest, Excerpt: words("forest")},
+		"p2":         {FileID: "song", FileKind: "audio", VideoFrame: song, Excerpt: words("Verse sea")},
+		"song":       {FileID: "song", FileKind: "audio", VideoFrame: song, Excerpt: words("Verse sea")},
+	})
+	semantic, err := find("woods").Meaning(ctx, lib, textQuery, WordResult{})
+	if err != nil || len(semantic.Posts) != 2 || semantic.Posts[0].FileKind != "video" || semantic.Posts[1].FileKind != "audio" ||
+		semantic.Posts[1].ThumbnailURL != "" || *semantic.Posts[1].AtMS != 70 {
+		t.Fatal(semantic, err)
 	}
 }

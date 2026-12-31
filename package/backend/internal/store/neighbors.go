@@ -57,7 +57,7 @@ func (v Vector) Nearest(ctx context.Context, tx *sql.Tx, author int64, first, la
 	query := "SELECT v.distance,v.author_id,i.file_id,nullif(i.at_ms,-1) FROM " + from +
 		" CROSS JOIN image_sources i ON i.pk=v.rowid WHERE 1"
 	if text {
-		query = "SELECT v.distance,v.author_id,c.pk,c.post_id,coalesce(c.file_id,0),v.field FROM " + from +
+		query = "SELECT v.distance,v.author_id,c.pk,c.post_id,coalesce(c.file_id,0),v.field,c.at_ms FROM " + from +
 			" CROSS JOIN text_chunks c ON c.pk=v.rowid WHERE v.field BETWEEN ? AND ?"
 		args = append(args, first, last)
 	}
@@ -74,7 +74,7 @@ func (v Vector) Nearest(ctx context.Context, tx *sql.Tx, author int64, first, la
 	var distance float64
 	dest := []any{&distance, &n.Author, &n.File, &n.AtMS}
 	if text {
-		dest = []any{&distance, &n.Author, &n.Chunk, &n.Post, &n.File, &n.Field}
+		dest = []any{&distance, &n.Author, &n.Chunk, &n.Post, &n.File, &n.Field, &n.AtMS}
 	}
 	for rows.Next() {
 		if err := rows.Scan(dest...); err != nil {

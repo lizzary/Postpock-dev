@@ -64,13 +64,14 @@ func TestVideoNoteFrameAPI(t *testing.T) {
 	c.call(t, list, "", 200, `"status":"indexed"`, `"model":"siglip2_224"`)
 	notes := "PUT files/" + id + "/notes"
 	c.call(t, notes, `{"notes":[{"atMs":1600,"text":"ocean"}]}`, 200)
-	c.call(t, list, "", 200, `"status":"stale"`)
+	c.call(t, list, "", 200, `"notes":1`, `"status":"stale"`)
+	c.call(t, "GET index/posts?parts=true", "", 200, `"files":[{"id":"`+id+`","kind":"video","status":"stale","text":"stale","image":"stale"}]`)
 	url := "/media/" + id + "/frames/1600"
 	c.fetch(t, url, "", 404)
 	job := c.call(t, "POST index/runs", fmt.Sprintf(`{"fileIds":[%q]}`, id), 202, `"accepted":2`)
 	waitTask(t, c, field(t, job, "taskId"), tasks.Done)
 	c.call(t, list, "", 200, `"text":{"status":"indexed"`, `"image":{"status":"indexed"`)
-	c.call(t, "POST media/items", fmt.Sprintf(`{"ids":[%q]}`, id), 200, `"indexStatus":"indexed"`, `"notesIndex":"indexed"`)
+	c.call(t, "POST media/items", fmt.Sprintf(`{"ids":[%q]}`, id), 200, `"indexStatus":"indexed"`, `"textIndex":{"status":"indexed"}`, `"imageIndex":{"status":"indexed"}`, `"frames":[1600]`)
 	hits := c.words(t, search.WordQuery{Text: "ocean"})
 	if len(hits.Posts) != 1 || len(hits.Posts[0].Notes) != 1 || hits.Posts[0].Notes[0].ThumbnailURL != url {
 		t.Fatalf("lost note preview: %+v", hits)

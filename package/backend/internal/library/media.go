@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -12,19 +13,28 @@ import (
 const MediaFileSQL = `f.post_id IS NOT NULL AND f.role IN ('image','video','audio','attachment')
     AND f.kind IN ('image','video','audio')`
 
+// IndexEntry is one of the two indexes of a file. MediaItems reads it as it
+// was stored. The indexing service resolves it against models and the queue.
+type IndexEntry struct {
+	Status   string `json:"status"`
+	Reason   string `json:"reason,omitempty"`
+	Model    string `json:"-"`
+	Revision int64  `json:"-"`
+}
+
+// MediaItem omits the index that a file doesn't have. Frames are the times
+// of the notes whose video frame has a stored thumbnail.
 type MediaItem struct {
 	File
-	URL           string  `json:"url"`
-	ThumbnailURL  *string `json:"thumbnailUrl"`
-	IndexStatus   string  `json:"indexStatus"`
-	IndexModel    string  `json:"-"`
-	Notes         []Note  `json:"notes"`
-	NotesIndex    string  `json:"notesIndex,omitempty"`
-	NotesModel    string  `json:"-"`
-	NoteRevision  int64   `json:"-"`
-	NotesRevision int64   `json:"-"`
-	ImageRevision int64   `json:"-"`
-	Post          struct {
+	URL          string      `json:"url"`
+	ThumbnailURL *string     `json:"thumbnailUrl"`
+	IndexStatus  string      `json:"indexStatus"`
+	TextIndex    *IndexEntry `json:"textIndex,omitempty"`
+	ImageIndex   *IndexEntry `json:"imageIndex,omitempty"`
+	Notes        []Note      `json:"notes"`
+	NoteRevision int64       `json:"-"`
+	Frames       []int64     `json:"frames,omitempty"`
+	Post         struct {
 		ID          string    `json:"id"`
 		Title       string    `json:"title"`
 		PublishedAt time.Time `json:"publishedAt"`
@@ -102,9 +112,11 @@ func (s *Service) MediaItems(ctx context.Context, ids []string) ([]MediaItem, er
 	items := make([]MediaItem, 0, len(ids))
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, "SELECT "+fileColumns+`,
-            p.id,p.title,p.published_at,p.archived_at,a.id,a.name,l.id,l.name,coalesce(e.status,'none'),coalesce(e.model,''),
+            p.id,p.title,p.published_at,p.archived_at,a.id,a.name,l.id,l.name,f.note_revision,
             (SELECT json_group_array(json(data) ORDER BY position) FROM notes WHERE file_id=f.pk),
-            coalesce(n.status,'none'),coalesce(n.model,''),f.note_revision,coalesce(n.text_revision,0),coalesce(e.text_revision,0)
+            (SELECT json_group_array(at_ms ORDER BY at_ms) FROM image_sources WHERE file_id=f.pk AND at_ms>=0),
+            coalesce(e.status,'none'),coalesce(e.model,''),coalesce(e.reason,''),coalesce(e.text_revision,0),
+            coalesce(n.status,'none'),coalesce(n.model,''),coalesce(n.reason,''),coalesce(n.text_revision,0)
             FROM json_each(?) list JOIN files f ON f.id=list.value
             JOIN posts p ON p.pk=f.post_id JOIN authors a ON a.pk=p.author_id
             JOIN platforms l ON l.pk=a.platform_id LEFT JOIN file_texts t ON t.file_id=f.pk
@@ -118,24 +130,24 @@ func (s *Service) MediaItems(ctx context.Context, ids []string) ([]MediaItem, er
 		for rows.Next() {
 			var item MediaItem
 			var published, archived int64
-			var notes []byte
-			var textStatus string
+			var notes, frames []byte
+			var text, image IndexEntry
 			if err := rows.Scan(append(item.columns(), &item.Post.ID, &item.Post.Title, &published, &archived,
-				&item.Author.ID, &item.Author.Name, &item.Platform.ID, &item.Platform.Name, &item.IndexStatus, &item.IndexModel,
-				&notes, &textStatus, &item.NotesModel, &item.NoteRevision, &item.NotesRevision, &item.ImageRevision)...); err != nil {
+				&item.Author.ID, &item.Author.Name, &item.Platform.ID, &item.Platform.Name, &item.NoteRevision, &notes, &frames,
+				&image.Status, &image.Model, &image.Reason, &image.Revision, &text.Status, &text.Model, &text.Reason, &text.Revision)...); err != nil {
 				return err
 			}
 			if err := json.Unmarshal(notes, &item.Notes); err != nil {
 				return err
 			}
-			for _, note := range item.Notes {
-				if note.Title != "" || note.Text != "" {
-					item.NotesIndex = textStatus
-					if textStatus == "indexed" && item.NotesRevision != item.NoteRevision {
-						item.NotesIndex = "stale"
-					}
-					break
-				}
+			if err := json.Unmarshal(frames, &item.Frames); err != nil {
+				return err
+			}
+			if slices.ContainsFunc(item.Notes, func(n Note) bool { return n.PlainText() != "" }) {
+				item.TextIndex = &text
+			}
+			if item.Kind != "audio" {
+				item.ImageIndex = &image
 			}
 			item.Post.PublishedAt = time.UnixMilli(published)
 			item.Post.ArchivedAt = time.UnixMilli(archived)

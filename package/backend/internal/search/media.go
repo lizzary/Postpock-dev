@@ -164,8 +164,8 @@ func mediaOrderByAuthor(ctx context.Context, tx *sql.Tx, merged bool) (map[int64
 }
 
 type mediaRow struct {
-	video                     bool
-	atMS                      *int64
+	found                     *VideoFrame // what the search found in a video or a recording
+	pk                        int64
 	id, post, titleKey        string
 	position                  int
 	size, published, archived int64
@@ -282,12 +282,13 @@ func (q MediaQuery) readMedia(ctx context.Context, lib *library.Service, platfor
 		}
 		defer rows.Close()
 		var row mediaRow
-		var author, pk, postPK int64
+		var noted []int // files found by one of their notes, by their place in the result
+		var author, postPK int64
 		var attachment, indexed bool
 		var kind, title, name, notes string
-		fields := []any{&row.id, &kind, &row.size, &row.position, &row.post, &row.published, &row.archived, &author, &row.titleKey}
+		fields := []any{&row.pk, &row.id, &kind, &row.size, &row.position, &row.post, &row.published, &row.archived, &author, &row.titleKey}
 		if scores != nil {
-			fields = append(fields, &pk, &postPK, &attachment)
+			fields = append(fields, &postPK, &attachment)
 		}
 		if q.Picture.Model != "" {
 			fields = append(fields, &indexed)
@@ -305,37 +306,109 @@ func (q MediaQuery) readMedia(ctx context.Context, lib *library.Service, platfor
 			if indexed && selected && (kind == "image" || kind == "video") {
 				result.HasIndexedPictures = true
 			}
+			row.found = nil
 			row.fuzzyOnly = len(terms) > 0 && !q.matches(terms, title, row.owner.author.Name, name, notes)
+			byNote := kind != "image" && slices.ContainsFunc(terms, func(term string) bool { return strings.Contains(notes, term) })
 			if row.fuzzyOnly {
 				if scores == nil {
 					continue
 				}
-				row.score = max(scores.posts[postPK], scores.notes[pk])
+				note := scores.notes[row.pk]
+				row.score = max(scores.posts[postPK], note.score)
 				if attachment {
-					row.score = max(row.score, scores.names[pk])
+					row.score = max(row.score, scores.names[row.pk])
 				}
 				if row.score == 0 {
 					continue
 				}
+				if !byNote && note.atMS != nil && note.score == row.score {
+					byNote, row.found = true, &VideoFrame{AtMS: note.atMS}
+				}
 			}
 			if q.Picture.Model != "" {
-				best, ok := scores.pictures[pk]
+				best, ok := scores.pictures[row.pk]
 				if !ok || kind != "image" && kind != "video" {
 					continue
 				}
-				row.video, row.score, row.atMS = kind == "video", best.score, best.atMS
+				// The frame that looks most alike says more than the words.
+				row.score, row.found, byNote = best.score, nil, false
+				if kind == "video" {
+					frame := videoFrame(row.owner.author.DatabaseID, row.id, best.atMS)
+					row.found = &frame
+				}
 				if selected {
 					result.HasIndexedPictures = true
 				}
 			}
 			result.Counts[kind]++
 			if selected {
+				if byNote {
+					noted = append(noted, len(files))
+				}
 				files = append(files, row)
 			}
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return foundNotes(ctx, tx, files, noted, terms)
 	})
 	return files, err
+}
+
+// foundNotes gives files that were found by a note the moment of that note:
+// the one that is closest in meaning, or else the one with the most words.
+func foundNotes(ctx context.Context, tx *sql.Tx, files []mediaRow, noted []int, terms []string) error {
+	if len(noted) == 0 {
+		return nil
+	}
+	places := make(map[int64]int, len(noted))
+	keys := make([]int64, len(noted))
+	for i, at := range noted {
+		keys[i] = files[at].pk
+		places[keys[i]] = at
+	}
+	data, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT n.file_id,json_extract(n.data,'$.atMs'),coalesce(json_extract(n.data,'$.title'),''),
+        json_extract(n.data,'$.text'),`+hasFrameSQL+`
+        FROM notes n WHERE n.file_id IN (SELECT value FROM json_each(?)) ORDER BY n.file_id,n.position`, string(data))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	most := map[int64]int{}
+	for rows.Next() {
+		var pk int64
+		var note library.Note
+		var stored bool
+		if err := rows.Scan(&pk, &note.AtMS, &note.Title, &note.Text, &stored); err != nil {
+			return err
+		}
+		f := &files[places[pk]]
+		words := 0
+		if most[pk] == 0 && f.found != nil {
+			if f.found.AtMS == nil || note.AtMS == nil || *f.found.AtMS != *note.AtMS {
+				continue
+			}
+			words = len(terms) + 1
+		} else {
+			text := content.Normalize(note.PlainText())
+			for _, term := range terms {
+				if strings.Contains(text, term) {
+					words++
+				}
+			}
+		}
+		if words > most[pk] {
+			most[pk] = words
+			frame := noteFrame(f.owner.author.DatabaseID, f.id, note.AtMS, stored)
+			f.found = &frame
+		}
+	}
+	return rows.Err()
 }
 
 func (q MediaQuery) sorted(ctx context.Context, files []mediaRow, result MediaResult) (MediaResult, error) {
@@ -376,9 +449,9 @@ func (q MediaQuery) sorted(ctx context.Context, files []mediaRow, result MediaRe
 
 func (q MediaQuery) rows(ctx context.Context, tx *sql.Tx, text bool) (*sql.Rows, error) {
 	var args []any
-	query := `SELECT f.id,f.kind,f.size,coalesce(f.position,0),p.id,p.published_at,p.archived_at,p.author_id,p.title_key`
+	query := `SELECT f.pk,f.id,f.kind,f.size,coalesce(f.position,0),p.id,p.published_at,p.archived_at,p.author_id,p.title_key`
 	if q.Meaning.Model != "" || q.Picture.Model != "" {
-		query += ",f.pk,p.pk,f.role='attachment'"
+		query += ",p.pk,f.role='attachment'"
 	}
 	if q.Picture.Model != "" {
 		// The vector search itself omits pictures below the similarity threshold.
@@ -468,11 +541,11 @@ func (r *MediaResult) collect(files []mediaRow, order string) {
 	authors, platforms := map[string]int{}, map[string]int{}
 	for i, f := range files {
 		r.IDs[i] = f.id
-		if f.video {
+		if f.found != nil {
 			if r.Frames == nil {
 				r.Frames = make(map[string]VideoFrame)
 			}
-			r.Frames[f.id] = videoFrame(f.owner.author.DatabaseID, f.id, f.atMS)
+			r.Frames[f.id] = *f.found
 		}
 		if f.fuzzyOnly {
 			r.SimilarCount++

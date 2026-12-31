@@ -32,18 +32,20 @@ const NOTHING = [];
 /**
  * One file at a time, as large as the window allows, out of a list: everything on the wall of the multimedia page, or
  * what is in a post. ids: the list, starts: where in it another post begins · at: which one to open · time: for a video
- * or a recording, where to go on · play: start the slideshow · onMove(id): another file is shown · onAlike(file): look
- * for others like it; without it the multimedia page is opened for that
+ * or a recording, where to go on · moments: where in them something was found, { [id]: { at, frame } }: they begin there,
+ * and are shown by that picture until then · noted: the first one is shown for a note at its moment · play: start the
+ * slideshow · onMove(id): another file is shown · onAlike(file): look for others like it; without it the multimedia page is
+ * opened for that
  */
-export default function Lightbox({ open, onClose, nonce, ids = NOTHING, starts = NOTHING, at = 0, time = 0, play = false, onMove, onAlike }) {
+export default function Lightbox({ open, onClose, nonce, ids = NOTHING, starts = NOTHING, at = 0, time = 0, moments, noted = false, play = false, onMove, onAlike }) {
   const { mounted, state } = usePresence(open, RETURN);
   useScrollLock(mounted);
   const whole = useWholeWindow(mounted);
   if (!mounted || !whole) return null;
-  return <Open key={nonce} {...{ open, state, onClose, ids, starts, at, time, play, onMove, onAlike }} />;
+  return <Open key={nonce} {...{ open, state, onClose, ids, starts, at, time, moments, noted, play, onMove, onAlike }} />;
 }
 
-function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAlike }) {
+function Open({ open, state, onClose, ids, starts, at, time, moments, noted, play, onMove, onAlike }) {
   const t = useT();
   const fmt = useFormat();
   const download = useDownload();
@@ -51,10 +53,17 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   const [{ i, way, slid }, setAt] = useState({ i: at, way: 0 }); // the file, the direction it was reached in, and whether a finger brought it
   const id = ids[i];
   const near = useMemo(() => ids.slice(Math.max(0, i - AROUND), i + AROUND + 1), [ids, i]);
-  const get = useMediaItems(near), item = get(id);
+  const read = useMediaItems(near), framed = useRef(new WeakMap());
+  const get = useCallback((x) => {
+    const file = read(x), frame = moments?.[x]?.frame;
+    if (!file || !frame) return file;
+    if (!framed.current.has(file)) framed.current.set(file, { ...file, preview: frame });
+    return framed.current.get(file);
+  }, [read, moments]);
+  const item = get(id), moment = moments?.[id];
   const narrow = useNarrow(), small = useSmall(), [touch] = useState(isTouch);
   // on a phone the details take half of the screen: there they are only open when they are asked for
-  const [details, setDetails] = useState(() => !isNarrow() && detailsHabit.get()), [strip, setStrip] = useState(stripHabit.get);
+  const [details, setDetails] = useState(() => !isNarrow() && (noted || detailsHabit.get())), [strip, setStrip] = useState(stripHabit.get);
   const [noting, setNoting] = useState(false);
   const [hot, setHot] = useState(null);                          // the note that is pointed at in the details
   const zoom = useRef(null);
@@ -124,7 +133,8 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
   // ---------------------------------------------------------------- notes
   const timed = item && item.kind !== 'image';
   const startNoting = () => { slides.stop(); if (timed) { player.current?.pause(); bringKeyboard(); } setNoting(true); };
-  const toggleDetails = () => { if (!narrow) detailsHabit.set(!details); setDetails(!details); };
+  // opened for a note, they say nothing about how somebody likes them
+  const toggleDetails = () => { if (!narrow && !(noted && !way)) detailsHabit.set(!details); setDetails(!details); };
   const several = ids.length > 1;
   const toggleStrip = () => { if (!several) return; stripHabit.set(!strip); setStrip(!strip); };
   const keep = () => {
@@ -203,14 +213,14 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
     ]],
   });
   const leave = <IconButton icon="close" tone="art" label={`${t('lightbox.close')} (Esc)`} onClick={close} />;
-  const others = several && <Strip ids={ids} starts={starts} i={i} hidden={!strip} onPick={go} />;
+  const others = several && <Strip ids={ids} starts={starts} i={i} moments={moments} hidden={!strip} onPick={go} />;
   return (
     <Portal>
       <div ref={root} className={s.lightbox} data-night="" data-state={state} data-idle={idle && !busy && !slides.asking} data-details={details && !noting} data-strip={several && strip} data-slides={slides.on} data-noting={drawing} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         onPointerMove={wake} onPointerDown={wake} onMouseDown={keepKeys} {...menu}>
         <Glow src={item?.preview} />
         {/* what was pressed to get here begins by itself; what is only passed by waits */}
-        <Stage id={id} beside={[ids[i - 1], ids[i + 1]]} way={way} slid={slid} get={get} frame={frame} zoomRef={zoom} player={player} time={way ? 0 : time} begin={!way || slides.playing}
+        <Stage id={id} beside={[ids[i - 1], ids[i + 1]]} way={way} slid={slid} get={get} frame={frame} zoomRef={zoom} player={player} time={moment?.at ?? (way ? 0 : time)} begin={!way || slides.playing}
           noting={noting} hot={hot} marks={details} slides={slides} onShown={arrived} onClose={close} onTurn={(d, slid) => go(i + d, false, slid)} onTap={onTap} onUp={() => { if (item && !details) toggleDetails(); }} onDown={narrow && details ? toggleDetails : undefined} onPull={onPull} onPaused={comeBack} onNoting={setNoting} onSave={save} />
 
         {/* on a phone what can be done is at the lower edge, in reach of the thumb */}
@@ -231,7 +241,7 @@ function Open({ open, state, onClose, ids, starts, at, time, play, onMove, onAli
             )}
           </>
         )}
-        <Details open={details && !drawing} item={item} onHot={setHot} onClose={toggleDetails} onLeave={close}
+        <Details open={details && !drawing} item={item} found={noted && !way ? moment?.at : undefined} onHot={setHot} onClose={toggleDetails} onLeave={close}
           onNote={(note) => (timed ? player.current?.seek(note.at) : startNoting())} onEdit={(note) => { bringKeyboard(); player.current?.edit(note); }} onRemove={(note) => save(item.notes.filter((n) => n.id !== note.id), { quiet: true })} />
         {slides.on && <Countdown slides={slides} id={id} still={item?.kind === 'image'} player={player} />}
         {item === undefined && <div className={s.wait}><Spinner size={24} /></div>}

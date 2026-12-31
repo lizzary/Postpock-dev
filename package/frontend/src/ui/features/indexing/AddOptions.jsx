@@ -28,15 +28,15 @@ export function AddSwitch({ where }) {
   const { enabled } = useIndexing().settings[where];
   return <Switch checked={enabled} label={t(`indexing.add.${where}`)} onChange={(on) => indexActions.updateSettings({ [where]: { enabled: on } })} />;
 }
-/** The kinds that are asked for and have no working model to do them: ['text' | 'image']. */
+/** Why some of what is asked for will not be done: 'text' | 'image' have no working model, 'files': images and videos are files of the post, which are left out */
 export function useMissingModels(...places) {
-  const { settings, ready } = useIndexing();
-  return ['text', 'image'].filter((k) => !ready[k] && places.some((w) => settings[w].enabled && settings[w][k]));
+  const { settings, ready } = useIndexing(), asks = (test) => places.some((w) => settings[w].enabled && test(settings[w]));
+  return [...['text', 'image'].filter((k) => !ready[k] && asks((want) => want[k])), ...(asks((want) => want.image && !want.files) ? ['files'] : [])];
 }
 export function MissingModels({ kinds, onModels }) {
   const t = useT();
   return kinds.map((k) => (
-    <p key={k} className={s.missing}><Icon name="alert" size={14} /><span>{t(`indexing.add.missing.${k}`)}</span><button type="button" onClick={() => onModels(k)}>{t('indexing.chooseModel')}</button></p>
+    <p key={k} className={s.missing}><Icon name="alert" size={14} /><span>{t(`indexing.add.missing.${k}`)}</span>{k !== 'files' && <button type="button" onClick={() => onModels(k)}>{t('indexing.chooseModel')}</button>}</p>
   ));
 }
 

@@ -33,7 +33,8 @@ func TestMediaAndNotesAPI(t *testing.T) {
 	c.call(t, "POST media/query", `{"postId":"`+p.ID+`"}`, 200, `"ids":["`+first+`","`+second+`"]`, `"image":2`)
 	items := fmt.Sprintf(`{"ids":[%q,%q,%q]}`, second, first, cover)
 	c.call(t, "POST media/items", items, 200, `[{"id":"`+second+`"`, `"thumbnailUrl":"/media/`+first+`/medium"`,
-		`"notes":[]`, `"indexStatus":"none"`, `"notesIndex":"none"`, `"notes":[{"text":"星が降る夜"`, `"platform":{"id":"x","name":"X"}`, `"title":"冬日"`)
+		`"indexStatus":"none","imageIndex":{"status":"none"},"notes":[]`,
+		`"textIndex":{"status":"none"},"imageIndex":{"status":"none"},"notes":[{"text":"星が降る夜"`, `"platform":{"id":"x","name":"X"}`, `"title":"冬日"`)
 	var picks []search.MediaPick
 	if err := json.Unmarshal([]byte(c.call(t, "GET media/picks?seed=0&limit=3", "", 200, p.ID, author)), &picks); err != nil ||
 		len(picks) != 1 || !slices.Contains([]string{first, second}, picks[0].ID) {

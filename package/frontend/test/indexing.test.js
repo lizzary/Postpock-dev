@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { emit } from '../src/data/api/events.js';
 import { indexing } from '../src/data/api/indexing.js';
+import { countUp, idsOf, isLacking, partsOf } from '../src/ui/features/indexing/parts.js';
 
 const step = (status) => ({ status, required: 'v1' });
 const gpu = {
@@ -54,6 +55,34 @@ test('index submissions keep the exact file selection and distinguish reindexing
   });
   const result = await indexing.submit(['post_a', 'file_b', 'file_b'], { again: true });
   assert.equal(result.taskId, 'run');
+});
+
+test('frames and notes of one file are counted apart, but chosen together', async (t) => {
+  const file = (id, kind, text, image) => ({ id, kind, status: image ?? text, text, image });
+  const post = { id: 'post_a', state: 'stale', status: 'indexed', files: [
+    file('file_v', 'video', 'indexed', 'stale'), file('file_p', 'image', undefined, 'indexed'), file('file_a', 'audio', 'none'), file('file_d', 'attachment', 'failed'),
+  ] };
+  assert.deepEqual(idsOf(post), ['post_a', 'file_v', 'file_p', 'file_a', 'file_d']);
+  assert.deepEqual(partsOf(post).filter(isLacking).map((x) => [x.id, x.kind]), [['file_v', 'image'], ['file_a', 'text']]);
+  const { coverage, stale } = countUp([{ posts: [post] }]);
+  assert.equal(stale, 1);
+  assert.deepEqual(Object.entries(coverage).map(([k, c]) => [k, c.indexed, c.total]), [['posts', 1, 1], ['documents', 0, 1], ['notes', 1, 2], ['images', 1, 1], ['videos', 0, 1]]);
+  t.mock.method(globalThis, 'fetch', async () => Response.json([
+    { id: 'file_v', name: 'clip.mp4', size: 5, kind: 'video', index: 'image', notes: 2, status: 'failed', reason: 'frameUnavailable', text: { status: 'indexed' }, image: { status: 'failed', reason: 'frameUnavailable' } },
+    { id: 'file_z', name: 'all.zip', size: 5, kind: 'attachment', notes: 0, status: 'none' },
+  ]));
+  const [video, zip] = await indexing.files('post_a');
+  assert.deepEqual([video.text, video.image, video.errors.image, video.notes, video.url], ['indexed', 'failed', 'frameUnavailable', 2, '/media/file_v']);
+  assert.deepEqual([zip.text, zip.image, zip.url], [undefined, undefined, null]);
+});
+
+test('choosing a model tells how much has to be indexed with it', async (t) => {
+  initial();
+  t.mock.method(globalThis, 'fetch', async (path) => Response.json(path === '/api/index' ? { ...overview, pending: 24 } : [{ id: 'm', name: 'Images', kind: 'image', state: 'installed', inUse: true }]));
+  assert.equal((await indexing.chooseModel('m')).ok, true);
+  assert.equal(await indexing.leftToDo(), 24);
+  assert.equal(indexing.getSnapshot().pending, 24);
+  assert.equal(indexing.getSnapshot().ready.image, 'Images');
 });
 
 test('model progress, verification and failure follow the matching download task', () => {

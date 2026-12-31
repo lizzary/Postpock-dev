@@ -7,11 +7,13 @@ import { waveOf } from '../../components/wave.js';
 import s from './Timeline.module.css';
 
 const LEAST_FLAG = 34;           // px a flag needs to show some of its title; with less it is a small pennant
+const STILL = 176;               // px the picture of its moment is wide at most
 
 /**
  * The time of a video or a recording as a line, to go to any moment of it, or to take hold of it and look for one. Every
- * note is a flag at its moment, with its title on it. wave: the id of a recording, whose sound is drawn instead of the
- * line · draft: the note that is being written, whose place children stand at · onHold(seconds), onRelease: see usePlayback
+ * note is a flag at its moment, with its title on it. Pointed at, it shows the picture of that moment too, once there is
+ * one. wave: the id of a recording, whose sound is drawn instead of the line · draft: the note that is being written, whose
+ * place children stand at · onHold(seconds), onRelease: see usePlayback
  */
 export function Timeline({ media, dur, notes, wave, playing, held, draft, onSeek, onHold, onRelease, onNote, children }) {
   const t = useT();
@@ -57,7 +59,8 @@ export function Timeline({ media, dur, notes, wave, playing, held, draft, onSeek
         <span className={s.knob} />
         {aim != null && !draft && <span className={`${s.aim} num`} style={{ left: `${aim * 100}%` }}>{fmt.duration(aim * dur)}</span>}
         {flags.map((n) => (
-          <button key={n.id} type="button" className={s.flag} data-bare={n.bare} data-near={n.near} data-turned={n.turned} style={{ left: n.x, '--room': `${Math.min(170, n.room)}px` }} onClick={() => onNote(n)} aria-label={`${t('notes.goTo', { time: fmt.duration(n.at) })}: ${n.title || n.text}`}>
+          <button key={n.id} type="button" className={s.flag} data-bare={n.bare} data-near={n.near} data-turned={n.turned} data-late={n.x + STILL > width} style={{ left: n.x, '--room': `${Math.min(170, n.room)}px` }} onClick={() => onNote(n)} aria-label={`${t('notes.goTo', { time: fmt.duration(n.at) })}: ${n.title || n.text}`}>
+            {n.frame && <img src={n.frame} alt="" className={s.still} loading="lazy" draggable={false} />}
             <span>{n.title || n.text}</span>
           </button>
         ))}

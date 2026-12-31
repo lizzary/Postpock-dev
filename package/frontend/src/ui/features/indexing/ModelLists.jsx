@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { indexActions, useIndexing } from '../../../bridge/index.js';
+import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { errorText } from '../../../i18n/errors.js';
 import { useFormat } from '../../lib/format.js';
@@ -19,15 +20,22 @@ export function useModelActions() {
   const fmt = useFormat();
   const { models } = useIndexing();
   const [asked, setAsked] = useState({ open: false });      // { open, what, model }
-  const use = async (m) => {
-    if ((await indexActions.chooseModel(m.id)).ok) toast(t('indexing.models.nowUsed', { name: m.name }), { tone: 'ok', icon: 'chip' });
+  const { open } = useOverlays();
+  // with another model everything that was indexed has to be indexed again, and with the first one for images so do the videos
+  const nowUsed = async (m) => {
+    const n = await indexActions.leftToDo();
+    toast(t(n ? 'indexing.models.nowUsedOld' : 'indexing.models.nowUsed', { name: m.name, n: fmt.number(n) }), {
+      tone: 'ok', icon: 'chip', ...(n && { duration: 7000, action: { label: t('search.goIndex'), onClick: () => open('index', { pick: true }) } }),
+    });
   };
+  const use = async (m) => { if ((await indexActions.chooseModel(m.id)).ok) nowUsed(m); };
 
   // say so when a model that was on its way has arrived
   const before = useRef(new Map());
   useEffect(() => {
     for (const m of models) {
-      if (before.current.get(m.id) === 'downloading' && m.state === 'ready') toast(t(m.inUse ? 'indexing.models.nowUsed' : 'indexing.models.arrived', { name: m.name }), { tone: 'ok', icon: 'chip', action: m.inUse ? undefined : { label: t('indexing.models.use'), onClick: () => use(m) } });
+      // the first one of its kind is used at once
+      if (before.current.get(m.id) === 'downloading' && m.state === 'ready') { if (m.inUse) nowUsed(m); else toast(t('indexing.models.arrived', { name: m.name }), { tone: 'ok', icon: 'chip', action: { label: t('indexing.models.use'), onClick: () => use(m) } }); }
       before.current.set(m.id, m.state);
     }
   }, [models]); // eslint-disable-line react-hooks/exhaustive-deps

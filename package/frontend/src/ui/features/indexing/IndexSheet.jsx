@@ -53,7 +53,7 @@ export default function IndexSheet({ open, onClose, part = 'posts', nonce, ...st
 function Rail({ ref, current, onPick }) {
   const t = useT();
   const fmt = useFormat();
-  const { ready, unindexed, coverage, settings: { auto, remindersOff }, gpu, lastIndexedAt } = useIndexing();
+  const { ready, unindexed, pending, coverage, settings: { auto, remindersOff }, gpu, lastIndexedAt } = useIndexing();
   // on a phone the parts are a row that scrolls: keep the open one in it
   useEffect(() => {
     const el = ref.current, on = el.querySelector('[data-on="true"]');
@@ -68,9 +68,9 @@ function Rail({ ref, current, onPick }) {
   const on = Object.values(auto.rules).filter((r) => auto.enabled && r.on);
   const reminds = !remindersOff && on.some((r) => r.remind), works = on.some((r) => r.background);
   const card = gpu.cards.find((c) => gpu.devices.includes(c.id));
-  // [how it stands, 'todo' | 'ok' | 'warn' for a dot]
+  // [how it stands, 'todo' | 'stale' | 'ok' | 'warn' for a dot]
   const says = {
-    posts: !coverage.posts.total ? [t('indexing.rail.noPosts')] : unindexed ? [t('indexing.rail.notIndexed', { n: fmt.number(unindexed) }), 'todo'] : [t('indexing.rail.allIndexed'), 'ok'],
+    posts: !coverage.posts.total ? [t('indexing.rail.noPosts')] : unindexed ? [t('indexing.rail.notIndexed', { n: fmt.number(unindexed) }), 'todo'] : pending ? [t('indexing.rail.pending'), 'stale'] : [t('indexing.rail.allIndexed'), 'ok'],
     auto: [t(`indexing.rail.${works ? (reminds ? 'both' : 'background') : reminds ? 'reminds' : 'off'}`)],
     models: ready.text || ready.image ? [t(`indexing.rail.${ready.text && ready.image ? 'bothModels' : ready.text ? 'textModel' : 'imageModel'}`)] : [t('indexing.noModel'), 'warn'],
     gpu: gpu.enabled && gpu.ready && card ? [shortName(card), 'ok'] : [t(`indexing.rail.${gpu.ready ? 'off' : 'notSetUp'}`)],

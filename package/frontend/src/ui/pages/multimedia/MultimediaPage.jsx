@@ -172,8 +172,8 @@ function Multimedia({ part, address, state, setState, author }) {
   const on = useMemo(() => {
     const search = (like) => setLatest.current({ like, kind: null });
     const view = (id, more) => {
-      const { ids, starts } = now.current.found;
-      open('lightbox', { ids, starts, at: Math.max(0, ids.indexOf(id)), onMove: follow, onAlike: ({ url, name }) => search({ url, name }), ...more });
+      const { ids, starts, moments } = now.current.found;
+      open('lightbox', { ids, starts, moments, at: Math.max(0, ids.indexOf(id)), onMove: follow, onAlike: ({ url, name }) => search({ url, name }), ...more });
     };
     /** What the menu of a file is about: with several chosen, all of them. */
     const subject = (item) => {

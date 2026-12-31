@@ -15,9 +15,10 @@ import { Popover, Portal, Tooltip, useEscape, usePresence, useScrollLock } from 
 import { toast } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { showPlatform } from '../../pages/home/Library.jsx';
+import { showInPost } from '../lightbox/showInPost.js';
 import { MissingModel } from './MissingModel.jsx';
 import { SearchLanes, SearchMark } from './SearchProgress.jsx';
-import { SearchResults } from './SearchResults.jsx';
+import { SearchResults, notesOf } from './SearchResults.jsx';
 import { usePicture } from './usePicture.js';
 import s from './SearchPalette.module.css';
 
@@ -87,10 +88,12 @@ export default function SearchPalette({ open, onClose, authorId, text: given = '
     return { picture: some('picture', found.images), scenes: some('scenes', found.scenes) };
   }, [found.images, found.scenes, words, whole]);
   const items = useMemo(() => [
-    ...Object.entries(pictures).flatMap(([way, list]) => list.map((x) => ({ key: `${way}:${x.id}`, to: paths.post(x.post.id) }))),
+    // a video leads to the moment that was found
+    ...Object.entries(pictures).flatMap(([way, list]) => list.map((x) => ({ key: `${way}:${x.id}`, ...(x.kind === 'video' ? { show: () => showInPost(x.post.id, x.id, x) } : { to: paths.post(x.post.id) }) }))),
     ...found.platforms.map((p) => ({ key: `platform:${p.id}`, show: () => showPlatform(p.id) })),
     ...found.authors.map((a) => ({ key: `author:${a.id}`, to: paths.author(a.id) })),
-    ...found.posts.map((h) => ({ key: `post:${h.post.id}`, to: paths.post(h.post.id) })),
+    ...found.posts.flatMap((h) => [{ key: `post:${h.post.id}`, to: paths.post(h.post.id) },
+      ...notesOf(h).map((n, i) => ({ key: `note:${h.post.id}:${i}`, show: () => showInPost(h.post.id, n.fileId, { moment: n.moment, noted: true }) }))]),
   ], [found, pictures]);
   // the first result is the one that Enter opens, until another is pointed at. It stays the same one while more are coming in
   const [pin, setPin] = useState({ question: null, key: null });

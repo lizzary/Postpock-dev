@@ -21,6 +21,7 @@ import (
 	"postpock/internal/events"
 	"postpock/internal/filestore"
 	"postpock/internal/library"
+	"postpock/internal/media"
 	"postpock/internal/models"
 	"postpock/internal/store"
 	"postpock/internal/tasks"
@@ -286,6 +287,34 @@ func TestImportKeepsProtectedDocument(t *testing.T) {
 	}
 }
 
+func TestImportKeepsVideoWithoutFrame(t *testing.T) {
+	s, lib, _ := testIndex(t)
+	ctx := t.Context()
+	_, err := s.Update(ctx, Patch{OnCreate: &Options{Image: true, Files: true}})
+	check(t, err)
+	s.frames = func(context.Context, *os.File, media.Info, *int64) ([]byte, []byte, error) {
+		return nil, nil, media.ErrNoPreview
+	}
+	id := "post_" + ulid.Make().String()
+	video, err := filestore.New("damaged.mp4")
+	check(t, err)
+	video.Kind, video.DurationMS = "video", 1000
+	const staged = "staged.mp4"
+	check(t, s.root.WriteFile(staged, []byte("no frame"), 0600))
+	files := []filestore.File{video}
+	edit, err := lib.PreparePost(ctx, id, testAuthor, library.NewPost{Title: "Article", Body: content.Body{{Type: "video", FileID: video.ID}}}.Patch(), files)
+	check(t, err)
+	check(t, s.Import(ctx, edit, files, func(filestore.File) string { return staged }, func() error {
+		_, err := lib.SavePost(ctx, edit, "")
+		return err
+	}))
+	saved, err := s.Files(ctx, id)
+	check(t, err)
+	if len(saved) != 1 || saved[0].Status != failed || saved[0].Image.Reason != "frameUnavailable" {
+		t.Fatalf("files %+v", saved)
+	}
+}
+
 func TestChunkBoundaries(t *testing.T) {
 	s := &Service{models: &fakeProvider{}}
 	prefix := strings.Repeat("a", 210)
@@ -468,8 +497,8 @@ func TestMixedFileSelectionAndAutomaticRetry(t *testing.T) {
 	detailed, err := s.Posts(ctx, "", testAuthor, true)
 	check(t, err)
 	parts := detailed[0].Parts
-	want := []Part{{picture.ID, "image", none}, {doc.ID, "text", none}, {movie.ID, "text", indexed}}
-	if parts == nil || parts.CoverID != picture.ID || parts.Notes != 1 || parts.Others != 0 || !slices.Equal(parts.Files, want) {
+	want := []Part{{picture.ID, "image", none, "", none}, {doc.ID, "attachment", none, none, ""}, {movie.ID, "video", indexed, indexed, ""}}
+	if parts == nil || parts.CoverID != picture.ID || parts.Others != 0 || !slices.Equal(parts.Files, want) {
 		t.Fatalf("selection list %+v", parts)
 	}
 	f.image = models.Spec{ID: "siglip2_224", Kind: "image", Dimension: 4}
@@ -490,7 +519,7 @@ func TestMixedFileSelectionAndAutomaticRetry(t *testing.T) {
 	}
 	files, err := s.Files(ctx, id)
 	check(t, err)
-	if len(files) != 3 || files[0].Status != indexed || files[1].Status != failed || files[1].Reason != "encrypted" || !files[2].Noted || files[2].Index != "image" || files[2].Text.Status != indexed || files[2].Image.Reason != "fileUnavailable" {
+	if len(files) != 3 || files[0].Status != indexed || files[1].Status != failed || files[1].Reason != "encrypted" || files[2].Notes != 1 || files[2].Index != "image" || files[2].Text.Status != indexed || files[2].Image.Reason != "fileUnavailable" {
 		t.Fatalf("files %+v", files)
 	}
 	stats, err := s.Stats(ctx)

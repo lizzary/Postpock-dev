@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 
 	"postpock/internal/content"
@@ -11,9 +12,11 @@ import (
 	"postpock/internal/store"
 )
 
+// A hit in a note or a video names the file and the moment it was found at.
 type FavoriteHit struct {
 	VideoFrame
 	FileID     string `json:"fileId,omitempty"`
+	FileKind   string `json:"fileKind,omitempty"`
 	DatabaseID string `json:"databaseId,omitempty"`
 	rank       fieldMask
 	added      int64
@@ -26,6 +29,7 @@ type FavoriteHit struct {
 type favoriteMatch struct {
 	postMatch
 	FavoriteHit
+	post, file int64
 }
 
 // Terms may span multiple fields of a favorite, but never two sibling
@@ -67,7 +71,7 @@ func (q Words) FavoriteWords(ctx context.Context, lib *library.Service) ([]Favor
 		}
 		// Avoid joining the whole article text onto every file. The separate
 		// pass over file rows can use the post/position index for large posts.
-		rows, err := tx.QueryContext(ctx, `SELECT v.id,p.author_id,v.added_at,p.title||' '||p.subtitle,a.name,
+		rows, err := tx.QueryContext(ctx, `SELECT v.id,v.post_id,coalesce(v.file_id,0),p.author_id,v.added_at,p.title||' '||p.subtitle,a.name,
 			iif(v.file_id IS NULL,s.body,coalesce(f.alt,''))
 			FROM favorites v JOIN posts p ON p.pk=v.post_id JOIN authors a ON a.pk=p.author_id
 			LEFT JOIN files f ON f.pk=v.file_id JOIN fts_posts s ON s.rowid=p.pk WHERE v.removed_at IS NULL`+filter, args...)
@@ -79,7 +83,7 @@ func (q Words) FavoriteWords(ctx context.Context, lib *library.Service) ([]Favor
 			h := new(favoriteMatch)
 			var author int64
 			var title, name, body string
-			if err := rows.Scan(&h.ID, &author, &h.published, &title, &name, &body); err != nil {
+			if err := rows.Scan(&h.ID, &h.post, &h.file, &author, &h.published, &title, &name, &body); err != nil {
 				return err
 			}
 			if scope != nil && !scope[author] {
@@ -129,6 +133,11 @@ func (q Words) FavoriteWords(ctx context.Context, lib *library.Service) ([]Favor
 		all := uint8(1<<len(q.terms) - 1)
 		for _, h := range found {
 			if h.found == all {
+				if h.Field == "notes" {
+					if err := q.foundNote(ctx, tx, h); err != nil {
+						return err
+					}
+				}
 				h.DatabaseID = q.databaseID
 				h.rank, h.added = h.fields, h.published
 				hits = append(hits, h.FavoriteHit)
@@ -138,6 +147,23 @@ func (q Words) FavoriteWords(ctx context.Context, lib *library.Service) ([]Favor
 		return nil
 	})
 	return hits, err
+}
+
+// The full-text index only knows that the words are somewhere in the notes of
+// a file. Show the first note that has them, as it was written.
+func (q Words) foundNote(ctx context.Context, tx *sql.Tx, h *favoriteMatch) error {
+	where, key := "f.post_id=?", h.post
+	if h.file != 0 {
+		where, key = "f.pk=?", h.file
+	}
+	notes, err := q.noteHits(ctx, tx, where, key)
+	if err != nil || len(notes) == 0 {
+		return err
+	}
+	n := notes[0]
+	h.FileID, h.FileKind, h.Excerpt = n.FileID, n.FileKind, &n.Excerpt
+	h.VideoFrame = VideoFrame{AtMS: n.AtMS, ThumbnailURL: n.ThumbnailURL}
+	return nil
 }
 
 func compareFavorite(a, b FavoriteHit) int {
@@ -200,7 +226,8 @@ func (q Words) FavoriteVectors(ctx context.Context, lib *library.Service, v stor
 		if text {
 			first, last = store.FieldTitle, store.FieldDocument
 		}
-		return v.Nearest(ctx, tx, scope.single(), first, last, func(n store.Neighbor) bool {
+		var readErr error
+		err = v.Nearest(ctx, tx, scope.single(), first, last, func(n store.Neighbor) bool {
 			if scope != nil && !scope[n.Author] {
 				return true
 			}
@@ -223,8 +250,13 @@ func (q Words) FavoriteVectors(ctx context.Context, lib *library.Service, v stor
 					}
 					seen[id] = true
 					hit := FavoriteHit{ID: id, Field: field, Score: n.Score, DatabaseID: q.databaseID}
-					if video := videos[n.File]; video != "" {
-						hit.FileID = video
+					if n.Field == store.FieldNote {
+						if err := q.similarNote(ctx, tx, n, &hit); err != nil {
+							readErr = err
+							return
+						}
+					} else if video := videos[n.File]; video != "" {
+						hit.FileID, hit.FileKind = video, "video"
 						hit.VideoFrame = videoFrame(q.databaseID, video, n.AtMS)
 					}
 					hits = append(hits, hit)
@@ -235,8 +267,19 @@ func (q Words) FavoriteVectors(ctx context.Context, lib *library.Service, v stor
 			if n.Field == store.FieldTitle {
 				emit(titles[n.Post])
 			}
-			return true
+			return readErr == nil
 		})
+		return errors.Join(err, readErr)
 	})
 	return hits, err
+}
+
+func (q Words) similarNote(ctx context.Context, tx *sql.Tx, n store.Neighbor, hit *FavoriteHit) error {
+	var frame bool
+	excerpt := Highlight{Ranges: []Range{}}
+	err := tx.QueryRowContext(ctx, `SELECT f.id,f.kind,c.text,EXISTS(SELECT 1 FROM image_sources i WHERE i.file_id=c.file_id AND i.at_ms=c.at_ms)
+		FROM text_chunks c JOIN files f ON f.pk=c.file_id WHERE c.pk=?`, n.Chunk).Scan(&hit.FileID, &hit.FileKind, &excerpt.Text, &frame)
+	hit.Excerpt = &excerpt
+	hit.VideoFrame = noteFrame(q.databaseID, hit.FileID, n.AtMS, frame)
+	return err
 }

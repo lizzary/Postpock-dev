@@ -56,15 +56,18 @@ type Post struct {
 // are only needed when the reader opens one article's file tray.
 type Parts struct {
 	CoverID string `json:"coverId,omitempty"`
-	Notes   int    `json:"notes"`
 	Others  int    `json:"others"`
 	Files   []Part `json:"files"`
 }
 
+// Part gives the kind of the file and the status of each index it has. A
+// noted picture or video has two, which can use different models.
 type Part struct {
 	ID     string `json:"id"`
 	Kind   string `json:"kind"`
 	Status string `json:"status"`
+	Text   string `json:"text,omitempty"`
+	Image  string `json:"image,omitempty"`
 }
 
 type File struct {
@@ -74,7 +77,7 @@ type File struct {
 	Kind  string `json:"kind"`
 	Role  string `json:"role"`
 	Index string `json:"index,omitempty"`
-	Noted bool   `json:"noted"`
+	Notes int    `json:"notes"`
 	Text  *Entry `json:"text,omitempty"`
 	Image *Entry `json:"image,omitempty"`
 	Entry
@@ -125,7 +128,7 @@ func (r *fileState) columns() []any {
 }
 
 func (r *fileState) resolve(f *File, c selection, textQueued, imageQueued bool) {
-	f.Noted = r.notes > 0
+	f.Notes = r.notes
 	f.Status = none
 	if r.document || r.noted {
 		r.text.resolve(textQueued, c.text, r.revision)
@@ -181,15 +184,24 @@ func (s *Service) ResolveMedia(item *library.MediaItem) {
 		tq, iq = s.queues(item.ID)
 		c = s.current()
 	}
-	r := fileState{revision: item.NoteRevision, noted: item.NotesIndex != "", visual: item.Kind != "audio",
-		text:  Entry{Status: item.NotesIndex, Model: item.NotesModel, revision: item.NotesRevision},
-		image: Entry{Status: item.IndexStatus, Model: item.IndexModel, revision: item.ImageRevision}}
+	r := fileState{revision: item.NoteRevision}
+	if e := item.TextIndex; e != nil {
+		r.noted, r.text = true, Entry{Status: e.Status, Model: e.Model, Reason: e.Reason, revision: e.Revision}
+	}
+	if e := item.ImageIndex; e != nil {
+		r.visual, r.image = true, Entry{Status: e.Status, Model: e.Model, Reason: e.Reason, revision: e.Revision}
+	}
 	f := File{Kind: item.Kind}
 	r.resolve(&f, c, tq, iq)
 	item.IndexStatus = f.Status
-	if f.Text != nil {
-		item.NotesIndex = f.Text.Status
+	item.TextIndex, item.ImageIndex = f.Text.media(), f.Image.media()
+}
+
+func (e *Entry) media() *library.IndexEntry {
+	if e == nil {
+		return nil
 	}
+	return &library.IndexEntry{Status: e.Status, Reason: e.Reason}
 }
 
 // Coverage counts the article itself, independently of its files. Outstanding
@@ -350,12 +362,18 @@ func (s *Service) read(ctx context.Context, c selection, mode readMode, where st
 			switch mode {
 			case selectionList:
 				p := a.Parts
-				p.Notes += r.notes
 				if f.Index == "" {
 					p.Others++
-				} else {
-					p.Files = append(p.Files, Part{ID: f.ID, Kind: f.Index, Status: f.Status})
+					continue
 				}
+				part := Part{ID: f.ID, Kind: f.Kind, Status: f.Status}
+				if f.Text != nil {
+					part.Text = f.Text.Status
+				}
+				if f.Image != nil {
+					part.Image = f.Image.Status
+				}
+				p.Files = append(p.Files, part)
 			case fileDetails:
 				f.Name = name.Filename()
 				a.files = append(a.files, f)

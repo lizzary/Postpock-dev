@@ -77,11 +77,11 @@ function reminderView(reminder, settings) {
 
 function show() {
   if (!overview || !models || !gpu) return;
-  const { total, indexed, unindexed, lastIndexedAt, reminder, settings: s } = overview;
+  const { total, indexed, unindexed, pending, lastIndexedAt, reminder, settings: s } = overview;
   const available = models.map(modelView);
   const selected = (kind) => available.find((m) => m.kind === kind && m.inUse && m.state === 'ready')?.name ?? null;
   state.set({
-    unindexed, lastIndexedAt, schedule: overview.schedule,
+    unindexed, pending, lastIndexedAt, schedule: overview.schedule,
     // the rules are the same for all databases that are open, but each of them counts for itself
     each: (overview.databases ?? []).map((d) => ({ databaseId: d.databaseId, unindexed: d.unindexed, lastIndexedAt: d.lastIndexedAt, schedule: d.schedule })),
     coverage: { posts: { total, indexed, none: unindexed } },
@@ -174,6 +174,12 @@ export const indexSettings = {
     if (taskId) return tasks.cancel(taskId);
   },
   chooseModel: (id) => command(modelPath(id) + '/use', 'PUT', undefined, (list) => { models = list; }),
+  /** How much has to be indexed with the models that are in use now. Another model changes that, without the service saying so. */
+  async leftToDo() {
+    const at = generation, now = await request('/index', { quiet: true }).catch(() => null);
+    if (now && at === generation) { overview = now; show(); }
+    return now?.pending ?? 0;
+  },
   deleteModel: (id) => command(modelPath(id), 'DELETE'),
   checkGpu: () => command('/gpu/check'),
   installGpuComponents: () => command('/gpu/runtime'),

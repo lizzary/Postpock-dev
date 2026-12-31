@@ -114,7 +114,7 @@ export function FavoritesPage() {
   const keeping = useKeeping();
   const now = useRef(null);
   now.current = {
-    all, shown, picked, keeping,
+    all, shown, picked, keeping, hits,
     arrange: (order) => { if (view.sort !== 'custom') toast(t('home.customOrder'), { icon: 'sort' }); setView({ sort: 'custom', order }); },
     words: { front: t('favorites.toFront'), end: t('favorites.toEnd'), select: t('multimedia.select') },
   };
@@ -125,7 +125,8 @@ export function FavoritesPage() {
     /** The lightbox goes through all that is shown here; what only stands in the bookcase at the top, through all favorites. */
     const view = (id) => {
       const media = (list) => list.filter((x) => x.type === 'file' && x.kind), here = media(now.current.shown), list = here.some((x) => x.id === id) ? here : media(now.current.all);
-      open('lightbox', { ids: list.map((x) => x.id), starts: list.flatMap((x, i) => (x.post.id === list[i - 1]?.post.id ? [] : [i])), at: list.findIndex((x) => x.id === id), onMove: reveal });
+      const moments = Object.fromEntries(list.map((x) => [x.id, now.current.hits?.get(x.id)?.moment]).filter(([, moment]) => moment));
+      open('lightbox', { ids: list.map((x) => x.id), moments, starts: list.flatMap((x, i) => (x.post.id === list[i - 1]?.post.id ? [] : [i])), at: list.findIndex((x) => x.id === id), onMove: reveal });
     };
     const subject = (x) => {
       const { picked: chosen, all: every, words, arrange } = now.current, { id, type, post, author } = x;

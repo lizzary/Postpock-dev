@@ -96,16 +96,50 @@ test('scoped picture picks sample distinct posts in shuffled order', async (t) =
   assert.deepEqual(picks.map(({ id }) => id), ['b', 'c']);
 });
 
-test('index submissions distinguish selected files from notes-only article text', async (t) => {
+test('files are submitted for indexing as a whole, once each, without the text of their post', async (t) => {
   const calls = [];
   serve(t, (path, body) => {
     assert.equal(path, '/api/index/runs');
     calls.push(body);
-    return { taskId: 'task_1', accepted: 1, skipped: 0, unavailable: 1 };
+    return { taskId: 'task_1', accepted: 3, skipped: 0, unavailable: 1 };
   });
-  assert.deepEqual(await media.submitIndex({ fileIds: ['file_a', 'file_b', 'file_a'] }), { accepted: 1, blocked: 1 });
-  await media.submitIndex({ postId: 'post_a' });
-  assert.deepEqual(calls, [{ fileIds: ['file_a', 'file_b'] }, { postIds: ['post_a'], files: false }]);
+  const { accepted, unavailable } = await media.submitIndex(['file_a', 'file_b', 'file_a']);
+  assert.deepEqual([accepted, unavailable], [3, 1]);
+  assert.deepEqual(calls, [{ fileIds: ['file_a', 'file_b'] }]);
+});
+
+test('a file tells its indexes apart, and which notes have the picture of their moment', async (t) => {
+  const video = {
+    id: 'file_v', kind: 'video', extension: 'mp4', author: {}, platform: {}, indexStatus: 'stale',
+    textIndex: { status: 'indexed' }, imageIndex: { status: 'failed', reason: 'frameUnavailable' }, frames: [0, 1500],
+    notes: [{ atMs: 0, text: 'Start' }, { atMs: 1500, title: 'Sky', text: '' }, { atMs: 2345, text: 'New' }],
+  };
+  let sent;
+  serve(t, (path, body) => {
+    if (path !== '/api/files/file_v/notes') return [video];
+    sent = body.notes;
+    return sent;
+  });
+  const [file] = await media.items([video.id]);
+  assert.deepEqual(file.index, { state: 'stale', text: { state: 'indexed', error: undefined }, image: { state: 'failed', error: 'frameUnavailable' } });
+  assert.deepEqual(file.notes.map((n) => n.frame), ['/media/file_v/frames/0', '/media/file_v/frames/1500', null]);
+  // the address of a picture is not a part of the note
+  await media.saveNotes(video.id, [{ ...file.notes[1], text: 'Blue' }]);
+  assert.deepEqual(sent, [{ title: 'Sky', text: 'Blue', atMs: 1500 }]);
+  // a recording is only in the index for text, and only with notes
+  assert.deepEqual(toMedia({ id: 'file_a', kind: 'audio', indexStatus: 'stale', textIndex: { status: 'stale' } }).index, { state: 'stale', image: null, text: { state: 'stale', error: undefined } });
+  assert.equal(toMedia({ id: 'file_a', kind: 'audio', indexStatus: 'none' }).index, null);
+});
+
+test('what was found in a video or a recording is a moment, except for its cover', async (t) => {
+  serve(t, () => ({
+    ids: ['v', 'w', 'a', 'p'], postStarts: { first: 0 }, counts: {}, groups: [], frames: {
+      v: { atMs: 0, thumbnailUrl: '/media/v/frames/0?databaseId=db_1' }, w: { thumbnailUrl: '/media/w/medium' }, a: { atMs: 61500 },
+    },
+  }));
+  const { moments } = await media.find({ postId: 'first', like: '/media/file_x' });
+  assert.deepEqual(moments, { v: { at: 0, frame: '/media/v/frames/0?databaseId=db_1' }, a: { at: 61.5, frame: null } });
+  assert.deepEqual((await media.find({ postId: 'first' })).moments.v.at, 0);
 });
 
 test('successive edits are serialized per file and queued notes never cross a database switch', async (t) => {

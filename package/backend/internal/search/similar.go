@@ -29,6 +29,7 @@ type MeaningHit struct {
 	Score       float32   `json:"score"`
 	Field       string    `json:"field"`
 	FileID      *string   `json:"fileId"`
+	FileKind    string    `json:"fileKind,omitempty"`
 	Excerpt     string    `json:"excerpt"`
 }
 
@@ -69,6 +70,14 @@ func videoFrame(databaseID, id string, atMS *int64) VideoFrame {
 		path += "?databaseId=" + url.QueryEscape(databaseID)
 	}
 	return VideoFrame{AtMS: atMS, ThumbnailURL: path}
+}
+
+// The moment of a note, and its picture once that has been indexed.
+func noteFrame(databaseID, id string, atMS *int64, stored bool) VideoFrame {
+	if atMS == nil || !stored {
+		return VideoFrame{AtMS: atMS}
+	}
+	return videoFrame(databaseID, id, atMS)
 }
 
 type authorScope map[int64]bool
@@ -172,16 +181,16 @@ func (q Words) Meaning(ctx context.Context, lib *library.Service, vector store.V
 			var published int64
 			var frame bool
 			err := tx.QueryRowContext(ctx, `SELECT p.id,p.title,p.published_at,a.id,a.name,l.id,`+library.PostCoverSQL+`,
-				f.id,c.text,c.at_ms,EXISTS(SELECT 1 FROM image_sources i WHERE i.file_id=c.file_id AND i.at_ms=c.at_ms)
+				f.id,coalesce(f.kind,''),c.text,c.at_ms,EXISTS(SELECT 1 FROM image_sources i WHERE i.file_id=c.file_id AND i.at_ms=c.at_ms)
                 FROM text_chunks c JOIN posts p ON p.pk=c.post_id
 				JOIN authors a ON a.pk=p.author_id JOIN platforms l ON l.pk=a.platform_id
 				LEFT JOIN files f ON f.pk=c.file_id WHERE c.pk=?`, n.Chunk).
-				Scan(&h.ID, &h.Title, &published, &h.AuthorID, &h.AuthorName, &h.PlatformID, &h.CoverID, &h.FileID, &h.Excerpt, &h.AtMS, &frame)
+				Scan(&h.ID, &h.Title, &published, &h.AuthorID, &h.AuthorName, &h.PlatformID, &h.CoverID, &h.FileID, &h.FileKind, &h.Excerpt, &h.AtMS, &frame)
 			if err != nil {
 				return err
 			}
-			if frame {
-				h.ThumbnailURL = videoFrame(q.databaseID, *h.FileID, h.AtMS).ThumbnailURL
+			if h.FileID != nil {
+				h.VideoFrame = noteFrame(q.databaseID, *h.FileID, h.AtMS, frame)
 			}
 			h.PublishedAt = time.UnixMilli(published)
 			h.DatabaseID, h.PlatformID = q.databaseID, q.displayID(h.PlatformID)

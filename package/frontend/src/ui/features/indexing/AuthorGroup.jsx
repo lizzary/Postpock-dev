@@ -9,7 +9,7 @@ import { DatabaseMark } from '../../components/database.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PostStrip } from '../../components/PostStrip.jsx';
 import { FilesTray } from './FilesTray.jsx';
-import { idsOf, tickState } from './parts.js';
+import { FILES, idsOf, tickState } from './parts.js';
 import s from './PostsPane.module.css';
 
 /**
@@ -108,7 +108,7 @@ function PostRow({ post, cover, menu, picked, open, handlers, onOpen, onFile }) 
   const fmt = useFormat();
   const ids = idsOf(post), n = ids.filter((id) => picked.has(id)).length;
   const { onKeyDown, ...pointer } = handlers;
-  const done = (kind) => post.files.filter((f) => f.kind === kind && f.status === 'indexed').length, all = (kind) => post.files.filter((f) => f.kind === kind).length;
+  const files = FILES.map((kind) => { const all = post.files.filter((f) => f.kind === kind); return { kind, total: all.length, n: all.filter((f) => f.status === 'indexed').length }; }).filter((x) => x.total);
   return (
     <div className={s.item} data-post={post.id} data-open={open} {...menu}>
       <div className={s.row} data-on={n > 0} {...pointer}>
@@ -119,9 +119,7 @@ function PostRow({ post, cover, menu, picked, open, handlers, onOpen, onFile }) 
         <span className={s.title}>{post.title}</span>
         <span className={s.state} data-state={post.state}><i />{t(`indexing.states.${post.state}`)}</span>
         <button type="button" className={`${s.files} num`} aria-expanded={open} aria-label={t('indexing.showFiles')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onOpen(); }}>
-          {post.notes > 0 && <span data-full={post.status === 'indexed'} title={t('indexing.notesIn', { n: fmt.number(post.notes) })}><Icon name="note" size={14} />{fmt.number(post.notes)}</span>}
-          {all('image') > 0 && <span data-full={done('image') === all('image')}><Icon name="image" size={14} />{done('image')}/{all('image')}</span>}
-          {all('text') > 0 && <span data-full={done('text') === all('text')}><Icon name="file" size={14} />{done('text')}/{all('text')}</span>}
+          {files.map(({ kind, n, total }) => <span key={kind} data-full={n === total} title={t(`indexing.indexedOf.${kind}`, { n: fmt.number(n), total: fmt.number(total) })}><Icon name={kind === 'attachment' ? 'file' : kind} size={14} />{n}/{total}</span>)}
           <Icon name="chevron-down" size={14} className={s.chev} />
         </button>
         <time className={`${s.date} num`}>{fmt.dateNum(post.publishedAt)}</time>

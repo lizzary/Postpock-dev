@@ -17,6 +17,7 @@ import { PlatformMark } from '../../components/platform.jsx';
 import { Dialog, Portal } from '../../components/overlay.jsx';
 import { useDeletePosts } from '../../features/deletion/useDeletePosts.js';
 import { StarButton } from '../../features/favorites/Star.jsx';
+import { useBrought } from '../../features/lightbox/showInPost.js';
 import { usePostLightbox } from '../../features/lightbox/usePostLightbox.js';
 import { CoverFrame, PostFields, useSaveKey } from '../../features/editors/PostFields.jsx';
 import { draftKey, isChanged, releaseDraft, useDraft } from '../../features/editors/useDraft.js';
@@ -159,6 +160,7 @@ function PostView({ post, deleting, onDeleting }) {
   };
 
   const view = usePostLightbox(post.id);
+  useBrought(post.id, view);
   const cover = editing && draft.cover !== undefined ? draft.cover : post.cover;
   const c = post.counts;
   const menu = editing || saving ? null : about({

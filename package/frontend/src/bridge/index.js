@@ -234,6 +234,7 @@ export const indexActions = {
   redownloadModel: api.indexing.redownloadModel,
   cancelDownload: api.indexing.cancelDownload,
   chooseModel: api.indexing.chooseModel,
+  leftToDo: api.indexing.leftToDo,
   deleteModel: api.indexing.deleteModel,
   checkGpu: api.indexing.checkGpu,
   installGpuComponents: api.indexing.installGpuComponents,

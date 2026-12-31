@@ -19,7 +19,7 @@ async function list(authorId) {
     });
     groups.get(authorId).posts.push({
       id, title, publishedAt, state: status, status: text.status, cover: fileUrl(parts.coverId),
-      files: parts.files, notes: parts.notes, others: parts.others,
+      files: parts.files, others: parts.others,
     });
   }
   return [...groups.values()];
@@ -70,13 +70,14 @@ async function author(id) {
   };
 }
 
+// errors: why an index could not be made, for each kind of index it concerns.
 async function files(postId) {
   const rows = await request('/index/posts/' + encodeURIComponent(postId) + '/files');
-  return rows.map(({ id, name, size, index, status, reason }) => {
+  return rows.map(({ id, name, size, kind, notes, text, image }) => {
     const ext = name.match(/\.([^.]+)$/)?.[1] ?? '';
     return {
-      id, name, size, ext, type: kindOfExt(ext), kind: index ?? null, status: index ? status : null,
-      url: index === 'image' ? fileUrl(id) : null, error: reason,
+      id, name, size, ext, type: kindOfExt(ext), kind, notes, text: text?.status, image: image?.status,
+      url: ['image', 'video'].includes(kind) ? fileUrl(id) : null, errors: { text: text?.reason, image: image?.reason },
     };
   });
 }

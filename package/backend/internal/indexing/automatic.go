@@ -99,12 +99,13 @@ func (s *Service) Import(ctx context.Context, e *library.Edit, files []filestore
 	var used []models.Spec
 	for _, m := range items {
 		// A password-protected document brings its reason along and is saved
-		// with it. Trying again would not change that, unlike a failed inference.
+		// with it, like a video that has no readable frame. Trying again would
+		// not change that, unlike a failed inference.
 		known := m.reason
 		if err := s.infer(ctx, m, func() {}); err != nil {
 			return err
 		}
-		if m.reason != known {
+		if m.reason != known && m.reason != "frameUnavailable" {
 			return errors.New(m.reason)
 		}
 		if len(used) == 0 || used[len(used)-1].Kind != m.spec.Kind {

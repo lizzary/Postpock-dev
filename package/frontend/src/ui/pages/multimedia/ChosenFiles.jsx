@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { mediaActions } from '../../../bridge/index.js';
+import { mediaActions, useIndexing } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { download } from '../../lib/files.js';
@@ -14,24 +14,23 @@ export function ChosenFiles({ picked, ids, get, onAll, onDone }) {
   const t = useT();
   const fmt = useFormat();
   const { open } = useOverlays();
+  const { ready } = useIndexing();
   const [busy, setBusy] = useState(null);
   useEffect(() => { if (!picked.size) setBusy(null); }, [picked]);
   const known = [...picked].map(get), bytes = known.every(Boolean) ? known.reduce((sum, f) => sum + f.size, 0) : null;
 
   const index = async () => {
     setBusy('index');
-    const result = await mediaActions.submitIndex({ fileIds: [...picked] }).catch(() => null);
+    const result = await mediaActions.submitIndex([...picked]).catch(() => null);
     setBusy(null);
     if (!result) return;
-    const { accepted, blocked } = result;
-    const toModels = { label: t('indexing.chooseModel'), onClick: () => open('index', { part: 'models' }) };
-    if (known.every((f) => f && f.index == null && f.notesIndex == null) && !accepted) {
-      toast(t('multimedia.notIndexable'), { tone: 'warn' });
-      return;
-    }
+    const { accepted, unavailable } = result;
     if (accepted) { toast(t('indexing.started', { n: fmt.number(accepted) }), { tone: 'ok', icon: 'index' }); onDone(); }
-    if (blocked) toast(t('indexing.withoutModel', { n: fmt.number(blocked) }), { tone: 'warn', action: toModels, duration: 6000 });
-    else if (!accepted) toast(t('indexing.nothingToDo'), { tone: 'warn' });
+    // what could not be taken: files that would need a model, and those there is nothing to be indexed of
+    const wanting = known.filter((f) => f && ['image', 'video'].includes(f.kind) && !ready.image && f.index?.image?.state !== 'indexed').length;
+    if (unavailable && wanting) {
+      toast(t('indexing.withoutModel', { n: fmt.number(wanting) }), { tone: 'warn', action: { label: t('indexing.chooseModel'), onClick: () => open('index', { part: 'models' }) }, duration: 6000 });
+    } else if (!accepted) toast(t(known.every((f) => f && !f.index) ? 'multimedia.notIndexable' : 'indexing.nothingToDo'), { tone: 'warn' });
   };
   const save = async () => {
     const n = picked.size;

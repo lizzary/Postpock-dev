@@ -9,11 +9,13 @@ import (
 )
 
 type mediaScores struct {
-	posts, notes, names map[int64]float32
-	pictures            map[int64]pictureScore
+	posts, names    map[int64]float32
+	notes, pictures map[int64]momentScore
 }
 
-type pictureScore struct {
+// The time is that of the note or frame which scored best. It is nil for
+// notes on a picture, and for the picture or video cover itself.
+type momentScore struct {
 	score float32
 	atMS  *int64
 }
@@ -40,7 +42,7 @@ func (q MediaQuery) mediaScores(ctx context.Context, tx *sql.Tx, owners map[int6
 	if q.Meaning.Model != "" {
 		s.posts = make(map[int64]float32)
 		s.names = make(map[int64]float32)
-		s.notes = make(map[int64]float32)
+		s.notes = make(map[int64]momentScore)
 		has := func(field string) bool { return len(q.Fields) == 0 || slices.Contains(q.Fields, field) }
 		title, notes, names := has("title") || has("author"), has("notes"), has("name")
 		first, last := store.FieldFilename, store.FieldTitle
@@ -54,7 +56,9 @@ func (q MediaQuery) mediaScores(ctx context.Context, tx *sql.Tx, owners map[int6
 			case n.Field == store.FieldTitle && title:
 				s.posts[n.Post] = max(s.posts[n.Post], n.Score)
 			case n.Field == store.FieldNote && notes:
-				s.notes[n.File] = max(s.notes[n.File], n.Score)
+				if _, found := s.notes[n.File]; !found {
+					s.notes[n.File] = momentScore{n.Score, n.AtMS}
+				}
 			case n.Field == store.FieldFilename && names:
 				s.names[n.File] = max(s.names[n.File], n.Score)
 			}
@@ -65,10 +69,10 @@ func (q MediaQuery) mediaScores(ctx context.Context, tx *sql.Tx, owners map[int6
 		}
 	}
 	if q.Picture.Model != "" {
-		s.pictures = make(map[int64]pictureScore)
+		s.pictures = make(map[int64]momentScore)
 		err := q.Picture.Nearest(ctx, tx, author, 0, 0, func(n store.Neighbor) bool {
 			if _, found := s.pictures[n.File]; !found {
-				s.pictures[n.File] = pictureScore{n.Score, n.AtMS}
+				s.pictures[n.File] = momentScore{n.Score, n.AtMS}
 			}
 			return true
 		})

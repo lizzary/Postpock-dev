@@ -85,6 +85,28 @@ test('favorite hits keep rank and highlight offsets and prefer exact matches', a
   assert.equal(searched, true);
 });
 
+test('notes and frames that were found lead to their file and moment', async (t) => {
+  const mark = (text) => ({ text, offset: 0, ranges: [{ start: 0, end: 1 }] });
+  const frame = '/media/file_v/frames/0';
+  const note = { fileId: 'file_v', fileKind: 'video', position: 1, atMs: 0, thumbnailUrl: frame, excerpt: mark('山') };
+  t.mock.method(globalThis, 'fetch', async (url) => new Response(url === '/api/search' ? lines(start,
+    { ...words, posts: [{ ...words.posts[0], fields: ['notes'], files: [], notes: [note, { fileId: 'file_p', fileKind: 'image', position: 1, atMs: null, excerpt: mark('谷') }] }] },
+    { type: 'result', method: 'meaning', total: 1, posts: [{ id: 'm', title: 'Hill', field: 'notes', fileId: 'file_a', fileKind: 'audio', atMs: 2500, excerpt: 'melody' }] },
+    { type: 'result', method: 'scenes', images: [{ id: 'file_v', kind: 'video', name: 'clip', extension: 'mp4', postId: 'p', atMs: 0, thumbnailUrl: frame }, { id: 'file_w', kind: 'video', name: 'w', extension: 'mp4', postId: 'p', thumbnailUrl: '/media/file_w/medium' }] },
+    { type: 'result', method: 'picture', images: [], hasIndexedPictures: true }, end)
+    : lines(start, { type: 'result', method: 'words', total: 1, favorites: [{ id: 'post_a', field: 'notes', fileId: 'file_v', atMs: 0, thumbnailUrl: frame, excerpt: mark('山') }] },
+      { type: 'result', method: 'meaning', total: 0, favorites: [] }, { type: 'result', method: 'scenes', total: 1, favorites: [{ id: 'file_w', field: 'image', fileId: 'file_w', thumbnailUrl: '/media/file_w/medium' }] },
+      { type: 'result', method: 'picture', total: 0, favorites: [] }, end)));
+  const { posts, scenes } = await collect(search, query).done;
+  assert.deepEqual(posts[0].notes.map((n) => [n.fileId, n.kind, n.moment, n.snippet.text]), [['file_v', 'video', { at: 0, frame }, '山'], ['file_p', 'image', null, '谷']]);
+  assert.equal(posts[0].notes[1].url, '/media/file_p');
+  assert.deepEqual(posts[1].notes.map((n) => [n.fileId, n.moment, n.snippet.text]), [['file_a', { at: 2.5, frame: null }, 'melody']]);
+  assert.equal(posts[1].snippet, undefined);
+  assert.deepEqual(scenes.map((x) => [x.kind, x.moment]), [['video', { at: 0, frame }], ['video', null]]);
+  const { hits } = await collect(favoriteSearch, { ...query, fields: query.domains }).done;
+  assert.deepEqual(hits.map((h) => [h.id, h.fileId, h.moment]), [['post_a', 'file_v', { at: 0, frame }], ['file_w', 'file_w', null]]);
+});
+
 test('skipped methods, HTTP failures, malformed and interrupted responses all settle', async (t) => {
   const responses = [
     new Response(lines({ type: 'start', running: [], skipped: { picture: 'modelMissing' } }, end)),

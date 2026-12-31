@@ -64,7 +64,7 @@ func TestMediaQuery100000Files(t *testing.T) {
 		t.Fatalf("full batch: %d files, %v", len(items), err)
 	}
 	for i, item := range items {
-		if item.ID != got.IDs[i] || item.Notes == nil || item.IndexStatus != "none" {
+		if item.ID != got.IDs[i] || item.Notes == nil || item.ImageIndex.Status != "none" {
 			t.Fatalf("bad detail at %d: %+v", i, item)
 		}
 	}
@@ -162,8 +162,8 @@ func TestMediaRunsAndNotesStatus(t *testing.T) {
 		t.Fatalf("interleaved files: %+v, %v", got, err)
 	}
 	items, err := lib.MediaItems(ctx, got.IDs)
-	if err != nil || len(items) != 4 || items[0].NotesIndex != "stale" || items[1].NotesIndex != "none" ||
-		items[2].NotesIndex != "" || items[3].NotesIndex != "" {
+	if err != nil || len(items) != 4 || items[0].TextIndex.Revision != 1 || items[0].NoteRevision != 2 || items[1].TextIndex.Status != "none" ||
+		items[1].ImageIndex.Status != "indexed" || items[2].TextIndex != nil || items[3].TextIndex != nil {
 		t.Fatalf("note indices: %+v, %v", items, err)
 	}
 	empty, err := (MediaQuery{Picture: imageQuery, AuthorIDs: []string{"a"}}).Run(ctx, lib)

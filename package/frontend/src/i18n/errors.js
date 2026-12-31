@@ -6,6 +6,13 @@ export function connectionError(t, code, platform) {
   return message === key ? errorText(t, { code }, platform) : message;
 }
 
+/** Why something could not be indexed. */
+export function indexError(t, code) {
+  const key = 'indexing.errors.' + code;
+  const message = t(key);
+  return message === key ? errorText(t, { code }) : message;
+}
+
 /** What is the matter with snapshots, in a line, and with which one if that is known. trouble: see snapshotTrouble */
 export function troubleText(t, { kind, found, snapshot }) {
   const why = t('backup.trouble.' + kind, { found });

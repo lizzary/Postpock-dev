@@ -42,6 +42,11 @@
 .flag[data-bare='true']:hover span { max-width: 240px; padding: 0 8px 0 7px; color: inherit; }
 .flag:focus-visible { box-shadow: none; }
 .flag:focus-visible span { box-shadow: 0 0 0 2px #fffaf0; }
+/* the picture of its moment stands on the flag for as long as that is pointed at */
+.still { position: absolute; left: -1px; bottom: calc(100% + 6px); max-width: 176px; max-height: 176px; border-radius: 3px; box-shadow: 0 0 0 2px #f3e2ae, 0 20px 44px -14px rgba(0, 0, 0, 0.85); opacity: 0; visibility: hidden; transform: translateY(7px) scale(0.96); transform-origin: 0 100%; transition: opacity 160ms, transform 260ms var(--ease-out), visibility 0s 160ms; pointer-events: none; }
+.flag[data-late='true'] .still { left: auto; right: -1px; transform-origin: 100% 100%; }
+.flag:is(:hover, :focus-visible) .still { opacity: 1; visibility: visible; transform: none; transition: opacity 160ms, transform 260ms var(--ease-out), visibility 0s; }
+.line:has(.flag:hover) .aim { opacity: 0; }
 .writing { position: absolute; bottom: 38px; z-index: 4; width: 0; }
 .time[data-wave='true'] .writing { bottom: 96px; }
 

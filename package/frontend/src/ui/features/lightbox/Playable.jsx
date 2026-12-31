@@ -47,7 +47,7 @@ export function Playable({ item, frame, box, looks, player, begin, time, slides,
     setDraft((cur) => cur ?? { at: ref.current?.currentTime ?? 0, title: '', text: '' });
   }, [noting, pause, ref]);
   const keep = (note) => {
-    onSave([...item.notes.filter((n) => n.id !== note.id), { ...note, id: note.id ?? crypto.randomUUID?.() ?? `n${Date.now()}` }], { quiet: true });          // its flag says that it is there
+    onSave([...item.notes.filter((n) => n.id !== note.id), { ...item.notes.find((n) => n.id === note.id), ...note, id: note.id ?? crypto.randomUUID?.() ?? `n${Date.now()}` }], { quiet: true });          // its flag says that it is there
     onNoting(false);
   };
   useImperativeHandle(player, () => ({

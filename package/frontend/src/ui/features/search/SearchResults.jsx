@@ -8,10 +8,16 @@ import { calm } from '../../lib/motion.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Skeleton } from '../../components/feedback.jsx';
 import { DatabaseMark } from '../../components/database.jsx';
+import { MomentFlag } from '../../components/moment.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
+import { waveOf } from '../../components/wave.js';
 import { isOver } from './SearchProgress.jsx';
 import s from './SearchResults.module.css';
+
+const NOTES = 3;                 // of a post that are shown; how many more there are is said after them
+/** The notes of a post that are among the results, each a way to its own place in it. */
+export const notesOf = (hit) => (hit.notes ?? []).slice(0, NOTES);
 
 /** A text in which something was found. ranges: [[from, to]] */
 export function Marked({ text, ranges }) {
@@ -21,6 +27,25 @@ export function Marked({ text, ranges }) {
   ranges.forEach(([a, b], i) => { out.push(text.slice(at, a), <mark key={i}>{text.slice(a, b)}</mark>); at = b; });
   out.push(text.slice(at));
   return out;
+}
+
+/** What lies on the picture of a video: that it is one, and the moment that was found. */
+function Marks({ moment }) {
+  return <span className={s.marks}><span className={s.play}><Icon name="play" size={11} /></span>{moment && <MomentFlag at={moment.at} />}</span>;
+}
+
+/** A note that was found, with what it is about: the picture, the frame of the video, or the sound. row: see SearchResults */
+function NoteHit({ note: { fileId, kind, url, moment, snippet }, row }) {
+  const t = useT();
+  const fmt = useFormat();
+  const { text, ranges } = snippet;
+  return (
+    <button type="button" className={s.note} {...row} aria-label={moment ? t('search.noteAt', { time: fmt.duration(moment.at), text }) : t('search.noteOn', { text })}>
+      {kind === 'audio' ? <span className={s.still} data-kind="audio"><span className={s.wave} aria-hidden="true">{waveOf(fileId, 16).map((h, i) => <i key={i} style={{ height: `${h * 100}%` }} />)}</span>{moment && <MomentFlag at={moment.at} className={s.flag} />}</span>
+        : <Picture src={moment?.frame ?? url} className={s.still}>{kind === 'video' && moment && <MomentFlag at={moment.at} className={s.flag} />}</Picture>}
+      <span className={`${s.said} kai clamp-2`}><Marked text={text} ranges={ranges} /></span>
+    </button>
+  );
 }
 
 /**
@@ -58,9 +83,6 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
               {f.snippet && <span><Marked text={f.snippet.text} ranges={f.snippet.ranges} /></span>}
             </span>
           ))}
-          {h.notes?.slice(0, 2).map((n, k) => (
-            <span key={k} className={s.fileHit}><Icon name="note" size={13} /><span className={s.noteHit}><Marked text={n.snippet.text} ranges={n.snippet.ranges} /></span></span>
-          ))}
           <span className={s.hitMeta}>
             <Avatar src={h.author.avatar} name={h.author.name} size={16} />{h.author.name}<DatabaseMark id={h.author.databaseId} size={12} />
             <span className={s.dot}>·</span>{fmt.dateSmart(h.post.publishedAt)}
@@ -69,13 +91,19 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
         </span>
         <Icon name="arrow-right" size={16} className={s.go} />
       </button>
+      {h.notes?.length > 0 && (
+        <div className={s.notes}>
+          {notesOf(h).map((n, k) => <NoteHit key={k} note={n} row={row(`note:${h.post.id}:${k}`)} />)}
+          {h.notes.length > NOTES && <span className={`${s.moreNotes} num`}>{t('search.moreNotes', { n: fmt.number(h.notes.length - NOTES) })}</span>}
+        </div>
+      )}
     </li>
   );
   /** What the menu of a picture is about: a cover stands for its post. */
   const pictureOf = (x) => {
     const dot = x.name.lastIndexOf('.');
     return x.cover ? { type: 'post', post: { ...x.post, cover: x.url }, author: x.author, leave: onLeave }
-      : { type: 'file', file: { id: x.id, kind: 'image', name: dot > 0 ? x.name.slice(0, dot) : x.name, ext: dot > 0 ? x.name.slice(dot + 1) : '', url: x.url, preview: x.url }, post: x.post, author: x.author, leave: onLeave };
+      : { type: 'file', view: x.kind === 'video' ? () => onChoose(`${x.way}:${x.id}`) : undefined, file: { id: x.id, kind: x.kind, name: dot > 0 ? x.name.slice(0, dot) : x.name, ext: dot > 0 ? x.name.slice(dot + 1) : '', url: x.url, preview: x.moment?.frame ?? x.url }, post: x.post, author: x.author, leave: onLeave };
   };
   const gallery = (way, title, all, places) => (pictures[way].length > 0 || coming(way)) && (
     <section data-way={way}>
@@ -85,8 +113,8 @@ export function SearchResults({ ref, found, question, words, pictures, active, o
       </h4>
       <div className={s.images}>
         {pictures[way].map((x, i) => (
-          <button key={x.id} type="button" className={s.imageHit} style={{ '--i': Math.min(i, 14) }} {...row(`${way}:${x.id}`)} {...about(pictureOf(x))}>
-            <Picture src={x.url} alt={x.name} className={s.imagePic} />
+          <button key={x.id} type="button" className={s.imageHit} style={{ '--i': Math.min(i, 14) }} {...row(`${way}:${x.id}`)} {...about(pictureOf({ ...x, way }))} aria-label={x.moment ? t('search.frameAt', { title: x.post.title, time: fmt.duration(x.moment.at) }) : undefined}>
+            <Picture src={x.moment?.frame ?? x.url} alt={x.name} className={s.imagePic}>{x.kind === 'video' && <Marks moment={x.moment} />}</Picture>
             <span className={s.imageTitle}>{x.post.title}</span>
             <span className={s.imageAuthor}><Avatar src={x.author.avatar} name={x.author.name} size={14} />{x.author.name}<DatabaseMark id={x.author.databaseId} size={12} /></span>
           </button>

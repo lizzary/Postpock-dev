@@ -1,7 +1,7 @@
 import { PENS } from '../domain/media.js';
 import { optional } from './catalog.js';
 import { events } from './events.js';
-import { fileUrl, previewUrl } from './files.js';
+import { fileUrl, frameUrl, previewUrl } from './files.js';
 import { request } from './http.js';
 import { library, readView, saveOrder } from './library.js';
 import { uploadId } from './uploads.js';
@@ -9,9 +9,12 @@ import { uploadId } from './uploads.js';
 export { PENS };
 
 const penNames = new Map(Object.entries(PENS).map(([name, hex]) => [hex, name]));
-function toNote(note, i) {
+function toNote(note, i, file, frames) {
   const id = 'note-' + i;
-  if (note.atMs != null) return { id, title: note.title ?? '', text: note.text, at: note.atMs / 1000 };
+  if (note.atMs != null) {
+    const frame = frames.includes(note.atMs) ? frameUrl(file, note.atMs) : null;
+    return { id, title: note.title ?? '', text: note.text, at: note.atMs / 1000, frame };
+  }
   return {
     id, text: note.text, x: note.x ?? 0.5, y: note.y ?? 0.5,
     marks: (note.strokes ?? []).map(({ color, width, points }) => ({
@@ -35,6 +38,18 @@ function noteInput(note) {
   };
 }
 
+/** Where in a video or a recording something was found: { at (seconds), frame (its picture, if there is one) }. null for the file as a whole. */
+export const toMoment = ({ atMs, thumbnailUrl }) => (atMs == null ? null : { at: atMs / 1000, frame: thumbnailUrl ?? null });
+
+/**
+ * What a file has in the indexes: { state (of all of it), image, text: { state, error }, null for the one it does not have }.
+ * image: a picture, or the cover of a video and the moments of its notes · text: what is written in its notes
+ */
+const toEntry = (entry) => (entry ? { state: entry.status, error: entry.reason } : null);
+function toIndex({ indexStatus, imageIndex, textIndex }) {
+  return imageIndex || textIndex ? { state: indexStatus, image: toEntry(imageIndex), text: toEntry(textIndex) } : null;
+}
+
 export function toMedia(raw) {
   const url = raw.url ?? fileUrl(raw.id);
   const previewSource = ['image', 'video'].includes(raw.kind) ? url : null;
@@ -42,8 +57,8 @@ export function toMedia(raw) {
     ...raw, url: raw.mime === 'image/tiff' ? previewUrl(url, 1600) : url,
     previewSource, preview: raw.thumbnailUrl ?? previewUrl(previewSource, 800),
     ext: raw.extension, duration: raw.durationMs ? raw.durationMs / 1000 : null,
-    savedAt: raw.post?.archivedAt, index: raw.kind === 'image' ? raw.indexStatus : null,
-    notes: (raw.notes ?? []).map(toNote),
+    savedAt: raw.post?.archivedAt, index: toIndex(raw),
+    notes: (raw.notes ?? []).map((note, i) => toNote(note, i, raw.id, raw.frames ?? [])),
   };
 }
 
@@ -105,13 +120,9 @@ async function download(ids) {
   return { url: '/api/downloads/' + encodeURIComponent(token), name: 'PostPock.zip' };
 }
 
-// File selections include their notes automatically. Indexing just the text
-// from the details panel must not also submit the other files in that post.
-async function submitIndex({ fileIds, postId }) {
-  const body = postId ? { postIds: [postId], files: false } : { fileIds: [...new Set(fileIds)] };
-  const { accepted, unavailable } = await request('/index/runs', { method: 'POST', body });
-  return { accepted, blocked: unavailable };
-}
+// A file is submitted as a whole. The service indexes its picture or frames
+// and its notes, and skips whichever of them is up to date.
+const submitIndex = (fileIds) => request('/index/runs', { method: 'POST', body: { fileIds: [...new Set(fileIds)] } });
 
 function query({ platforms, authors, sort = 'library', fields, like, ...filters }) {
   const [field, order] = sort.split('-');
@@ -129,8 +140,12 @@ async function find(input) {
   const starts = Object.values(result.postStarts).concat(result.continuedAt ?? []).sort((a, b) => a - b);
   const found = {
     ids: result.ids, counts: { ...result.counts, authors: result.authors?.length ?? 0 }, starts, groups: [], parts: [],
-    similar: result.similarCount, searched: result.hasIndexedPictures,
+    similar: result.similarCount, searched: result.hasIndexedPictures, moments: {},
   };
+  for (const [id, frame] of Object.entries(result.frames ?? {})) {
+    const moment = toMoment(frame);
+    if (moment) found.moments[id] = moment;
+  }
   if (body.postId || !result.ids.length) return found;
   const catalog = await owners();
   if (!body.authorIds?.length && (body.platformIds?.length ?? 0) <= 1) {

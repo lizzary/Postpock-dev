@@ -1,5 +1,6 @@
 import { ApiError, request } from './http.js';
 import { fileUrl } from './files.js';
+import { toMoment } from './media.js';
 import { uploadId } from './uploads.js';
 import { toAuthor, toPlatform, toPostSummary } from './catalog.js';
 
@@ -19,6 +20,8 @@ function input({ text, domains, fields: selected = domains, fuzzy, picture }) {
 // A favorite can highlight its entire caption, which needs the source offset.
 const ranges = (mark, offset = 0) => mark.ranges.map(({ start, end }) => [start + offset, end + offset]);
 const snippet = (mark) => mark && { text: mark.text, ranges: ranges(mark) };
+/** A note that was found, and the file it is on. moment: when, in a video or a recording (see toMoment) */
+const note = (hit, text) => ({ fileId: hit.fileId, kind: hit.fileKind, url: fileUrl(hit.fileId), moment: toMoment(hit), snippet: text });
 const author = (hit) => ({ id: hit.authorId, name: hit.authorName, platformId: hit.platformId, databaseId: hit.databaseId });
 function article(hit) {
   const { id, authorId, publishedAt, coverId, title } = hit;
@@ -34,18 +37,20 @@ function exact(hit) {
     files: hit.files.map(({ id, kind, name, excerpt }) => ({
       id, kind, name: name.text, ranges: ranges(name), snippet: snippet(excerpt),
     })),
-    notes: hit.notes.map(({ fileId, excerpt }) => ({ fileId, snippet: snippet(excerpt) })),
+    notes: hit.notes.map((n) => note(n, snippet(n.excerpt))),
   };
 }
 function similar(hit) {
+  const text = hit.excerpt && { text: hit.excerpt, ranges: [] };
   return {
     ...article(hit), similar: true, matched: [fieldName(hit.field)],
-    snippet: hit.excerpt && { text: hit.excerpt, ranges: [] },
+    ...(hit.field === 'notes' ? { notes: [note(hit, text)] } : { snippet: text }),
   };
 }
+/** A picture, or a video by the one of its frames that fits best. */
 function image(hit) {
   return {
-    id: hit.id, url: fileUrl(hit.id), name: hit.extension ? hit.name + '.' + hit.extension : hit.name,
+    id: hit.id, kind: hit.kind, url: fileUrl(hit.id), moment: toMoment(hit), name: hit.extension ? hit.name + '.' + hit.extension : hit.name,
     cover: hit.role === 'cover', post: { id: hit.postId, title: hit.title }, author: author(hit),
   };
 }
@@ -71,8 +76,9 @@ function libraryResult({ words, meaning, scenes, picture }) {
 }
 
 function favoritePart({ favorites, method, hasIndexedPictures }) {
-  const hits = favorites.map(({ id, field, excerpt }) => {
-    const hit = { id, way: method };
+  const hits = favorites.map((found) => {
+    const { id, field, excerpt, fileId } = found;
+    const hit = { id, way: method, fileId, moment: toMoment(found) };
     if (!excerpt) return hit;
     if (field === 'title' || field === 'author') {
       hit[field + 'Ranges'] = ranges(excerpt, excerpt.offset);

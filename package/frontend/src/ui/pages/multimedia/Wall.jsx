@@ -6,6 +6,7 @@ import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Tick } from '../../components/controls.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
+import { MomentFlag } from '../../components/moment.jsx';
 import { waveOf } from '../../components/wave.js';
 import { Star } from '../../features/favorites/Star.jsx';
 import { postAt } from './plan.js';
@@ -41,7 +42,7 @@ export function Wall({ found, from, to, get, width, columns, view, folded, bylin
       ))}
       {files.map((f, i) => {
         const { x, y, w, h } = laid.tiles[i];
-        return <Tile key={f.id} id={f.id} item={f.item} box={`${x},${y},${w},${h}`} order={i} crop={view.crop} stop={i === Math.min(at, files.length - 1)} picked={picked.has(f.id)} selecting={selecting} hidden={!!third && y >= third.y} on={on} onStop={setAt} />;
+        return <Tile key={f.id} id={f.id} item={f.item} moment={found.moments?.[f.id]} box={`${x},${y},${w},${h}`} order={i} crop={view.crop} stop={i === Math.min(at, files.length - 1)} picked={picked.has(f.id)} selecting={selecting} hidden={!!third && y >= third.y} on={on} onStop={setAt} />;
       })}
     </div>
   );
@@ -67,7 +68,7 @@ const Title = memo(function Title({ item, file: { start, place, of }, until, box
   );
 });
 
-const Tile = memo(function Tile({ id, item, box, order, crop, stop, picked, selecting, hidden, on, onStop }) {
+const Tile = memo(function Tile({ id, item, moment, box, order, crop, stop, picked, selecting, hidden, on, onStop }) {
   const t = useT();
   const { onPointerDown, onPointerEnter, onClick, onKeyDown } = on.pick(id);
   const choose = selecting ? { onPointerDown, onPointerEnter, onClick, onKeyDown, role: 'checkbox', 'aria-checked': picked }
@@ -75,7 +76,7 @@ const Tile = memo(function Tile({ id, item, box, order, crop, stop, picked, sele
   return (
     <div className={s.tile} style={{ ...placed(box), '--i': Math.min(order, 30) }} data-media={id} data-pick={id} data-post={item?.post.id} data-picked={picked} data-keeps="" inert={hidden || undefined} {...about(() => item && on.subject(item))}>
       <button type="button" className={s.face} data-face="" tabIndex={stop ? 0 : -1} onFocus={() => onStop(order)} aria-label={item ? `${item.post.title} · ${item.name}.${item.ext}` : undefined} {...choose}>
-        {item && <Face item={item} crop={crop} />}
+        {item && <Face item={item} crop={crop} moment={moment} />}
       </button>
       {item && (
         <>
@@ -89,8 +90,11 @@ const Tile = memo(function Tile({ id, item, box, order, crop, stop, picked, sele
   );
 });
 
-/** What a file looks like: the picture, or for video and audio its still or cover. A video plays, without a sound, while it is pointed at. */
-export function Face({ item, crop }) {
+/**
+ * What a file looks like: the picture, or for video and audio its still or cover. A video plays, without a sound, while it
+ * is pointed at. moment: where in it something was found (see api.media.find): it is shown by that picture, and plays from there
+ */
+export function Face({ item, crop, moment }) {
   const fmt = useFormat();
   const [playing, setPlaying] = useState(false);
   const timer = useRef(0);
@@ -98,11 +102,12 @@ export function Face({ item, crop }) {
   const look = video ? { onPointerEnter: (e) => { if (e.pointerType === 'mouse') timer.current = setTimeout(() => setPlaying(true), 380); }, onPointerLeave: () => { clearTimeout(timer.current); setPlaying(false); } } : null;
   return (
     <span className={s.look} data-kind={kind} {...look}>
-      {preview ? <Picture src={item.previewSource ?? preview} alt={item.alt ?? ''} fit={!crop && kind === 'image' && isExtreme(proportionsOf(item)) ? 'contain' : 'cover'} className={s.pic} />
+      {preview ? <Picture src={moment?.frame ?? item.previewSource ?? preview} alt={item.alt ?? ''} fit={!crop && kind === 'image' && isExtreme(proportionsOf(item)) ? 'contain' : 'cover'} className={s.pic} />
         : <span className={`${s.plain} typed`} style={{ '--tint': `var(--kind-${kind})` }}><Icon name={kind} size={24} /><b>{item.name}.{item.ext}</b></span>}
-      {playing && <video className={s.moving} src={item.url} muted autoPlay loop playsInline />}
+      {playing && <video className={s.moving} src={item.url} muted autoPlay loop playsInline onLoadedMetadata={(e) => { if (moment) e.currentTarget.currentTime = moment.at; }} />}
       {kind === 'audio' && <span className={s.wave}>{waveOf(item.id, 26).map((h, i) => <i key={i} style={{ height: `${h * 100}%` }} />)}</span>}
       <span className={`${s.marks} num`}>
+        {moment && <MomentFlag at={moment.at} className={s.flag} />}
         {kind !== 'image' && <span><Icon name={video ? 'play' : 'music'} size={12} />{duration ? fmt.duration(duration) : ''}</span>}
         {notes.length > 0 && <span><Icon name="note" size={13} />{notes.length}</span>}
       </span>

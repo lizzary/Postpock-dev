@@ -10,6 +10,7 @@ import { Tick } from '../../components/controls.jsx';
 import { DatabaseMark } from '../../components/database.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { Star } from '../../features/favorites/Star.jsx';
+import { showInPost } from '../../features/lightbox/showInPost.js';
 import { Marked } from '../../features/search/SearchResults.jsx';
 import { DropMarker } from '../home/Library.jsx';
 import { neighbour } from '../multimedia/wallLayout.js';
@@ -37,7 +38,7 @@ function useNear(box) {
 /**
  * Favorites in rows, posts and files side by side. However many there are, only those near the window are on the page. When
  * their order changes everything glides to its new place. One stop for the Tab key; the arrows go from one to the next.
- * hits: Map of id → where the words were found (see api.favorites) · movable: they can be dragged to another place · covered():
+ * hits: Map of id → what was found in it (see api.favoriteSearch) · movable: they can be dragged to another place · covered():
  * px at the top of the window that lie under the bars
  * on: { view(id), pick(id), pickMore(id), take([id]), move(id, among: [id], index), subject(item) } · ref: { reveal(id): have it in view → is it here }
  */
@@ -87,13 +88,14 @@ function Tile({ item, place: { x, y, w, h }, order, titled, hit, stop, picked, s
   /** With Ctrl or Shift it is chosen, and everything else follows from that. */
   const press = (act) => (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) { e.preventDefault(); on.pickMore(id); } else act?.(e); };
   const cover = type === 'post' ? <ViewTransition name={`post-art-${id}`} share="morph"><Picture src={item.cover?.url} className={s.cover} /></ViewTransition> : null;
-  const look = <Look item={item} cover={cover} />;
+  const look = <Look item={item} cover={cover} moment={hit?.moment} />;
+  /** To the post; to a file in it that can only be downloaded; or to the moment that was found in one of its videos or recordings. */
+  const there = type === 'file' ? () => navigate(paths.post(post.id), { to: `[data-file="${id}"]` }) : hit?.moment && (() => showInPost(id, hit.fileId, { moment: hit.moment, noted: hit.notes?.length > 0 }));
   return (
     <div className={s.tile} style={{ translate: `${x}px ${y}px`, width: w, height: h + (titled ? TITLES : 0), '--h': `${h}px`, '--i': Math.min(order, 24) }} data-favorite={id} data-pick={id} data-picked={picked} data-type={type} data-keeps="" {...(selecting ? null : drag)} {...about(() => on.subject(item))}>
       {selecting ? <button type="button" {...face} {...pick} role="checkbox" aria-checked={picked}>{look}</button>
         : media ? <button type="button" {...face} onClick={press(() => on.view(id))}>{look}</button>
-          // to the post, or in it to the file
-          : <Link to={paths.post(post.id)} {...face} draggable={false} onClick={press(type === 'file' && ((e) => { e.preventDefault(); navigate(paths.post(post.id), { to: `[data-file="${id}"]` }); }))}>{look}</Link>}
+          : <Link to={paths.post(post.id)} {...face} draggable={false} onClick={press(there && ((e) => { e.preventDefault(); there(); }))}>{look}</Link>}
       <button type="button" tabIndex={-1} className={s.tick} aria-label={t('multimedia.select')} {...choose} onPointerDown={(e) => { e.stopPropagation(); pick.onPointerDown(e); }}><Tick state={picked ? 'on' : 'off'} size={18} /></button>
       {!selecting && <Star id={id} tabIndex={-1} className={s.star} onClick={(e) => { e.stopPropagation(); on.take([id]); }} />}
       {media && (selecting ? <button type="button" tabIndex={-1} className={s.go} aria-label={t('multimedia.view')} title={t('multimedia.view')} onPointerDown={(e) => e.stopPropagation()} onClick={() => on.view(id)}><Icon name="expand" size={15} /></button>

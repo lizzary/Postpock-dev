@@ -28,6 +28,7 @@
 .itemState { display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
 .itemState i { flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--star); }
 .itemState i[data-tone='ok'] { background: var(--ok); }
+.itemState i[data-tone='stale'] { background: #94acde; }
 .itemState i[data-tone='warn'] { background: var(--warn); }
 
 .foot { margin-top: auto; padding: 12px 4px 0; }
@@ -67,7 +68,8 @@
   .itemName { display: -webkit-box; overflow: hidden; font-size: 12px; line-height: 1.3; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--ink-3); }
   .item[data-on='true'] .itemName { color: var(--ink); }
   .itemState { display: none; }
-  .item:has([data-tone='todo'], [data-tone='warn']) .itemIcon::after { content: ''; position: absolute; width: 8px; height: 8px; margin: -26px 0 0 28px; border-radius: 50%; background: var(--star); box-shadow: 0 0 0 2px #1a2a5a; }
+  .item:has([data-tone='todo'], [data-tone='stale'], [data-tone='warn']) .itemIcon::after { content: ''; position: absolute; width: 8px; height: 8px; margin: -26px 0 0 28px; border-radius: 50%; background: var(--star); box-shadow: 0 0 0 2px #1a2a5a; }
+  .item:has([data-tone='stale']) .itemIcon::after { background: #94acde; }
   .item:has([data-tone='warn']) .itemIcon::after { background: var(--warn); }
   .running { margin: 7px 4px 2px; }
   .page { padding: 18px var(--gutter) calc(28px + var(--safe-b)); overscroll-behavior: contain; }
