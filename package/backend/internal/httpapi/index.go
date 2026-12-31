@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 
+	"postpock/internal/host"
 	"postpock/internal/indexing"
+	"postpock/internal/models"
 	"postpock/internal/workspace"
 )
 
@@ -15,7 +18,7 @@ type dismissReminder struct {
 	Never bool `json:"never"`
 }
 
-// Model files and their download jobs belong to the process. Waiting for
+// Model selection and download jobs are shared by the open libraries. Waiting for
 // inference to finish while holding a library lease would invert the lock
 // order of an index commit. Bind serializes selection with library changes.
 func modelRoute[T any](a *API, pattern string, run func(*http.Request, T) (any, error)) {
@@ -43,8 +46,32 @@ func modelRoute[T any](a *API, pattern string, run func(*http.Request, T) (any, 
 	}))
 }
 
+// The directory belongs to the program and can be set even without an open library.
+func (a *API) changeModelDirectory(w http.ResponseWriter, r *http.Request) (any, error) {
+	if _, err := query(r); err != nil {
+		return nil, err
+	}
+	var in struct {
+		Path string `json:"path"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		return nil, err
+	}
+	if err := a.Models.SetDirectory(r.Context(), in.Path); err != nil {
+		if errors.Is(err, models.ErrDirectory) && !host.DiskFull(err) {
+			return nil, folderError(err)
+		}
+		return nil, err
+	}
+	return a.info(w, r)
+}
+
 func (a *API) indexRoutes() {
-	modelRoute(a, "GET /api/models", func(_ *http.Request, _ struct{}) (any, error) { return a.Models.List(), nil })
+	a.mux.HandleFunc("PUT /api/models/directory", a.endpoint(a.changeModelDirectory))
+	modelRoute(a, "GET /api/models", func(_ *http.Request, _ struct{}) (any, error) {
+		a.Models.Refresh()
+		return a.Models.List(), nil
+	})
 	modelRoute(a, "POST /api/models/{id}/download", func(r *http.Request, in downloadModel) (any, error) {
 		return a.Models.Download(r.Context(), r.PathValue("id"), in.Reset)
 	})

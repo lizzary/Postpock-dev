@@ -43,14 +43,14 @@ func Listen(port int, lan bool) (net.Listener, error) {
 }
 
 type Options struct {
-	Version, ProgramDir, ModelDir string
-	Databases                     Databases
-	Port                          int
-	Access                        *access.Service
-	Events                        *events.Bus
-	Tasks                         *tasks.Scheduler
-	Models                        *models.Manager
-	Logger                        *slog.Logger
+	Version, ProgramDir string
+	Databases           Databases
+	Port                int
+	Access              *access.Service
+	Events              *events.Bus
+	Tasks               *tasks.Scheduler
+	Models              *models.Manager
+	Logger              *slog.Logger
 }
 
 type API struct {
@@ -178,7 +178,7 @@ func (a *API) info(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	info := map[string]any{
 		"version": a.Version, "port": a.Port,
-		"programDir": a.ProgramDir, "databaseDir": path, "modelDir": a.ModelDir,
+		"programDir": a.ProgramDir, "databaseDir": path, "modelDir": a.Models.Directory(),
 		"databaseGeneration": generation, "databaseProblem": reason,
 		"freeBytes": free, "web": a.Web(),
 		"dependencies": map[string]bool{

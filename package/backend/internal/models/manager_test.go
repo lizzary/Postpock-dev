@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"postpock/internal/config"
 	"postpock/internal/events"
 	"postpock/internal/store"
 	"postpock/internal/tasks"
@@ -55,7 +56,17 @@ func testManager(t *testing.T, dir, base string) *Manager {
 	t.Helper()
 	bus := new(events.Bus)
 	queue := tasks.New(2, bus, slog.New(slog.DiscardHandler))
-	m := New(dir, base, "", 2, queue, bus)
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Update(func(c *config.Config) error {
+		c.Models.Directory, c.Sources.HuggingFace = dir, base
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m := New(dir, "", cfg, queue, bus)
 	m.entries = m.entries[:2]
 	for i := range m.entries {
 		e := &m.entries[i]
@@ -136,6 +147,16 @@ func TestInterruptedDownloadAndSelection(t *testing.T) {
 	if _, err := first.Download(ctx, id, true); !errors.Is(err, ErrBusy) {
 		t.Fatal(err)
 	}
+	if err := first.SetDirectory(ctx, t.TempDir()); !errors.Is(err, ErrBusy) || first.Directory() != dir || first.config.Snapshot().Models.Directory != dir {
+		t.Fatal("switched away from an active download", err)
+	}
+	peer := testManager(t, dir, server.URL)
+	if _, err := peer.Download(ctx, id, true); !errors.Is(err, ErrBusy) {
+		t.Fatal("another instance reset an active download", err)
+	}
+	if err := peer.Delete(ctx, id); !errors.Is(err, ErrBusy) {
+		t.Fatal("another instance deleted an active download", err)
+	}
 	path := filepath.Join(dir, id+".partial", "onnx", "test.bin")
 	for until := time.Now().Add(3 * time.Second); localSize(path, 100) != 6; {
 		if time.Now().After(until) {
@@ -195,6 +216,129 @@ func TestInterruptedDownloadAndSelection(t *testing.T) {
 	}
 	if v := testManager(t, dir, server.URL).List()[1]; v.State != "incomplete" {
 		t.Fatal(v)
+	}
+}
+
+func TestSharedModelDirectory(t *testing.T) {
+	ctx := t.Context()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, sample)
+	}))
+	t.Cleanup(server.Close)
+	open := func(dir string) *Manager {
+		t.Helper()
+		db, err := store.Open(ctx, filepath.Join(t.TempDir(), "test.db"), 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		m := testManager(t, dir, server.URL)
+		if err := m.Bind(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	install := func(m *Manager, id string) {
+		t.Helper()
+		a, err := m.Download(ctx, id, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wait(t, m, a.TaskID, tasks.Done)
+	}
+	shared, private := t.TempDir(), t.TempDir()
+	a, b := open(shared), open(private)
+	id, other := a.entries[0].ID, a.entries[1].ID
+	install(a, id)
+	install(b, id)
+	old := b.Current("text")
+	if err := b.SetDirectory(ctx, shared); err != nil {
+		t.Fatal(err)
+	}
+	current := b.Current("text")
+	if current.ID != id || b.native(current).Dir != filepath.Join(shared, id) || !b.List()[0].InUse {
+		t.Fatal(b.List())
+	}
+	if err := b.WithCurrent([]Spec{old}, func() error { t.Fatal("stale write"); return nil }); !errors.Is(err, ErrGone) {
+		t.Fatal(err)
+	}
+	if err := a.WithCurrent([]Spec{a.Current("text")}, func() error {
+		if err := b.WithCurrent([]Spec{current}, func() error { return nil }); err != nil {
+			t.Fatal("concurrent read", err)
+		}
+		if err := b.Delete(ctx, id); !errors.Is(err, ErrBusy) {
+			t.Fatal("deleted during another instance's inference", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	install(a, other)
+	b.Refresh()
+	if b.List()[1].State != "installed" || b.Current("text") != current {
+		t.Fatal("peer install interrupted the selected model", b.List())
+	}
+	if err := b.Use(ctx, other); err != nil || a.Current("text").ID != id {
+		t.Fatal("choices must remain independent", err)
+	}
+	if err := b.SetDirectory(ctx, private); err != nil || b.Current("text").ID != id {
+		t.Fatal("fallback", err, b.List())
+	}
+	if err := b.SetDirectory(ctx, shared); err != nil || b.Current("text").ID != other {
+		t.Fatal("preferred choice lost", err, b.List())
+	}
+	if err := a.Delete(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Use(ctx, other); !errors.Is(err, ErrGone) {
+		t.Fatal("selected a deleted model", err)
+	}
+	b.Refresh()
+	if b.Current("text").ID != id || b.List()[1].State != "missing" {
+		t.Fatal("stale selection after external removal", b.List())
+	}
+	if err := a.Delete(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	b.Refresh()
+	if b.Current("text").ID != "" {
+		t.Fatal(b.List())
+	}
+	install(a, id)
+	if _, err := b.Download(ctx, id, false); !errors.Is(err, ErrBusy) {
+		t.Fatal("overwrote a peer's installation", err)
+	}
+	b.Refresh()
+	if b.Current("text").ID != id {
+		t.Fatal("missed peer installation", b.List())
+	}
+}
+
+func TestUnrelatedModelFiles(t *testing.T) {
+	dir := t.TempDir()
+	m := testManager(t, dir, "http://127.0.0.1")
+	id := m.entries[0].ID
+	for _, name := range []string{id, id + ".partial"} {
+		path := filepath.Join(dir, name)
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(path, "notes.txt")
+		if err := os.WriteFile(file, []byte(sample), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Download(t.Context(), id, true); !errors.Is(err, ErrBusy) {
+			t.Fatal("reset", err)
+		}
+		if err := m.Delete(t.Context(), id); !errors.Is(err, ErrBusy) {
+			t.Fatal("delete", err)
+		}
+		if data, err := os.ReadFile(file); err != nil || string(data) != sample {
+			t.Fatal("unrelated file changed", err)
+		}
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

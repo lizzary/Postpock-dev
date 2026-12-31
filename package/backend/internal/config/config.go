@@ -35,7 +35,7 @@ type Config struct {
 		Choice string `toml:"choice" comment:"登录平台使用的浏览器，可选 auto、chrome、msedge。"`
 	} `toml:"browser"`
 	Models struct {
-		Directory string `toml:"directory" comment:"模型目录。相对路径从 postpock.exe 所在目录算起。"`
+		Directory string `toml:"directory" comment:"模型目录。多个实例可指定同一个本机目录共享权重。相对路径从 postpock.exe 所在目录算起。"`
 	} `toml:"models"`
 	Sources struct {
 		HuggingFace string `toml:"huggingface"`

@@ -74,11 +74,23 @@ func (m *Manager) Download(ctx context.Context, id string, reset bool) (Accepted
 	if e == nil {
 		return Accepted{}, ErrUnknown
 	}
-	if e.State == "downloading" || e.State == "installed" && !reset {
+	lock, err := m.lockForWrite(e)
+	if err != nil {
+		return Accepted{}, err
+	}
+	// Another instance may have finished between our last scan and this lock.
+	state := e.State
+	e.inspect(m.dir)
+	if state != e.State {
+		m.activate(false)
+	}
+	if e.State == "installed" && !reset {
+		lock.Close()
 		return Accepted{}, ErrBusy
 	}
 	if reset {
 		if err := m.remove(ctx, e); err != nil {
+			lock.Close()
 			return Accepted{}, err
 		}
 	}
@@ -88,17 +100,17 @@ func (m *Manager) Download(ctx context.Context, id string, reset bool) (Accepted
 		m.mu.Lock()
 		if e.TaskID == taskID {
 			e.inspect(m.dir)
+			lock.Close()
 		}
 		m.mu.Unlock()
 		m.changed()
 	}
-	var err error
 	taskID, err = m.queue.Submit(tasks.Job{
 		Type: "model-download", Subject: e.Name, Unit: "bytes", Total: e.Size,
 		OnCancel: func(error) { finish() },
 		Run: func(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
 			defer finish()
-			if err := m.install(ctx, e, t); err != nil {
+			if err := m.install(ctx, e, t, lock); err != nil {
 				if host.DiskFull(err) {
 					return nil, tasks.Fail("diskFull", err)
 				}
@@ -109,13 +121,14 @@ func (m *Manager) Download(ctx context.Context, id string, reset bool) (Accepted
 	})
 	if err != nil {
 		e.inspect(m.dir)
+		lock.Close()
 		return Accepted{}, err
 	}
 	e.TaskID = taskID
 	return Accepted{taskID}, nil
 }
 
-func (m *Manager) install(ctx context.Context, e *installation, t *tasks.Task) error {
+func (m *Manager) install(ctx context.Context, e *installation, t *tasks.Task, lock io.Closer) error {
 	dest := filepath.Join(m.dir, e.ID)
 	partial := dest + ".partial"
 	if err := os.MkdirAll(partial, 0700); err != nil {
@@ -174,6 +187,10 @@ func (m *Manager) install(ctx context.Context, e *installation, t *tasks.Task) e
 	if err := host.ReplaceFile(filepath.Join(partial, marker), b); err != nil {
 		return err
 	}
+	// The destination may have changed during a long download.
+	if err := e.checkFiles(m.dir); err != nil {
+		return err
+	}
 	if err := t.Commit(); err != nil {
 		return err
 	}
@@ -190,6 +207,7 @@ func (m *Manager) install(ctx context.Context, e *installation, t *tasks.Task) e
 	// Bind may run as soon as the lease is released. Make the installation
 	// visible to that library even if the task has yet to leave the queue.
 	e.State, e.Done, e.TaskID = "installed", e.Size, ""
+	defer lock.Close()
 	if m.Current(e.Kind).ID == "" {
 		return m.choose(ctx, e.Kind, e.Spec)
 	}
@@ -229,7 +247,6 @@ func fetch(ctx context.Context, address, path string, size int64, progress func(
 	switch res.StatusCode {
 	case http.StatusOK:
 		// A mirror may ignore Range. Its response replaces the partial file.
-		flags |= os.O_TRUNC
 		offset = 0
 	case http.StatusPartialContent:
 		if res.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", offset, size-1, size) {
@@ -242,6 +259,15 @@ func fetch(ctx context.Context, address, path string, size int64, progress func(
 	out, err := os.OpenFile(path, flags, 0600)
 	if err != nil {
 		return err
+	}
+	// A hard link in a shared partial directory must not overwrite another file.
+	if err := host.CheckSingleLink(out); err != nil {
+		return errors.Join(err, out.Close())
+	}
+	if offset == 0 {
+		if err := out.Truncate(0); err != nil {
+			return errors.Join(err, out.Close())
+		}
 	}
 	err = copyResponse(ctx, out, res.Body, offset, size, func(n int64) {
 		timer.Reset(idle)

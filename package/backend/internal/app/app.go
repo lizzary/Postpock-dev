@@ -162,7 +162,7 @@ func Run(dir, version string, noTUI bool) (err error) {
 	}
 	api := httpapi.New(httpapi.Options{
 		Version: version, ProgramDir: dir, Port: port, Access: a.access, Events: &a.bus,
-		Databases: dbs, ModelDir: resolve(dir, cfg.Models.Directory), Tasks: queue, Models: dbs.models,
+		Databases: dbs, Tasks: queue, Models: dbs.models,
 		Logger: a.log.Logger().With("module", "httpapi"),
 	})
 	srv := api.Server()

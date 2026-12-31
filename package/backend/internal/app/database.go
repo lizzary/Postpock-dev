@@ -223,7 +223,7 @@ func (d *database) close() error {
 
 func (m *databases) start(ctx context.Context, path string) (err error) {
 	cfg := m.config.Snapshot()
-	m.models = models.New(resolve(m.programDir, cfg.Models.Directory), cfg.Sources.HuggingFace, filepath.Join(m.programDir, "dependence", "onnxruntime.dll"), cfg.Parallelism(), m.tasks, m.bus)
+	m.models = models.New(resolve(m.programDir, cfg.Models.Directory), filepath.Join(m.programDir, "dependence", "onnxruntime.dll"), m.config, m.tasks, m.bus)
 	m.models.InitGPU(filepath.Join(m.programDir, "dependence", "gpu"), cfg.Sources.NuGet)
 	expected := ""
 	if strings.EqualFold(resolve(m.programDir, cfg.Database.Path), path) {
@@ -292,6 +292,7 @@ func (m *databases) close(beforeClose func()) error {
 
 func (m *databases) maintain(ctx context.Context) {
 	m.watch(ctx)
+	m.models.Refresh()
 	m.checkRules(ctx)
 	services, release, err := m.Acquire(ctx)
 	if err != nil {

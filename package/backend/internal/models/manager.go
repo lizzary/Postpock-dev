@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"postpock/internal/config"
 	"postpock/internal/engine"
 	"postpock/internal/events"
 	"postpock/internal/gpu"
@@ -23,7 +24,7 @@ import (
 
 var (
 	ErrUnknown = errors.New("unknown model")
-	ErrBusy    = errors.New("model download already active or model installed")
+	ErrBusy    = errors.New("model busy or already installed")
 	ErrGone    = errors.New("selected model no longer available")
 	ErrMemory  = engine.ErrMemory
 	ErrRuntime = engine.ErrRuntime
@@ -104,6 +105,7 @@ func catalog() []installation {
 
 type Manager struct {
 	dir, base string
+	config    *config.Store
 	queue     *tasks.Scheduler
 	bus       *events.Bus
 	engine    *engine.Engine
@@ -111,19 +113,19 @@ type Manager struct {
 
 	// A write lease waits for in-flight inference and atomic index commits.
 	// Progress updates and the start of a search never wait behind a model load.
-	lease   sync.RWMutex
-	db      *store.DB
-	seq     uint64
-	current atomic.Pointer[map[string]Spec]
-	mu      sync.Mutex
-	entries []installation
+	lease     sync.RWMutex
+	db        *store.DB
+	preferred map[string]string
+	seq       uint64
+	current   atomic.Pointer[map[string]Spec]
+	mu        sync.Mutex
+	entries   []installation
 }
 
-func New(dir, base, dll string, parallelism int, queue *tasks.Scheduler, bus *events.Bus) *Manager {
-	m := &Manager{dir: dir, base: strings.TrimRight(base, "/"), queue: queue, bus: bus, engine: engine.New(dll, parallelism, queue), entries: catalog()}
-	for i := range m.entries {
-		m.entries[i].inspect(dir)
-	}
+func New(dir, dll string, cfg *config.Store, queue *tasks.Scheduler, bus *events.Bus) *Manager {
+	c := cfg.Snapshot()
+	m := &Manager{dir: dir, config: cfg, base: strings.TrimRight(c.Sources.HuggingFace, "/"), queue: queue, bus: bus, engine: engine.New(dll, c.Parallelism(), queue), entries: catalog()}
+	m.scan()
 	return m
 }
 
@@ -170,6 +172,45 @@ func (m *Manager) find(id string) *installation {
 	return nil
 }
 
+func (m *Manager) installed(kind, preferred string) Spec {
+	var first Spec
+	for _, e := range m.entries {
+		if e.Kind != kind || e.State != "installed" {
+			continue
+		}
+		if e.ID == preferred {
+			return e.Spec
+		}
+		if first.ID == "" {
+			first = e.Spec
+		}
+	}
+	return first
+}
+
+// Changing the weights directory does not overwrite a library's preferences.
+// Even a matching ID needs a fresh session and serial after a directory change.
+func (m *Manager) activate(force bool) {
+	selected := map[string]Spec{}
+	for _, kind := range []string{"text", "image"} {
+		if old := m.Current(kind); old.ID != "" {
+			if !force && m.find(old.ID).State == "installed" {
+				selected[kind] = old
+				continue
+			}
+			m.engine.Unload(kind)
+		}
+		if m.db != nil {
+			if s := m.installed(kind, m.preferred[kind]); s.ID != "" {
+				m.seq++
+				s.serial = m.seq
+				selected[kind] = s
+			}
+		}
+	}
+	m.current.Store(&selected)
+}
+
 // Bind runs when opening a library, after old jobs have drained. Downloads
 // stay alive and install into whichever library is active when they finish.
 func (m *Manager) Bind(ctx context.Context, db *store.DB) error {
@@ -177,7 +218,7 @@ func (m *Manager) Bind(ctx context.Context, db *store.DB) error {
 	defer m.lease.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	selected := map[string]Spec{}
+	preferred := map[string]string{}
 	if db != nil {
 		err := db.Write(ctx, func(tx *sql.Tx) error {
 			for _, kind := range []string{"text", "image"} {
@@ -186,25 +227,13 @@ func (m *Manager) Bind(ctx context.Context, db *store.DB) error {
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return err
 				}
-				e := m.find(id)
-				if e == nil || e.Kind != kind || e.State != "installed" {
-					for i := range m.entries {
-						next := &m.entries[i]
-						if next.Kind == kind && next.State == "installed" {
-							if err := saveChoice(ctx, tx, kind, next.ID); err != nil {
-								return err
-							}
-							e = next
-							break
-						}
+				if s := m.installed(kind, id); id == "" && s.ID != "" {
+					id = s.ID
+					if err := saveChoice(ctx, tx, kind, id); err != nil {
+						return err
 					}
 				}
-				if e != nil && e.Kind == kind && e.State == "installed" {
-					m.seq++
-					v := e.Spec
-					v.serial = m.seq
-					selected[kind] = v
-				}
+				preferred[kind] = id
 			}
 			return nil
 		})
@@ -217,13 +246,8 @@ func (m *Manager) Bind(ctx context.Context, db *store.DB) error {
 			return err
 		}
 	}
-	for _, kind := range []string{"text", "image"} {
-		if m.Current(kind).ID != "" {
-			m.engine.Unload(kind)
-		}
-	}
-	m.db = db
-	m.current.Store(&selected)
+	m.db, m.preferred = db, preferred
+	m.activate(true)
 	return nil
 }
 
@@ -233,12 +257,13 @@ func saveChoice(ctx context.Context, tx *sql.Tx, kind, id string) error {
 }
 
 func (m *Manager) choose(ctx context.Context, kind string, s Spec) error {
-	if m.Current(kind).ID == s.ID || m.db == nil {
+	if m.db == nil || m.Current(kind).ID == s.ID && m.preferred[kind] == s.ID {
 		return nil
 	}
 	if err := m.db.Write(ctx, func(tx *sql.Tx) error { return saveChoice(ctx, tx, kind, s.ID) }); err != nil {
 		return err
 	}
+	m.preferred[kind] = s.ID
 	m.engine.Unload(kind)
 	selected := map[string]Spec{"text": m.Current("text"), "image": m.Current("image")}
 	if s.ID != "" {
@@ -273,7 +298,17 @@ func (m *Manager) Use(ctx context.Context, id string) error {
 	if e == nil {
 		return ErrUnknown
 	}
-	if e.State != "installed" || m.db == nil {
+	if e.State == "downloading" || m.db == nil {
+		return ErrGone
+	}
+	lock, err := m.lockForRead(id)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	e.inspect(m.dir)
+	if e.State != "installed" {
+		m.activate(false)
 		return ErrGone
 	}
 	return m.choose(ctx, e.Kind, e.Spec)
@@ -289,9 +324,11 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	if e == nil {
 		return ErrUnknown
 	}
-	if e.State == "downloading" {
-		return ErrBusy
+	lock, err := m.lockForWrite(e)
+	if err != nil {
+		return err
 	}
+	defer lock.Close()
 	return m.remove(ctx, e)
 }
 
@@ -318,6 +355,11 @@ func (m *Manager) WithCurrent(specs []Spec, write func() error) error {
 		if s.ID == "" || m.Current(s.Kind) != s {
 			return ErrGone
 		}
+		lock, err := m.lockForRead(s.ID)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
 	}
 	return write()
 }
