@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"postpock/internal/connector"
+	"postpock/internal/content"
+	"postpock/internal/filestore"
 	"postpock/internal/library"
 	"postpock/internal/search"
 	"postpock/internal/tasks"
@@ -48,6 +50,37 @@ func (f *fixture) search(t *testing.T, text, field string, want int) {
 	must(t, err)
 	if r.Total != want || len(r.Posts) != min(60, want) {
 		t.Fatalf("search %q returned %d hits with %d previews, want %d hits", text, r.Total, len(r.Posts), want)
+	}
+}
+
+func TestSyncedVideoCover(t *testing.T) {
+	ctx := t.Context()
+	f := setup(t, 1)
+	expect(t, f.check(t), tasks.Done, "unsynced", 1)
+
+	archive, err := filestore.New("extras.zip")
+	must(t, err)
+	archive.Kind, archive.MIME = "attachment", "application/zip"
+	video, err := filestore.New("clip.mp4")
+	must(t, err)
+	video.Kind, video.MIME, video.Width, video.Height = "video", "video/mp4", 320, 180
+	in := library.NewPost{Title: "Clip", Body: content.Body{{Type: "file", FileID: archive.ID}, {Type: "video", FileID: video.ID}}}
+	src := library.Source{Platform: "fanbox", Post: connector.Post{ID: "1"}, Files: map[string]connector.File{
+		archive.ID: {SourceID: "archive", Name: archive.Name},
+		video.ID:   {SourceID: "video", Name: video.Name},
+	}}
+	edit, err := f.lib.PrepareRemote(ctx, "post_01ARZ3NDEKTSV4RRFFQ69G5FAV", f.id, in.Patch(), []filestore.File{archive, video}, src)
+	must(t, err)
+	p, err := f.lib.SavePost(ctx, edit, "")
+	must(t, err)
+	item := f.items(t)[0]
+	if p.ExplicitCoverID != nil || p.CoverID == nil || *p.CoverID != video.ID || p.LocalModified ||
+		item.LocalCoverID == nil || *item.LocalCoverID != video.ID || item.LocalModified {
+		t.Fatalf("unexpected video cover: post %+v, item %+v", p, item)
+	}
+	f.edit(t, p, "Local title")
+	if fields := f.items(t)[0].ModifiedFields; !slices.Equal(fields, []string{"title"}) {
+		t.Fatalf("automatic cover changed the source fingerprint: %v", fields)
 	}
 }
 

@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -134,12 +135,21 @@ func (e *Edit) arrange(added []filestore.File) error {
 	}
 	images := 0
 	ordered := []File{}
-	p.CoverID = optionalText(p.explicitCover)
+	var firstImage, firstVideo, unprobedVideo string
 	add := func(f File, role, alt string) {
 		f.Role, f.Alt, f.Position, f.ImagePosition = role, alt, len(ordered)+1, nil
 		if f.Kind == "image" && role != "linkImage" && role != "videoCover" {
 			images++
 			f.ImagePosition = new(images)
+			firstImage = cmp.Or(firstImage, f.ID)
+		} else if f.Kind == "video" {
+			// A damaged container can still be recognized as video. Prefer
+			// known dimensions, but allow frame extraction without ffprobe.
+			if f.Width > 0 && f.Height > 0 {
+				firstVideo = cmp.Or(firstVideo, f.ID)
+			} else {
+				unprobedVideo = cmp.Or(unprobedVideo, f.ID)
+			}
 		}
 		ordered = append(ordered, f)
 		delete(all, f.ID)
@@ -169,9 +179,6 @@ func (e *Edit) arrange(added []filestore.File) error {
 		if f.ID == p.explicitCover && f.Kind != "image" {
 			return invalid("coverId")
 		}
-		if role == "image" && p.CoverID == nil {
-			p.CoverID = new(f.ID)
-		}
 		add(f, role, b.Description)
 		if b.PosterID != "" {
 			poster, ok := all[b.PosterID]
@@ -198,6 +205,7 @@ func (e *Edit) arrange(added []filestore.File) error {
 		e.removed = append(e.removed, f.File)
 	}
 	p.Files = ordered
+	p.CoverID = optionalText(cmp.Or(p.explicitCover, firstImage, firstVideo, unprobedVideo))
 	return nil
 }
 

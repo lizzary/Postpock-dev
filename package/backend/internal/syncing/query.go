@@ -136,7 +136,7 @@ func (s *Service) Checklists(ctx context.Context, ids []string) ([]Checklist, er
 		// Only edited articles require the body. Don't load every saved article
 		// just to display a title and a status.
 		rows, err := tx.QueryContext(ctx, `SELECT a.id,pl.id,c.checked_at,i.remote_id,i.status,i.reason,i.title,i.published_at,i.source_url,i.plan,i.source_updated_at,
-   p.id,p.title,coalesce(p.cover_id,(SELECT id FROM files WHERE post_id=p.pk AND role='image' ORDER BY position LIMIT 1)),
+   p.id,p.title,`+library.PostCoverSQL+`,
    coalesce(p.local_modified,0),p.edited_at,ig.key IS NOT NULL,
    CASE WHEN p.local_modified THEN p.fingerprint END,
    CASE WHEN p.local_modified THEN p.body END,p.subtitle,p.published_at,p.cover_id

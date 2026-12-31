@@ -62,8 +62,15 @@ type PostPage struct {
 	IDs   []string      `json:"ids,omitzero"`
 }
 
-// PostCoverSQL selects the explicit cover or the first body image of post p.
-const PostCoverSQL = `COALESCE(p.cover_id, (SELECT f.id FROM files f WHERE f.post_id=p.pk AND f.role='image' ORDER BY f.position LIMIT 1))`
+// Keep the same priority as Edit.arrange. Separate lookups let the common
+// image case stop at the first match in the files_post index.
+const PostCoverSQL = `COALESCE(p.cover_id,
+        (SELECT f.id FROM files f WHERE f.post_id=p.pk
+            AND (f.role='image' OR (f.role='attachment' AND f.kind='image'))
+            ORDER BY f.position LIMIT 1),
+        (SELECT f.id FROM files f WHERE f.post_id=p.pk
+            AND (f.role='video' OR (f.role='attachment' AND f.kind='video'))
+            ORDER BY coalesce(f.width>0 AND f.height>0,0) DESC, f.position LIMIT 1))`
 
 const hiddenPostSQL = `EXISTS (SELECT 1 FROM checklist_items i
         WHERE i.author_id=p.author_id AND i.remote_id=p.remote_id AND i.reason IS NOT NULL)`

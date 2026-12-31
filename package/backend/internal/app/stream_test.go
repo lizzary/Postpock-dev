@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"image/jpeg"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"postpock/internal/host"
+	"postpock/internal/search"
 )
 
 type slowDownload struct {
@@ -101,4 +103,26 @@ func TestVideoAndAttachments(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 	c.fetch(t, "/api/files/"+p.Files[1].ID+"/download", "", 200)
+
+	// Clearing the explicit cover should skip the damaged clip and the link card.
+	raw = c.call(t, "PATCH posts/"+p.ID, fmt.Sprintf(`{"revision":1,"coverId":"","body":[{"type":"video","fileId":%q},{"type":"file","fileId":%q},{"type":"video","fileId":%q},{"type":"linkCard","link":{"url":"https://example.com"},"fileId":%q}]}`,
+		p.Files[1].ID, p.Files[2].ID, p.Files[0].ID, p.Files[3].ID), 200)
+	updated := decodePost(t, raw)
+	if updated.ExplicitCoverID != nil || updated.CoverID == nil || *updated.CoverID != p.Files[0].ID || len(updated.Files) != 4 {
+		t.Fatal(raw)
+	}
+	c.call(t, "GET posts/covers", "", 200, `"coverId":"`+*updated.CoverID+`"`)
+	c.call(t, "GET index/posts?parts=true", "", 200, `"coverId":"`+*updated.CoverID+`"`)
+	hits := c.words(t, search.WordQuery{Text: p.Title})
+	if len(hits.Posts) != 1 || hits.Posts[0].CoverID == nil || *hits.Posts[0].CoverID != *updated.CoverID {
+		t.Fatal(hits)
+	}
+	w := c.fetch(t, "/media/"+*updated.CoverID+"/medium", "", 200)
+	frame, err := jpeg.Decode(w.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, g, b, _ := frame.At(160, 90).RGBA(); r < 0xe000 || g > 0x1000 || b > 0x1000 {
+		t.Fatalf("expected a frame from the red video, got %d %d %d", r, g, b)
+	}
 }

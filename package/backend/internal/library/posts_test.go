@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"postpock/internal/content"
+	"postpock/internal/filestore"
 )
 
 func (s *Service) CreatePost(ctx context.Context, author string, in NewPost) (Post, error) {
@@ -259,6 +260,71 @@ func TestPlatformURLsAreIdentifiedBeforeSaving(t *testing.T) {
 	if !slices.Equal(p.Body.Links(), want) || len(p.Links) != 2 || p.Links[0].Kind != "internal" ||
 		p.Links[0].PostID == nil || *p.Links[0].PostID != b.ID || p.Links[1].Kind != "external" {
 		t.Fatalf("body links %+v, resolved %+v", p.Body.Links(), p.Links)
+	}
+}
+
+func TestAutomaticPostCover(t *testing.T) {
+	ctx := t.Context()
+	s := testLibrary(t)
+	a := testAuthor(t, s)
+	file := func(kind string) filestore.File {
+		f, err := filestore.New(kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Kind = kind
+		if kind == "video" || kind == "image" {
+			f.Width, f.Height = 320, 180
+		}
+		return f
+	}
+	clip, poster, other := file("video"), file("image"), file("video")
+	other.Width, other.Height = 0, 0
+	first, second, zip := file("image"), file("image"), file("attachment")
+	body := content.Body{
+		{Type: "file", FileID: zip.ID},
+		{Type: "video", FileID: clip.ID, PosterID: poster.ID},
+		{Type: "file", FileID: other.ID},
+		{Type: "image", FileID: first.ID},
+		{Type: "file", FileID: second.ID},
+	}
+	id := newID("post")
+	in := NewPost{Title: "Media", Body: body, CoverID: second.ID}
+	// The upload order differs from the order in the article.
+	edit, err := s.PreparePost(ctx, id, a.ID, in.Patch(), []filestore.File{second, other, first, poster, zip, clip})
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(edit *Edit, want string) int64 {
+		t.Helper()
+		prepared := edit.IndexPost()
+		p, err := s.SavePost(ctx, edit, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, post := range []Post{prepared, p} {
+			if want == "" && post.CoverID != nil || want != "" && (post.CoverID == nil || *post.CoverID != want) {
+				t.Fatalf("want cover %q, got %+v", want, post)
+			}
+		}
+		return p.Revision
+	}
+	rev := save(edit, second.ID)
+	for _, tc := range []struct {
+		body content.Body
+		want string
+	}{
+		{body, first.ID},
+		{append(slices.Clone(body[:3]), body[4]), second.ID},
+		{body[:3], clip.ID},
+		{content.Body{body[0], body[2]}, other.ID},
+		{body[:1], ""},
+	} {
+		edit, err = s.PreparePost(ctx, id, "", PostPatch{Revision: rev, Body: &tc.body, CoverID: new("")}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev = save(edit, tc.want)
 	}
 }
 

@@ -66,6 +66,9 @@ func TestSemanticFieldsAndScope(t *testing.T) {
 		return result
 	}
 	r := check(WordQuery{}, "p3", "p1", "p2")
+	if p := r.Posts[2]; p.CoverID == nil || *p.CoverID != "f3" {
+		t.Fatalf("missing video cover: %+v", p)
+	}
 	if p := r.Posts[1]; p.Field != "notes" || p.FileID == nil || *p.FileID != "f1" || p.Excerpt != "beautiful 天空" || p.Score < .97 || p.Score > .98 {
 		t.Fatal(p)
 	}

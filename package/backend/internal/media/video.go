@@ -116,15 +116,21 @@ func (s *Service) probe(ctx context.Context, f *os.File, header []byte) (Info, b
 func (s *Service) frame(ctx context.Context, f *os.File, info Info) (image.Image, error) {
 	// Discard black frames before the thumbnail filter compares histograms.
 	// Scale first, so its frame buffer stays small even for 4K input.
-	const filter = "scale='min(iw,1600)':'min(ih,1600)':force_original_aspect_ratio=decrease," +
-		"blackframe=amount=0:threshold=32,metadata=select:key=lavfi.blackframe.pblack:value=98:function=less,thumbnail=n=20"
-	out, err := s.run(ctx, f, "ffmpeg", []string{
-		"-nostdin", "-ss", strconv.FormatFloat(float64(info.DurationMS)/10000, 'f', 3, 64),
-		"-t", "3", "-max_pixels", "200000000",
-	}, []string{
-		"-map", "0:V:0", "-filter_threads", "1", "-vf", filter, "-frames:v", "1",
-		"-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1",
-	})
+	const scale = "scale='min(iw,1600)':'min(ih,1600)':force_original_aspect_ratio=decrease"
+	const representative = scale + ",blackframe=amount=0:threshold=32,metadata=select:key=lavfi.blackframe.pblack:value=98:function=less,thumbnail=n=20"
+	extract := func(start, filter string) ([]byte, error) {
+		return s.run(ctx, f, "ffmpeg", []string{
+			"-nostdin", "-ss", start, "-t", "3", "-max_pixels", "200000000",
+		}, []string{
+			"-map", "0:V:0", "-filter_threads", "1", "-vf", filter, "-frames:v", "1",
+			"-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1",
+		})
+	}
+	out, err := extract(strconv.FormatFloat(float64(info.DurationMS)/10000, 'f', 3, 64), representative)
+	if err == nil && len(out) == 0 {
+		// The seek or black-frame filter can discard every frame of a short or dark clip.
+		out, err = extract("0", scale)
+	}
 	if err != nil || len(out) == 0 {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

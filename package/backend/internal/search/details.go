@@ -48,8 +48,7 @@ func (q Words) details(ctx context.Context, tx *sql.Tx, hit postMatch) (PostHit,
 	p := PostHit{rank: hit.fields, Files: []FileHit{}, Notes: []NoteHit{}, PublishedAt: time.UnixMilli(hit.published)}
 	var title, subtitle string
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT p.id,a.id,a.name,l.id,p.title,p.subtitle,p.body,
-        coalesce(p.cover_id,(SELECT id FROM files WHERE post_id=p.pk AND role='image' ORDER BY position LIMIT 1))
+	err := tx.QueryRowContext(ctx, `SELECT p.id,a.id,a.name,l.id,p.title,p.subtitle,p.body,`+library.PostCoverSQL+`
         FROM posts p JOIN authors a ON a.pk=p.author_id JOIN platforms l ON l.pk=a.platform_id WHERE p.pk=?`, hit.pk).
 		Scan(&p.ID, &p.AuthorID, &p.AuthorName, &p.PlatformID, &title, &subtitle, &raw, &p.CoverID)
 	if err != nil {

@@ -81,6 +81,22 @@ func TestVideo(t *testing.T) {
 	}
 }
 
+func TestVideoWithoutRepresentativeFrame(t *testing.T) {
+	s := ffmpeg(t)
+	root := testRoot(t)
+	f := fixture(t, s, root, "short.mp4", "-i", "color=c=black:size=64x32:r=1:d=1")
+	info, err := s.Inspect(t.Context(), f, "short.mp4")
+	if err != nil || info.Kind != "video" {
+		t.Fatalf("inspect: %+v, %v", info, err)
+	}
+	if err := s.Prepare(t.Context(), root, f, "short", info); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Prepare(t.Context(), root, f, "unprobed", Info{Kind: "video"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAudioAndCanceledProcess(t *testing.T) {
 	s := ffmpeg(t)
 	root := testRoot(t)

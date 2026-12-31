@@ -145,8 +145,7 @@ func (q Words) Meaning(ctx context.Context, lib *library.Service, vector store.V
 				}
 			}
 			var published int64
-			err := tx.QueryRowContext(ctx, `SELECT p.id,p.title,p.published_at,a.id,a.name,l.id,
-				coalesce(p.cover_id,(SELECT id FROM files WHERE post_id=p.pk AND role='image' ORDER BY position LIMIT 1)),
+			err := tx.QueryRowContext(ctx, `SELECT p.id,p.title,p.published_at,a.id,a.name,l.id,`+library.PostCoverSQL+`,
 				f.id,c.text FROM text_chunks c JOIN posts p ON p.pk=c.post_id
 				JOIN authors a ON a.pk=p.author_id JOIN platforms l ON l.pk=a.platform_id
 				LEFT JOIN files f ON f.pk=c.file_id WHERE c.pk=?`, n.Chunk).

@@ -184,8 +184,12 @@ const (
 func (s *Service) read(ctx context.Context, c selection, mode readMode, where string, args ...any) ([]article, error) {
 	out := []article{}
 	byID := make(map[string]int)
+	coverSQL := "''"
+	if mode == selectionList {
+		coverSQL = "coalesce(" + library.PostCoverSQL + ",'')"
+	}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT p.id,p.title,pl.id,a.id,a.name,p.published_at,p.text_revision,coalesce(p.cover_id,''),`+entryFields+owners+
+		rows, err := tx.QueryContext(ctx, `SELECT p.id,p.title,pl.id,a.id,a.name,p.published_at,p.text_revision,`+coverSQL+","+entryFields+owners+
 			"LEFT JOIN index_entries e ON e.post_id=p.pk AND e.file_id IS NULL "+where+" ORDER BY p.published_at DESC,p.id", args...)
 		if err != nil {
 			return err
@@ -239,10 +243,6 @@ func (s *Service) read(ctx context.Context, c selection, mode readMode, where st
 			case selectionList:
 				p := a.Parts
 				p.Notes += notes
-				// Match library.PostCoverSQL using the rows already in file order.
-				if p.CoverID == "" && f.Role == "image" {
-					p.CoverID = f.ID
-				}
 				if f.Index == "" {
 					p.Others++
 				} else {
