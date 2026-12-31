@@ -234,6 +234,9 @@ CREATE VIRTUAL TABLE vec_qwen3_4b USING vec1(vector,author_id,field);
 CREATE VIRTUAL TABLE vec_siglip2_224 USING vec1(vector,author_id,field);
 CREATE VIRTUAL TABLE vec_siglip2_base USING vec1(vector,author_id,field);
 CREATE VIRTUAL TABLE vec_siglip2_large USING vec1(vector,author_id,field);
+CREATE VIRTUAL TABLE vec_fgclip2_base USING vec1(vector,author_id,field);
+CREATE VIRTUAL TABLE vec_fgclip2_large USING vec1(vector,author_id,field);
+CREATE VIRTUAL TABLE vec_fgclip2_so400m USING vec1(vector,author_id,field);
 
 INSERT INTO vec_qwen3_06b_int8(cmd,vector) VALUES('rebuild','{"index":"flat","distance":"cos"}');
 INSERT INTO vec_qwen3_06b(cmd,vector) VALUES('rebuild','{"index":"flat","distance":"cos"}');
@@ -242,6 +245,9 @@ INSERT INTO vec_qwen3_4b(cmd,vector) VALUES('rebuild','{"index":"flat","distance
 INSERT INTO vec_siglip2_224(cmd,vector) VALUES('rebuild','{"index":"flat","distance":"cos"}');
 INSERT INTO vec_siglip2_base(cmd,vector) VALUES('rebuild','{"index":"flat","distance":"cos"}');
 INSERT INTO vec_siglip2_large(cmd,vector) VALUES('rebuild','{"index":"flat","distance":"cos"}');
+INSERT INTO vec_fgclip2_base(cmd,vector) VALUES('rebuild','{"index":"flat","distance":"cos"}');
+INSERT INTO vec_fgclip2_large(cmd,vector) VALUES('rebuild','{"index":"flat","distance":"cos"}');
+INSERT INTO vec_fgclip2_so400m(cmd,vector) VALUES('rebuild','{"index":"flat","distance":"cos"}');
 
 CREATE TABLE view_prefs (scope TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -311,6 +317,9 @@ CREATE TRIGGER unindex_image AFTER DELETE ON image_sources BEGIN
     DELETE FROM vec_siglip2_224 WHERE rowid = OLD.pk;
     DELETE FROM vec_siglip2_base WHERE rowid = OLD.pk;
     DELETE FROM vec_siglip2_large WHERE rowid = OLD.pk;
+    DELETE FROM vec_fgclip2_base WHERE rowid = OLD.pk;
+    DELETE FROM vec_fgclip2_large WHERE rowid = OLD.pk;
+    DELETE FROM vec_fgclip2_so400m WHERE rowid = OLD.pk;
 END;
 CREATE TRIGGER unindex_chunk AFTER DELETE ON text_chunks BEGIN
     DELETE FROM vec_qwen3_06b_int8 WHERE rowid = OLD.pk;

@@ -870,5 +870,98 @@
         "sha256": "bf1e695d76832143627083a24293d2473bb7ffa5b9de1f97c05de9392f0dc255"
       }
     ]
+  },
+  "fgclip2_base": {
+    "repo": "lizzary/fg-clip2-base-ONNX",
+    "revision": "01188762e3d570fe9ed2cc77e2a6b92e08ff78e7",
+    "files": [
+      {
+        "path": "tokenizer.json",
+        "size": 34356304,
+        "sha256": "58a1696e79c9d97937389ed116f552a15c84811d7b8023918b86f4bc5775b1b0"
+      },
+      {
+        "path": "onnx/text_model.onnx",
+        "size": 61784,
+        "sha256": "8c062ef6d28593039de3d01c054c522c601d032dd0b03d50a7f35ad20d13d522"
+      },
+      {
+        "path": "onnx/text_model.onnx_data",
+        "size": 1135258624,
+        "sha256": "2b6c216599f346fd332589fc76b41ec2c89c710a96204e5b91bd7e0e55c351bb"
+      },
+      {
+        "path": "onnx/vision_model.onnx",
+        "size": 69313,
+        "sha256": "011df9074513a9ffb33a7517be7d5ea1394d2a41ed8c3aebbfc1a5893f916050"
+      },
+      {
+        "path": "onnx/vision_model.onnx_data",
+        "size": 400194560,
+        "sha256": "0a452bd286f815edefafca76ba5d258d95f4d869a5dc7a6c0afce865be746434"
+      }
+    ]
+  },
+  "fgclip2_large": {
+    "repo": "lizzary/fg-clip2-large-ONNX",
+    "revision": "6fd6d9ad19807b5ffb5292b142a11a94853824dd",
+    "files": [
+      {
+        "path": "tokenizer.json",
+        "size": 34356304,
+        "sha256": "58a1696e79c9d97937389ed116f552a15c84811d7b8023918b86f4bc5775b1b0"
+      },
+      {
+        "path": "onnx/text_model.onnx",
+        "size": 120859,
+        "sha256": "b290512c617126511955c44ee782710604443852300b0f4080d39eb55ad6973b"
+      },
+      {
+        "path": "onnx/text_model.onnx_data",
+        "size": 2272284672,
+        "sha256": "41bd0ab60f39e1e67792e5aac790528de4c47c24a6abbadca8d8a48159251339"
+      },
+      {
+        "path": "onnx/vision_model.onnx",
+        "size": 130084,
+        "sha256": "0d06a82da2e96cf75b932d96d533cf3cac7387ba36901a87af6eff750f9c27e2"
+      },
+      {
+        "path": "onnx/vision_model.onnx_data",
+        "size": 1314201600,
+        "sha256": "b78e7df2cd18d51dcf480173678b1ac969da659f43a81321e845d71ab062f0b5"
+      }
+    ]
+  },
+  "fgclip2_so400m": {
+    "repo": "lizzary/fg-clip2-so400m-ONNX",
+    "revision": "ccded4a813634b3137427e3bac2f05d143f5b8f4",
+    "files": [
+      {
+        "path": "tokenizer.json",
+        "size": 34356304,
+        "sha256": "58a1696e79c9d97937389ed116f552a15c84811d7b8023918b86f4bc5775b1b0"
+      },
+      {
+        "path": "onnx/text_model.onnx",
+        "size": 135591,
+        "sha256": "ebdb98530f1c21a450fc12fae5e67b2b17a31cb766b14dca95faa7b32fbeb4b7"
+      },
+      {
+        "path": "onnx/text_model.onnx_data",
+        "size": 2844541440,
+        "sha256": "29b4036d76b91a89b87ec89d7aa5e2647acd91b943c52323fbcddd3c7757918e"
+      },
+      {
+        "path": "onnx/vision_model.onnx",
+        "size": 145348,
+        "sha256": "412f775b489a997d619054c71af68c6b9f36c155cae13934a06efde34abf2f66"
+      },
+      {
+        "path": "onnx/vision_model.onnx_data",
+        "size": 1773527552,
+        "sha256": "5fbda4af2e435c9c47adadf2362339ef4d47fde59366e0006ac8d2f053760428"
+      }
+    ]
   }
 }

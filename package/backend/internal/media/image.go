@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"image"
+	"image/color"
 	_ "image/gif"
 	"io"
 	"math"
@@ -214,6 +215,49 @@ func firstWebPFrame(r io.ReaderAt, config image.Config, m imageMetadata) (image.
 	return canvas, nil
 }
 
+// DecodeOriented exposes the full first frame for models with their own
+// resampling rules. Map EXIF coordinates on demand to avoid a second full
+// image and preserve the RGB components of transparent pixels.
+func DecodeOriented(ctx context.Context, src io.ReaderAt) (image.Image, error) {
+	p, err := decodeImage(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	if p.orientation < 2 {
+		return p.src, ctx.Err()
+	}
+	return orientedImage{p.src, p.orientation}, ctx.Err()
+}
+
+type orientedImage struct {
+	image.Image
+	orientation int
+}
+
+func (im orientedImage) Bounds() image.Rectangle {
+	size := im.Image.Bounds().Size()
+	if im.orientation >= 5 {
+		size.X, size.Y = size.Y, size.X
+	}
+	return image.Rectangle{Max: size}
+}
+
+func (im orientedImage) At(x, y int) color.Color {
+	b := im.Image.Bounds()
+	if im.orientation >= 5 {
+		x, y = y, x
+	}
+	switch im.orientation {
+	case 2, 3, 7, 8:
+		x = b.Dx() - 1 - x
+	}
+	switch im.orientation {
+	case 3, 4, 6, 7:
+		y = b.Dy() - 1 - y
+	}
+	return im.Image.At(b.Min.X+x, b.Min.Y+y)
+}
+
 // DecodeForModel uses the same first frame, EXIF orientation and decode limits
 // as previews, but stretches to a square and composites transparency on black.
 func DecodeForModel(ctx context.Context, src io.ReaderAt, edge int, scaler draw.Scaler) (*image.RGBA, error) {
@@ -255,29 +299,8 @@ func (p picture) orient(scaled *image.RGBA) *image.RGBA {
 	if p.orientation < 2 {
 		return scaled
 	}
-	w, h := scaled.Bounds().Dx(), scaled.Bounds().Dy()
-	swapped := p.orientation >= 5
-	dim := image.Pt(w, h)
-	if swapped {
-		dim = image.Pt(h, w)
-	}
-	dest := image.NewRGBA(image.Rectangle{Max: dim})
-	for y := range h {
-		for x := range w {
-			dx, dy := x, y
-			switch p.orientation {
-			case 2, 3, 7, 8:
-				dx = w - 1 - x
-			}
-			switch p.orientation {
-			case 3, 4, 6, 7:
-				dy = h - 1 - y
-			}
-			if swapped {
-				dx, dy = dy, dx
-			}
-			dest.SetRGBA(dx, dy, scaled.RGBAAt(x, y))
-		}
-	}
+	view := orientedImage{scaled, p.orientation}
+	dest := image.NewRGBA(view.Bounds())
+	draw.Draw(dest, dest.Bounds(), view, image.Point{}, draw.Src)
 	return dest
 }

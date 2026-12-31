@@ -1,9 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +26,8 @@ import (
 func TestIndexAPI(t *testing.T) {
 	c := client(t)
 	var catalog []models.View
-	if err := json.Unmarshal([]byte(c.call(t, "GET models", "", 200)), &catalog); err != nil || len(catalog) != 7 {
+	data := c.call(t, "GET models", "", 200, "fgclip2_base", "fgclip2_large", "fgclip2_so400m")
+	if err := json.Unmarshal([]byte(data), &catalog); err != nil || len(catalog) != 10 {
 		t.Fatal(err, catalog)
 	}
 	c.call(t, "GET index", "", 200, `"unindexed":0`, `"every":10`, `"every":168`, `"reminder":null`)
@@ -63,7 +69,8 @@ func TestIndexAPI(t *testing.T) {
 
 // Serve the actual pinned artifacts over loopback. The normal downloader
 // verifies every byte, and all model changes go through the public routes.
-func TestIndexDuringSearchCPU(t *testing.T) {
+func modelClient(t *testing.T, beforeServe func(*http.Request, string, string)) *libraryClient {
+	t.Helper()
 	root := os.Getenv("POSTPOCK_MODELS")
 	if root == "" {
 		t.Skip("set POSTPOCK_MODELS to the offline model fixtures")
@@ -79,7 +86,6 @@ func TestIndexDuringSearchCPU(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(base, "dependence", "onnxruntime.dll"), dll, 0600); err != nil {
 		t.Fatal(err)
 	}
-	ready, proceed := make(chan struct{}, 1), make(chan struct{})
 	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, tail, ok := strings.Cut(r.URL.Path, "/resolve/")
 		rev, name, _ := strings.Cut(tail, "/")
@@ -87,18 +93,16 @@ func TestIndexDuringSearchCPU(t *testing.T) {
 			"4394355dacb3b253a78e8a26b57d91fb4cf2efd3": "qwen3-embedding-0.6b-int8",
 			"c25a394dd583836952667c12f008335071b3f43d": "qwen3-embedding-0.6b",
 			"ba1f3b0843f24bc5417d38e19c37b287d719b2f4": "siglip2-base-16-224",
+			"01188762e3d570fe9ed2cc77e2a6b92e08ff78e7": "fg-clip2-base-ONNX",
+			"6fd6d9ad19807b5ffb5292b142a11a94853824dd": "fg-clip2-large-ONNX",
+			"ccded4a813634b3137427e3bac2f05d143f5b8f4": "fg-clip2-so400m-ONNX",
 		}[rev]
 		if !ok || dir == "" || !filepath.IsLocal(name) {
 			http.NotFound(w, r)
 			return
 		}
-		if dir == "qwen3-embedding-0.6b-int8" && name == "tokenizer.json" {
-			ready <- struct{}{}
-			select {
-			case <-proceed:
-			case <-r.Context().Done():
-				return
-			}
+		if beforeServe != nil {
+			beforeServe(r, dir, name)
 		}
 		http.ServeFile(w, r, filepath.Join(root, dir, name))
 	}))
@@ -114,6 +118,64 @@ func TestIndexDuringSearchCPU(t *testing.T) {
 	if version, loaded := c.Models.Runtime(); version != "1.26.0" || len(loaded) != 0 {
 		t.Fatalf("before model selection: version=%q loaded=%v", version, loaded)
 	}
+	return c
+}
+
+func TestFGCLIP2IndexAndSearch(t *testing.T) {
+	c := modelClient(t, nil)
+	author := field(t, c.call(t, "POST authors", `{"name":"Samples","platformId":"x"}`, 200), "id")
+	img := image.NewRGBA(image.Rect(0, 0, 256, 256))
+	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{B: 255, A: 255}), image.Point{}, draw.Src)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	upload := c.upload(t, "sample.png", buf.String(), "image")
+	post := decodePost(t, c.saved(t, "POST authors/"+author+"/posts",
+		fmt.Sprintf(`{"title":"Sample","body":[{"type":"image","fileId":%q}]}`, upload)))
+	file := post.Files[0].ID
+	list := "GET index/posts/" + post.ID + "/files"
+	for _, id := range []string{"fgclip2_base", "fgclip2_large", "fgclip2_so400m"} {
+		t.Run(id, func(t *testing.T) {
+			previous := c.Models.Current("image").ID
+			job := c.call(t, "POST models/"+id+"/download", "{}", 202)
+			waitTask(t, c, field(t, job, "taskId"), tasks.Done)
+			c.call(t, "PUT models/"+id+"/use", "", 200)
+			if previous != "" {
+				c.call(t, list, "", 200, `"status":"stale"`)
+			}
+			job = c.call(t, "POST index/runs", fmt.Sprintf(`{"fileIds":[%q],"text":false,"image":true}`, file), 202, `"accepted":1`)
+			waitTask(t, c, field(t, job, "taskId"), tasks.Done)
+			c.call(t, list, "", 200, `"status":"indexed"`, `"model":"`+id+`"`)
+			query := fmt.Sprintf(`{"text":"A solid blue square","fields":["image"],"pictureId":%q}`, file)
+			req := httptest.NewRequest("POST", testOrigin+"/api/search", strings.NewReader(query))
+			req.Header.Set("Origin", testOrigin)
+			stream := httptest.NewRecorder()
+			c.ServeHTTP(stream, req)
+			found := map[string]bool{}
+			for line := range strings.SplitSeq(strings.TrimSpace(stream.Body.String()), "\n") {
+				if field(t, line, "type") == "result" && strings.Contains(line, `"id":"`+file+`"`) {
+					found[field(t, line, "method")] = true
+				}
+			}
+			if !found["scenes"] || !found["picture"] {
+				t.Fatalf("missing image search hit: %s", stream.Body)
+			}
+		})
+	}
+}
+
+func TestIndexDuringSearchCPU(t *testing.T) {
+	ready, proceed := make(chan struct{}, 1), make(chan struct{})
+	c := modelClient(t, func(r *http.Request, dir, name string) {
+		if dir == "qwen3-embedding-0.6b-int8" && name == "tokenizer.json" {
+			ready <- struct{}{}
+			select {
+			case <-proceed:
+			case <-r.Context().Done():
+			}
+		}
+	})
 	download := func(id string) string { return field(t, c.call(t, "POST models/"+id+"/download", "{}", 202), "taskId") }
 	taskID := download("qwen3_06b_int8")
 	select {
@@ -121,7 +183,7 @@ func TestIndexDuringSearchCPU(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("model download did not start")
 	}
-	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, filepath.Join(base, "second")), 200)
+	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, filepath.Join(c.ProgramDir, "second")), 200)
 	close(proceed)
 	waitTask(t, c, taskID, tasks.Done)
 	waitTask(t, c, download("siglip2_224"), tasks.Done)
@@ -160,7 +222,7 @@ func TestIndexDuringSearchCPU(t *testing.T) {
 	c.call(t, "PUT models/qwen3_06b_int8/use", "", 200)
 	c.call(t, "GET index/posts", "", 200, `"status":"indexed"`)
 	c.call(t, "DELETE models/qwen3_06b", "", 200)
-	err = c.dbs.active.db.Write(t.Context(), func(tx *sql.Tx) error {
+	err := c.dbs.active.db.Write(t.Context(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1000)
   INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language)
   SELECT 'post_'||i,1,'Archive '||i,i,i,i,'[]','en' FROM n;

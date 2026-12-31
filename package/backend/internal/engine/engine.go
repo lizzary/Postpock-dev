@@ -132,10 +132,10 @@ func (e *Engine) Encode(ctx context.Context, spec Spec, in Input) ([]float32, er
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	var pixels []float32
+	var imageInput feed
 	if in.Image != nil {
 		var err error
-		pixels, err = e.pixels(ctx, spec, in.Image)
+		imageInput, err = e.imageFeed(ctx, spec, in.Image)
 		if err != nil {
 			return nil, err
 		}
@@ -170,7 +170,7 @@ func (e *Engine) Encode(ctx context.Context, spec Spec, in Input) ([]float32, er
 			}
 			result = vectors[0]
 		case "image":
-			result, err = m.siglip(ctx, in.Text, pixels)
+			result, err = m.imageEmbedding(ctx, in.Text, imageInput)
 		}
 		return err
 	})
@@ -253,6 +253,7 @@ var minimumMiB = map[string]uint64{
 	"qwen3_06b_int8": 1536, "qwen3_06b": 3584,
 	"qwen3_4b_int8": 8192, "qwen3_4b": 22016,
 	"siglip2_224": 2560, "siglip2_base": 3584, "siglip2_large": 7680,
+	"fgclip2_base": 3584, "fgclip2_large": 7680, "fgclip2_so400m": 9728,
 }
 
 func (e *Engine) load(ctx context.Context, m *model) error {

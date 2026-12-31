@@ -44,7 +44,7 @@ func TestPinnedFilesAndTables(t *testing.T) {
 			count++
 		}
 	}
-	if len(all) != 7 || count != 166 || bytes != 20336864499 {
+	if len(all) != 10 || count != 181 || bytes != 30180604838 {
 		t.Fatal(len(all), count, bytes)
 	}
 }

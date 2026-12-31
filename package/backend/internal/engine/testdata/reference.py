@@ -17,6 +17,14 @@ tokenizer.no_truncation()
 def tokens(text):
     if kind == "text":
         return tokenizer.encode(" ".join(text.split()), add_special_tokens=False).ids
+    if name.startswith("fgclip2_"):
+        text = text.strip().lower()
+        tokenizer.no_padding()
+        tokenizer.no_truncation()
+        length = 64 if len(tokenizer.encode(text).ids) <= 64 else 196
+        tokenizer.enable_truncation(max_length=length)
+        tokenizer.enable_padding(length=length, pad_id=0, pad_token="<pad>")
+        return tokenizer.encode(text).ids
     text = text.lower()
     if large:
         text = " ".join(text.split()).translate(str.maketrans("", "", string.punctuation))

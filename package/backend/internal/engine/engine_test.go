@@ -112,8 +112,8 @@ func TestTallImageUsesBoundedWorkspace(t *testing.T) {
 	}
 	e := New("", 1, tasks.New(1, &events.Bus{}, slog.Default()))
 	defer e.Close()
-	v, err := e.pixels(t.Context(), Spec{ID: "siglip2_base", Kind: "image"}, bytes.NewReader(buf.Bytes()))
-	if err != nil || len(v) != 3*256*256 || v[0] != -1 {
+	f, err := e.imageFeed(t.Context(), Spec{ID: "siglip2_base", Kind: "image"}, bytes.NewReader(buf.Bytes()))
+	if err != nil || len(f.Pixels) != 3*256*256 || f.Pixels[0] != -1 {
 		t.Fatal("failed to scale tall strip", err)
 	}
 }
@@ -130,11 +130,12 @@ func TestSigLIPImage(t *testing.T) {
 	defer e.Close()
 	for _, id := range []string{"siglip2_224", "siglip2_base", "siglip2_large"} {
 		spec := Spec{ID: id, Kind: "image"}
-		v, err := e.pixels(t.Context(), spec, bytes.NewReader(buf.Bytes()))
+		f, err := e.imageFeed(t.Context(), spec, bytes.NewReader(buf.Bytes()))
 		if err != nil {
 			t.Fatal(err)
 		}
 		area := spec.edge() * spec.edge()
+		v := f.Pixels
 		if len(v) != 3*area || v[0] != 1 || v[area-1] != -1 || v[area] != -1 || v[len(v)-1] != 1 {
 			t.Fatalf("unexpected channel order or cropping for %s", id)
 		}

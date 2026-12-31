@@ -131,6 +131,8 @@ type feed struct {
 	Batch, Length, Edge  int
 	IDs, Mask, Positions []int64
 	Pixels               []float32
+	PatchMask            []int32
+	SpatialShapes        []int64
 }
 
 func (f feed) value(p ort.InputOutputInfo) (ort.Value, error) {
@@ -142,7 +144,14 @@ func (f feed) value(p ort.InputOutputInfo) (ort.Value, error) {
 		values = f.Mask
 	case "position_ids":
 		values = f.Positions
+	case "pixel_attention_mask":
+		return ort.NewTensor(ort.Shape{1, int64(len(f.PatchMask))}, f.PatchMask)
+	case "spatial_shapes":
+		return ort.NewTensor(ort.Shape{1, 2}, f.SpatialShapes)
 	case "pixel_values", "image":
+		if f.PatchMask != nil {
+			return ort.NewTensor(ort.Shape{1, int64(len(f.PatchMask)), fgPatchValues}, f.Pixels)
+		}
 		side := int64(f.Edge)
 		return ort.NewTensor(ort.Shape{1, 3, side, side}, f.Pixels)
 	default:
@@ -243,7 +252,7 @@ func (g *graph) run(ctx context.Context, f feed, output, dimension int) ([][]flo
 	return embeddings(outputs[output], dimension)
 }
 
-// Qwen returns [batch, sequence, hidden], SigLIP [batch, hidden]. Qwen's
+// Qwen returns [batch, sequence, hidden], image models [batch, hidden]. Qwen's
 // left padding puts the last valid token in the final row for every sample.
 func embeddings(value ort.Value, dimension int) ([][]float32, error) {
 	shape := value.GetShape()

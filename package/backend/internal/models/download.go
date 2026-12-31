@@ -26,7 +26,7 @@ type receipt struct {
 	Modified map[string]int64 `json:"modified"`
 }
 
-// Do not hash up to 20 GB during startup. The installation record is published
+// Do not rehash all weights during startup. The installation record is published
 // only after full verification. Missing or changed files require repair.
 func (e *installation) inspect(dir string) {
 	e.State, e.Done, e.TaskID = "missing", 0, ""

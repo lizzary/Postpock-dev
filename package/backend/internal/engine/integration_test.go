@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"log/slog"
 	"math"
@@ -21,7 +22,7 @@ import (
 	"postpock/internal/tasks"
 )
 
-// POSTPOCK_MODELS points at the seven offline validation directories.
+// POSTPOCK_MODELS points at the parent of the offline validation directories.
 // No model, runtime or network access is needed by the default test run.
 var offline = []Spec{
 	{"qwen3_06b_int8", "text", "qwen3-embedding-0.6b-int8", 1024},
@@ -31,6 +32,9 @@ var offline = []Spec{
 	{"siglip2_224", "image", "siglip2-base-16-224", 768},
 	{"siglip2_base", "image", "siglip2-base", 768},
 	{"siglip2_large", "image", "siglip2-large", 1024},
+	{"fgclip2_base", "image", "fg-clip2-base-ONNX", 768},
+	{"fgclip2_large", "image", "fg-clip2-large-ONNX", 1024},
+	{"fgclip2_so400m", "image", "fg-clip2-so400m-ONNX", 1152},
 }
 
 func offlineDir(t *testing.T) string {
@@ -88,6 +92,8 @@ func TestTokenReference(t *testing.T) {
 					if text := tokens.Decode(ids); text != collapse(row.Text) {
 						t.Fatalf("decode row %d: %q, got %q", i, row.Text, text)
 					}
+				} else if spec.fgclip2() {
+					got = tokens.fgCaption(row.Text)
 				} else {
 					got, _ = tokens.caption(row.Text, spec.ID == "siglip2_large")
 				}
@@ -155,6 +161,9 @@ func TestCPUModels(t *testing.T) {
 				checkOfficial(t, e, spec)
 			} else {
 				checkColors(t, e, spec)
+				if spec.fgclip2() {
+					checkFGReference(t, e, spec)
+				}
 			}
 			e.Unload(spec.Kind)
 			if len(e.Loaded()) != 0 {
@@ -216,10 +225,16 @@ func checkColors(t *testing.T, e *Engine, spec Spec) {
 	t.Helper()
 	colors := []string{"red", "green", "blue"}
 	patches := []color.RGBA{{R: 255, A: 255}, {G: 255, A: 255}, {B: 255, A: 255}}
+	// FG-CLIP 2 selects the grid from the source resolution. A 1x1
+	// image gets only 7x7 valid patches even in the reference model.
+	edge := 1
+	if spec.fgclip2() {
+		edge = 128
+	}
 	var pictures [][]float32
 	for _, c := range patches {
-		img := image.NewRGBA(image.Rect(0, 0, 1, 1))
-		img.Set(0, 0, c)
+		img := image.NewRGBA(image.Rect(0, 0, edge, edge))
+		draw.Draw(img, img.Bounds(), image.NewUniform(c), image.Point{}, draw.Src)
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, img); err != nil {
 			t.Fatal(err)

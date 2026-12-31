@@ -44,7 +44,10 @@ func DiskFull(err error) bool {
 
 // Vector tables use different rowid domains. Never mix image source and chunk IDs.
 var TextVectorTables = [...]string{"vec_qwen3_06b_int8", "vec_qwen3_06b", "vec_qwen3_4b_int8", "vec_qwen3_4b"}
-var ImageVectorTables = [...]string{"vec_siglip2_224", "vec_siglip2_base", "vec_siglip2_large"}
+var ImageVectorTables = [...]string{
+	"vec_siglip2_224", "vec_siglip2_base", "vec_siglip2_large",
+	"vec_fgclip2_base", "vec_fgclip2_large", "vec_fgclip2_so400m",
+}
 
 // RemoveImageIndex also handles originals that remain attached but change
 // role, so the file deletion trigger would never run.

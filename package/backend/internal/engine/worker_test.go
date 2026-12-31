@@ -85,6 +85,10 @@ func TestGPUModels(t *testing.T) {
 			}
 			e.SetGPU(nil)
 			cpu, a := measure()
+			var reference [][]float32
+			if spec.fgclip2() {
+				reference = checkFGReference(t, e, spec)
+			}
 			e.SetGPU(map[string]GPUDevice{"text": device, "image": device})
 			defer e.SetGPU(nil)
 			gpu, b := measure()
@@ -98,6 +102,13 @@ func TestGPUModels(t *testing.T) {
 			}
 			if spec.Kind == "image" {
 				checkColors(t, e, spec)
+				if spec.fgclip2() {
+					for i, v := range checkFGReference(t, e, spec) {
+						if sim := dot(reference[i], v); !(sim >= 0.999) {
+							t.Errorf("FG-CLIP 2 reference vector %d: cosine %.8f", i, sim)
+						}
+					}
+				}
 			} else {
 				checkOfficial(t, e, spec)
 			}

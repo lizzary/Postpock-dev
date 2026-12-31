@@ -86,6 +86,9 @@ func catalog() []installation {
 		{ID: "siglip2_224", Name: "SigLIP 2 Base/16-224", Kind: "image", Dimension: 768, Threshold: 0.10, PictureThreshold: 0.70},
 		{ID: "siglip2_base", Name: "SigLIP 2 Base", Kind: "image", Dimension: 768, Threshold: 0.08, PictureThreshold: 0.66},
 		{ID: "siglip2_large", Name: "SigLIP 2 Large", Kind: "image", Dimension: 1024, Threshold: 0.08, PictureThreshold: 0.77},
+		{ID: "fgclip2_base", Name: "FG-CLIP 2 Base", Kind: "image", Dimension: 768, Threshold: 0.13, PictureThreshold: 0.50},
+		{ID: "fgclip2_large", Name: "FG-CLIP 2 Large", Kind: "image", Dimension: 1024, Threshold: 0.14, PictureThreshold: 0.70},
+		{ID: "fgclip2_so400m", Name: "FG-CLIP 2 So400M", Kind: "image", Dimension: 1152, Threshold: 0.13, PictureThreshold: 0.65},
 	}
 	var entries []installation
 	for _, s := range specs {

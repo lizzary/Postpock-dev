@@ -131,6 +131,15 @@ func TestCameraOrientation(t *testing.T) {
 	app1 := []byte("\xff\xe1\x00\x22Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00")
 	root := testRoot(t)
 	f := source(t, root, bytes.Join([][]byte{b.Bytes()[:2], app1, b.Bytes()[2:]}, nil))
+	oriented, err := DecodeOriented(t.Context(), f)
+	if err != nil || oriented.Bounds().Size() != image.Pt(200, 800) {
+		t.Fatal("wrong model input dimensions after EXIF rotation", err)
+	}
+	first, _, _, _ := oriented.At(50, 30).RGBA()
+	last, _, _, _ := oriented.At(50, 770).RGBA()
+	if first > 0x2000 || last < 0xe000 {
+		t.Fatal("wrong model input orientation")
+	}
 	s := New(t.TempDir())
 	info, err := s.Inspect(t.Context(), f, "sample")
 	if err != nil || info.Width != 200 || info.Height != 800 {

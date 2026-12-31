@@ -34,7 +34,14 @@ func openTokenizer(spec Spec) (*tokenizer, error) {
 		cfg.EosToken.Content = "<eos>"
 		cfg.PadToken.Content = "<pad>"
 	}
-	t, err := hftokenizer.NewFromFile(cfg, filepath.Join(spec.Dir, path))
+	path = filepath.Join(spec.Dir, path)
+	var t *hftokenizer.Tokenizer
+	var err error
+	if spec.fgclip2() {
+		t, err = fgTokenizer(cfg, path)
+	} else {
+		t, err = hftokenizer.NewFromFile(cfg, path)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +76,11 @@ func (m *model) open(ctx context.Context, threads int, cuda bool) error {
 	case "siglip2_224":
 		m.text, err = open("onnx/model_fp16.onnx", "text_embeds", "image_embeds")
 		m.vision = m.text
+	case "fgclip2_base", "fgclip2_large", "fgclip2_so400m":
+		m.vision, err = open("onnx/vision_model.onnx", "image_embeds")
+		if err == nil {
+			m.text, err = open("onnx/text_model.onnx", "text_embeds")
+		}
 	case "siglip2_base", "siglip2_large":
 		text, vision, out := "onnx/text_model.onnx", "onnx/vision_model.onnx", "pooler_output"
 		if m.ID == "siglip2_large" {
@@ -160,23 +172,30 @@ func (s Spec) edge() int {
 	return 256
 }
 
-func (e *Engine) pixels(ctx context.Context, spec Spec, src io.Reader) ([]float32, error) {
+func (e *Engine) imageFeed(ctx context.Context, spec Spec, src io.Reader) (feed, error) {
 	r, ok := src.(io.ReaderAt)
 	if !ok || spec.Kind != "image" {
-		return nil, errors.New("expected a seekable image source for SigLIP")
+		return feed{}, errors.New("expected a seekable source for image embedding")
 	}
 	release, err := e.queue.Compute(ctx)
 	if err != nil {
-		return nil, err
+		return feed{}, err
 	}
 	defer release()
+	if spec.fgclip2() {
+		pic, err := media.DecodeOriented(ctx, r)
+		if err != nil {
+			return feed{}, fmt.Errorf("decode embedding image: %w", err)
+		}
+		return fgPatches(ctx, pic)
+	}
 	scaler := draw.BiLinear
 	if spec.ID == "siglip2_large" {
 		scaler = draw.CatmullRom
 	}
 	pic, err := media.DecodeForModel(ctx, r, spec.edge(), scaler)
 	if err != nil {
-		return nil, fmt.Errorf("decode embedding image: %w", err)
+		return feed{}, fmt.Errorf("decode embedding image: %w", err)
 	}
 	area := spec.edge() * spec.edge()
 	out := make([]float32, area*3)
@@ -185,26 +204,32 @@ func (e *Engine) pixels(ctx context.Context, spec Spec, src io.Reader) ([]float3
 			out[c*area+i] = (float32(pic.Pix[i*4+c])/255 - 0.5) / 0.5
 		}
 	}
-	return out, nil
+	return feed{Edge: spec.edge(), Pixels: out}, nil
 }
 
-func (m *model) siglip(ctx context.Context, text string, pixels []float32) ([]float32, error) {
+func (m *model) imageEmbedding(ctx context.Context, text string, f feed) ([]float32, error) {
 	output := 0
-	f := feed{Batch: 1, Edge: m.edge(), Pixels: pixels}
-	if pixels != nil {
-		if m.ID == "siglip2_224" {
-			// A single EOS token satisfies the unused text branch.
-			output = 1
-			f.IDs, f.Length = []int64{int64(m.tokens.eos)}, 1
+	vision := f.Pixels != nil
+	f.Batch = 1
+	if !vision {
+		if m.fgclip2() {
+			f.IDs = m.tokens.fgCaption(text)
+		} else {
+			f.IDs, f.Mask = m.tokens.caption(text, m.ID == "siglip2_large")
 		}
-	} else {
-		if m.ID == "siglip2_224" {
-			f.Pixels = make([]float32, 3*f.Edge*f.Edge)
-		}
-		f.IDs, f.Mask = m.tokens.caption(text, m.ID == "siglip2_large")
 		f.Length = len(f.IDs)
 	}
-	v, err := m.run(ctx, f, pixels != nil, output, m.Dimension)
+	if m.ID == "siglip2_224" {
+		// The joint graph also needs inputs for its unused branch.
+		if vision {
+			output = 1
+			f.IDs, f.Length = []int64{int64(m.tokens.eos)}, 1
+		} else {
+			f.Edge = m.edge()
+			f.Pixels = make([]float32, 3*f.Edge*f.Edge)
+		}
+	}
+	v, err := m.run(ctx, f, vision, output, m.Dimension)
 	if err != nil {
 		return nil, err
 	}
