@@ -68,12 +68,6 @@
   pointer-events: auto;
   animation: toast-in 420ms var(--ease-out) both;
 }
-/* the last of several that can be undone; the edges of the others look out under it */
-.pile { display: grid; justify-items: center; }
-.pile > .toast { grid-area: 1 / 1; }
-.pile > .toast::before, .pile > .toast::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -4px; height: 12px; border-radius: 0 0 var(--r-3) var(--r-3); background: color-mix(in srgb, var(--ink) 74%, var(--bg)); clip-path: inset(8px 0 0); opacity: 0; transition: opacity var(--dur-2); }
-.pile > .toast::after { left: 16px; right: 16px; bottom: -8px; background: color-mix(in srgb, var(--ink) 52%, var(--bg)); }
-.pile > .toast[data-state='in']:is([data-more='1'], [data-more='2'])::before, .pile > .toast[data-state='in'][data-more='2']::after { opacity: 1; }
 .toast[data-state='out'] { animation: toast-out 240ms var(--ease-in-out) both; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(0.96); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
@@ -91,9 +85,46 @@
   background: color-mix(in srgb, var(--bg) 14%, transparent);
 }
 .toastAction:hover { background: color-mix(in srgb, var(--bg) 22%, transparent); }
-/* the time that is left, running out along the lower edge */
-.toastTime { position: absolute; left: 14px; right: 14px; bottom: 4px; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--star) 80%, var(--bg)); transform-origin: 0 50%; animation: time-out linear forwards; }
-.toast:hover .toastTime, .toast:focus-within .toastTime { animation-play-state: paused; }
+/* what can be undone: one card, and each on it goes on its own. It is always as wide, so the cross stays under the pointer that presses it again and again */
+.undos {
+  width: min(460px, calc(100vw - 40px));
+  overflow: hidden;
+  border-radius: var(--r-3);
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: var(--shadow-3);
+  font-size: 14px;
+  pointer-events: auto;
+  animation: toast-in 420ms var(--ease-out) both;
+}
+.undos[data-state='out'] { animation: toast-out 240ms var(--ease-in-out) both; }
+/* a line of the card opens and closes as high as what is in it */
+.undosHead, .undo { display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+.undosHead { transition: grid-template-rows 280ms var(--ease-out), opacity 200ms, visibility 280ms; }
+.undos:not([data-several='true']) .undosHead { grid-template-rows: minmax(0, 0fr); opacity: 0; visibility: hidden; }
+.undosHead > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 6px 4px; border-bottom: 1px solid color-mix(in srgb, var(--bg) 12%, transparent); }
+.undosHead button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: var(--r-2); font-size: 12.5px; font-weight: 540; color: color-mix(in srgb, var(--bg) 76%, transparent); transition: background-color var(--dur-1), color var(--dur-1); }
+.undosHead button:hover { background: color-mix(in srgb, var(--bg) 13%, transparent); color: var(--bg); }
+.undosHead svg { transition: transform var(--dur-2) var(--ease-out); }
+.undosHead [aria-expanded='true'] svg { transform: rotate(180deg); }
+.undoRows { display: grid; }
+.undo { grid-area: 1 / 1; animation: line-in 320ms var(--ease-out) backwards; }
+.undo > div { position: relative; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 8px 9px 14px; }
+.undo[data-state='out'] { animation: line-out 220ms var(--ease-in-out) both; }
+.undos[data-all='true'] .undoRows { display: flex; flex-direction: column-reverse; max-height: min(52vh, 372px); overflow-y: auto; scrollbar-color: color-mix(in srgb, var(--bg) 30%, transparent) transparent; }
+.undos[data-all='true'] .undo { flex-shrink: 0; }
+.undos[data-all='true'] .undo[data-other] { animation: line-open 280ms var(--ease-out) backwards; }
+.undos[data-all='true'] .undo[data-other='exit'], .undos[data-all='true'] .undo[data-state='out'] { animation: line-close 240ms var(--ease-in-out) both; }
+@keyframes line-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes line-out { to { opacity: 0; transform: translateY(8px); } }
+@keyframes line-open { from { grid-template-rows: minmax(0, 0fr); opacity: 0; } }
+@keyframes line-close { to { grid-template-rows: minmax(0, 0fr); opacity: 0; } }
+.toastClose { display: grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; margin-left: -4px; border-radius: var(--r-2); color: color-mix(in srgb, var(--bg) 62%, transparent); transition: background-color var(--dur-1), color var(--dur-1); }
+.toastClose:hover { background: color-mix(in srgb, var(--bg) 14%, transparent); color: var(--bg); }
+.undos button:focus-visible { box-shadow: 0 0 0 2px var(--star); }
+.toastTime { position: absolute; left: 14px; right: 14px; bottom: 2px; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--star) 80%, var(--bg)); transform-origin: 0 50%; animation: time-out linear forwards; transition: opacity var(--dur-2); }
+/* it waits, and looks like it */
+.undos[data-held='true'] .toastTime { animation-play-state: paused; opacity: 0.45; }
 @keyframes time-out { to { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { .toastTime { display: none; } }
 
@@ -101,12 +132,15 @@
 @media (max-width: 700px) {
   .toasts { left: 12px; right: 12px; align-items: stretch; transform: none; }
   .toast { min-width: 0; max-width: none; padding: 13px 10px 13px 16px; font-size: 14.5px; }
-  .pile { justify-items: stretch; }
+  .undos { width: auto; font-size: 14.5px; }
+  .undo > div { gap: 9px; min-height: 58px; padding: 7px 7px 9px 16px; }
+  .undosHead button { height: 40px; padding: 0 10px; font-size: 13.5px; }
+  .toastClose { width: 40px; height: 40px; margin-left: -2px; }
   .toastAction { flex-shrink: 0; margin: -6px 0 -6px 4px; padding: 0 14px; height: 38px; font-size: 14px; }
   :global(:root[data-choosing]) .toasts { bottom: calc(var(--safe-b) + 134px); }
   :global(:root[data-dark]) .toasts, :global(#layers:has([aria-modal='true'])) .toasts { top: calc(var(--safe-t) + 10px); bottom: auto; flex-direction: column; }
-  :global(:root[data-dark]) .toast, :global(#layers:has([aria-modal='true'])) .toast { animation-name: toast-down; }
-  :global(:root[data-dark]) .toast[data-state='out'], :global(#layers:has([aria-modal='true'])) .toast[data-state='out'] { animation-name: toast-up; }
+  :is(:global(:root[data-dark]), :global(#layers:has([aria-modal='true']))) :is(.toast, .undos) { animation-name: toast-down; }
+  :is(:global(:root[data-dark]), :global(#layers:has([aria-modal='true']))) :is(.toast, .undos)[data-state='out'] { animation-name: toast-up; }
 }
 @keyframes toast-down { from { opacity: 0; transform: translateY(-16px) scale(0.97); } }
 @keyframes toast-up { to { opacity: 0; transform: translateY(-10px) scale(0.98); } }

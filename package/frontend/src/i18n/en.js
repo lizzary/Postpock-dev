@@ -39,7 +39,7 @@ export default {
     retry: 'Retry', loading: 'Loading', selectAll: 'Select all', selectNone: 'Select none', invert: 'Invert', clear: 'Clear', browse: 'Browse',
     open: 'Open', apply: 'Apply', upload: 'Upload image', replace: 'Replace', remove: 'Remove', add: 'Add',
     prev: 'Previous page', next: 'Next page', pages: 'Pages', more: 'More', optional: 'Optional', and: ', ',
-    copy: 'Copy', copied: 'Copied', skip: 'Skip', undo: 'Undo', undoLate: 'This can’t be undone any more', delete: 'Delete', stepNext: 'Next', stepBack: 'Back', manage: 'Manage',
+    copy: 'Copy', copied: 'Copied', skip: 'Skip', undo: 'Undo', undoLate: 'This can’t be undone any more', undoSeveral: '{n} actions can be undone', dismiss: 'Dismiss', dismissAll: 'Dismiss all', delete: 'Delete', stepNext: 'Next', stepBack: 'Back', manage: 'Manage',
     download: 'Download', downloadFailed: 'The download didn’t work',
   },
   status: {

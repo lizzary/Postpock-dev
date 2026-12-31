@@ -152,3 +152,76 @@ test('Chrome: a second client can reorder platforms, authors and favorites after
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }));
+
+test('Chrome: a deleted article can be undone for ten seconds, and the notifications are dismissed one by one or all at once', {
+  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 60_000,
+}, (t) => withBackend(t, async ({ dir, base }) => {
+  await cp('dist', join(dir, 'frontend'), { recursive: true });
+  await request('/setup', { method: 'POST', body: {} });
+  const author = await library.createAuthor({ platformId: 'fanbox', name: 'Writer' });
+  for (const [i, title] of ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].entries()) await addPost(author, title, `2026-0${6 - i}-01T00:00:00Z`);
+  const left = async () => (await library.posts(author.id, { page: 1, pageSize: 12, sort: 'published-desc' })).items.map((p) => p.title);
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 960 } });
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    watchPage(page, base, errors);
+    await page.goto(base + '/#/author/' + author.id);
+    const remove = async (title) => {
+      await page.locator('main').getByText(title, { exact: true }).first().click({ button: 'right' });
+      await page.getByRole('menuitem', { name: '删除' }).click();
+      await page.getByText('已删除「' + title + '」', { exact: true }).waitFor();
+    };
+    const lines = page.locator('[data-id][data-state="in"]'), line = (title) => lines.filter({ hasText: title });
+    const button = (name, at = page) => at.getByRole('button', { name, exact: true });
+    const middle = async (el) => { const { x, y, width, height } = await el.boundingBox(); return [x + width / 2, y + height / 2]; };
+    const time = (state) => page.waitForFunction((is) => getComputedStyle(document.querySelector('[data-id][data-state="in"] i')).animationPlayState === is, state);
+
+    // "Delete" for chosen articles is where the notification appears: under a mouse that nobody moves, and it goes nevertheless.
+    await button('选择文章').click();
+    await page.locator('[data-pick]').first().click();
+    const chosen = button('删除', page.getByRole('region', { name: '选择文章' }));
+    await chosen.click({ trial: true });         // it has come to rest
+    const at = await middle(chosen);
+    await page.mouse.click(...at);
+    await page.waitForFunction(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-id]'), at);
+    // The service keeps the article for ten minutes, but nobody wants to look at that for as long.
+    assert.equal(await line('One').locator('i').evaluate((el) => getComputedStyle(el).animationDuration), '10s');
+    assert.equal(await button('全部关闭').isVisible(), false);
+    await lines.first().waitFor({ state: 'detached', timeout: 12_000 });
+    assert.deepEqual(await left(), ['Two', 'Three', 'Four', 'Five', 'Six']);
+
+    for (const title of ['Two', 'Three', 'Four']) await remove(title);
+    assert.deepEqual(await left(), ['Five', 'Six']);
+    assert.equal(await line('Two').count(), 0);
+    await button('3 项操作可以撤销').click();
+    await line('Two').waitFor();
+    await button('关闭提示', line('Three')).click();
+    await line('Three').waitFor({ state: 'detached' });
+    await button('撤销', line('Two')).click();
+    await page.locator('main').getByText('Two', { exact: true }).first().waitFor();
+    assert.deepEqual(await left(), ['Two', 'Five', 'Six']);
+    // It waits while it is pointed at.
+    await line('Four').hover();
+    await time('paused');
+    await page.mouse.move(300, 300);
+    await time('running');
+
+    await remove('Five');
+    await button('全部关闭').click();
+    await lines.first().waitFor({ state: 'detached' });
+    assert.deepEqual(await left(), ['Two', 'Six']);
+
+    // The cross stays in its place, so the next one is dismissed without looking for it.
+    await remove('Two');
+    await remove('Six');
+    const cross = await middle(button('关闭提示'));
+    await page.mouse.click(...cross);
+    await page.mouse.click(...cross);
+    await lines.first().waitFor({ state: 'detached' });
+    assert.deepEqual(await left(), []);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+}));

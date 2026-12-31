@@ -88,20 +88,19 @@ async function updatePlatform(platform, form) {
 // batches undoable even when a later one loses a race with another tab.
 async function deletePosts(ids) {
   const tokens = [];
-  let deleted = 0, expiresAt;
+  let deleted = 0;
   for (let i = 0; i < ids.length; i += 200) {
     const batch = ids.slice(i, i + 200);
     try {
       const result = await request('/posts/delete', { method: 'POST', body: { ids: batch } });
       tokens.push(result.token);
-      expiresAt ??= result.expiresAt;
       deleted += batch.length;
     } catch (error) {
       if (!deleted || error.name === 'AbortError' || error.code === 'unauthorized') throw error;
       break;
     }
   }
-  return { deleted, tokens, expiresAt };
+  return { deleted, tokens };
 }
 
 async function restorePosts(tokens) {

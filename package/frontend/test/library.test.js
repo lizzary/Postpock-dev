@@ -68,7 +68,7 @@ test('all 401 selected articles are deleted in server-sized batches and undo ret
     const body = JSON.parse(options.body);
     if (path === '/api/posts/delete') {
       sizes.push(body.ids.length);
-      return Response.json({ token: 'undo_' + sizes.length, expiresAt: '2026-12-28T21:30:00Z' });
+      return Response.json({ token: 'undo_' + sizes.length });
     }
     assert.equal(path, '/api/posts/restore');
     if (body.token === 'undo_2') return Response.json({ code: 'conflict' }, { status: 409 });
@@ -83,7 +83,7 @@ test('all 401 selected articles are deleted in server-sized batches and undo ret
 test('a failed batch leaves earlier successful deletions undoable', async (t) => {
   const ids = Array.from({ length: 201 }, (_, i) => 'post_' + i);
   t.mock.method(globalThis, 'fetch', async (_, options) => JSON.parse(options.body).ids.length === 200
-    ? Response.json({ token: 'first', expiresAt: '2026-12-28T21:30:00Z' })
+    ? Response.json({ token: 'first' })
     : Response.json({ code: 'notFound' }, { status: 404 }));
   const result = await library.deletePosts(ids);
   assert.deepEqual(result.tokens, ['first']);

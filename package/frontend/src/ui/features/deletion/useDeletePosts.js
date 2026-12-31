@@ -14,7 +14,7 @@ export function useDeletePosts() {
   return async (posts, onBack) => {
     const result = await libraryActions.deletePosts(posts.map((p) => p.id)).catch(() => null);
     if (!result) return false;
-    const { deleted, tokens, expiresAt } = result;
+    const { deleted, tokens } = result;
     if (!deleted) { toast(t('post.notFound'), { tone: 'warn' }); return false; }
     const gone = posts.slice(0, deleted);
     const authorId = gone[0].authorId;
@@ -30,7 +30,7 @@ export function useDeletePosts() {
     const [{ title }] = gone, done = t('deletion.posts', { n: fmt.number(deleted) });
     const only = gone.filter((p) => p.hidden).length;
     const message = deleted === 1 && title ? t(only ? 'deletion.doneOnly' : 'deletion.done', { name: title }) : only ? t('deletion.postsOnly', { done, n: fmt.number(only) }) : done;
-    undoToast(message, { icon: 'trash', label: t('common.undo'), onUndo: takeBack, onDismiss: restore.discard, lasts: Math.max(1, Date.parse(expiresAt) - Date.now()) });
+    undoToast(message, { icon: 'trash', label: t('common.undo'), onUndo: takeBack, onDismiss: restore.discard });
     return deleted === posts.length;
   };
 }

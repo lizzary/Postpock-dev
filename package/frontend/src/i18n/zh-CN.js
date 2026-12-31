@@ -39,7 +39,7 @@ export default {
     retry: '重试', loading: '正在载入', selectAll: '全选', selectNone: '全不选', invert: '反选', clear: '清除', browse: '浏览',
     open: '打开', apply: '应用', upload: '上传图片', replace: '更换', remove: '移除', add: '添加',
     prev: '上一页', next: '下一页', pages: '分页', more: '更多', optional: '可选', and: '、',
-    copy: '复制', copied: '已复制', skip: '跳过', undo: '撤销', undoLate: '已经无法撤销', delete: '删除', stepNext: '下一步', stepBack: '上一步', manage: '管理',
+    copy: '复制', copied: '已复制', skip: '跳过', undo: '撤销', undoLate: '已经无法撤销', undoSeveral: '{n} 项操作可以撤销', dismiss: '关闭提示', dismissAll: '全部关闭', delete: '删除', stepNext: '下一步', stepBack: '上一步', manage: '管理',
     download: '下载', downloadFailed: '下载失败',
   },
   status: {

@@ -1,6 +1,8 @@
-import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useT } from '../../i18n/index.jsx';
 import { Icon } from '../icons/Icon.jsx';
-import { Portal } from './overlay.jsx';
+import { LEAVING, UNDO, dismiss, dismissUndos, goOn, holdUndos, spentOf, stop, toastList } from '../lib/toasts.js';
+import { Portal, usePresence } from './overlay.jsx';
 import s from './feedback.module.css';
 
 export function Spinner({ size = 16, className }) {
@@ -70,54 +72,8 @@ export function StatusDot({ status, className }) {
 }
 
 // ------------------------------------------------------------------ toasts
-let toasts = [];
-let seq = 0;
-const subs = new Set();
-const set = (next) => { toasts = next; for (const fn of subs) fn(); };
-const clocks = new Map();        // toast → { timer, until, left (ms, while it is stopped) }
-const run = (id, ms) => clocks.set(id, { timer: setTimeout(() => dismiss(id), ms), until: Date.now() + ms, left: null });
-/** A toast stays while it is pointed at, or its button is focused. */
-const stop = (id) => { const c = clocks.get(id); if (c && c.left == null) { clearTimeout(c.timer); c.left = Math.max(1600, c.until - Date.now()); } };
-const goOn = (id) => { const c = clocks.get(id); if (c?.left != null) run(id, c.left); };
-/** Those of the same pile that lie under a toast, the uppermost first. */
-const under = (t) => (t.undo ? toasts.filter((x) => x.undo && x.state === 'in' && x.id < t.id).reverse() : []);
+export { clearToasts, dismiss, toast, undoToast } from '../lib/toasts.js';
 
-/** action: { label, onClick }: what can be done about it */
-export function toast(message, { tone = 'info', icon, action, duration = 3800, onDismiss } = {}) {
-  const id = ++seq;
-  set([...toasts, { id, message, tone, icon, action, onDismiss, state: 'in' }]);
-  run(id, duration);
-  return id;
-}
-/**
- * Something was done without asking first, and for a while it can be undone; a line shows how much of that is left. These lie
- * on a pile: only the last one is seen, and once it was undone, the one before.
- */
-export function undoToast(message, { icon, label, onUndo, onDismiss, lasts = 10_000 }) {
-  const id = ++seq;
-  for (const x of toasts) if (x.undo) clearTimeout(clocks.get(x.id)?.timer);
-  set([...toasts, { id, message, tone: 'info', icon, action: { label, onClick: onUndo }, onDismiss, undo: lasts, state: 'in' }]);
-  run(id, lasts);
-}
-export function clearToasts() {
-  for (const c of clocks.values()) clearTimeout(c.timer);
-  clocks.clear();
-  const previous = toasts;
-  set([]);
-  for (const item of previous) if (item.state === 'in') item.onDismiss?.();
-}
-
-/** acted: its button was pressed, so what is under it has its turn; otherwise that goes as well */
-export function dismiss(id, acted) {
-  const it = toasts.find((t) => t.id === id);
-  if (it?.state !== 'in') return;
-  const [next, ...rest] = under(it), gone = new Set([id, ...(acted ? [] : [next, ...rest].filter(Boolean).map((t) => t.id))]);
-  for (const x of gone) { clearTimeout(clocks.get(x)?.timer); clocks.delete(x); }
-  if (acted && next) run(next.id, next.undo);
-  set(toasts.map((t) => (gone.has(t.id) ? { ...t, state: 'out' } : t)));
-  if (!acted) for (const entry of toasts) if (gone.has(entry.id)) entry.onDismiss?.();
-  setTimeout(() => set(toasts.filter((t) => !gone.has(t.id))), 260);
-}
 /** For a window with a bar of buttons at its lower edge: messages stand over it, not on it, for as long as it is there. bar: a ref to it */
 export function useToastsAbove(bar) {
   useLayoutEffect(() => {
@@ -133,30 +89,95 @@ export function useToastsAbove(bar) {
   }, [bar]);
 }
 const TONE_ICON = { info: 'info', ok: 'check-circle', warn: 'alert', error: 'x-circle' };
+/**
+ * A message waits while it is pointed at. One that comes up under a mouse at rest is not: messages come up where the button was that has just
+ * been pressed, such as "Delete" for chosen posts, and would stay until somebody happens to move the mouse.
+ */
+const whilePointedAt = (hold) => {
+  const point = (e) => { if (e.pointerType !== 'mouse' || e.movementX || e.movementY) hold(true); };
+  return { onPointerEnter: point, onPointerMove: point, onPointerLeave: () => hold(false) };
+};
 
 export function Toaster() {
-  const list = useSyncExternalStore((fn) => { subs.add(fn); return () => subs.delete(fn); }, () => toasts);
-  const top = list.findLast((t) => t.undo && t.state === 'in');
-  const single = list.filter((t) => !t.undo), pile = list.filter((t) => t.undo && (t === top || (t.state === 'out' && t.id > (top?.id ?? 0))));
+  const list = useSyncExternalStore(toastList.subscribe, toastList.getSnapshot);
+  const undos = list.filter((t) => t.undo);
   return (
     <Portal>
       <div className={s.toasts} aria-live="polite">
-        {pile.length > 0 && <div className={s.pile}>{pile.slice(-2).map((t) => <Toast key={t.id} t={t} more={Math.min(2, under(t).length)} />)}</div>}
-        {single.map((t) => <Toast key={t.id} t={t} />)}
+        {undos.length > 0 && <Undos list={undos} />}
+        {list.filter((t) => !t.undo).map((t) => (
+          <div key={t.id} className={`${s.toast} ${s[`toast_${t.tone}`]}`} data-state={t.state} inert={t.state === 'out'} onClick={() => dismiss(t.id)}
+            {...whilePointedAt((on) => (on ? stop : goOn)(t.id))} onFocus={() => stop(t.id)} onBlur={() => goOn(t.id)}><Message t={t} /></div>
+        ))}
       </div>
     </Portal>
   );
 }
-/** Pressing it anywhere else than on its button puts it away. */
-function Toast({ t, more }) {
-  const { id, action } = t;
+function Message({ t: { id, icon, tone, message, action } }) {
   return (
-    <div className={`${s.toast} ${s[`toast_${t.tone}`]}`} data-state={t.state} data-more={more} inert={t.state === 'out'} onClick={() => dismiss(id)}
-      onPointerEnter={() => stop(id)} onPointerLeave={() => goOn(id)} onFocus={() => stop(id)} onBlur={() => goOn(id)}>
-      <Icon name={t.icon ?? TONE_ICON[t.tone]} size={18} className={s.toastIcon} />
-      <span className={s.toastMsg}>{t.message}</span>
+    <>
+      <Icon name={icon ?? TONE_ICON[tone]} size={18} className={s.toastIcon} />
+      <span className={s.toastMsg}>{message}</span>
       {action && <button type="button" className={s.toastAction} onClick={(e) => { e.stopPropagation(); action.onClick(); dismiss(id, true); }}>{action.label}</button>}
-      {t.undo && <i className={s.toastTime} style={{ animationDuration: `${t.undo}ms` }} />}
-    </div>
+    </>
   );
+}
+
+/**
+ * What can be undone, on one card. Of several only the newest is seen until the others are asked for; then each has its line, which shows how
+ * much of its time is left. They wait while they are pointed at, and while all of them are shown.
+ */
+function Undos({ list }) {
+  const t = useT();
+  const here = list.filter((x) => x.state === 'in'), newest = here.at(-1) ?? list.at(-1), several = here.length > 1;
+  const [over, setOver] = useState(false), [focused, setFocused] = useState(false), [all, setAll] = useState(false);
+  const others = usePresence(all && several, LEAVING), held = over || focused || others.mounted;
+  const card = useRef(null);
+  useEffect(() => { if (!several) setAll(false); }, [several]);
+  useEffect(() => { holdUndos(held); }, [held]);
+  useEffect(() => () => holdUndos(false), []);             // what is taken away under the pointer is not left by it
+  useEffect(() => {
+    if (!all) return undefined;
+    const away = (e) => { if (!card.current?.contains(e.target)) setAll(false); };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [all]);
+  const rows = () => [...card.current?.querySelectorAll('[data-id][data-state="in"]') ?? []];
+  /** With the keyboard one goes on to the line beside it, or to the one that comes to light: the button that was pressed goes with its own. */
+  const follow = (e) => {
+    if (e.detail) return;
+    const row = e.target.closest('[data-id]'), nr = [...row.querySelectorAll('button')].indexOf(e.target.closest('button')), before = rows(), at = before.indexOf(row);
+    requestAnimationFrame(() => (before[at + 1] ?? before[at - 1] ?? rows()[0])?.querySelectorAll('button')[nr]?.focus());
+  };
+  /** Escape closes the list that is open, and nothing that lies under it. */
+  const close = (e) => { if (e.key === 'Escape' && all) { e.stopPropagation(); setAll(false); } };
+  const shown = others.mounted ? list : list.filter((x) => x === newest || (x.state === 'out' && x.id > newest.id));
+  return (
+    <section ref={card} className={s.undos} data-state={newest.state} data-several={several} data-all={others.mounted} data-held={held}
+      {...whilePointedAt(setOver)} onFocus={(e) => setFocused(e.target.matches(':focus-visible'))} onBlur={() => setFocused(false)} onKeyDown={close}>
+      <div className={s.undosHead} inert={!several} aria-live="off">
+        <div>
+          <button type="button" aria-expanded={all} onClick={() => setAll(!all)}><span className="num">{t('common.undoSeveral', { n: Math.max(2, here.length) })}</span><Icon name="chevron-up" size={14} /></button>
+          <button type="button" onClick={dismissUndos}>{t('common.dismissAll')}</button>
+        </div>
+      </div>
+      {/* the newest comes first, at the lower edge: it stays in view however long the list is */}
+      <div className={s.undoRows} onClickCapture={follow}>
+        {shown.toReversed().map((x) => (
+          <div key={x.id} className={s.undo} data-id={x.id} data-state={x.state} data-other={x !== newest && others.mounted ? others.state : undefined} inert={x.state === 'out'}>
+            <div>
+              <Message t={x} />
+              <button type="button" className={s.toastClose} onClick={() => dismiss(x.id)} aria-label={t('common.dismiss')}><Icon name="close" size={15} /></button>
+              <TimeLeft key={x.round} id={x.id} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+/** The time that is left, running out along the lower edge. */
+function TimeLeft({ id }) {
+  const [spent] = useState(() => spentOf(id));
+  return <i className={s.toastTime} style={{ animationDuration: `${UNDO}ms`, animationDelay: `-${spent}ms` }} />;
 }
