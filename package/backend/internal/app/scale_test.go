@@ -34,11 +34,11 @@ func TestLibraryScale(t *testing.T) {
 			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20000)
 			INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language)
 			SELECT 'post_'||i,(i-1)%500+1,'文章'||i,i,i,i,'[{"type":"code","text":"作品集"}]','zh' FROM n;
-			INSERT INTO fts_posts(rowid,title,body,notes) SELECT pk,title,'作品集','' FROM posts;
+			INSERT INTO fts_posts(rowid,title,body) SELECT pk,title,'作品集' FROM posts;
 			WITH n(i) AS (VALUES(1),(2),(3),(4),(5))
 			INSERT INTO files(id,author_id,post_id,position,size,role,kind,name,extension)
 			SELECT 'file_'||pk||'_'||i,author_id,pk,i,20000000,'image','image','图像'||pk||'_'||i,'png' FROM posts CROSS JOIN n;
-			INSERT INTO fts_files(rowid,name,text) SELECT pk,name,' ' FROM files;
+			INSERT INTO fts_files(rowid,name,text,notes) SELECT pk,name,' ','' FROM files;
 			INSERT INTO favorites(id,post_id,file_id,added_at,batch_order)
 			SELECT id,post_id,pk,pk,0 FROM files WHERE position=1;
 			WITH n(i) AS (VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9),(10))

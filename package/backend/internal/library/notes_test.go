@@ -64,7 +64,8 @@ func TestNotesFTSAndConcurrentUpdates(t *testing.T) {
 	}
 	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.Exec(`INSERT INTO files(id,author_id,post_id,role,kind,size,duration_ms,position)
-            VALUES('v',1,1,'video','video',1000,2000,1),('a',1,1,'attachment','audio',2000,3000,2)`)
+            VALUES('v',1,1,'video','video',1000,2000,1),('a',1,1,'attachment','audio',2000,3000,2);
+            INSERT INTO fts_files(rowid,name,text,notes) SELECT pk,name,'','' FROM files`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -93,22 +94,25 @@ func TestNotesFTSAndConcurrentUpdates(t *testing.T) {
 	check := func(want string, rev int64) {
 		t.Helper()
 		if err := s.Read(ctx, func(tx *sql.Tx) error {
-			var title, notes string
-			var textRevision, revision int64
-			err := tx.QueryRow(`SELECT f.title,f.notes,p.text_revision,p.revision FROM fts_posts f JOIN posts p ON p.pk=f.rowid
-                WHERE fts_posts MATCH 'edited'`).Scan(&title, &notes, &textRevision, &revision)
+			var title, videoText, audioText string
+			var textRevision, revision, videoRev, audioRev int64
+			err := tx.QueryRow(`SELECT s.title,p.text_revision,p.revision,v.note_revision,vs.notes,a.note_revision,asrc.notes
+                FROM fts_posts s JOIN posts p ON p.pk=s.rowid
+                JOIN files v ON v.post_id=p.pk AND v.id='v' JOIN fts_files vs ON vs.rowid=v.pk
+                JOIN files a ON a.post_id=p.pk AND a.id='a' JOIN fts_files asrc ON asrc.rowid=a.pk
+                WHERE fts_posts MATCH 'edited'`).Scan(&title, &textRevision, &revision, &videoRev, &videoText, &audioRev, &audioText)
 			if err != nil {
 				return err
 			}
-			if title != "edited" || notes != want || textRevision != rev || revision != 2 {
-				t.Errorf("index: %q %q %d %d", title, notes, textRevision, revision)
+			if title != "edited" || textRevision != 2 || revision != 2 || videoRev != rev || videoText != want || audioRev != 2 || audioText != "ancient voices" {
+				t.Errorf("post: %q %d %d, video: %d %q, audio: %d %q", title, textRevision, revision, videoRev, videoText, audioRev, audioText)
 			}
 			return nil
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	check("intro end 完了! ancient voices", 4)
+	check("intro end 完了!", 2)
 	items, err := s.MediaItems(ctx, []string{"a", "v"})
 	if err != nil || len(items) != 2 || items[0].ID != "a" || items[0].ThumbnailURL != nil || len(items[1].Notes) != 2 || items[1].Notes[0].Text != "Intro" {
 		t.Fatal(items, err)
@@ -116,5 +120,46 @@ func TestNotesFTSAndConcurrentUpdates(t *testing.T) {
 	if _, err := s.SaveNotes(ctx, "v", []Note{}); err != nil {
 		t.Fatal(err)
 	}
-	check("ancient voices", 5)
+	check("", 3)
+}
+
+func TestNoteEditsPruneVideoFrames(t *testing.T) {
+	ctx := t.Context()
+	s := testLibrary(t)
+	a := testAuthor(t, s)
+	if _, err := s.CreatePost(ctx, a.ID, NewPost{Title: "Video"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO files(id,author_id,post_id,position,size,role,kind)
+				VALUES('v',1,1,1,101,'video','video');
+			INSERT INTO fts_files(rowid,name,text,notes) VALUES(1,'movie','','first second last');
+			INSERT INTO notes(file_id,position,data) VALUES
+				(1,1,'{"text":"first","atMs":0}'),(1,2,'{"text":"second","atMs":0}'),(1,3,'{"text":"last","atMs":100}');
+			INSERT INTO index_entries(post_id,file_id,kind,model,text_revision,status,updated_at)
+				VALUES (1,1,'image','siglip2_base',1,'indexed',0),(1,1,'text','qwen3_06b',1,'indexed',0);
+			INSERT INTO text_chunks(post_id,file_id,field,position,text,hash)
+				VALUES(1,1,3,0,'first','n'),(1,1,4,0,'movie','f');
+			INSERT INTO image_sources(pk,file_id,at_ms,thumbnail)
+				VALUES(11,1,-1,NULL),(12,1,0,x'01'),(13,1,100,x'02');
+			INSERT INTO vec_siglip2_base(rowid,vector,author_id,field)
+				SELECT pk,vec1_from_json('[1,0,0,0]'),1,0 FROM image_sources;`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	save := func(notes []Note) {
+		t.Helper()
+		if _, err := s.SaveNotes(ctx, "v", notes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save([]Note{{Text: "second", AtMS: new(int64(0))}})
+	assertRecordCount(t, s, 2, "image_sources", "vec_siglip2_base")
+	assertRecordCount(t, s, 1, "image_sources WHERE at_ms=0 AND thumbnail=x'01'", "index_entries WHERE kind='image' AND text_revision=2")
+	save([]Note{{Text: "second", AtMS: new(int64(20))}})
+	assertRecordCount(t, s, 1, "image_sources WHERE at_ms=-1", "vec_siglip2_base", "index_entries WHERE kind='image' AND text_revision=2")
+	save([]Note{})
+	assertRecordCount(t, s, 1, "image_sources", "vec_siglip2_base", "index_entries WHERE kind='image' AND text_revision=4", "text_chunks WHERE field=4")
+	assertRecordCount(t, s, 0, "index_entries WHERE kind='text'", "text_chunks WHERE field=3")
 }

@@ -18,6 +18,7 @@ type segment struct {
 	field int
 	file  string // A caption, note or filename belongs to one specific file.
 	text  string
+	atMS  *int64
 }
 
 type chunk struct {
@@ -141,7 +142,7 @@ func (s *Service) embed(ctx context.Context, spec models.Spec, parts []segment, 
 					cache[hash] = vector
 				}
 			}
-			chunks = append(chunks, chunk{segment{part.field, part.file, text}, hash, vector})
+			chunks = append(chunks, chunk{segment{field: part.field, file: part.file, text: text, atMS: part.atMS}, hash, vector})
 			return nil
 		})
 		if err != nil {

@@ -199,7 +199,7 @@ func TestSearchFailureStillEndsStream(t *testing.T) {
 		_, err := tx.Exec(`INSERT INTO authors(id,platform_id,name) VALUES('author',1,'Writer');
         INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language)
             VALUES('bad',1,'corrupt','corrupt',1,1,'malformed body','en');
-        INSERT INTO fts_posts(rowid,title,body,notes) VALUES(1,'corrupt','','')`)
+        INSERT INTO fts_posts(rowid,title,body) VALUES(1,'corrupt','')`)
 		return err
 	})
 	if err != nil {
@@ -224,7 +224,7 @@ func TestSearchResponseTimes(t *testing.T) {
             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20000)
             INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language)
             SELECT 'post_'||i,i%500+1,'作者文章'||i,i,i,i,'[{"type":"code","text":"作品集"}]','zh' FROM n;
-            INSERT INTO fts_posts(rowid,title,body,notes) SELECT pk,title,'作品集','' FROM posts`)
+            INSERT INTO fts_posts(rowid,title,body) SELECT pk,title,'作品集' FROM posts`)
 		return err
 	}); err != nil {
 		t.Fatal(err)

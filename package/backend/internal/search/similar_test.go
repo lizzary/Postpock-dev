@@ -23,16 +23,18 @@ const similarFixture = `
                ('f3',2,2,1,103,'video','video','動画','mp4','movie',0),
                ('f4',3,3,1,101,'image','image','river','png','duplicate',987);
     INSERT INTO notes(file_id,position,data) VALUES(1,1,'{"text":"beautiful 天空"}');
+    INSERT INTO fts_files(rowid,name,text,notes) VALUES(1,'夕焼.png','','beautiful 天空');
     INSERT INTO text_chunks(post_id,file_id,field,position,text,hash)
         VALUES(1,NULL,1,1,'Artist 猫の絵','a'),(1,NULL,2,2,'body','b'),
           (1,1,3,3,'beautiful 天空','c'),(1,2,4,4,'朝日.png','d'),(2,NULL,1,1,'Other Moon','e'),
           (3,NULL,1,1,'Writer 夏日','f'),(4,NULL,1,1,'Writer 川','g');
-    INSERT INTO fts_posts(rowid,title,body,notes) SELECT pk,title,'','' FROM posts;
+    INSERT INTO fts_posts(rowid,title,body) SELECT pk,title,'' FROM posts;
     INSERT INTO vec_qwen3_06b_int8(rowid,vector,author_id,field) VALUES
         (1,vec1_from_json('[1,1,0,0]'),1,1), (2,vec1_from_json('[3,1,0,0]'),1,2),
         (3,vec1_from_json('[4,1,0,0]'),1,3), (4,vec1_from_json('[1,0,0,0]'),1,4),
         (5,vec1_from_json('[2,1,0,0]'),2,1), (6,vec1_from_json('[5,1,0,0]'),3,1),
         (7,vec1_from_json('[1,3,0,0]'),3,1);
+    INSERT INTO image_sources(pk,file_id) SELECT pk,pk FROM files WHERE kind='image';
     INSERT INTO vec_siglip2_base(rowid,vector,author_id,field) VALUES
         (1,vec1_from_json('[3,1,0,0]'),1,0), (2,vec1_from_json('[1,1,0,0]'),1,0),
         (4,vec1_from_json('[1,0,0,0]'),3,0);
@@ -125,8 +127,8 @@ func TestScenesDeduplicateAndPictureScope(t *testing.T) {
 
 func TestPictureAvailabilityBeforeThreshold(t *testing.T) {
 	lib := mediaLibrary(t, similarFixture+`
-		INSERT INTO index_entries(post_id,file_id,model,text_revision,status,updated_at)
-		VALUES(1,1,'siglip2_base',1,'indexed',0),(3,4,'siglip2_base',1,'failed',0);
+		INSERT INTO index_entries(post_id,file_id,kind,model,text_revision,status,updated_at)
+		VALUES(1,1,'image','siglip2_base',1,'indexed',0),(3,4,'image','siglip2_base',1,'failed',0);
 		INSERT INTO favorites(id,post_id,file_id,added_at,batch_order) VALUES('f2',1,2,1,0);`)
 	for _, tc := range []struct {
 		author          string
@@ -173,12 +175,13 @@ func TestVectorStreamingAndPageLimits(t *testing.T) {
         WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<600)
           INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language)
           SELECT 'p'||i,CASE WHEN i<=300 THEN 1 ELSE 2+i%2 END, CASE WHEN i<=300 THEN 'word' ELSE 'miss' END,i,i,i,'[]','en' FROM n;
-        INSERT INTO fts_posts(rowid,title,body,notes) SELECT pk,title,'','' FROM posts;
+        INSERT INTO fts_posts(rowid,title,body) SELECT pk,title,'' FROM posts;
         INSERT INTO files(id,author_id,post_id,position,size,role,kind,name)
           SELECT 'f'||pk,author_id,pk,1,pk,'image','image','photo'||pk FROM posts ORDER BY pk;
         INSERT INTO text_chunks(post_id,field,position,text,hash) SELECT pk,1,1,title,'hash' FROM posts ORDER BY pk;
         INSERT INTO vec_qwen3_06b_int8(rowid,vector,author_id,field)
           SELECT pk,vec1_from_json(json_array(1000,pk,0,0)),author_id,1 FROM posts;
+        INSERT INTO image_sources(pk,file_id) SELECT pk,pk FROM files WHERE kind='image';
         INSERT INTO vec_siglip2_base(rowid,vector,author_id,field)
           SELECT pk,vec1_from_json(json_array(1000,pk,0,0)),author_id,0 FROM posts;`)
 	ctx := t.Context()

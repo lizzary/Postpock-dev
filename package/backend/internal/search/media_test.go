@@ -84,7 +84,8 @@ func TestMediaSortScopeAndPicks(t *testing.T) {
                    ('f5',3,4,1,105,'image','image','sample','gif'),('f6',3,4,2,106,'cover','image','cover','png'),
                    ('f7',3,4,3,107,'linkImage','image','card','png'),('f8',3,4,4,108,'attachment','attachment','doc','pdf');
         INSERT INTO notes(file_id,position,data) VALUES(1,1,'{"text":"beautiful 天空"}');
-        INSERT INTO index_entries(post_id,file_id,model,text_revision,status,updated_at) VALUES(1,2,'test',1,'indexed',0);`)
+        INSERT INTO fts_files(rowid,name,text,notes) VALUES(1,'夕焼.png','','beautiful 天空');
+        INSERT INTO index_entries(post_id,file_id,kind,model,text_revision,status,updated_at) VALUES(1,2,'image','test',1,'indexed',0);`)
 	ctx := t.Context()
 	check := func(q MediaQuery, want ...string) MediaResult {
 		t.Helper()
@@ -151,9 +152,10 @@ func TestMediaRunsAndNotesStatus(t *testing.T) {
         INSERT INTO files(id,author_id,post_id,position,size,role,kind)
             VALUES ('f1',1,1,1,104,'image','image'),('f2',1,1,2,101,'image','image'),
                    ('f3',1,2,1,103,'image','image'),('f4',1,2,2,102,'image','image');
+        UPDATE files SET note_revision=2 WHERE pk=1;
         INSERT INTO notes(file_id,position,data) VALUES(1,1,'{"text":"edited"}'),(3,1,'{"text":"unread"}');
-        INSERT INTO index_entries(post_id,file_id,model,text_revision,status,updated_at)
-            VALUES(1,NULL,'qwen3_06b_int8',1,'indexed',0),(2,3,'siglip2_base',1,'indexed',0);`)
+        INSERT INTO index_entries(post_id,file_id,kind,model,text_revision,status,updated_at)
+            VALUES(1,1,'text','qwen3_06b_int8',1,'indexed',0),(2,3,'image','siglip2_base',1,'indexed',0);`)
 	ctx := t.Context()
 	got, err := (MediaQuery{Sort: "size"}).Run(ctx, lib)
 	if err != nil || !slices.Equal(got.IDs, []string{"f1", "f3", "f4", "f2"}) || !slices.Equal(got.ContinuedAt, []int{3}) {

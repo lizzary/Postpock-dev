@@ -108,9 +108,9 @@ INSERT INTO post_keys(post_id,kind,key,value,labels)
     JOIN posts p ON p.id=k.post_id JOIN temp.restoring r ON r.id=k.post_id;
 
 INSERT INTO files(id,author_id,post_id,role,kind,mime,name,extension,size,width,height,duration_ms,
-        sample_hash,crc32,source_id,position,image_position,alt)
+        sample_hash,crc32,source_id,position,image_position,note_revision,alt)
     SELECT f.id,a.pk,p.pk,f.role,f.kind,f.mime,f.name,f.extension,f.size,f.width,f.height,f.duration_ms,
-        f.sample_hash,f.crc32,f.source_id,f.position,f.image_position,f.alt
+        f.sample_hash,f.crc32,f.source_id,f.position,f.image_position,f.note_revision,f.alt
     FROM snap.files f JOIN authors a ON a.id=f.author_id LEFT JOIN posts p ON p.id=f.post_id
     JOIN temp.restoring r ON r.id=coalesce(f.post_id,f.author_id);
 
@@ -126,14 +126,13 @@ INSERT INTO view_prefs(scope,value) SELECT scope,value FROM snap.view_prefs;
 `
 
 func restorePostIndex(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT p.pk,p.title,p.subtitle,p.body,
-		EXISTS(SELECT 1 FROM files f JOIN notes n ON n.file_id=f.pk WHERE f.post_id=p.pk)
+	rows, err := tx.QueryContext(ctx, `SELECT p.pk,p.title,p.subtitle,p.body
 		FROM temp.restoring r JOIN posts p ON p.id=r.id`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	stmt, err := tx.PrepareContext(ctx, "INSERT INTO fts_posts(rowid,title,body,notes) VALUES(?,?,?,'')")
+	stmt, err := tx.PrepareContext(ctx, "INSERT INTO fts_posts(rowid,title,body) VALUES(?,?,?)")
 	if err != nil {
 		return err
 	}
@@ -142,8 +141,7 @@ func restorePostIndex(ctx context.Context, tx *sql.Tx) error {
 		var pk int64
 		var title, subtitle string
 		var raw []byte
-		var hasNotes bool
-		if err := rows.Scan(&pk, &title, &subtitle, &raw, &hasNotes); err != nil {
+		if err := rows.Scan(&pk, &title, &subtitle, &raw); err != nil {
 			return err
 		}
 		var body content.Body
@@ -153,23 +151,20 @@ func restorePostIndex(ctx context.Context, tx *sql.Tx) error {
 		if _, err := stmt.ExecContext(ctx, pk, content.Normalize(title+" "+subtitle), content.Normalize(body.Text())); err != nil {
 			return err
 		}
-		if hasNotes {
-			if _, err := refreshNoteText(ctx, tx, pk); err != nil {
-				return err
-			}
-		}
 	}
 	return rows.Err()
 }
 
 func restoreFileIndex(ctx context.Context, tx *sql.Tx, docs map[string]*filestore.Document) error {
-	rows, err := tx.QueryContext(ctx, `SELECT f.pk,f.id,f.name,f.extension,f.alt
+	rows, err := tx.QueryContext(ctx, `SELECT f.pk,f.id,f.name,f.extension,f.alt,
+		(SELECT coalesce(group_concat(coalesce(json_extract(n.data,'$.title'),'') || ' ' ||
+			json_extract(n.data,'$.text'),' ' ORDER BY n.position),'') FROM notes n WHERE n.file_id=f.pk)
 		FROM temp.restoring r JOIN posts p ON p.id=r.id JOIN files f ON f.post_id=p.pk`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	stmt, err := tx.PrepareContext(ctx, "INSERT INTO fts_files(rowid,name,text) VALUES(?,?,?)")
+	stmt, err := tx.PrepareContext(ctx, "INSERT INTO fts_files(rowid,name,text,notes) VALUES(?,?,?,?)")
 	if err != nil {
 		return err
 	}
@@ -177,7 +172,8 @@ func restoreFileIndex(ctx context.Context, tx *sql.Tx, docs map[string]*filestor
 	for rows.Next() {
 		var pk int64
 		var f File
-		if err := rows.Scan(&pk, &f.ID, &f.Name, &f.Extension, &f.Alt); err != nil {
+		var notes string
+		if err := rows.Scan(&pk, &f.ID, &f.Name, &f.Extension, &f.Alt, &notes); err != nil {
 			return err
 		}
 		var text string
@@ -188,7 +184,7 @@ func restoreFileIndex(ctx context.Context, tx *sql.Tx, docs map[string]*filestor
 			}
 			text = doc.Indexed
 		}
-		if _, err := stmt.ExecContext(ctx, pk, f.indexName(), text); err != nil {
+		if _, err := stmt.ExecContext(ctx, pk, f.indexName(), text, content.Normalize(notes)); err != nil {
 			return err
 		}
 	}

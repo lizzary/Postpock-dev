@@ -243,7 +243,7 @@ func TestSnapshotRestoreContentsAndIndexes(t *testing.T) {
 			t.Fatal(media, err)
 		}
 		assertRecordCount(t, target, 0, "deleted_posts", "checklists")
-		assertRecordCount(t, target, 1, "fts_posts WHERE fts_posts MATCH 'annotation'", "fts_files WHERE fts_files MATCH 'extractable'", "files WHERE source_id='poster'")
+		assertRecordCount(t, target, 1, "fts_files WHERE fts_files MATCH 'annotation'", "fts_files WHERE fts_files MATCH 'extractable'", "files WHERE source_id='poster'")
 		count := 0
 		if target == s {
 			count = 1

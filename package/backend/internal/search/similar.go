@@ -3,6 +3,8 @@ package search
 import (
 	"context"
 	"database/sql"
+	"net/url"
+	"strconv"
 	"time"
 
 	"postpock/internal/library"
@@ -15,6 +17,7 @@ type MeaningResult struct {
 }
 
 type MeaningHit struct {
+	VideoFrame
 	DatabaseID  string    `json:"databaseId,omitempty"`
 	ID          string    `json:"id"`
 	PlatformID  string    `json:"platformId"`
@@ -30,9 +33,11 @@ type MeaningHit struct {
 }
 
 type ImageHit struct {
+	VideoFrame
 	DatabaseID string `json:"databaseId,omitempty"`
 	original   string
 	ID         string  `json:"id"`
+	Kind       string  `json:"kind"`
 	Name       string  `json:"name"`
 	Extension  string  `json:"extension"`
 	Role       string  `json:"role"`
@@ -44,6 +49,26 @@ type ImageHit struct {
 	Width      int     `json:"width"`
 	Height     int     `json:"height"`
 	Score      float32 `json:"score"`
+}
+
+// A nil timestamp denotes the representative video cover. A note at the
+// beginning of a video must still expose an explicit zero.
+type VideoFrame struct {
+	AtMS         *int64 `json:"atMs,omitempty"`
+	ThumbnailURL string `json:"thumbnailUrl,omitempty"`
+}
+
+func videoFrame(databaseID, id string, atMS *int64) VideoFrame {
+	path := "/media/" + url.PathEscape(id)
+	if atMS == nil {
+		path += "/medium"
+	} else {
+		path += "/frames/" + strconv.FormatInt(*atMS, 10)
+	}
+	if databaseID != "" {
+		path += "?databaseId=" + url.QueryEscape(databaseID)
+	}
+	return VideoFrame{AtMS: atMS, ThumbnailURL: path}
 }
 
 type authorScope map[int64]bool
@@ -145,13 +170,18 @@ func (q Words) Meaning(ctx context.Context, lib *library.Service, vector store.V
 				}
 			}
 			var published int64
+			var frame bool
 			err := tx.QueryRowContext(ctx, `SELECT p.id,p.title,p.published_at,a.id,a.name,l.id,`+library.PostCoverSQL+`,
-				f.id,c.text FROM text_chunks c JOIN posts p ON p.pk=c.post_id
+				f.id,c.text,c.at_ms,EXISTS(SELECT 1 FROM image_sources i WHERE i.file_id=c.file_id AND i.at_ms=c.at_ms)
+                FROM text_chunks c JOIN posts p ON p.pk=c.post_id
 				JOIN authors a ON a.pk=p.author_id JOIN platforms l ON l.pk=a.platform_id
 				LEFT JOIN files f ON f.pk=c.file_id WHERE c.pk=?`, n.Chunk).
-				Scan(&h.ID, &h.Title, &published, &h.AuthorID, &h.AuthorName, &h.PlatformID, &h.CoverID, &h.FileID, &h.Excerpt)
+				Scan(&h.ID, &h.Title, &published, &h.AuthorID, &h.AuthorName, &h.PlatformID, &h.CoverID, &h.FileID, &h.Excerpt, &h.AtMS, &frame)
 			if err != nil {
 				return err
+			}
+			if frame {
+				h.ThumbnailURL = videoFrame(q.databaseID, *h.FileID, h.AtMS).ThumbnailURL
 			}
 			h.PublishedAt = time.UnixMilli(published)
 			h.DatabaseID, h.PlatformID = q.databaseID, q.displayID(h.PlatformID)
@@ -175,7 +205,7 @@ func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Ve
 				return err
 			}
 		}
-		details, err := tx.PrepareContext(ctx, `SELECT f.id,f.name,f.extension,f.role,p.id,p.title,a.id,a.name,l.id,coalesce(f.width,0),coalesce(f.height,0),
+		details, err := tx.PrepareContext(ctx, `SELECT f.id,f.kind,f.name,f.extension,f.role,p.id,p.title,a.id,a.name,l.id,coalesce(f.width,0),coalesce(f.height,0),
 			CASE WHEN coalesce(f.sample_hash,'')='' THEN f.id ELSE f.size||':'||f.sample_hash||':'||coalesce(f.crc32,0) END
 			FROM files f JOIN posts p ON p.pk=f.post_id JOIN authors a ON a.pk=f.author_id
 			JOIN platforms l ON l.pk=a.platform_id WHERE f.pk=?`)
@@ -183,21 +213,28 @@ func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Ve
 			return err
 		}
 		defer details.Close()
+		// Nearest streams in score order. Only the best frame of each file
+		// competes for a place in the result, including in picture searches.
+		files := map[int64]bool{}
 		seen := map[string]bool{}
 		var readErr error
 		err = vector.Nearest(ctx, tx, scope.single(), 0, 0, func(n store.Neighbor) bool {
-			if scope != nil && !scope[n.Author] {
+			if files[n.File] || scope != nil && !scope[n.Author] {
 				return true
 			}
+			files[n.File] = true
 			item := ImageHit{Score: n.Score}
 			var key string
-			readErr = details.QueryRowContext(ctx, n.File).Scan(&item.ID, &item.Name, &item.Extension, &item.Role, &item.PostID, &item.Title, &item.AuthorID, &item.AuthorName,
+			readErr = details.QueryRowContext(ctx, n.File).Scan(&item.ID, &item.Kind, &item.Name, &item.Extension, &item.Role, &item.PostID, &item.Title, &item.AuthorID, &item.AuthorName,
 				&item.PlatformID, &item.Width, &item.Height, &key)
 			if readErr != nil {
 				return false
 			}
 			if picture || !seen[key] {
 				item.DatabaseID, item.PlatformID = q.databaseID, q.displayID(item.PlatformID)
+				if item.Kind == "video" {
+					item.VideoFrame = videoFrame(q.databaseID, item.ID, n.AtMS)
+				}
 				item.original = key
 				hits = append(hits, item)
 				seen[key] = true
@@ -222,7 +259,7 @@ func (q Words) HasIndexedPictures(ctx context.Context, lib *library.Service, mod
 			return err
 		}
 		query := `SELECT f.author_id FROM index_entries e JOIN files f ON f.pk=e.file_id
-			WHERE e.model=? AND e.status='indexed' AND f.kind='image'`
+			WHERE e.kind='image' AND e.model=? AND e.status='indexed' AND f.kind IN ('image','video')`
 		if favorites {
 			query += ` AND EXISTS (SELECT 1 FROM favorites v WHERE v.post_id=f.post_id
 				AND (v.file_id IS NULL OR v.file_id=f.pk) AND v.removed_at IS NULL)`

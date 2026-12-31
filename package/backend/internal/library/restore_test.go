@@ -31,9 +31,9 @@ func seedCatalogFiles(t *testing.T, s *Service) (Author, Post, string) {
             INSERT INTO index_entries(post_id,model,text_revision,status,updated_at) VALUES(1,'qwen',1,'ready',10);
             INSERT INTO text_chunks(post_id,field,position,text,hash) VALUES(1,2,3,'content','hash');
             INSERT INTO vec_qwen3_06b(rowid,vector,author_id,field) VALUES(1,vec1_from_json('[0,1,2,3]'),1,2);
-            INSERT INTO vec_siglip2_224(rowid,vector,author_id,field) VALUES(1,vec1_from_json('[1,0,0,0]'),1,1);
-            INSERT INTO fts_files(rowid,name,text) VALUES(1,'file','file text');
-            UPDATE fts_posts SET notes='一段备注' WHERE rowid=1;
+            INSERT INTO image_sources(pk,file_id,at_ms,thumbnail) VALUES(7,1,0,x'FFD81234FFD9');
+            INSERT INTO vec_siglip2_224(rowid,vector,author_id,field) VALUES(7,vec1_from_json('[1,0,0,0]'),1,1);
+            INSERT INTO fts_files(rowid,name,text,notes) VALUES(1,'file','file text','一段备注');
             INSERT INTO checklists VALUES(1,1);
             INSERT INTO checklist_items(author_id,remote_id,status) VALUES(1,'remote','updated');
             INSERT INTO mcp_keys(id,name,digest,suffix,permissions,created_at) VALUES('key','Key',x'01','001','[]',10);
@@ -73,7 +73,7 @@ func assertRecordCount(t *testing.T, s *Service, want int, tables ...string) {
 	}
 }
 
-var postTables = []string{"files", "notes", "index_entries", "file_texts", "text_chunks", "post_keys", "fts_files", "vec_siglip2_224", "vec_qwen3_06b"}
+var postTables = []string{"files", "notes", "index_entries", "file_texts", "text_chunks", "post_keys", "fts_files", "image_sources", "vec_siglip2_224", "vec_qwen3_06b"}
 
 func TestDeleteAndRestore(t *testing.T) {
 	s := testLibrary(t)
@@ -109,7 +109,8 @@ func TestDeleteAndRestore(t *testing.T) {
 	assertRecordCount(t, s, 2, "posts", "fts_posts")
 	assertRecordCount(t, s, 1, postTables...)
 	assertRecordCount(t, s, 1, "checklist_items WHERE status='updated'", `notes WHERE data='{"text":"一段备注"}'`,
-		"fts_posts WHERE fts_posts MATCH '一段备注'", "fts_files WHERE fts_files MATCH 'text'",
+		"fts_files WHERE fts_files MATCH '一段备注'", "fts_files WHERE fts_files MATCH 'text'",
+		"image_sources WHERE pk=7 AND file_id=1 AND at_ms=0 AND thumbnail=x'FFD81234FFD9'",
 		"vec_qwen3_06b WHERE vector=vec1_from_json('[0,1,2,3]')", "vec_siglip2_224 WHERE vector=vec1_from_json('[1,0,0,0]')")
 	restored, err := s.Post(ctx, p.ID)
 	if err != nil || !reflect.DeepEqual(restored.Body, p.Body) || restored.RemoteID == nil || *restored.RemoteID != "remote" {

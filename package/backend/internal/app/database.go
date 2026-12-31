@@ -159,6 +159,7 @@ func (m *databases) open(ctx context.Context, dir *workspace.Directory, inherit 
 	processor := &filestore.Processor{Root: dir.Root, Media: media.New(m.programDir), Tasks: queue, Log: m.log}
 	files := ingest.New(lib, processor, gate)
 	index := indexing.New(db, dir.Root, gate, queue, bus, m.models)
+	index.UseMedia(processor.Media)
 	files.Index = index
 	d := &database{dir: dir, db: db, library: lib, settings: s, ingest: files, exports: exporting.New(lib, queue, gate), bus: bus, processor: processor, index: index, gate: gate, tasks: queue}
 	d.snapshots = snapshots.New(db, dir.Root, lib, gate, queue, bus, m.log)

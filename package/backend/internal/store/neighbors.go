@@ -34,6 +34,7 @@ type Vector struct {
 
 type Neighbor struct {
 	Chunk, Post, File, Author int64
+	AtMS                      *int64
 	Field                     int
 	Score                     float32
 }
@@ -53,7 +54,8 @@ func (v Vector) Nearest(ctx context.Context, tx *sql.Tx, author int64, first, la
 	// candidates. A larger first block amortizes this for long documents
 	// and selective scopes without cutting off results.
 	from := table + `(?, '{"K":2048,"streaming":1}') v`
-	query := "SELECT v.distance,v.author_id,v.rowid FROM " + from + " WHERE 1"
+	query := "SELECT v.distance,v.author_id,i.file_id,nullif(i.at_ms,-1) FROM " + from +
+		" CROSS JOIN image_sources i ON i.pk=v.rowid WHERE 1"
 	if text {
 		query = "SELECT v.distance,v.author_id,c.pk,c.post_id,coalesce(c.file_id,0),v.field FROM " + from +
 			" CROSS JOIN text_chunks c ON c.pk=v.rowid WHERE v.field BETWEEN ? AND ?"
@@ -70,7 +72,7 @@ func (v Vector) Nearest(ctx context.Context, tx *sql.Tx, author int64, first, la
 	defer rows.Close()
 	var n Neighbor
 	var distance float64
-	dest := []any{&distance, &n.Author, &n.File}
+	dest := []any{&distance, &n.Author, &n.File, &n.AtMS}
 	if text {
 		dest = []any{&distance, &n.Author, &n.Chunk, &n.Post, &n.File, &n.Field}
 	}

@@ -4,7 +4,63 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"postpock/internal/library"
 )
+
+func TestFileNotesAcrossSearchScopes(t *testing.T) {
+	ctx := t.Context()
+	lib := mediaLibrary(t, `
+		INSERT INTO authors(id,platform_id,name) VALUES('creator',1,'Artist'),('other',2,'Other');
+		INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language)
+			VALUES('post',1,'Archive','archive',1,1,'[]','en');
+		INSERT INTO files(id,author_id,post_id,position,size,role,kind)
+			VALUES ('movie',1,1,1,101,'video','video'), ('sound',1,1,2,102,'attachment','audio');
+		INSERT INTO fts_posts(rowid,title,body) SELECT pk,title_key,'' FROM posts;
+		INSERT INTO fts_files(rowid,name,text,notes) SELECT pk,name,'','' FROM files;
+		INSERT INTO image_sources(file_id,at_ms,thumbnail) VALUES(1,0,x'01');
+		INSERT INTO favorites(id,post_id,file_id,added_at,batch_order)
+			VALUES ('post',1,NULL,1,0), ('movie',1,1,1,1), ('sound',1,2,1,2);`)
+	for file, note := range map[string]library.Note{
+		"movie": {AtMS: new(int64(0)), Title: "ＤＡＷＮ", Text: "晨"},
+		"sound": {AtMS: new(int64(0)), Text: "Ringing"},
+	} {
+		if _, err := lib.SaveNotes(ctx, file, []library.Note{note}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(in WordQuery, count int, ids ...string) WordResult {
+		t.Helper()
+		q, err := in.Prepare()
+		if err != nil {
+			t.Fatal(err)
+		}
+		q = q.ForDatabase("db1", nil)
+		r, err := q.Run(ctx, lib)
+		if err != nil || r.Total != count || len(r.Posts) != count {
+			t.Fatalf("posts for %+v: %+v, %v", in, r, err)
+		}
+		f, err := q.FavoriteWords(ctx, lib)
+		if err != nil || len(f) != len(ids) {
+			t.Fatalf("favorites for %+v: %+v, %v", in, f, err)
+		}
+		for i, h := range f {
+			if h.ID != ids[i] {
+				t.Fatalf("favorites for %+v: %+v, want %v", in, f, ids)
+			}
+		}
+		return r
+	}
+	r := check(WordQuery{Text: "Archive dawn ringing"}, 1, "post")
+	if notes := r.Posts[0].Notes; len(notes) != 2 || notes[0].FileID != "movie" || notes[0].ThumbnailURL != "/media/movie/frames/0?databaseId=db1" || notes[1].FileID != "sound" || notes[1].ThumbnailURL != "" {
+		t.Fatalf("wrong note details: %+v", notes)
+	}
+	check(WordQuery{Text: "dawn", Fields: []string{"notes"}}, 1, "movie", "post")
+	check(WordQuery{Text: "晨", AuthorIDs: []string{"creator"}}, 1, "movie", "post")
+	check(WordQuery{Text: "dawn", AuthorIDs: []string{"other"}}, 0)
+	check(WordQuery{Text: "dawn", Fields: []string{"body"}}, 0)
+	check(WordQuery{Text: `"晨 ringing"`}, 0)
+}
 
 func TestTerms(t *testing.T) {
 	for query, expected := range map[string][]string{

@@ -27,14 +27,18 @@ func (m *material) save(ctx context.Context, tx *sql.Tx) error {
 		}
 	} else {
 		var filename string
-		query := "SELECT pk,name FROM files f WHERE post_id=? AND f.id=?"
+		var fileRevision int64
+		query := "SELECT pk,name,note_revision FROM files f WHERE post_id=? AND f.id=?"
 		if m.spec.Kind == "image" {
-			query += " AND " + isPicture
+			query += " AND " + isVisual
 		}
-		if err := tx.QueryRowContext(ctx, query, post, m.file).Scan(&file, &filename); err != nil {
+		if err := tx.QueryRowContext(ctx, query, post, m.file).Scan(&file, &filename, &fileRevision); err != nil {
 			return err
 		}
-		if m.spec.Kind == "text" && filename != m.filename {
+		if (m.video != nil || m.spec.Kind == "text") && m.revision != fileRevision {
+			return errChanged
+		}
+		if m.filename != "" && filename != m.filename {
 			return errChanged
 		}
 	}
@@ -43,10 +47,7 @@ func (m *material) save(ctx context.Context, tx *sql.Tx) error {
 	case m.reason != "":
 		status = failed
 	case m.spec.Kind == "image":
-		if err := store.RemoveImageIndex(ctx, tx, file); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO vec_"+m.spec.ID+"(rowid,vector,author_id,field) VALUES(?,?,?,0)", file, m.vector, author); err != nil {
+		if err := m.writeImages(ctx, tx, file, author); err != nil {
 			return err
 		}
 	default:
@@ -55,8 +56,8 @@ func (m *material) save(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	now := time.Now().UnixMilli()
-	_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO index_entries(post_id,file_id,model,text_revision,status,reason,updated_at)
-   VALUES(?,nullif(?,0),?,?,?,nullif(?,''),?)`, post, file, m.spec.ID, m.revision, status, m.reason, now)
+	_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO index_entries(post_id,file_id,kind,model,text_revision,status,reason,updated_at)
+   VALUES(?,nullif(?,0),?,?,?,?,nullif(?,''),?)`, post, file, m.spec.Kind, m.spec.ID, m.revision, status, m.reason, now)
 	if err != nil {
 		return err
 	}
@@ -65,18 +66,17 @@ func (m *material) save(ctx context.Context, tx *sql.Tx) error {
 }
 
 func (m *material) writeText(ctx context.Context, tx *sql.Tx, post, author, file int64) error {
-	// Notes have a file_id for media filtering, but belong to the article index.
-	query := "DELETE FROM text_chunks WHERE post_id=? AND field<>?"
+	query := "DELETE FROM text_chunks WHERE post_id=? AND field NOT IN (?,?)"
 	key := post
 	if file != 0 {
-		query = "DELETE FROM text_chunks WHERE file_id=? AND field=?"
+		query = "DELETE FROM text_chunks WHERE file_id=? AND field IN (?,?)"
 		key = file
 	}
-	if _, err := tx.ExecContext(ctx, query, key, store.FieldDocument); err != nil {
+	if _, err := tx.ExecContext(ctx, query, key, store.FieldNote, store.FieldDocument); err != nil {
 		return err
 	}
-	add, err := tx.PrepareContext(ctx, `INSERT INTO text_chunks(post_id,file_id,field,position,text,hash)
-  VALUES(?,(SELECT pk FROM files WHERE id=?),?,?,?,?) RETURNING pk`)
+	add, err := tx.PrepareContext(ctx, `INSERT INTO text_chunks(post_id,file_id,field,at_ms,position,text,hash)
+  VALUES(?,(SELECT pk FROM files WHERE id=?),?,?,?,?,?) RETURNING pk`)
 	if err != nil {
 		return err
 	}
@@ -88,10 +88,30 @@ func (m *material) writeText(ctx context.Context, tx *sql.Tx, post, author, file
 	defer vector.Close()
 	for i, c := range m.chunks {
 		var id int64
-		if err := add.QueryRowContext(ctx, post, c.file, c.field, i, c.text, c.hash).Scan(&id); err != nil {
+		if err := add.QueryRowContext(ctx, post, c.file, c.field, c.atMS, i, c.text, c.hash).Scan(&id); err != nil {
 			return err
 		}
 		if _, err := vector.ExecContext(ctx, id, c.vector, author, c.field); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *material) writeImages(ctx context.Context, tx *sql.Tx, file, author int64) error {
+	for _, im := range m.images {
+		if im.reuse {
+			continue
+		}
+		// Explicit deletion fires the vector cleanup trigger for every model.
+		if _, err := tx.ExecContext(ctx, "DELETE FROM image_sources WHERE file_id=? AND at_ms=?", file, im.atMS); err != nil {
+			return err
+		}
+		var pk int64
+		if err := tx.QueryRowContext(ctx, "INSERT INTO image_sources(file_id,at_ms,thumbnail) VALUES(?,?,?) RETURNING pk", file, im.atMS, im.thumbnail).Scan(&pk); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO vec_"+m.spec.ID+"(rowid,vector,author_id,field) VALUES(?,?,?,0)", pk, im.vector, author); err != nil {
 			return err
 		}
 	}

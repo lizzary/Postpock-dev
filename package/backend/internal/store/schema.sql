@@ -102,6 +102,7 @@ CREATE TABLE files (
     source_id TEXT,
     position INTEGER,
     image_position INTEGER,
+    note_revision INTEGER NOT NULL DEFAULT 1,
     alt TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX files_author ON files(author_id, role, size);
@@ -187,6 +188,7 @@ CREATE TABLE index_entries (
     pk INTEGER PRIMARY KEY AUTOINCREMENT,
     post_id INTEGER NOT NULL REFERENCES posts(pk) ON DELETE CASCADE,
     file_id INTEGER REFERENCES files(pk) ON DELETE CASCADE,
+    kind TEXT NOT NULL DEFAULT 'text' CHECK(kind IN ('text','image')),
     model TEXT NOT NULL,
     text_revision INTEGER NOT NULL,
     status TEXT NOT NULL,
@@ -194,14 +196,26 @@ CREATE TABLE index_entries (
     updated_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX indexed_post ON index_entries(post_id) WHERE file_id IS NULL;
-CREATE UNIQUE INDEX indexed_file ON index_entries(file_id) WHERE file_id IS NOT NULL;
+CREATE UNIQUE INDEX indexed_file ON index_entries(file_id,kind) WHERE file_id IS NOT NULL;
 CREATE INDEX entries_by_post ON index_entries(post_id);
+
+-- A picture or representative video frame uses -1. Each distinct note
+-- timestamp adds one more searchable image and its display thumbnail.
+CREATE TABLE image_sources (
+    pk INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_id INTEGER NOT NULL REFERENCES files(pk) ON DELETE CASCADE,
+    at_ms INTEGER NOT NULL DEFAULT -1,
+    thumbnail BLOB,
+    UNIQUE(file_id,at_ms),
+    CHECK((at_ms=-1 AND thumbnail IS NULL) OR (at_ms>=0 AND length(thumbnail)>0 AND thumbnail IS NOT NULL))
+);
 
 CREATE TABLE text_chunks (
     pk INTEGER PRIMARY KEY AUTOINCREMENT,
     post_id INTEGER NOT NULL REFERENCES posts(pk) ON DELETE CASCADE,
     file_id INTEGER REFERENCES files(pk) ON DELETE CASCADE,
     field INTEGER NOT NULL,
+    at_ms INTEGER,
     position INTEGER NOT NULL,
     text TEXT NOT NULL,
     hash TEXT NOT NULL
@@ -209,8 +223,8 @@ CREATE TABLE text_chunks (
 CREATE INDEX chunks_by_post ON text_chunks(post_id);
 CREATE INDEX chunks_by_file ON text_chunks(file_id);
 
-CREATE VIRTUAL TABLE fts_posts USING fts5(title, body, notes, tokenize='trigram');
-CREATE VIRTUAL TABLE fts_files USING fts5(name, text, tokenize='trigram');
+CREATE VIRTUAL TABLE fts_posts USING fts5(title, body, tokenize='trigram');
+CREATE VIRTUAL TABLE fts_files USING fts5(name, text, notes, tokenize='trigram');
 
 -- vec1 takes the dimension from the first inserted vector.
 CREATE VIRTUAL TABLE vec_qwen3_06b_int8 USING vec1(vector,author_id,field);
@@ -292,6 +306,8 @@ CREATE TRIGGER unindex_post AFTER DELETE ON posts BEGIN
 END;
 CREATE TRIGGER unindex_file AFTER DELETE ON files BEGIN
     DELETE FROM fts_files WHERE rowid = OLD.pk;
+END;
+CREATE TRIGGER unindex_image AFTER DELETE ON image_sources BEGIN
     DELETE FROM vec_siglip2_224 WHERE rowid = OLD.pk;
     DELETE FROM vec_siglip2_base WHERE rowid = OLD.pk;
     DELETE FROM vec_siglip2_large WHERE rowid = OLD.pk;

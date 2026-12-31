@@ -28,7 +28,7 @@ func TestMediaAndNotesAPI(t *testing.T) {
 	notes := "PUT files/" + first + "/notes"
 	c.call(t, notes, `{"notes":[{},{"text":" 星が降る夜 ","x":0,"y":0.8,"strokes":[{"width":0.01,"color":"#336699","points":[[0,1],[0.4,0.9]]}]}]}`,
 		200, `[{"text":"星が降る夜"`, `"points":[[0,1],[0.4,0.9]]`)
-	c.call(t, "GET posts/"+p.ID, "", 200, `"revision":1`, `"textRevision":2`, `"localModified":false`, `"editedAt":null`)
+	c.call(t, "GET posts/"+p.ID, "", 200, `"revision":1`, `"textRevision":1`, `"localModified":false`, `"editedAt":null`)
 	c.call(t, "POST media/query", `{"noted":true,"unindexed":true,"text":"アキ 冬日 星が降る ｍｏｏｎ"}`, 200, `"ids":["`+first+`"]`, `"image":1`)
 	c.call(t, "POST media/query", `{"postId":"`+p.ID+`"}`, 200, `"ids":["`+first+`","`+second+`"]`, `"image":2`)
 	items := fmt.Sprintf(`{"ids":[%q,%q,%q]}`, second, first, cover)
@@ -65,7 +65,7 @@ func TestMediaAndNotesAPI(t *testing.T) {
 		len(result.Posts[0].Notes) != 1 || result.Posts[0].Notes[0].FileID != first {
 		t.Fatalf("missing restored note: %+v %v", result, err)
 	}
-	c.call(t, "PATCH posts/"+p.ID, `{"revision":1,"body":[{"type":"file","fileId":"`+second+`"}]}`, 200, `"textRevision":3`)
+	c.call(t, "PATCH posts/"+p.ID, `{"revision":1,"body":[{"type":"file","fileId":"`+second+`"}]}`, 200, `"textRevision":2`)
 	if result, err := hits.Run(t.Context(), c.dbs.active.library); err != nil || result.Total != 0 {
 		t.Fatalf("removed media left a stale note: %+v %v", result, err)
 	}

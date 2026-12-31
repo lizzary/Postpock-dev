@@ -45,8 +45,8 @@ func BenchmarkWords(b *testing.B) {
 				return err
 			}
 		}
-		_, err = tx.Exec(`INSERT INTO fts_posts(rowid,title,body,notes)
-          SELECT pk,title,json_extract(body,'$[0].text'),'' FROM posts`)
+		_, err = tx.Exec(`INSERT INTO fts_posts(rowid,title,body)
+          SELECT pk,title,json_extract(body,'$[0].text') FROM posts`)
 		return err
 	})
 	if err != nil {

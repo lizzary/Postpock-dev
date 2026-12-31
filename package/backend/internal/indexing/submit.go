@@ -47,6 +47,10 @@ type target struct {
 	id, post, author, kind string
 }
 
+type workKey struct{ id, kind string }
+
+func (t target) key() workKey { return workKey{t.id, t.kind} }
+
 type job struct {
 	*Service
 	selection
@@ -156,7 +160,6 @@ func (c Collection) submit(ctx context.Context, in Request, auto bool) (Accepted
 
 func (b *batch) plan(j *job, rows []article) error {
 	in := b.in
-	var images []target
 	seen := map[string]bool{}
 	add := func(a article, id, kind string, e Entry) {
 		switch {
@@ -166,11 +169,7 @@ func (b *batch) plan(j *job, rows []article) error {
 			b.result.Unavailable++
 		default:
 			work := target{id, a.ID, a.AuthorID, kind}
-			if kind == "image" {
-				images = append(images, work)
-			} else {
-				j.items = append(j.items, work)
-			}
+			j.items = append(j.items, work)
 			if !seen[a.AuthorID] {
 				seen[a.AuthorID] = true
 				j.owners = append(j.owners, tasks.Author{ID: a.AuthorID, Name: a.Author})
@@ -183,7 +182,6 @@ func (b *batch) plan(j *job, rows []article) error {
 			return err
 		}
 		selected := in.All || requested
-		text := selected
 		for _, f := range a.files {
 			explicit, err := b.claim(b.files, f.ID)
 			if err != nil {
@@ -192,29 +190,20 @@ func (b *batch) plan(j *job, rows []article) error {
 			if b.excluded[f.ID] || !explicit && !(selected && enabled(in.Files)) {
 				continue
 			}
-			if explicit && f.Noted {
-				text = true
+			if f.Text != nil && enabled(in.Text) {
+				add(a, f.ID, "text", *f.Text)
 			}
-			switch f.Index {
-			case "image":
-				if enabled(in.Image) {
-					add(a, f.ID, f.Index, f.Entry)
-				}
-			case "text":
-				if enabled(in.Text) {
-					add(a, f.ID, f.Index, f.Entry)
-				}
-			default:
-				if explicit && !f.Noted {
-					b.result.Unavailable++
-				}
+			if f.Image != nil && enabled(in.Image) {
+				add(a, f.ID, "image", *f.Image)
+			}
+			if explicit && f.Index == "" {
+				b.result.Unavailable++
 			}
 		}
-		if text && enabled(in.Text) {
+		if selected && enabled(in.Text) {
 			add(a, a.ID, "text", a.Text)
 		}
 	}
-	j.items = append(j.items, images...)
 	return nil
 }
 
@@ -222,11 +211,11 @@ func (j *job) enqueue(out *Accepted) (string, error) {
 	s := j.Service
 	s.mu.Lock()
 	j.items = slices.DeleteFunc(j.items, func(t target) bool {
-		if s.queued[t.id] != nil {
+		if s.queued[t.key()] != nil {
 			out.Skipped++
 			return true
 		}
-		s.queued[t.id] = j
+		s.queued[t.key()] = j
 		return false
 	})
 	s.mu.Unlock()
@@ -249,11 +238,11 @@ func (j *job) remove(authors, posts []string) bool {
 	defer j.mu.Unlock()
 	empty := true
 	for _, t := range j.items {
-		if j.queued[t.id] != j {
+		if j.queued[t.key()] != j {
 			continue
 		}
 		if slices.Contains(posts, t.post) || slices.Contains(authors, t.author) {
-			delete(j.queued, t.id)
+			delete(j.queued, t.key())
 		} else {
 			empty = false
 		}
@@ -264,15 +253,15 @@ func (j *job) remove(authors, posts []string) bool {
 func (j *job) release() {
 	j.mu.Lock()
 	for _, t := range j.items {
-		if j.queued[t.id] == j {
-			delete(j.queued, t.id)
+		if j.queued[t.key()] == j {
+			delete(j.queued, t.key())
 		}
 	}
 	j.mu.Unlock()
 	j.bus.Publish(events.Change{Topic: events.Index})
 }
 
-func (j *job) owns(id string) bool {
+func (j *job) owns(id workKey) bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.queued[id] == j

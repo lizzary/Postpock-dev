@@ -199,9 +199,10 @@ func TestSchemaAndIndexes(t *testing.T) {
 			INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language)
 				VALUES('post',1,'Title','title',1,2,'[]','en');
 			INSERT INTO files(id,author_id,post_id,size) VALUES('file',1,1,5);
+			INSERT INTO image_sources(file_id) VALUES(1);
 			INSERT INTO text_chunks(post_id,field,position,text,hash) VALUES(1,1,0,'Text','hash');
-			INSERT INTO fts_posts(rowid,title,body,notes) VALUES(1,'title','正文测试内容','');
-			INSERT INTO fts_files(rowid,name,text) VALUES(1,'file','文档测试内容');`)
+			INSERT INTO fts_posts(rowid,title,body) VALUES(1,'title','正文测试内容');
+			INSERT INTO fts_files(rowid,name,text,notes) VALUES(1,'file','文档测试内容','');`)
 		if err != nil {
 			return err
 		}
@@ -254,7 +255,7 @@ func TestSchemaAndIndexes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Read(ctx, func(tx *sql.Tx) error {
-		tables := []string{"posts", "files", "text_chunks", "fts_posts", "fts_files"}
+		tables := []string{"posts", "files", "text_chunks", "image_sources", "fts_posts", "fts_files"}
 		tables = append(tables, TextVectorTables[:]...)
 		tables = append(tables, ImageVectorTables[:]...)
 		for _, table := range tables {

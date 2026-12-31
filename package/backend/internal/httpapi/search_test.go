@@ -101,12 +101,13 @@ func queryFixture(t *testing.T) (searchSession, *queryEncoder, *ingest.Service) 
 		INSERT INTO authors(id,platform_id,name) VALUES('a',1,'Artist');
 		INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language)
 		    VALUES ('p1',1,'cat','cat',1,1,'[]','en'),('p2',1,'kitten','kitten',2,2,'[]','en');
-		INSERT INTO fts_posts(rowid,title,body,notes) SELECT pk,title,'','' FROM posts;
+		INSERT INTO fts_posts(rowid,title,body) SELECT pk,title,'' FROM posts;
 		INSERT INTO files(id,author_id,post_id,position,size,role,kind,name,extension)
 		    VALUES ('f1',1,1,1,100,'image','image','cat','png'), ('f2',1,2,1,103,'image','image','kitten','png');
 		INSERT INTO text_chunks(post_id,field,position,text,hash) VALUES(1,1,1,'cat','a'),(2,1,1,'kitten','b');
 		INSERT INTO vec_qwen3_06b_int8(rowid,vector,author_id,field) VALUES
 		    (1,vec1_from_json('[1,0,0,0]'),1,1), (2,vec1_from_json('[3,1,0,0]'),1,1);
+		INSERT INTO image_sources(pk,file_id) SELECT pk,pk FROM files;
 		INSERT INTO vec_siglip2_base(rowid,vector,author_id,field) VALUES
 		    (1,vec1_from_json('[1,0,0,0]'),1,0), (2,vec1_from_json('[1,2,0,0]'),1,0);`)
 		return err

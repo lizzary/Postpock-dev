@@ -73,8 +73,12 @@ func (s *Service) staged(ctx context.Context, e *library.Edit, files []filestore
 		}
 		if o.Image && c.image.ID != "" {
 			for _, f := range p.Files {
-				if f.ImagePosition != nil && added[f.ID] {
-					images = append(images, &material{spec: c.image, post: p.ID, file: f.ID, revision: 1, path: path(f.File)})
+				if (f.ImagePosition != nil || f.Kind == "video") && added[f.ID] {
+					m := &material{spec: c.image, post: p.ID, file: f.ID, revision: 1, path: path(f.File), images: []imageSource{{atMS: -1}}}
+					if f.Kind == "video" {
+						m.video = &f.Info
+					}
+					images = append(images, m)
 				}
 			}
 		}

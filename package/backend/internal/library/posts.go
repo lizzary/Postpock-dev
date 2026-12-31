@@ -60,7 +60,7 @@ type Edit struct {
 func (e *Edit) AuthorID() string { return e.post.AuthorID }
 
 // IndexPost returns the proposed content and the text revision expected at
-// commit. Concurrent author and note changes can advance it independently.
+// commit. A concurrent author rename can advance it independently.
 func (e *Edit) IndexPost() Post {
 	p := e.post.Post
 	if e.textChanged {
@@ -249,9 +249,8 @@ func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, 
 			}
 		}
 		if textChanged {
-			_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO fts_posts(rowid,title,body,notes)
-                VALUES(?,?,?,COALESCE((SELECT notes FROM fts_posts WHERE rowid=?),''))`,
-				p.pk, titleText, bodyText, p.pk)
+			_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO fts_posts(rowid,title,body) VALUES(?,?,?)",
+				p.pk, titleText, bodyText)
 			if err != nil {
 				return err
 			}

@@ -31,7 +31,9 @@ const (
 	notesField
 	bodyField
 	titleField
-	defaultFields = titleField | bodyField | notesField
+	postFields    = titleField | bodyField
+	fileFields    = notesField | imageField | fileField
+	defaultFields = postFields | notesField
 )
 
 var fieldNames = []string{"title", "body", "notes", "file", "image"}
@@ -247,6 +249,9 @@ func (q Words) containsAll(text string) bool {
 	return true
 }
 
+// Restrict the default file pass to the sparse set that can have notes.
+const notedFileSQL = "f.pk IN (SELECT file_id FROM notes)"
+
 // Intersect by post, not by row of fts_files. A title and two distinct
 // attachments can each contribute one required word. Short words are
 // checked only on this candidate set, as are FTS case-folding false hits.
@@ -265,6 +270,9 @@ func (q Words) candidates(posts, files bool) (string, []any) {
 		}
 		if files {
 			sources = append(sources, `SELECT f.post_id FROM fts_files JOIN files f ON f.pk=fts_files.rowid WHERE fts_files MATCH ?`)
+			if q.fields&(imageField|fileField) == 0 {
+				literal = "notes: " + literal
+			}
 			args = append(args, literal)
 		}
 		expressions = append(expressions, "SELECT * FROM ("+strings.Join(sources, " UNION ALL ")+")")
@@ -294,8 +302,8 @@ func (m *postMatch) check(terms []string, field fieldMask, value string) {
 }
 
 func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool, keyID string) ([]postMatch, error) {
-	posts := q.fields&defaultFields != 0 || len(scope) > 0
-	files := q.fields&(imageField|fileField) != 0
+	posts := q.fields&postFields != 0 || len(scope) > 0
+	files := q.fields&fileFields != 0 || len(scope) > 0
 	if !posts && !files {
 		return nil, nil
 	}
@@ -309,7 +317,7 @@ func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool,
 	// Only file searches need a second pass to combine matches by post.
 	matches := make(map[int64]postMatch)
 	if posts {
-		rows, err := tx.QueryContext(ctx, `SELECT p.pk,p.published_at,p.author_id,s.title,s.body,s.notes
+		rows, err := tx.QueryContext(ctx, `SELECT p.pk,p.published_at,p.author_id,s.title,s.body
             FROM fts_posts s JOIN posts p ON p.pk=s.rowid WHERE 1`+filter, args...)
 		if err != nil {
 			return nil, err
@@ -317,10 +325,10 @@ func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool,
 		defer rows.Close()
 		var hit postMatch
 		var author int64
-		var title, body, notes string
+		var title, body string
 		for rows.Next() {
 			hit = postMatch{}
-			if err := rows.Scan(&hit.pk, &hit.published, &author, &title, &body, &notes); err != nil {
+			if err := rows.Scan(&hit.pk, &hit.published, &author, &title, &body); err != nil {
 				return nil, err
 			}
 			fields := q.fields
@@ -333,9 +341,6 @@ func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool,
 			if fields&bodyField != 0 {
 				hit.check(q.terms, bodyField, body)
 			}
-			if fields&notesField != 0 {
-				hit.check(q.terms, notesField, notes)
-			}
 			if files && hit.found != 0 {
 				matches[hit.pk] = hit
 			} else if hit.found == all {
@@ -347,27 +352,34 @@ func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool,
 		}
 	}
 	if files {
-		where := "(f.kind='image' OR f.role='attachment')"
-		if q.fields&fileField == 0 {
-			where = "f.kind='image'"
-		} else if q.fields&imageField == 0 {
-			where = "f.role='attachment'"
+		var conditions []string
+		if q.fields&notesField != 0 || len(scope) != 0 {
+			conditions = append(conditions, notedFileSQL)
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT p.pk,p.published_at,f.kind='image',f.role='attachment',s.name,s.text
+		if q.fields&imageField != 0 {
+			conditions = append(conditions, "f.kind='image'")
+		}
+		if q.fields&fileField != 0 {
+			conditions = append(conditions, "f.role='attachment'")
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT p.pk,p.published_at,p.author_id,f.kind='image',f.role='attachment',s.name,s.text,s.notes
             FROM files f JOIN posts p ON p.pk=f.post_id JOIN fts_files s ON s.rowid=f.pk
-            WHERE `+where+filter, args...)
+            WHERE (`+strings.Join(conditions, " OR ")+")"+filter, args...)
 		if err != nil {
 			return nil, err
 		}
 		defer rows.Close()
-		var pk, published int64
+		var pk, published, author int64
 		var image, attachment bool
-		var name, text string
+		var name, text, notes string
 		for rows.Next() {
-			if err := rows.Scan(&pk, &published, &image, &attachment, &name, &text); err != nil {
+			if err := rows.Scan(&pk, &published, &author, &image, &attachment, &name, &text, &notes); err != nil {
 				return nil, err
 			}
 			hit := matches[pk]
+			if q.fields&notesField != 0 || scope[author] {
+				hit.check(q.terms, notesField, notes)
+			}
 			if image && q.fields&imageField != 0 {
 				hit.check(q.terms, imageField, name)
 			}

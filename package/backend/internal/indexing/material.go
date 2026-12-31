@@ -1,13 +1,15 @@
 package indexing
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
+	"os"
 
 	"postpock/internal/filestore"
 	"postpock/internal/library"
+	"postpock/internal/media"
 	"postpock/internal/models"
 	"postpock/internal/store"
 )
@@ -24,7 +26,14 @@ type material struct {
 	path             string
 	reason           string
 	chunks           []chunk
-	vector           []byte
+	video            *media.Info
+	images           []imageSource
+}
+
+type imageSource struct {
+	atMS              int64
+	vector, thumbnail []byte
+	reuse             bool
 }
 
 func (m *material) article(ctx context.Context, tx *sql.Tx, p library.Post) error {
@@ -34,9 +43,7 @@ func (m *material) article(ctx context.Context, tx *sql.Tx, p library.Post) erro
 	}
 	m.parts = []segment{{field: store.FieldTitle, text: m.author + "\n" + p.Title + "\n" + p.Subtitle},
 		{field: store.FieldBody, text: p.Body.Text()}}
-	kept := map[string]bool{}
 	for _, f := range p.Files {
-		kept[f.ID] = true
 		if f.Alt != "" {
 			m.parts = append(m.parts, segment{field: store.FieldBody, file: f.ID, text: f.Alt})
 		}
@@ -44,29 +51,85 @@ func (m *material) article(ctx context.Context, tx *sql.Tx, p library.Post) erro
 			m.parts = append(m.parts, segment{field: store.FieldFilename, file: f.ID, text: f.Filename()})
 		}
 	}
-	if len(p.Files) > 0 {
-		rows, err := tx.QueryContext(ctx, `SELECT f.id,coalesce(json_extract(n.data,'$.title'),'') || ' ' || json_extract(n.data,'$.text')
-   FROM posts p JOIN files f ON f.post_id=p.pk JOIN notes n ON n.file_id=f.pk
-   WHERE p.id=? ORDER BY f.position,n.position`, p.ID)
-		if err != nil {
+	return nil
+}
+
+func (m *material) fileText(ctx context.Context, tx *sql.Tx, id string) error {
+	f := filestore.File{ID: id}
+	var d filestore.Document
+	err := tx.QueryRowContext(ctx, `SELECT f.name,f.extension,d.text,coalesce(d.reason,'')
+     FROM files f JOIN file_texts d ON d.file_id=f.pk WHERE f.id=?`, id).Scan(&f.Name, &f.Extension, &d.Text, &d.Reason)
+	if err == nil {
+		m.document(f, &d)
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	m.file = id
+	rows, err := tx.QueryContext(ctx, `SELECT f.note_revision, coalesce(json_extract(n.data,'$.title'),''), json_extract(n.data,'$.text'),json_extract(n.data,'$.atMs')
+		FROM files f JOIN notes n ON n.file_id=f.pk WHERE f.id=? ORDER BY n.position`, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n library.Note
+		if err := rows.Scan(&m.revision, &n.Title, &n.Text, &n.AtMS); err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var part segment
-			part.field = store.FieldNote
-			if err := rows.Scan(&part.file, &part.text); err != nil {
-				return err
-			}
-			if kept[part.file] && strings.TrimSpace(part.text) != "" {
-				m.parts = append(m.parts, part)
-			}
-		}
-		if err := rows.Err(); err != nil {
-			return err
+		if text := n.PlainText(); text != "" {
+			m.parts = append(m.parts, segment{field: store.FieldNote, file: id, text: text, atMS: n.AtMS})
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(m.parts) == 0 {
+		return sql.ErrNoRows
+	}
 	return nil
+}
+
+// Only missing timestamps need inference when the video and model are unchanged.
+// Do not load thumbnail blobs or vectors for frames that can stay in place.
+func (m *material) visual(ctx context.Context, tx *sql.Tx, t target, force bool) error {
+	f := filestore.File{ID: t.id}
+	err := tx.QueryRowContext(ctx, `SELECT f.extension,f.kind,coalesce(f.duration_ms,0),f.note_revision
+		FROM files f WHERE f.id=? AND `+isVisual, t.id).Scan(&f.Extension, &f.Kind, &f.DurationMS, &m.revision)
+	if err != nil {
+		return err
+	}
+	m.file = t.id
+	m.path, err = f.Path(t.author, t.post)
+	if err != nil {
+		return err
+	}
+	if f.Kind != "video" {
+		m.images = []imageSource{{atMS: -1}}
+		m.revision = 1
+		return nil
+	}
+	m.video = &f.Info
+	rows, err := tx.QueryContext(ctx, `WITH times(ms) AS (
+		SELECT -1 UNION SELECT json_extract(data,'$.atMs') FROM notes WHERE file_id=(SELECT pk FROM files WHERE id=?)
+	) SELECT ms, i.pk IS NOT NULL FROM times
+	LEFT JOIN image_sources i ON i.file_id=(SELECT pk FROM files WHERE id=?) AND i.at_ms=ms
+	    AND EXISTS(SELECT 1 FROM vec_`+m.spec.ID+` v WHERE v.rowid=i.pk)
+	ORDER BY ms`, t.id, t.id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var im imageSource
+		if err := rows.Scan(&im.atMS, &im.reuse); err != nil {
+			return err
+		}
+		im.reuse = im.reuse && !force
+		m.images = append(m.images, im)
+	}
+	return rows.Err()
 }
 
 func (m *material) document(f filestore.File, d *filestore.Document) {
@@ -77,13 +140,13 @@ func (m *material) document(f filestore.File, d *filestore.Document) {
 
 // Force a rowid lookup rather than scanning all vectors to rebuild one post.
 func (m *material) reuse(ctx context.Context, tx *sql.Tx) error {
-	filter := "c.post_id=(SELECT pk FROM posts WHERE id=?) AND c.field<>?"
+	filter := "c.post_id=(SELECT pk FROM posts WHERE id=?) AND c.field NOT IN (?,?)"
 	arg := m.post
 	if m.file != "" {
-		filter = "c.file_id=(SELECT pk FROM files WHERE id=?) AND c.field=?"
+		filter = "c.file_id=(SELECT pk FROM files WHERE id=?) AND c.field IN (?,?)"
 		arg = m.file
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT c.hash,v.vector FROM text_chunks c CROSS JOIN vec_"+m.spec.ID+" v ON v.rowid=c.pk WHERE "+filter, arg, store.FieldDocument)
+	rows, err := tx.QueryContext(ctx, "SELECT c.hash,v.vector FROM text_chunks c CROSS JOIN vec_"+m.spec.ID+" v ON v.rowid=c.pk WHERE "+filter, arg, store.FieldNote, store.FieldDocument)
 	if err != nil {
 		return err
 	}
@@ -118,22 +181,11 @@ func (j *job) load(ctx context.Context, t target) (*material, error) {
 				return err
 			}
 		case t.kind == "text":
-			f := filestore.File{ID: t.id}
-			var d filestore.Document
-			if err := tx.QueryRowContext(ctx, `SELECT f.name,f.extension,d.text,coalesce(d.reason,'')
-     FROM files f JOIN file_texts d ON d.file_id=f.pk WHERE f.id=?`, t.id).Scan(&f.Name, &f.Extension, &d.Text, &d.Reason); err != nil {
+			if err := m.fileText(ctx, tx, t.id); err != nil {
 				return err
 			}
-			m.document(f, &d)
 		default:
-			f := filestore.File{ID: t.id}
-			if err := tx.QueryRowContext(ctx, "SELECT f.extension FROM files f WHERE f.id=? AND "+isPicture, t.id).Scan(&f.Extension); err != nil {
-				return err
-			}
-			m.file, m.revision = t.id, 1
-			path, err := f.Path(t.author, t.post)
-			m.path = path
-			return err
+			return m.visual(ctx, tx, t, j.force)
 		}
 		if !j.force && m.reason == "" {
 			return m.reuse(ctx, tx)
@@ -149,17 +201,7 @@ func (s *Service) infer(ctx context.Context, m *material, loading func()) error 
 	}
 	var err error
 	if m.spec.Kind == "image" {
-		f, openErr := filestore.Open(s.root, m.path)
-		if openErr != nil {
-			m.reason = "fileUnavailable"
-			return nil
-		}
-		defer f.Close()
-		var v []float32
-		v, err = s.models.Encode(ctx, m.spec, models.Input{Image: f, Loading: loading})
-		if err == nil {
-			m.vector = store.VectorBytes(v)
-		}
+		err = s.encodeImages(ctx, m, loading)
 	} else {
 		m.chunks, err = s.embed(ctx, m.spec, m.parts, m.cached, loading)
 	}
@@ -171,6 +213,50 @@ func (s *Service) infer(ctx context.Context, m *material, loading func()) error 
 	}
 	if err != nil {
 		m.reason = "inference"
+	}
+	return nil
+}
+
+func (s *Service) encodeImages(ctx context.Context, m *material, loading func()) error {
+	var f *os.File
+	for i := range m.images {
+		im := &m.images[i]
+		if im.reuse {
+			continue
+		}
+		if f == nil {
+			var err error
+			f, err = filestore.Open(s.root, m.path)
+			if err != nil {
+				m.reason = "fileUnavailable"
+				return nil
+			}
+			defer f.Close()
+		}
+		input := models.Input{Image: f, Loading: loading}
+		if m.video != nil {
+			var at *int64
+			if im.atMS >= 0 {
+				at = &im.atMS
+			}
+			free, err := s.queue.Compute(ctx)
+			if err != nil {
+				return err
+			}
+			data, thumb, err := s.frames(ctx, f, *m.video, at)
+			free()
+			if err != nil {
+				m.reason = "frameUnavailable"
+				return nil
+			}
+			input.Image = bytes.NewReader(data)
+			im.thumbnail = thumb
+		}
+		v, err := s.models.Encode(ctx, m.spec, input)
+		if err != nil {
+			return err
+		}
+		im.vector = store.VectorBytes(v)
 	}
 	return nil
 }

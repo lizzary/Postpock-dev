@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -20,6 +21,7 @@ func (a *API) fileRoutes() {
 	noBody(a, "DELETE /api/uploads/{id}", func(o operation) (any, error) { return nil, o.Files.Discard(o.id) })
 	a.mux.HandleFunc("GET /media/{fileId}", a.serveFile)
 	a.mux.HandleFunc("GET /media/{fileId}/{size}", a.serveFile)
+	a.mux.HandleFunc("GET /media/{fileId}/frames/{atMs}", a.serveFile)
 	a.mux.HandleFunc("GET /api/files/{id}/download", a.serveFile)
 }
 
@@ -114,6 +116,14 @@ func (a *API) openFile(r *http.Request, id, size string) (io.ReadSeeker, string,
 	if preview != "" {
 		return services.Files.OpenPreview(r.Context(), preview)
 	}
+	if raw := r.PathValue("atMs"); raw != "" {
+		at, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || at < 0 {
+			return nil, "", "", invalid("atMs")
+		}
+		data, err := services.Library.FrameThumbnail(r.Context(), id, at)
+		return bytes.NewReader(data), "frame.jpg", "image/jpeg", err
+	}
 	return services.Files.Open(r.Context(), id, size)
 }
 
@@ -146,7 +156,7 @@ func (a *API) streamFile(w http.ResponseWriter, r *http.Request) error {
 		modified = info.ModTime()
 	}
 	// Upload previews retain the middleware's no-store policy.
-	if r.PathValue("uploadId") == "" {
+	if r.PathValue("uploadId") == "" && r.PathValue("atMs") == "" {
 		visibility := "public"
 		if a.Access.State(sessionID(r)).PasswordEnabled {
 			visibility = "private"

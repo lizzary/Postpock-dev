@@ -42,19 +42,17 @@ func DiskFull(err error) bool {
 	return errors.As(err, &dbErr) && dbErr.Code == sqlite3.ErrFull
 }
 
-// Vector tables use different rowid domains. Never mix file and chunk IDs.
+// Vector tables use different rowid domains. Never mix image source and chunk IDs.
 var TextVectorTables = [...]string{"vec_qwen3_06b_int8", "vec_qwen3_06b", "vec_qwen3_4b_int8", "vec_qwen3_4b"}
 var ImageVectorTables = [...]string{"vec_siglip2_224", "vec_siglip2_base", "vec_siglip2_large"}
 
 // RemoveImageIndex also handles originals that remain attached but change
 // role, so the file deletion trigger would never run.
 func RemoveImageIndex(ctx context.Context, tx *sql.Tx, file int64) error {
-	for _, table := range ImageVectorTables {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE rowid=?", file); err != nil {
-			return err
-		}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM image_sources WHERE file_id=?", file); err != nil {
+		return err
 	}
-	_, err := tx.ExecContext(ctx, "DELETE FROM index_entries WHERE file_id=?", file)
+	_, err := tx.ExecContext(ctx, "DELETE FROM index_entries WHERE file_id=? AND kind='image'", file)
 	return err
 }
 

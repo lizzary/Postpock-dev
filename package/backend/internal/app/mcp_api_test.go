@@ -149,7 +149,7 @@ func TestMCPScopeBeforeCountSortAndWrite(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(`INSERT INTO fts_posts(rowid,title,body,notes) SELECT pk,title,'','' FROM posts WHERE id LIKE 'hidden_%';
+		_, err = tx.Exec(`INSERT INTO fts_posts(rowid,title,body) SELECT pk,title,'' FROM posts WHERE id LIKE 'hidden_%';
 			INSERT INTO post_keys(post_id,kind,key,value) SELECT pk,'data','private','secret' FROM posts WHERE id=?`, target)
 		return err
 	}); err != nil {

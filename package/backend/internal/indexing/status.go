@@ -75,6 +75,8 @@ type File struct {
 	Role  string `json:"role"`
 	Index string `json:"index,omitempty"`
 	Noted bool   `json:"noted"`
+	Text  *Entry `json:"text,omitempty"`
+	Image *Entry `json:"image,omitempty"`
 	Entry
 }
 
@@ -93,7 +95,102 @@ func (c selection) spec(kind string) models.Spec {
 	return c.text
 }
 
-const isPicture = "f.kind='image' AND f.role IN ('image','cover','attachment')"
+const isVisual = "(f.kind='image' AND f.role IN ('image','cover','attachment') OR f.kind='video' AND f.role IN ('video','attachment'))"
+
+// Read both entries in one row. A disabled video model contributes no work,
+// even if an older image entry remains available for a future switch back.
+const hasNoteText = library.HasNoteTextSQL
+
+const fileFields = `f.note_revision, d.file_id IS NOT NULL,
+	(SELECT count(*) FROM notes WHERE file_id=f.pk),
+	` + hasNoteText + `,
+	` + isVisual + `,` + entryFields + `,
+	coalesce(i.status,'none'),coalesce(i.model,''),coalesce(i.reason,''),coalesce(i.text_revision,0)`
+
+const fileJoins = ` LEFT JOIN file_texts d ON d.file_id=f.pk
+	LEFT JOIN index_entries e ON e.file_id=f.pk AND e.kind='text'
+	LEFT JOIN index_entries i ON i.file_id=f.pk AND i.kind='image' `
+
+type fileState struct {
+	revision                int64
+	notes                   int
+	document, noted, visual bool
+	text, image             Entry
+}
+
+func (r *fileState) columns() []any {
+	return []any{&r.revision, &r.document, &r.notes, &r.noted, &r.visual,
+		&r.text.Status, &r.text.Model, &r.text.Reason, &r.text.revision,
+		&r.image.Status, &r.image.Model, &r.image.Reason, &r.image.revision}
+}
+
+func (r *fileState) resolve(f *File, c selection, textQueued, imageQueued bool) {
+	f.Noted = r.notes > 0
+	f.Status = none
+	if r.document || r.noted {
+		r.text.resolve(textQueued, c.text, r.revision)
+		if r.noted && r.text.Status == none && c.text.ID != "" {
+			r.text.Status = stale
+		}
+		f.Text = &r.text
+		f.Index, f.Entry = "text", r.text
+	}
+	if r.visual && (f.Kind != "video" || c.image.ID != "") {
+		rev := int64(1)
+		if f.Kind == "video" {
+			rev = r.revision
+		}
+		r.image.resolve(imageQueued, c.image, rev)
+		if f.Kind == "video" && r.image.Status == none {
+			r.image.Status = stale
+		}
+		f.Image = &r.image
+		// An unavailable model cannot make an otherwise current file stale.
+		if f.Text == nil || c.image.ID != "" && (c.text.ID == "" || priority(r.image.Status) >= priority(f.Status)) {
+			f.Index, f.Entry = "image", r.image
+		}
+	}
+}
+
+func priority(status string) int {
+	switch status {
+	case queued:
+		return 4
+	case stale:
+		return 3
+	case failed:
+		return 2
+	case none:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func (s *Service) queues(id string) (bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.queued[workKey{id, "text"}] != nil, s.queued[workKey{id, "image"}] != nil
+}
+
+// ResolveMedia applies the same model and queue rules as the index lists.
+func (s *Service) ResolveMedia(item *library.MediaItem) {
+	var c selection
+	var tq, iq bool
+	if s != nil {
+		tq, iq = s.queues(item.ID)
+		c = s.current()
+	}
+	r := fileState{revision: item.NoteRevision, noted: item.NotesIndex != "", visual: item.Kind != "audio",
+		text:  Entry{Status: item.NotesIndex, Model: item.NotesModel, revision: item.NotesRevision},
+		image: Entry{Status: item.IndexStatus, Model: item.IndexModel, revision: item.ImageRevision}}
+	f := File{Kind: item.Kind}
+	r.resolve(&f, c, tq, iq)
+	item.IndexStatus = f.Status
+	if f.Text != nil {
+		item.NotesIndex = f.Text.Status
+	}
+}
 
 // Coverage counts the article itself, independently of its files. Outstanding
 // work excludes failures and types for which no model is available.
@@ -105,7 +202,7 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 		if err := tx.QueryRowContext(ctx, `SELECT count(*),
    count(*) FILTER(WHERE e.status='indexed' AND e.model=?1 AND e.text_revision=p.text_revision),
    count(*) FILTER(WHERE e.pk IS NULL),
-   count(*) FILTER(WHERE ?1<>'' AND (e.pk IS NULL OR e.status<>'failed' AND (e.model<>?1 OR e.text_revision<>p.text_revision))),
+   count(*) FILTER(WHERE ?1<>'' AND (e.pk IS NULL OR e.model<>?1 OR e.text_revision<>p.text_revision)),
    (SELECT value FROM app_state WHERE key='lastIndexedAt')
    FROM posts p LEFT JOIN index_entries e ON e.post_id=p.pk AND e.file_id IS NULL`, c.text.ID).
 			Scan(&out.Total, &out.Indexed, &out.Unindexed, &out.Pending, &last); err != nil {
@@ -114,14 +211,25 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 		if last.Valid {
 			out.LastIndexedAt = new(time.UnixMilli(last.Int64))
 		}
+		// Aggregate inside SQLite. Coverage and pending count files once, even
+		// when both entries need work. A failed entry is retried automatically
+		// only after its model or input revision changes.
 		var pending int
-		err := tx.QueryRowContext(ctx, `SELECT count(*),
-   count(*) FILTER(WHERE status='indexed' AND model=selected AND text_revision=1),
-   count(*) FILTER(WHERE selected<>'' AND (status IS NULL OR status<>'failed' AND (model<>selected OR text_revision<>1)))
-   FROM (SELECT e.status,e.model,e.text_revision,CASE WHEN d.file_id IS NULL THEN ?2 ELSE ?1 END AS selected
-   FROM files f LEFT JOIN file_texts d ON d.file_id=f.pk LEFT JOIN index_entries e ON e.file_id=f.pk
-   WHERE f.post_id IS NOT NULL AND (d.file_id IS NOT NULL OR `+isPicture+`))`, c.text.ID, c.image.ID).
-			Scan(&out.Files, &out.IndexedFiles, &pending)
+		err := tx.QueryRowContext(ctx, `WITH state AS (
+			SELECT d.file_id IS NOT NULL OR `+hasNoteText+` AS has_text,
+				`+isVisual+` AND (f.kind<>'video' OR ?2<>'') AS has_image,
+				CASE WHEN e.model=?1 AND e.text_revision=f.note_revision THEN e.status ELSE 'none' END AS txt,
+				CASE WHEN i.model=?2 AND i.text_revision=iif(f.kind='video',f.note_revision,1) THEN i.status ELSE 'none' END AS img
+			FROM files f `+fileJoins+` WHERE f.post_id IS NOT NULL
+		), applicable AS (
+			SELECT txt,img,has_text AND (?1<>'' OR NOT has_image OR ?2='') AS need_text,
+				has_image AND (?2<>'' OR NOT has_text) AS need_image
+			FROM state WHERE has_text OR has_image
+		)
+		SELECT count(*),
+			count(*) FILTER(WHERE (NOT need_text OR txt='indexed') AND (NOT need_image OR img='indexed')),
+			count(*) FILTER(WHERE need_text AND ?1<>'' AND txt='none' OR need_image AND ?2<>'' AND img='none')
+		FROM applicable`, c.text.ID, c.image.ID).Scan(&out.Files, &out.IndexedFiles, &pending)
 		out.Pending += pending
 		return err
 	})
@@ -132,9 +240,12 @@ func (e *Entry) resolve(isQueued bool, spec models.Spec, revision int64) {
 	switch {
 	case isQueued:
 		e.Status = queued
-	case e.Status == failed, e.Status == none:
+	case spec.ID == "":
+		// A missing model makes this index unavailable. Keep a usable entry
+		// usable and avoid reporting work that cannot be submitted.
+	case e.Status == none:
 	case e.Model != spec.ID || e.revision != revision:
-		e.Status = stale
+		e.Status, e.Reason = stale, ""
 	}
 }
 
@@ -219,10 +330,7 @@ func (s *Service) read(ctx context.Context, c selection, mode readMode, where st
 			return nil
 		}
 		files, err := tx.QueryContext(ctx, `SELECT p.id,f.id,f.name,f.extension,f.size,f.kind,f.role,
-   CASE WHEN `+isPicture+` THEN 'image' WHEN d.file_id IS NOT NULL THEN 'text' ELSE '' END,
-   (SELECT count(*) FROM notes WHERE file_id=f.pk),`+entryFields+owners+
-			`JOIN files f ON f.post_id=p.pk LEFT JOIN file_texts d ON d.file_id=f.pk
-    LEFT JOIN index_entries e ON e.file_id=f.pk `+where+" ORDER BY f.post_id,f.position", args...)
+   `+fileFields+owners+"JOIN files f ON f.post_id=p.pk "+fileJoins+where+" ORDER BY f.post_id,f.position", args...)
 		if err != nil {
 			return err
 		}
@@ -231,18 +339,18 @@ func (s *Service) read(ctx context.Context, c selection, mode readMode, where st
 			var id string
 			var name filestore.File
 			var f File
-			var notes int
-			if err := files.Scan(&id, &f.ID, &name.Name, &name.Extension, &f.Size, &f.Kind, &f.Role, &f.Index, &notes, &f.Status, &f.Model, &f.Reason, &f.revision); err != nil {
+			var r fileState
+			if err := files.Scan(append([]any{&id, &f.ID, &name.Name, &name.Extension, &f.Size, &f.Kind, &f.Role}, r.columns()...)...); err != nil {
 				return err
 			}
-			f.Noted = notes > 0
-			f.resolve(s.Queued(f.ID), c.spec(f.Index), 1)
+			tq, iq := s.queues(f.ID)
+			r.resolve(&f, c, tq, iq)
 			a := &out[byID[id]]
 			a.include(f)
 			switch mode {
 			case selectionList:
 				p := a.Parts
-				p.Notes += notes
+				p.Notes += r.notes
 				if f.Index == "" {
 					p.Others++
 				} else {

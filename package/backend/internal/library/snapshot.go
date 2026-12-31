@@ -54,9 +54,9 @@ var snapshotTables = []snapshotTable{
   FROM live.posts p JOIN live.authors a ON a.pk=p.author_id`, "id", "author_id"},
 	{"post_keys", "post_id,kind,key,value,labels",
 		`SELECT p.id,k.kind,k.key,k.value,k.labels FROM live.post_keys k JOIN live.posts p ON p.pk=k.post_id`, "post_id,key", ""},
-	{"files", "id,author_id,post_id,role,kind,mime,name,extension,size,width,height,duration_ms,sample_hash,crc32,source_id,position,image_position,alt",
+	{"files", "id,author_id,post_id,role,kind,mime,name,extension,size,width,height,duration_ms,sample_hash,crc32,source_id,position,image_position,note_revision,alt",
 		`SELECT f.id,a.id,p.id,f.role,f.kind,f.mime,f.name,f.extension,f.size,f.width,f.height,f.duration_ms,f.sample_hash,
-  f.crc32,f.source_id,f.position,f.image_position,f.alt FROM live.files f JOIN live.authors a ON a.pk=f.author_id
+	  f.crc32,f.source_id,f.position,f.image_position,f.note_revision,f.alt FROM live.files f JOIN live.authors a ON a.pk=f.author_id
   LEFT JOIN live.posts p ON p.pk=f.post_id`, "id", "author_id"},
 	{"notes", "file_id,position,data",
 		`SELECT f.id,n.position,n.data FROM live.notes n JOIN live.files f ON f.pk=n.file_id`, "file_id,position", ""},

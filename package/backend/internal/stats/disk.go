@@ -49,7 +49,7 @@ func (s *Service) indexSize(ctx context.Context, tx *sql.Tx) (int64, error) {
 	if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(d.pgsize),0)
 		FROM dbstat d JOIN sqlite_schema s ON s.name=d.name
 		WHERE d.aggregate=1 AND (s.tbl_name GLOB 'fts_*' OR s.tbl_name GLOB 'vec_*'
-			OR s.tbl_name IN ('text_chunks','index_entries','file_texts'))`).Scan(&n); err != nil {
+			OR s.tbl_name IN ('text_chunks','image_sources','index_entries','file_texts'))`).Scan(&n); err != nil {
 		return 0, err
 	}
 	s.indexBytes, s.measuredAt = n, now

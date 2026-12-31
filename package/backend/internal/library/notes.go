@@ -10,7 +10,12 @@ import (
 	"unicode/utf8"
 
 	"postpock/internal/content"
+	"postpock/internal/store"
 )
+
+// HasNoteTextSQL excludes drawing-only annotations from text indexing.
+const HasNoteTextSQL = `EXISTS(SELECT 1 FROM notes WHERE file_id=f.pk
+	AND (json_extract(data,'$.text')<>'' OR json_extract(data,'$.title')<>''))`
 
 // Coordinates and pen width are relative to the original image.
 type Stroke struct {
@@ -107,15 +112,21 @@ func (s *Service) SaveNotes(ctx context.Context, id string, input []Note) ([]Not
 	if err != nil {
 		return nil, err
 	}
+	var plain strings.Builder
+	for _, n := range notes {
+		plain.WriteString(n.PlainText())
+		plain.WriteByte(' ')
+	}
+	text := content.Normalize(plain.String())
 	var authorID, postID string
 	var changed bool
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		// The original is immutable, but an edit can remove it or change its role.
-		var file, post int64
-		err := tx.QueryRowContext(ctx, `SELECT f.pk,p.pk,p.id,a.id,
+		var file int64
+		err := tx.QueryRowContext(ctx, `SELECT f.pk,p.id,a.id,
             (SELECT json_group_array(json(data) ORDER BY position) FROM notes WHERE file_id=f.pk)<>?
             FROM files f JOIN posts p ON p.pk=f.post_id JOIN authors a ON a.pk=p.author_id
-            WHERE f.id=? AND `+MediaFileSQL, string(data), id).Scan(&file, &post, &postID, &authorID, &changed)
+            WHERE f.id=? AND `+MediaFileSQL, string(data), id).Scan(&file, &postID, &authorID, &changed)
 		if err == sql.ErrNoRows {
 			return ErrNotFound
 		}
@@ -129,11 +140,25 @@ func (s *Service) SaveNotes(ctx context.Context, id string, input []Note) ([]Not
             SELECT ?,key+1,value FROM json_each(?)`, file, string(data)); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE posts SET text_revision=text_revision+1 WHERE pk=?", post); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE files SET note_revision=note_revision+1 WHERE pk=?", file); err != nil {
 			return err
 		}
-		_, err = refreshNoteText(ctx, tx, post)
-		return err
+		if _, err := tx.ExecContext(ctx, "UPDATE fts_files SET notes=? WHERE rowid=?", text, file); err != nil {
+			return err
+		}
+		// A file without any note text will no longer be scheduled for text indexing.
+		if text == "" {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM text_chunks WHERE file_id=? AND field=?", file, store.FieldNote); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM index_entries WHERE file_id=? AND kind='text'", file); err != nil {
+				return err
+			}
+		}
+		if kind == "video" {
+			return pruneVideoFrames(ctx, tx, file)
+		}
+		return nil
 	})
 	if err == nil && changed {
 		s.changed([]string{authorID}, []string{postID})
@@ -141,21 +166,17 @@ func (s *Service) SaveNotes(ctx context.Context, id string, input []Note) ([]Not
 	return notes, err
 }
 
-// File edits and note edits share the same ordering and FTS representation.
-// Project only text, since a drawing can be much larger than its caption.
-func refreshNoteText(ctx context.Context, tx *sql.Tx, post int64) (bool, error) {
-	var text string
-	err := tx.QueryRowContext(ctx, `SELECT coalesce(group_concat(
-        coalesce(json_extract(n.data,'$.title'),'') || ' ' || json_extract(n.data,'$.text'),
-        ' ' ORDER BY f.position,n.position),'')
-        FROM files f JOIN notes n ON n.file_id=f.pk WHERE f.post_id=?`, post).Scan(&text)
-	if err != nil {
-		return false, err
+// A timestamp can be shared by several notes. Keep its thumbnail and
+// vector until the last referencing note disappears, and keep the cover.
+func pruneVideoFrames(ctx context.Context, tx *sql.Tx, file int64) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM image_sources WHERE file_id=?1 AND at_ms>=0
+		AND at_ms NOT IN (SELECT json_extract(data,'$.atMs') FROM notes WHERE file_id=?1)`, file); err != nil {
+		return err
 	}
-	result, err := tx.ExecContext(ctx, "UPDATE fts_posts SET notes=?1 WHERE rowid=?2 AND notes<>?1", content.Normalize(text), post)
-	if err != nil {
-		return false, err
-	}
-	count, err := result.RowsAffected()
-	return count > 0, err
+	// Changing just the wording or removing timestamps requires no new frames.
+	_, err := tx.ExecContext(ctx, `UPDATE index_entries SET text_revision=(SELECT note_revision FROM files WHERE pk=?1)
+		WHERE file_id=?1 AND kind='image' AND status='indexed' AND NOT EXISTS (
+			SELECT 1 FROM notes n WHERE n.file_id=?1 AND NOT EXISTS (
+				SELECT 1 FROM image_sources i WHERE i.file_id=?1 AND i.at_ms=json_extract(n.data,'$.atMs')))`, file)
+	return err
 }

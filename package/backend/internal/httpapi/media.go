@@ -25,16 +25,6 @@ func (a *API) mediaRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		image, text := a.Models.Current("image"), a.Models.Current("text")
-		status := func(db Services, id, current, model, selected string) string {
-			switch {
-			case db.Index != nil && db.Index.Queued(id):
-				return "queued"
-			case current == "indexed" && model != selected:
-				return "stale"
-			}
-			return current
-		}
 		for i, item := range items {
 			db := o.Services
 			if item.DatabaseID != "" {
@@ -43,10 +33,7 @@ func (a *API) mediaRoutes() {
 					return nil, err
 				}
 			}
-			items[i].IndexStatus = status(db, item.ID, item.IndexStatus, item.IndexModel, image.ID)
-			if item.NotesIndex != "" {
-				items[i].NotesIndex = status(db, item.Post.ID, item.NotesIndex, item.NotesModel, text.ID)
-			}
+			db.Index.ResolveMedia(&items[i])
 		}
 		return items, nil
 	})
@@ -100,6 +87,10 @@ func (a *API) mediaQuery(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	defer release()
+	if in.Unindexed {
+		in.ImageModel = s.models.Current("image").ID
+		in.TextModel = s.models.Current("text").ID
+	}
 	out, err := in.RunAll(ctx, services.Libraries())
 	if err == nil && (image.ID != "" && s.models.Current("image") != image || text.ID != "" && s.models.Current("text") != text) {
 		return nil, models.ErrGone

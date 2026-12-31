@@ -164,7 +164,7 @@ func TestIndexDuringSearchCPU(t *testing.T) {
 		_, err := tx.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1000)
   INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language)
   SELECT 'post_'||i,1,'Archive '||i,i,i,i,'[]','en' FROM n;
-  INSERT INTO fts_posts(rowid,title,body,notes) SELECT pk,title,'','' FROM posts WHERE pk>1`)
+  INSERT INTO fts_posts(rowid,title,body) SELECT pk,title,'' FROM posts WHERE pk>1`)
 		return err
 	})
 	if err != nil {

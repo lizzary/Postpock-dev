@@ -56,7 +56,8 @@ func TestDownloadWhileDeletingAuthor(t *testing.T) {
 	c.fetch(t, path, "", 404)
 }
 
-func TestVideoAndAttachments(t *testing.T) {
+func videoFixture(t *testing.T, source string) (*libraryClient, []byte) {
+	t.Helper()
 	program := testProgramDir(t)
 	ffmpeg := filepath.Join(program, "dependence", "ffmpeg", "ffmpeg.exe")
 	c := client(t)
@@ -65,7 +66,7 @@ func TestVideoAndAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture := filepath.Join(t.TempDir(), "clip.mp4")
-	cmd := exec.CommandContext(t.Context(), ffmpeg, "-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=c=red:size=320x180:d=2", "-threads", "1", fixture)
+	cmd := exec.CommandContext(t.Context(), ffmpeg, "-v", "error", "-nostdin", "-f", "lavfi", "-i", source, "-threads", "1", fixture)
 	host.HideWindow(cmd)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg: %v %.250s", err, output)
@@ -74,6 +75,11 @@ func TestVideoAndAttachments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return c, clip
+}
+
+func TestVideoAndAttachments(t *testing.T) {
+	c, clip := videoFixture(t, "color=c=red:size=320x180:d=2")
 	author := field(t, c.call(t, "POST authors", `{"name":"Video","platformId":"x"}`, 200), "id")
 	good := c.upload(t, "movie.unknown", string(clip), "video")
 	broken := c.upload(t, "broken.mp4", string(clip[:64]), "video")

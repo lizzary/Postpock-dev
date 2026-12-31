@@ -114,22 +114,70 @@ func (s *Service) probe(ctx context.Context, f *os.File, header []byte) (Info, b
 }
 
 func (s *Service) frame(ctx context.Context, f *os.File, info Info) (image.Image, error) {
+	data, err := s.framePNG(ctx, f, info, nil)
+	if err != nil {
+		return nil, err
+	}
+	return png.Decode(bytes.NewReader(data))
+}
+
+// VideoFrame returns the bounded PNG for the image model and, for a timed
+// note, a small JPEG of that same frame. A nil time selects the cover.
+func (s *Service) VideoFrame(ctx context.Context, f *os.File, info Info, atMS *int64) (frame, thumbnail []byte, err error) {
+	frame, err = s.framePNG(ctx, f, info, atMS)
+	if err != nil || atMS == nil {
+		return frame, nil, err
+	}
+	img, err := png.Decode(bytes.NewReader(frame))
+	if err != nil {
+		return nil, nil, err
+	}
+	var out bytes.Buffer
+	if err := encodePreview(&out, picture{src: img}.resize(sizes["small"]), "image/jpeg"); err != nil {
+		return nil, nil, err
+	}
+	return frame, out.Bytes(), ctx.Err()
+}
+
+func (s *Service) framePNG(ctx context.Context, f *os.File, info Info, atMS *int64) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// Discard black frames before the thumbnail filter compares histograms.
 	// Scale first, so its frame buffer stays small even for 4K input.
 	const scale = "scale='min(iw,1600)':'min(ih,1600)':force_original_aspect_ratio=decrease"
 	const representative = scale + ",blackframe=amount=0:threshold=32,metadata=select:key=lavfi.blackframe.pblack:value=98:function=less,thumbnail=n=20"
 	extract := func(start, filter string) ([]byte, error) {
-		return s.run(ctx, f, "ffmpeg", []string{
-			"-nostdin", "-ss", start, "-t", "3", "-max_pixels", "200000000",
-		}, []string{
+		input := []string{"-nostdin", "-ss", start, "-t", "3", "-max_pixels", "200000000"}
+		if atMS != nil {
+			input = append(input, "-noaccurate_seek", "-copyts", "-start_at_zero")
+		}
+		return s.run(ctx, f, "ffmpeg", input, []string{
 			"-map", "0:V:0", "-filter_threads", "1", "-vf", filter, "-frames:v", "1",
 			"-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1",
 		})
 	}
-	out, err := extract(strconv.FormatFloat(float64(info.DurationMS)/10000, 'f', 3, 64), representative)
-	if err == nil && len(out) == 0 {
-		// The seek or black-frame filter can discard every frame of a short or dark clip.
-		out, err = extract("0", scale)
+	var out []byte
+	var err error
+	if atMS == nil {
+		out, err = extract(strconv.FormatFloat(float64(info.DurationMS)/10000, 'f', 3, 64), representative)
+		if err == nil && len(out) == 0 {
+			// The seek or black-frame filter can discard every frame of a short or dark clip.
+			out, err = extract("0", scale)
+		}
+	} else {
+		ms := *atMS
+		if ms < 0 || ms > math.MaxInt64/1000 || info.DurationMS > 0 && ms > info.DurationMS {
+			return nil, ErrNoPreview
+		}
+		// Some containers (e.g. AVI) round seeks to whole frames. Seek a
+		// second early and shift the original timestamps at microsecond
+		// precision. Rounding up then selects the last frame at or before
+		// the note. Extend the last frame so the end position is valid too.
+		start := strconv.FormatInt(max(0, ms-1000), 10) + "ms"
+		filter := "tpad=stop_mode=clone:stop_duration=1,settb=AVTB,setpts=PTS-" + strconv.FormatInt(ms*1000, 10) + "," +
+			"fps=1:start_time=0:round=up:eof_action=pass," + scale
+		out, err = extract(start, filter)
 	}
 	if err != nil || len(out) == 0 {
 		if ctx.Err() != nil {
@@ -137,5 +185,5 @@ func (s *Service) frame(ctx context.Context, f *os.File, info Info) (image.Image
 		}
 		return nil, ErrNoPreview
 	}
-	return png.Decode(bytes.NewReader(out))
+	return out, nil
 }

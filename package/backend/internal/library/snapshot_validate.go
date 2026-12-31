@@ -194,7 +194,7 @@ type profileSlot struct{ author, role string }
 // second in-memory copy of all originals is needed. Profiles sort first.
 func validateSnapshotPosts(ctx context.Context, tx *sql.Tx, pictures map[profileSlot]string) error {
 	files, err := tx.QueryContext(ctx, `SELECT author_id,coalesce(post_id,''),id,name,extension,size,kind,mime,
-		coalesce(width,0),coalesce(height,0),coalesce(duration_ms,0),sample_hash,crc32,role,coalesce(position,0),image_position,alt
+		coalesce(width,0),coalesce(height,0),coalesce(duration_ms,0),sample_hash,crc32,role,coalesce(position,0),image_position,note_revision,alt
 		FROM files ORDER BY post_id,position`)
 	if err != nil {
 		return err
@@ -202,6 +202,7 @@ func validateSnapshotPosts(ctx context.Context, tx *sql.Tx, pictures map[profile
 	defer files.Close()
 	var owner, post string
 	var f File
+	var noteRevision int64
 	next := func() error {
 		if !files.Next() {
 			f = File{}
@@ -209,10 +210,10 @@ func validateSnapshotPosts(ctx context.Context, tx *sql.Tx, pictures map[profile
 			return files.Err()
 		}
 		if err := files.Scan(&owner, &post, &f.ID, &f.Name, &f.Extension, &f.Size, &f.Kind, &f.MIME,
-			&f.Width, &f.Height, &f.DurationMS, &f.SampleHash, &f.CRC32, &f.Role, &f.Position, &f.ImagePosition, &f.Alt); err != nil {
+			&f.Width, &f.Height, &f.DurationMS, &f.SampleHash, &f.CRC32, &f.Role, &f.Position, &f.ImagePosition, &noteRevision, &f.Alt); err != nil {
 			return err
 		}
-		if !f.Valid() || f.Width < 0 || f.Height < 0 || f.DurationMS < 0 || strings.ContainsAny(f.MIME, "\r\n") {
+		if !f.Valid() || noteRevision < 1 || f.Width < 0 || f.Height < 0 || f.DurationMS < 0 || strings.ContainsAny(f.MIME, "\r\n") {
 			return invalid("file")
 		}
 		switch f.Kind {

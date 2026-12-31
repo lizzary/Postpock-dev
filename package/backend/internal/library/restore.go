@@ -20,7 +20,7 @@ type savedTable struct {
 var articleTables = []savedTable{
 	{"posts", "pk,id,author_id,remote_id,source_url,title,subtitle,title_key,published_at,archived_at,cover_id,body,language,source_hash,fingerprint,source_updated_at,parser_version,local_modified,edited_at,revision,text_revision,last_viewed_at", "pk=p.pk"},
 	{"post_keys", "post_id,kind,key,value,labels", "post_id=p.pk ORDER BY key"},
-	{"files", "pk,id,author_id,post_id,role,kind,mime,name,extension,size,width,height,duration_ms,sample_hash,crc32,source_id,position,image_position,alt", "post_id=p.pk ORDER BY position,id"},
+	{"files", "pk,id,author_id,post_id,role,kind,mime,name,extension,size,width,height,duration_ms,sample_hash,crc32,source_id,position,image_position,alt,note_revision", "post_id=p.pk ORDER BY position,id"},
 	{"notes", "pk,file_id,position,data", "file_id IN (SELECT pk FROM files WHERE post_id=p.pk) ORDER BY (SELECT id FROM files WHERE pk=file_id),position"},
 	{"favorites", "id,post_id,file_id,added_at,batch_order,position", "post_id=p.pk AND removed_at IS NULL ORDER BY id"},
 }
@@ -28,16 +28,17 @@ var articleTables = []savedTable{
 var indexTables = func() []savedTable {
 	tables := []savedTable{
 		{"file_texts", "file_id,text,status,reason", "file_id IN (SELECT pk FROM files WHERE post_id=p.pk)"},
-		{"index_entries", "pk,post_id,file_id,model,text_revision,status,reason,updated_at", "post_id=p.pk"},
-		{"text_chunks", "pk,post_id,file_id,field,position,text,hash", "post_id=p.pk"},
-		{"fts_posts", "rowid,title,body,notes", "rowid=p.pk"},
-		{"fts_files", "rowid,name,text", "rowid IN (SELECT pk FROM files WHERE post_id=p.pk)"},
+		{"index_entries", "pk,post_id,file_id,kind,model,text_revision,status,reason,updated_at", "post_id=p.pk"},
+		{"image_sources", "pk,file_id,at_ms,thumbnail", "file_id IN (SELECT pk FROM files WHERE post_id=p.pk)"},
+		{"text_chunks", "pk,post_id,file_id,field,at_ms,position,text,hash", "post_id=p.pk"},
+		{"fts_posts", "rowid,title,body", "rowid=p.pk"},
+		{"fts_files", "rowid,name,text,notes", "rowid IN (SELECT pk FROM files WHERE post_id=p.pk)"},
 	}
 	for _, name := range store.TextVectorTables {
 		tables = append(tables, savedTable{name, "rowid,vector,author_id,field", "rowid IN (SELECT pk FROM text_chunks WHERE post_id=p.pk)"})
 	}
 	for _, name := range store.ImageVectorTables {
-		tables = append(tables, savedTable{name, "rowid,vector,author_id,field", "rowid IN (SELECT pk FROM files WHERE post_id=p.pk)"})
+		tables = append(tables, savedTable{name, "rowid,vector,author_id,field", "rowid IN (SELECT i.pk FROM image_sources i JOIN files f ON f.pk=i.file_id WHERE f.post_id=p.pk)"})
 	}
 	return tables
 }()
@@ -49,8 +50,8 @@ func packTables(tables []savedTable) string {
 		for col := range strings.SplitSeq(t.columns, ",") {
 			value := col
 			switch col {
-			case "vector":
-				value = "hex(vector)"
+			case "vector", "thumbnail":
+				value = "iif(" + col + " IS NULL,NULL,hex(" + col + "))"
 			case "body":
 				if t.name == "posts" {
 					value = "json(body)"
@@ -80,7 +81,7 @@ func restoreTables(ctx context.Context, tx *sql.Tx, token, ids, group string, ta
 		for col := range strings.SplitSeq(t.columns, ",") {
 			value := "json_extract(r.value,'$." + col + "')"
 			switch col {
-			case "vector":
+			case "vector", "thumbnail":
 				value = "unhex(" + value + ")"
 			case "text_revision":
 				if t.name == "posts" {

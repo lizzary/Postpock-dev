@@ -82,6 +82,7 @@ CREATE TABLE files (
     source_id TEXT,
     position INTEGER,
     image_position INTEGER,
+    note_revision INTEGER NOT NULL CHECK(note_revision>0),
     alt TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;
 

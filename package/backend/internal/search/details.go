@@ -36,10 +36,11 @@ type FileHit struct {
 }
 
 type NoteHit struct {
-	FileID   string    `json:"fileId"`
-	Position int       `json:"position"`
-	AtMS     *int64    `json:"atMs"`
-	Excerpt  Highlight `json:"excerpt"`
+	FileID       string    `json:"fileId"`
+	Position     int       `json:"position"`
+	AtMS         *int64    `json:"atMs"`
+	ThumbnailURL string    `json:"thumbnailUrl,omitempty"`
+	Excerpt      Highlight `json:"excerpt"`
 }
 
 // Decode original blocks only for the first page, after scoring the
@@ -122,7 +123,8 @@ func (q Words) fileHits(ctx context.Context, tx *sql.Tx, hit postMatch, p *PostH
 
 func (q Words) noteHits(ctx context.Context, tx *sql.Tx, hit postMatch, p *PostHit) error {
 	rows, err := tx.QueryContext(ctx, `SELECT f.id,n.position,json_extract(n.data,'$.atMs'),
-        coalesce(json_extract(n.data,'$.title'),''),json_extract(n.data,'$.text')
+        coalesce(json_extract(n.data,'$.title'),''),json_extract(n.data,'$.text'),
+        EXISTS(SELECT 1 FROM image_sources i WHERE i.file_id=f.pk AND i.at_ms=json_extract(n.data,'$.atMs'))
         FROM files f JOIN notes n ON n.file_id=f.pk WHERE f.post_id=? ORDER BY f.position,n.position`, hit.pk)
 	if err != nil {
 		return err
@@ -131,11 +133,15 @@ func (q Words) noteHits(ctx context.Context, tx *sql.Tx, hit postMatch, p *PostH
 	for rows.Next() {
 		var n NoteHit
 		var note library.Note
-		if err := rows.Scan(&n.FileID, &n.Position, &n.AtMS, &note.Title, &note.Text); err != nil {
+		var hasFrame bool
+		if err := rows.Scan(&n.FileID, &n.Position, &n.AtMS, &note.Title, &note.Text, &hasFrame); err != nil {
 			return err
 		}
 		n.Excerpt = highlight(note.PlainText(), q.terms, true)
 		if len(n.Excerpt.Ranges) > 0 {
+			if hasFrame {
+				n.ThumbnailURL = videoFrame(q.databaseID, n.FileID, n.AtMS).ThumbnailURL
+			}
 			p.Notes = append(p.Notes, n)
 		}
 	}

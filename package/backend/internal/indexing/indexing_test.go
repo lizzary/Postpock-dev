@@ -450,60 +450,62 @@ func TestMixedFileSelectionAndAutomaticRetry(t *testing.T) {
 	check(t, err)
 	_, err = lib.SaveNotes(ctx, movie.ID, []library.Note{{Text: "remark", AtMS: new(int64(300))}})
 	check(t, err)
+	f.image = models.Spec{}
 	first, err := s.Submit(ctx, Request{FileIDs: []string{movie.ID}})
 	check(t, err)
 	if first.Accepted != 1 {
 		t.Fatalf("noted video %+v", first)
 	}
 	waitJob(t, s, first.TaskID, tasks.Done)
-	if !slices.Contains(f.calls, "remark") || !slices.Contains(f.calls, "essay.pdf") {
-		t.Fatalf("missing note or filename: %q", f.calls)
+	if !slices.Equal(f.calls, []string{"remark"}) {
+		t.Fatalf("expected only the selected file note: %q", f.calls)
 	}
 	posts, err := s.Posts(ctx, "", "", false)
 	check(t, err)
-	if len(posts) != 1 || posts[0].Status != partial || posts[0].Files != 2 || posts[0].Parts != nil {
+	if len(posts) != 1 || posts[0].Status != none || posts[0].Files != 3 || posts[0].Parts != nil {
 		t.Fatalf("posts %+v", posts)
 	}
 	detailed, err := s.Posts(ctx, "", testAuthor, true)
 	check(t, err)
 	parts := detailed[0].Parts
-	want := []Part{{picture.ID, "image", none}, {doc.ID, "text", none}}
-	if parts == nil || parts.CoverID != picture.ID || parts.Notes != 1 || parts.Others != 1 || !slices.Equal(parts.Files, want) {
+	want := []Part{{picture.ID, "image", none}, {doc.ID, "text", none}, {movie.ID, "text", indexed}}
+	if parts == nil || parts.CoverID != picture.ID || parts.Notes != 1 || parts.Others != 0 || !slices.Equal(parts.Files, want) {
 		t.Fatalf("selection list %+v", parts)
 	}
-	second, err := s.Submit(ctx, Request{PostIDs: []string{id}, ExcludeFileIDs: []string{doc.ID}})
+	f.image = models.Spec{ID: "siglip2_224", Kind: "image", Dimension: 4}
+	second, err := s.Submit(ctx, Request{PostIDs: []string{id}, ExcludeFileIDs: []string{doc.ID, movie.ID}})
 	check(t, err)
-	if second.Accepted != 1 || second.Skipped != 1 {
+	if second.Accepted != 2 || second.Skipped != 0 {
 		t.Fatalf("second %+v", second)
 	}
 	waitJob(t, s, second.TaskID, tasks.Done)
-	if f.calls[len(f.calls)-1] != "image" {
+	if !slices.Contains(f.calls, "essay.pdf") || f.calls[len(f.calls)-1] != "image" {
 		t.Fatal("wrong file selected")
 	}
 	third, err := s.Submit(ctx, Request{All: true})
 	check(t, err)
 	result := waitJob(t, s, third.TaskID, tasks.Done)
-	if result.Result["failed"] != 1 {
-		t.Fatalf("expected failed document: %+v", result)
+	if result.Result["failed"] != 2 {
+		t.Fatalf("expected failed document and missing video: %+v", result)
 	}
 	files, err := s.Files(ctx, id)
 	check(t, err)
-	if len(files) != 3 || files[0].Status != indexed || files[1].Status != failed || files[1].Reason != "encrypted" || !files[2].Noted || files[2].Index != "" {
+	if len(files) != 3 || files[0].Status != indexed || files[1].Status != failed || files[1].Reason != "encrypted" || !files[2].Noted || files[2].Index != "image" || files[2].Text.Status != indexed || files[2].Image.Reason != "fileUnavailable" {
 		t.Fatalf("files %+v", files)
 	}
 	stats, err := s.Stats(ctx)
 	check(t, err)
-	if stats.Indexed != 1 || stats.Unindexed != 0 || stats.Files != 2 || stats.IndexedFiles != 1 || stats.Pending != 0 || stats.LastIndexedAt == nil {
+	if stats.Indexed != 1 || stats.Unindexed != 0 || stats.Files != 3 || stats.IndexedFiles != 1 || stats.Pending != 0 || stats.LastIndexedAt == nil {
 		t.Fatalf("coverage %+v", stats)
 	}
 	auto, err := s.Automatic(ctx, Request{All: true})
 	check(t, err)
-	if auto.TaskID != "" || auto.Skipped != 3 {
+	if auto.TaskID != "" || auto.Skipped != 5 {
 		t.Fatalf("automatically retried failure: %+v", auto)
 	}
 	retry, err := s.Submit(ctx, Request{All: true})
 	check(t, err)
-	if retry.Accepted != 1 || retry.Skipped != 2 {
+	if retry.Accepted != 2 || retry.Skipped != 3 {
 		t.Fatalf("cannot retry manually: %+v", retry)
 	}
 	waitJob(t, s, retry.TaskID, tasks.Done)

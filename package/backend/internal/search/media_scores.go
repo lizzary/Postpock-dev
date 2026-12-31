@@ -9,7 +9,13 @@ import (
 )
 
 type mediaScores struct {
-	posts, notes, names, pictures map[int64]float32
+	posts, notes, names map[int64]float32
+	pictures            map[int64]pictureScore
+}
+
+type pictureScore struct {
+	score float32
+	atMS  *int64
 }
 
 // All filters, including post and note restrictions, must run before the
@@ -59,9 +65,11 @@ func (q MediaQuery) mediaScores(ctx context.Context, tx *sql.Tx, owners map[int6
 		}
 	}
 	if q.Picture.Model != "" {
-		s.pictures = make(map[int64]float32)
+		s.pictures = make(map[int64]pictureScore)
 		err := q.Picture.Nearest(ctx, tx, author, 0, 0, func(n store.Neighbor) bool {
-			s.pictures[n.File] = n.Score
+			if _, found := s.pictures[n.File]; !found {
+				s.pictures[n.File] = pictureScore{n.Score, n.AtMS}
+			}
 			return true
 		})
 		if err != nil {

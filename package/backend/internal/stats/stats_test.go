@@ -128,7 +128,7 @@ func TestCalendarAndDisk(t *testing.T) {
 		d.Index+d.Posts+d.Files+d.Other+d.Snapshots != total {
 		t.Fatalf("disk %+v total %d", d, total)
 	}
-	seed(t, s, `INSERT INTO fts_posts(rowid,title,body,notes) VALUES(1,'old',?,'')`, strings.Repeat("abc", 20000))
+	seed(t, s, `INSERT INTO fts_posts(rowid,title,body) VALUES(1,'old',?)`, strings.Repeat("abc", 20000))
 	s.now = func() time.Time { return now.Add(9 * time.Minute) }
 	cached, err := s.Overview(ctx)
 	if err != nil || cached.Space.Index != d.Index {

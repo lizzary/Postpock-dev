@@ -67,24 +67,18 @@ func TestPostEditAndFTS(t *testing.T) {
 		t.Fatalf("new: %+v", p)
 	}
 	hash := archiveOriginal(t, s, p, "123")
-	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.Exec("UPDATE fts_posts SET notes='note 1' WHERE rowid=(SELECT pk FROM posts WHERE id=?)", p.ID)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
 	checkIndex := func(query, title, body string) {
 		t.Helper()
-		var gotTitle, gotBody, gotNotes, gotHash string
+		var gotTitle, gotBody, gotHash string
 		if err := s.db.Read(ctx, func(tx *sql.Tx) error {
-			return tx.QueryRow(`SELECT f.title,f.body,f.notes,p.source_hash FROM fts_posts f
+			return tx.QueryRow(`SELECT f.title,f.body,p.source_hash FROM fts_posts f
                 JOIN posts p ON p.pk=f.rowid WHERE p.id=? AND fts_posts MATCH ?`, p.ID, query).
-				Scan(&gotTitle, &gotBody, &gotNotes, &gotHash)
+				Scan(&gotTitle, &gotBody, &gotHash)
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if gotTitle != title || gotBody != body || gotNotes != "note 1" || gotHash != hash {
-			t.Fatalf("index or original changed: %q %q %q %s", gotTitle, gotBody, gotNotes, gotHash)
+		if gotTitle != title || gotBody != body || gotHash != hash {
+			t.Fatalf("index or original changed: %q %q %s", gotTitle, gotBody, gotHash)
 		}
 	}
 	checkIndex("hello", "hello 世界", "おはよう abc")

@@ -53,8 +53,8 @@ func (j *job) run(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
 				return counts, err
 			}
 			j.mu.Lock()
-			if j.queued[item.id] == j {
-				delete(j.queued, item.id)
+			if j.queued[item.key()] == j {
+				delete(j.queued, item.key())
 			}
 			j.mu.Unlock()
 			j.bus.Publish(events.Change{Topic: events.Index, PostIDs: []string{item.post}, Progress: true})
@@ -74,7 +74,7 @@ func indexStage(kind string) string {
 }
 
 func (j *job) one(ctx context.Context, t target, loading func()) (string, error) {
-	if !j.owns(t.id) {
+	if !j.owns(t.key()) {
 		return "skipped", nil
 	}
 	m, err := j.load(ctx, t)
@@ -94,7 +94,7 @@ func (j *job) one(ctx context.Context, t target, loading func()) (string, error)
 			return err
 		}
 		defer release()
-		if !j.owns(t.id) {
+		if !j.owns(t.key()) {
 			return sql.ErrNoRows
 		}
 		return j.db.Write(ctx, func(tx *sql.Tx) error { return m.save(ctx, tx) })

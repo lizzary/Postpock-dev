@@ -1,9 +1,13 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
+	"image/jpeg"
+	"image/png"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -94,6 +98,74 @@ func TestVideoWithoutRepresentativeFrame(t *testing.T) {
 	}
 	if err := s.Prepare(t.Context(), root, f, "unprobed", Info{Kind: "video"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVideoFrameAtNote(t *testing.T) {
+	s := ffmpeg(t)
+	for _, ext := range []string{"mp4", "avi"} {
+		t.Run(ext, func(t *testing.T) { checkVideoFrameAtNote(t, s, ext) })
+	}
+}
+
+func TestVideoFrameInvalidTimeAndCancellation(t *testing.T) {
+	s := New(t.TempDir())
+	// No process should be started or file accessed on these paths.
+	for _, ms := range []int64{-1, 101, math.MaxInt64} {
+		info := Info{Kind: "video", DurationMS: 100}
+		if ms == math.MaxInt64 {
+			info.DurationMS = 0
+		}
+		if _, _, err := s.VideoFrame(t.Context(), nil, info, &ms); !errors.Is(err, ErrNoPreview) {
+			t.Fatalf("at %d: %v", ms, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := s.VideoFrame(ctx, nil, Info{Kind: "video"}, new(int64)); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
+func checkVideoFrameAtNote(t *testing.T, s *Service, ext string) {
+	root := testRoot(t)
+	// Long frame intervals make a seek that picks the next frame visible.
+	f := fixture(t, s, root, "cut."+ext,
+		"-i", "color=c=black:size=640x320:r=2:d=2", "-f", "lavfi", "-i", "color=c=red:size=640x320:r=2:d=1",
+		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0", "-g", "2")
+	info := Info{Kind: "video", DurationMS: 3000}
+	cover, thumb, err := s.VideoFrame(t.Context(), f, info, nil)
+	if err != nil || len(thumb) != 0 {
+		t.Fatalf("cover: %v, thumbnail %d bytes", err, len(thumb))
+	}
+	img, err := png.Decode(bytes.NewReader(cover))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if red, _, _, _ := img.At(0, 0).RGBA(); red < 0xe000 {
+		t.Fatal("cover should skip the black intro")
+	}
+	for _, ms := range []int64{0, 1999, 2000, 2001, 2999, 3000} {
+		frame, thumb, err := s.VideoFrame(t.Context(), f, info, &ms)
+		if err != nil {
+			t.Fatalf("at %d: %v", ms, err)
+		}
+		full, err := png.Decode(bytes.NewReader(frame))
+		if err != nil {
+			t.Fatal(err)
+		}
+		small, err := jpeg.Decode(bytes.NewReader(thumb))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if full.Bounds().Size() != image.Pt(640, 320) || small.Bounds().Size() != image.Pt(400, 200) {
+			t.Fatalf("unexpected image sizes: %v %v", full.Bounds(), small.Bounds())
+		}
+		for _, img := range []image.Image{full, small} {
+			if red, _, _, _ := img.At(0, 0).RGBA(); (red > 0xe000) != (ms >= 2000) {
+				t.Fatalf("at %d: wrong frame, red=%d", ms, red)
+			}
+		}
 	}
 }
 
