@@ -26,21 +26,22 @@ func TestMediaAndNotesAPI(t *testing.T) {
 	}
 	first, second, cover = p.Files[0].ID, p.Files[1].ID, p.Files[2].ID
 	notes := "PUT files/" + first + "/notes"
-	c.call(t, notes, `{"notes":[{},{"text":" 星が降る夜 ","x":0,"y":0.8,"strokes":[{"width":0.01,"color":"#336699","points":[[0,1],[0.4,0.9]]}]}]}`,
-		200, `[{"text":"星が降る夜"`, `"points":[[0,1],[0.4,0.9]]`)
+	// The text box stands to the left of the picture, and the stroke crosses its lower border.
+	c.call(t, notes, `{"notes":[{},{"text":" 星が降る夜 ","x":-0.32,"y":1.05,"strokes":[{"width":0.01,"color":"#336699","points":[[-0.1,1],[0.4,1.2]]}]}]}`,
+		200, `[{"text":"星が降る夜","x":-0.32,"y":1.05`, `"points":[[-0.1,1],[0.4,1.2]]`)
 	c.call(t, "GET posts/"+p.ID, "", 200, `"revision":1`, `"textRevision":1`, `"localModified":false`, `"editedAt":null`)
 	c.call(t, "POST media/query", `{"noted":true,"unindexed":true,"text":"アキ 冬日 星が降る ｍｏｏｎ"}`, 200, `"ids":["`+first+`"]`, `"image":1`)
 	c.call(t, "POST media/query", `{"postId":"`+p.ID+`"}`, 200, `"ids":["`+first+`","`+second+`"]`, `"image":2`)
 	items := fmt.Sprintf(`{"ids":[%q,%q,%q]}`, second, first, cover)
 	c.call(t, "POST media/items", items, 200, `[{"id":"`+second+`"`, `"thumbnailUrl":"/media/`+first+`/medium"`,
 		`"indexStatus":"none","imageIndex":{"status":"none"},"notes":[]`,
-		`"textIndex":{"status":"none"},"imageIndex":{"status":"none"},"notes":[{"text":"星が降る夜"`, `"platform":{"id":"x","name":"X"}`, `"title":"冬日"`)
+		`"textIndex":{"status":"none"},"imageIndex":{"status":"none"},"notes":[{"text":"星が降る夜"`, `"platform":{"id":"x","name":"X"}`, `"title":"冬日"`, `"x":-0.32,"y":1.05`)
 	var picks []search.MediaPick
 	if err := json.Unmarshal([]byte(c.call(t, "GET media/picks?seed=0&limit=3", "", 200, p.ID, author)), &picks); err != nil ||
 		len(picks) != 1 || !slices.Contains([]string{first, second}, picks[0].ID) {
 		t.Fatalf("picks: %+v %v", picks, err)
 	}
-	for _, raw := range []string{"{}", `{"notes":null}`, `{"notes":[{"text":"x","x":2,"y":0}]}`, `{"notes":[{"text":"x","unknown":1}]}`,
+	for _, raw := range []string{"{}", `{"notes":null}`, `{"notes":[{"text":"x","x":2}]}`, `{"notes":[{"text":"x","unknown":1}]}`,
 		`{"notes":[{"strokes":[{"points":[[0.5]],"width":0.2}]}]}`, `{"notes":[{"text":"` + strings.Repeat("😀", 201) + `"}]}`} {
 		c.call(t, notes, raw, 400, `"code":"invalid"`)
 	}
@@ -57,7 +58,7 @@ func TestMediaAndNotesAPI(t *testing.T) {
 	c.call(t, notes, `{"notes":[]}`, 404)
 	c.call(t, "POST media/items", items, 200, "[]")
 	c.call(t, "POST posts/restore", `{"token":"`+token+`"}`, 200, p.ID)
-	c.call(t, "POST media/items", items, 200, "星が降る夜", `"points":[[0,1],[0.4,0.9]]`)
+	c.call(t, "POST media/items", items, 200, "星が降る夜", `"x":-0.32,"y":1.05`, `"points":[[-0.1,1],[0.4,1.2]]`)
 	hits, err := (search.WordQuery{Text: "星が降る夜"}).Prepare()
 	if err != nil {
 		t.Fatal(err)

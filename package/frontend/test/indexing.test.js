@@ -11,7 +11,7 @@ const gpu = {
   driver: step('passed'), cuda: step('passed'), cudnn: step('passed'), runtime: step('passed'),
 };
 const overview = {
-  total: 4, indexed: 1, unindexed: 3,
+  total: 6, indexed: 1, unindexed: 3, waiting: 5, lastIndexedAt: '2026-12-30T10:00:00Z', schedule: { nextCount: 10, timeDueAt: '2027-01-06T10:00:00Z' },
   settings: { onCreate: {}, onSync: {}, count: { every: 10 }, time: { every: 168 }, reminders: true },
 };
 function initial() {
@@ -141,8 +141,20 @@ test('reminders come from the service and disappear on mute or reset', async (t)
     assert.deepEqual(JSON.parse(body), { never: true });
     return Response.json(null);
   });
-  emit('index', { ...structuredClone(overview), reminder: { at: 'now', count: true, time: true } });
-  assert.deepEqual(indexing.getSnapshot().reminder.rules, ['count', 'age']);
+  const remind = (at, more) => emit('index', { ...structuredClone(overview), ...more, reminder: { at, count: true, time: true } });
+  remind('now');
+  const { reminder } = indexing.getSnapshot();
+  assert.deepEqual(reminder.rules, ['count', 'age']);
+  assert.deepEqual([reminder.waiting, reminder.unindexed], [5, 3]);         // two of them have an index, but an old one
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(indexing.getSnapshot().reminder.covers, ['/media/file_cover/small']);
+  remind('a moment later');                                                 // another post: the covers do not go until there are new ones
+  assert.deepEqual(indexing.getSnapshot().reminder.covers, ['/media/file_cover/small']);
+  // of several databases only those count that the rules applied to
+  const database = (id, waiting, unindexed, last, applied) => ({ databaseId: id, waiting, unindexed, lastIndexedAt: last, schedule: {}, reminder: applied ? { at: 'now', count: true } : null });
+  remind('later', { databases: [database('a', 1, 1, null, false), database('b', 4, 2, '2026-12-30T10:00:00Z', true)] });
+  assert.deepEqual([indexing.getSnapshot().reminder.waiting, indexing.getSnapshot().reminder.unindexed, indexing.getSnapshot().reminder.lastIndexedAt], [4, 2, '2026-12-30T10:00:00Z']);
+  assert.deepEqual(indexing.getSnapshot().each.map((d) => d.waiting), [1, 4]);
   await indexing.muteReminders();
   assert.equal(indexing.getSnapshot().settings.remindersOff, true);
   assert.equal(indexing.getSnapshot().reminder, null);

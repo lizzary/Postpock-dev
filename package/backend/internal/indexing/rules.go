@@ -4,11 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
+	"slices"
 	"time"
 
 	"postpock/internal/events"
 	"postpock/internal/settings"
+	"postpock/internal/tasks"
 )
 
 type Rule struct {
@@ -56,41 +57,54 @@ type Overview struct {
 	Schedule Schedule  `json:"schedule"`
 }
 
-// Schedule describes the thresholds shown beside the two rule editors.
-// A library with no previous index uses the time the rule started tracking.
+// Schedule tells when each of the two rules acts next.
 type Schedule struct {
-	CountStep int        `json:"countStep"`
 	NextCount int        `json:"nextCount"`
 	TimeDueAt *time.Time `json:"timeDueAt"`
 }
 
-func (c Settings) countStep() int { return max(5, c.Count.Every) }
-
-func (p progress) timeDue(c Settings, stats Stats) *time.Time {
-	since := p.Since
-	if stats.LastIndexedAt != nil {
-		since = *stats.LastIndexedAt
-	}
-	if since.IsZero() || stats.Pending == 0 {
-		return nil
-	}
-	due := since.Add(time.Duration(c.Time.Every) * time.Hour)
-	if repeat := p.Fired.Add(24 * time.Hour); repeat.After(due) {
-		due = repeat
-	}
-	return &due
-}
-
-// Bucket follows the count down as well as up. A bulk change crossing several
-// thresholds records only its final bucket. The time rule uses wall-clock UTC
-// so a restart or local daylight saving change cannot shorten the interval.
+// Bucket is the multiple of the count that was last reached. It follows the
+// count down as well as up, and a bulk change crossing several of them records
+// only the final one. The time rule uses wall-clock UTC so a restart or local
+// daylight saving change cannot shorten the interval.
 type progress struct {
-	Bucket       int
-	Since, Fired time.Time
-	Reminder     *Reminder
+	Bucket   int
+	Since    time.Time // when the time rule was set, for a library that was never indexed
+	Checked  time.Time // when the time rule was last due, whatever it found
+	Reminder *Reminder
 	// Track which thresholds produced the local progress. A rule may
 	// have changed while this disk was detached.
 	CountRule, TimeRule Rule
+}
+
+// The interval starts with the last index and again with every check.
+func (p progress) due(c Settings, indexed *time.Time) *time.Time {
+	since := p.Since
+	if indexed != nil {
+		since = *indexed
+	}
+	if p.Checked.After(since) {
+		since = p.Checked
+	}
+	if since.IsZero() {
+		return nil
+	}
+	return new(since.Add(time.Duration(c.Time.Every) * time.Hour))
+}
+
+// An unanswered reminder stays only while what it says is still true.
+func (r *Reminder) current(c Settings, waiting int, indexed *time.Time) *Reminder {
+	if r == nil {
+		return nil
+	}
+	now := Reminder{r.At, r.Count && waiting >= c.Count.Every, r.Time && waiting > 0 && (indexed == nil || indexed.Before(r.At))}
+	switch {
+	case !now.Count && !now.Time:
+		return nil
+	case now != *r:
+		return &now
+	}
+	return r
 }
 
 func loadSettings(ctx context.Context, tx *sql.Tx) (Settings, error) {
@@ -168,13 +182,13 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		return Overview{}, err
 	}
 	p.align(cfg, time.Now().UTC())
-	stats, err := s.Stats(ctx)
-	if s.models.Current("text").ID == "" || stats.Pending == 0 {
+	if s.models.Current("text").ID == "" {
 		p.Reminder = nil
 	}
-	step := cfg.countStep()
-	return Overview{stats, cfg, p.Reminder, Schedule{
-		CountStep: step, NextCount: (stats.Unindexed/step + 1) * step, TimeDueAt: p.timeDue(cfg, stats),
+	stats, err := s.Stats(ctx)
+	every := cfg.Count.Every
+	return Overview{stats, cfg, p.Reminder.current(cfg, stats.Waiting, stats.LastIndexedAt), Schedule{
+		NextCount: (stats.Waiting/every + 1) * every, TimeDueAt: p.due(cfg, stats.LastIndexedAt),
 	}}, err
 }
 
@@ -236,7 +250,7 @@ func (p *progress) align(c Settings, now time.Time) {
 	}
 	if p.TimeRule != c.Time {
 		p.Since = now
-		p.Fired = time.Time{}
+		p.Checked = time.Time{}
 	}
 	if !c.Automatic || !c.Reminders {
 		p.Reminder = nil
@@ -303,39 +317,108 @@ func (s *Service) editRules(ctx context.Context, edit func(*Settings) error) (Se
 	return cfg, err
 }
 
-func (p *progress) evaluate(c Settings, stats Stats, now time.Time) bool {
-	var count, elapsed bool
-	if c.Count.Enabled {
-		bucket := stats.Unindexed / c.countStep()
-		count = bucket > p.Bucket
-		p.Bucket = bucket
-	}
-	if c.Time.Enabled {
-		if stats.LastIndexedAt == nil && p.Since.IsZero() {
-			p.Since = now
-		}
-		due := p.timeDue(c, stats)
-		elapsed = due != nil && !now.Before(*due)
-		if elapsed {
-			p.Fired = now
-		}
-	}
-	if stats.Pending == 0 {
-		p.Reminder = nil
-	}
-	if c.Reminders && (count && c.Count.Remind || elapsed && c.Time.Remind) {
-		r := &Reminder{At: now, Count: count && c.Count.Remind, Time: elapsed && c.Time.Remind}
-		if p.Reminder != nil {
-			r.Count = r.Count || p.Reminder.Count
-			r.Time = r.Time || p.Reminder.Time
-		}
-		p.Reminder = r
-	}
-	return count && c.Count.Background || elapsed && c.Time.Background
+// A look at the library, compared with the one before. None of it is stored:
+// after a restart no run was started for any post, so that an interrupted one
+// is taken up again.
+type look struct {
+	models  selection
+	rule    Rule
+	posts   map[int64]waitingPost
+	before  int // posts that were already waiting at the last look
+	fresh   int // posts that no automatic run was started for
+	indexed *time.Time
+	// Whether an index job is at work, and whether a sync will submit one.
+	indexing, syncing bool
 }
 
-// CheckRules coalesces changes on the library maintenance tick. Never
-// publish a job while holding the SQLite writer.
+// Started posts count again once they have changed. Until then a run that was
+// canceled or failed must not be repeated over and over.
+type waitingPost struct {
+	text, notes int64 // revisions of the article and of the notes on its files
+	started     bool
+}
+
+func (s *Service) look(ctx context.Context, c Settings) (*look, error) {
+	at := &look{models: s.current(), rule: c.Count, posts: make(map[int64]waitingPost)}
+	last := s.looked
+	if last != nil && (last.models != at.models || last.rule != at.rule) {
+		last = nil
+	}
+	s.mu.Lock()
+	at.indexing = len(s.queued) > 0
+	s.mu.Unlock()
+	at.syncing = c.OnSync.Text && slices.ContainsFunc(s.queue.List(), func(v tasks.View) bool { return v.Type == "sync" && v.Finished == nil })
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT p.pk,p.text_revision,(SELECT coalesce(sum(note_revision),0) FROM files WHERE post_id=p.pk)"+
+			postEntry+" WHERE "+waitingSQL, at.models.text.ID, at.models.image.ID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var post waitingPost
+			if err := rows.Scan(&id, &post.text, &post.notes); err != nil {
+				return err
+			}
+			if last == nil {
+				at.before++
+			} else if known, ok := last.posts[id]; ok {
+				at.before++
+				post.started = known.started && known.text == post.text && known.notes == post.notes
+			}
+			if !post.started {
+				at.fresh++
+			}
+			at.posts[id] = post
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		at.indexed, err = lastIndexed(ctx, tx)
+		return err
+	})
+	return at, err
+}
+
+// evaluate applies both rules and reports whether to index now. New work that
+// arrives during an index job is considered as soon as that is done.
+func (p *progress) evaluate(c Settings, at *look, now time.Time) (start bool) {
+	var count, elapsed bool
+	waiting := len(at.posts)
+	// What is being indexed, or will be once a sync is done, needs no reminder.
+	busy := at.indexing || at.syncing
+	if every := c.Count.Every; c.Count.Enabled {
+		// Posts that were indexed or deleted since the last look come first:
+		// others may have taken their place without changing the total.
+		p.Bucket = min(p.Bucket, at.before/every)
+		if bucket := waiting / every; bucket > p.Bucket && !busy {
+			p.Bucket, count = bucket, true
+		}
+		start = c.Count.Background && at.fresh >= every && !at.indexing
+	}
+	if c.Time.Enabled && !busy {
+		if at.indexed == nil && p.Since.IsZero() {
+			p.Since = now
+		}
+		if due := p.due(c, at.indexed); !now.Before(*due) {
+			p.Checked, elapsed = now, waiting > 0
+			start = start || elapsed && c.Time.Background
+		}
+	}
+	p.Reminder = p.Reminder.current(c, waiting, at.indexed)
+	count, elapsed = count && c.Count.Remind, elapsed && c.Time.Remind
+	if c.Reminders && (count || elapsed) {
+		if r := p.Reminder; r != nil {
+			count, elapsed = count || r.Count, elapsed || r.Time
+		}
+		p.Reminder = &Reminder{now, count, elapsed}
+	}
+	return start
+}
+
+// CheckRules runs after every change of the library and its index, and on the
+// maintenance tick. Never publish a job while holding the SQLite writer.
 func (s *Service) CheckRules(ctx context.Context, now time.Time) error {
 	if s.models.Current("text").ID == "" {
 		return nil
@@ -346,29 +429,34 @@ func (s *Service) CheckRules(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	previous := p
-	p.align(c, now.UTC())
-	background := false
+	previous, now := p, now.UTC()
+	p.align(c, now)
+	var at *look
 	if c.Automatic && (c.Count.Enabled || c.Time.Enabled) {
-		stats, err := s.Stats(ctx)
+		at, err = s.look(ctx, c)
 		if err != nil {
 			return err
 		}
-		background = p.evaluate(c, stats, now.UTC())
+		if p.evaluate(c, at, now) {
+			// Nothing is recorded on failure, and the next check tries again.
+			if _, err := s.Automatic(ctx, Request{All: true}); err != nil {
+				return err
+			}
+			for id, post := range at.posts {
+				post.started = true
+				at.posts[id] = post
+			}
+		}
 	}
+	s.looked = at
 	if p == previous {
 		return nil
 	}
 	if err := s.db.Write(ctx, func(tx *sql.Tx) error { return saveProgress(ctx, tx, p) }); err != nil {
 		return err
 	}
-	if p.Reminder != previous.Reminder || p.Since != previous.Since || p.Fired != previous.Fired {
+	if p.Reminder != previous.Reminder || p.Since != previous.Since || p.Checked != previous.Checked {
 		s.bus.Publish(events.Change{Topic: events.Index})
-	}
-	if background {
-		if _, err := s.Automatic(ctx, Request{All: true}); err != nil {
-			return errors.Join(err, s.db.Write(ctx, func(tx *sql.Tx) error { return saveProgress(ctx, tx, previous) }))
-		}
 	}
 	return nil
 }

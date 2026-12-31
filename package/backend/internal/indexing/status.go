@@ -23,6 +23,7 @@ type Stats struct {
 	Total         int        `json:"total"`
 	Indexed       int        `json:"indexed"`
 	Unindexed     int        `json:"unindexed"`
+	Waiting       int        `json:"waiting"`
 	Files         int        `json:"files"`
 	IndexedFiles  int        `json:"indexedFiles"`
 	Pending       int        `json:"pending"`
@@ -113,6 +114,21 @@ const fileFields = `f.note_revision, d.file_id IS NOT NULL,
 const fileJoins = ` LEFT JOIN file_texts d ON d.file_id=f.pk
 	LEFT JOIN index_entries e ON e.file_id=f.pk AND e.kind='text'
 	LEFT JOIN index_entries i ON i.file_id=f.pk AND i.kind='image' `
+
+// A post waits for the automatic rules while the lists show it as "none" or
+// "stale": it was never indexed, or it or one of its files needs an update.
+// Files that were merely never indexed leave it "partial", which does not
+// count. ?1 and ?2 are the text and image model, p and e the post and its entry.
+const waitingSQL = `(e.pk IS NULL OR ?1<>'' AND (e.model<>?1 OR e.text_revision<>p.text_revision) OR p.pk IN (
+	SELECT f.post_id FROM index_entries i JOIN files f ON f.pk=i.file_id
+		WHERE i.kind='text' AND ?1<>'' AND (i.model<>?1 OR i.text_revision<>f.note_revision)
+		OR i.kind='image' AND ?2<>'' AND (i.model<>?2 OR i.text_revision<>iif(f.kind='video',f.note_revision,1)) AND ` + isVisual + `
+	UNION ALL SELECT f.post_id FROM notes n JOIN files f ON f.pk=n.file_id
+		WHERE ?1<>'' AND NOT EXISTS(SELECT 1 FROM index_entries WHERE file_id=f.pk AND kind='text') AND ` + hasNoteText + `
+	UNION ALL SELECT f.post_id FROM files f
+		WHERE ?2<>'' AND f.kind='video' AND NOT EXISTS(SELECT 1 FROM index_entries WHERE file_id=f.pk AND kind='image') AND ` + isVisual + `))`
+
+const postEntry = " FROM posts p LEFT JOIN index_entries e ON e.post_id=p.pk AND e.file_id IS NULL"
 
 type fileState struct {
 	revision                int64
@@ -210,24 +226,24 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 	var out Stats
 	c := s.current()
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		var last sql.NullInt64
 		if err := tx.QueryRowContext(ctx, `SELECT count(*),
    count(*) FILTER(WHERE e.status='indexed' AND e.model=?1 AND e.text_revision=p.text_revision),
    count(*) FILTER(WHERE e.pk IS NULL),
    count(*) FILTER(WHERE ?1<>'' AND (e.pk IS NULL OR e.model<>?1 OR e.text_revision<>p.text_revision)),
-   (SELECT value FROM app_state WHERE key='lastIndexedAt')
-   FROM posts p LEFT JOIN index_entries e ON e.post_id=p.pk AND e.file_id IS NULL`, c.text.ID).
-			Scan(&out.Total, &out.Indexed, &out.Unindexed, &out.Pending, &last); err != nil {
+   count(*) FILTER(WHERE `+waitingSQL+`)`+postEntry, c.text.ID, c.image.ID).
+			Scan(&out.Total, &out.Indexed, &out.Unindexed, &out.Pending, &out.Waiting); err != nil {
 			return err
 		}
-		if last.Valid {
-			out.LastIndexedAt = new(time.UnixMilli(last.Int64))
+		var err error
+		out.LastIndexedAt, err = lastIndexed(ctx, tx)
+		if err != nil {
+			return err
 		}
 		// Aggregate inside SQLite. Coverage and pending count files once, even
 		// when both entries need work. A failed entry is retried automatically
 		// only after its model or input revision changes.
 		var pending int
-		err := tx.QueryRowContext(ctx, `WITH state AS (
+		err = tx.QueryRowContext(ctx, `WITH state AS (
 			SELECT d.file_id IS NOT NULL OR `+hasNoteText+` AS has_text,
 				`+isVisual+` AND (f.kind<>'video' OR ?2<>'') AS has_image,
 				CASE WHEN e.model=?1 AND e.text_revision=f.note_revision THEN e.status ELSE 'none' END AS txt,
@@ -246,6 +262,15 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 		return err
 	})
 	return out, err
+}
+
+func lastIndexed(ctx context.Context, tx *sql.Tx) (*time.Time, error) {
+	var at sql.NullInt64
+	err := tx.QueryRowContext(ctx, "SELECT (SELECT value FROM app_state WHERE key='lastIndexedAt')").Scan(&at)
+	if err != nil || !at.Valid {
+		return nil, err
+	}
+	return new(time.UnixMilli(at.Int64)), nil
 }
 
 func (e *Entry) resolve(isQueued bool, spec models.Spec, revision int64) {

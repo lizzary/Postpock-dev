@@ -1,9 +1,9 @@
 .layer { position: absolute; inset: 0; z-index: 3; touch-action: none; }
 .picture { position: absolute; pointer-events: none; }
 .lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-/* light dots on dark ones, to be seen on any picture */
-.lines path { fill: none; stroke: rgba(12, 18, 38, 0.5); stroke-width: 3.4; stroke-dasharray: 0.1 6; stroke-linecap: round; }
-.lines path:last-child { stroke: #f6f1e4; stroke-width: 1.7; }
+/* light dots on dark ones, to be seen on any picture. --px: how much one of the screen is in here, where it is zoomed */
+.lines path { fill: none; stroke: rgba(12, 18, 38, 0.5); stroke-width: calc(3.4px * var(--px, 1)); stroke-dasharray: 0.1px calc(6px * var(--px, 1)); stroke-linecap: round; }
+.lines path:last-child { stroke: #f6f1e4; stroke-width: calc(1.7px * var(--px, 1)); }
 .lines [data-on='true'] path:last-child { stroke: var(--star); }
 
 /* paper, in both themes, and written on by hand */

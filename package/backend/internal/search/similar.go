@@ -3,7 +3,10 @@ package search
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -84,6 +87,18 @@ type authorScope map[int64]bool
 
 // A nil scope is unrestricted. A non-nil empty scope means none of the
 // supplied author or platform IDs resolved in this library.
+func (s authorScope) has(author int64) bool { return s == nil || s[author] }
+func (s authorScope) empty() bool           { return s != nil && len(s) == 0 }
+
+// posts limits a query to the scope before any text is read.
+func (s authorScope) posts() (string, []any) {
+	if s == nil {
+		return "", nil
+	}
+	ids, _ := json.Marshal(slices.Collect(maps.Keys(s)))
+	return " AND p.author_id IN (SELECT value FROM json_each(?))", []any{string(ids)}
+}
+
 func (q Words) scope(ctx context.Context, tx *sql.Tx) (authorScope, error) {
 	if len(q.authors)+len(q.platforms) == 0 {
 		return nil, nil
@@ -128,22 +143,9 @@ func (q Words) Meaning(ctx context.Context, lib *library.Service, vector store.V
 	result := MeaningResult{Posts: []MeaningHit{}}
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
 		scope, err := q.scope(ctx, tx)
-		if err != nil {
+		fields := q.fields &^ imageField
+		if err != nil || scope.empty() || fields == 0 {
 			return err
-		}
-		// Explicit fields search the whole library. Author and platform
-		// selections add only the three default fields within that scope.
-		global := q.fields &^ imageField
-		fields := global
-		var author int64
-		if len(scope) != 0 {
-			fields |= defaultFields
-			if global == 0 {
-				author = scope.single()
-			}
-		}
-		if fields == 0 {
-			return nil
 		}
 		first, last := store.FieldDocument, store.FieldTitle
 		for field, mask := range chunkFields {
@@ -153,12 +155,8 @@ func (q Words) Meaning(ctx context.Context, lib *library.Service, vector store.V
 		}
 		seen := make(map[int64]bool)
 		var top []store.Neighbor
-		err = vector.Nearest(ctx, tx, author, first, last, func(n store.Neighbor) bool {
-			if seen[n.Post] || keywords.matched[n.Post] {
-				return true
-			}
-			field := chunkFields[n.Field]
-			if global&field == 0 && !(scope[n.Author] && defaultFields&field != 0) {
+		err = vector.Nearest(ctx, tx, scope.single(), first, last, func(n store.Neighbor) bool {
+			if seen[n.Post] || keywords.matched[n.Post] || !scope.has(n.Author) || fields&chunkFields[n.Field] == 0 {
 				return true
 			}
 			seen[n.Post] = true
@@ -201,18 +199,14 @@ func (q Words) Meaning(ctx context.Context, lib *library.Service, vector store.V
 	return result, err
 }
 
-// Only picture-to-picture uses author selections as a restriction.
-// Text-to-image searches the whole image field, deduplicating originals.
+// Text-to-image deduplicates originals. Searching by a picture keeps them,
+// because where else the same picture was posted is part of the answer.
 func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Vector, picture bool) ([]ImageHit, error) {
 	hits := []ImageHit{}
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
-		var scope authorScope
-		if picture {
-			var err error
-			scope, err = q.scope(ctx, tx)
-			if err != nil || scope != nil && len(scope) == 0 {
-				return err
-			}
+		scope, err := q.scope(ctx, tx)
+		if err != nil || scope.empty() {
+			return err
 		}
 		details, err := tx.PrepareContext(ctx, `SELECT f.id,f.kind,f.name,f.extension,f.role,p.id,p.title,a.id,a.name,l.id,coalesce(f.width,0),coalesce(f.height,0),
 			CASE WHEN coalesce(f.sample_hash,'')='' THEN f.id ELSE f.size||':'||f.sample_hash||':'||coalesce(f.crc32,0) END
@@ -228,7 +222,7 @@ func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Ve
 		seen := map[string]bool{}
 		var readErr error
 		err = vector.Nearest(ctx, tx, scope.single(), 0, 0, func(n store.Neighbor) bool {
-			if files[n.File] || scope != nil && !scope[n.Author] {
+			if files[n.File] || !scope.has(n.Author) {
 				return true
 			}
 			files[n.File] = true
@@ -264,7 +258,7 @@ func (q Words) HasIndexedPictures(ctx context.Context, lib *library.Service, mod
 	var found bool
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
 		scope, err := q.scope(ctx, tx)
-		if err != nil || scope != nil && len(scope) == 0 {
+		if err != nil || scope.empty() {
 			return err
 		}
 		query := `SELECT f.author_id FROM index_entries e JOIN files f ON f.pk=e.file_id
@@ -283,7 +277,7 @@ func (q Words) HasIndexedPictures(ctx context.Context, lib *library.Service, mod
 			if err := rows.Scan(&author); err != nil {
 				return err
 			}
-			if scope == nil || scope[author] {
+			if scope.has(author) {
 				found = true
 				break
 			}

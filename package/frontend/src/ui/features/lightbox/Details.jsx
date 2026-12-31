@@ -120,7 +120,7 @@ function Notes({ f, found, onHot, onNote, onEdit, onRemove }) {
     <section className={s.notes} data-still={!timed}>
       <h3>{t('notes.title')}{f.notes.length > 0 && <span className="num">{f.notes.length}</span>}</h3>
       {!f.notes.length && <p className={s.none}>{t('notes.none')}</p>}
-      <ol ref={list} onPointerLeave={() => onHot(null)}>
+      <ol ref={list} onPointerLeave={() => onHot(null)} onBlur={() => onHot(null)}>
         {f.notes.map((n, i) => (
           <li key={n.id} className={s.note} data-found={(timed && n.at === found) || undefined} onPointerEnter={() => onHot(n.id)}>
             <button type="button" className={s.go} data-framed={framed} onClick={() => onNote(n)} onFocus={() => onHot(n.id)} aria-label={timed ? t('notes.goTo', { time: fmt.duration(n.at) }) : undefined}>

@@ -62,7 +62,7 @@ function Rule({ id, children }) {
     <article className={s.rule} data-on={rule.on}>
       <div className={s.when}>
         <Checkbox checked={rule.on} onChange={(on) => put({ on })} aria-label={name} />
-        <p><Sentence text={t(`indexing.auto.${id}.when`)}><Stepper value={rule.x} onChange={(x) => put({ x })} label={name} className={s.x} /></Sentence></p>
+        <p><Sentence text={t(`indexing.auto.${id}.when`, { n: rule.x })}><Stepper value={rule.x} onChange={(x) => put({ x })} label={name} className={s.x} /></Sentence></p>
       </div>
       {children}
       <div className={s.then}>
@@ -80,24 +80,29 @@ function Each({ of: Of, on }) {
   const { each } = useIndexing();
   return <ul className={`${s.each} num`}>{each.map((l) => <li key={l.databaseId}><DatabaseTag id={l.databaseId} /><Of {...l} on={on} /></li>)}</ul>;
 }
-function CountOf({ unindexed, schedule, on }) {
+function CountOf({ waiting, schedule, on }) {
   const t = useT();
   const fmt = useFormat();
+  const acts = useActs(on);
   const says = (key, n) => <Sentence text={t(`indexing.auto.count.${key}`, { n })}><b>{fmt.number(n)}</b></Sentence>;
-  return <><span>{says('now', unindexed)}</span>{on && <span>{t('indexing.auto.next')} · {says('next', schedule.nextCount)}</span>}</>;
+  return <><span>{says('now', waiting)}</span>{acts && <span>{t('indexing.auto.next')} · {says('next', schedule.nextCount)}</span>}</>;
 }
 function AgeOf({ lastIndexedAt, schedule: { timeDueAt }, on }) {
   const t = useT();
   const fmt = useFormat();
-  const h = useHoursSince(lastIndexedAt), left = Math.ceil((Date.parse(timeDueAt) - Date.now()) / 3_600_000);
+  const h = useHoursSince(lastIndexedAt), acts = useActs(on && timeDueAt);
   const says = (key, n) => <Sentence text={t(`indexing.auto.age.${key}`, { n })}><b>{fmt.number(n)}</b></Sentence>;
   return (
     <>
-      <span>{t('indexing.auto.age.last')} · {h === Infinity ? t('indexing.never') : h < 1 ? t('indexing.underAnHour') : says('now', Math.floor(h))}</span>
-      {on && timeDueAt && <span>{left <= 0 ? t('indexing.auto.age.repeats') : <>{t('indexing.auto.next')} · {says('next', left)}</>}</span>}
+      <span className={s.line}>{t('indexing.auto.age.last')} · {h === Infinity ? t('indexing.never') : h < 1 ? t('indexing.underAnHour') : says('now', Math.floor(h))}</span>
+      {acts && <span className={s.line}>{t('indexing.auto.next')} · {says('next', hoursUntil(timeDueAt))}</span>}
     </>
   );
 }
+/** Does a rule that is on act at all? Not without a model to index posts with. */
+const useActs = (on) => !!useIndexing().ready.text && !!on;
+/** Whole hours until a moment: the last one counts until it is over. */
+const hoursUntil = (at) => Math.max(1, Math.ceil((Date.parse(at) - Date.now()) / 3_600_000));
 
 /** A fact about a rule in words, its number set large. */
 function Fact({ name, text, value, note }) {
@@ -110,34 +115,31 @@ function Fact({ name, text, value, note }) {
   );
 }
 
-/** Posts without an index right now, and at how many the rule acts next. */
-function CountNow({ x, on }) {
+/** Posts that have to be indexed right now, and at how many the rule acts next. */
+function CountNow({ on }) {
   const t = useT();
   const fmt = useFormat();
-  const { unindexed, schedule: { countStep: step, nextCount: next } } = useIndexing();
+  const { waiting, schedule: { nextCount: next } } = useIndexing(), acts = useActs(on);
   return (
     <dl className={s.now}>
-      <Fact name={t('indexing.auto.now')} text={t('indexing.auto.count.now', { n: unindexed })} value={fmt.number(unindexed)} />
-      {on && <Fact name={t('indexing.auto.next')} text={t('indexing.auto.count.next', { n: next })} value={fmt.number(next)} note={x < step && t('indexing.auto.count.least', { n: step })} />}
+      <Fact name={t('indexing.auto.now')} text={t('indexing.auto.count.now', { n: waiting })} value={fmt.number(waiting)} />
+      {acts && <Fact name={t('indexing.auto.next')} text={t('indexing.auto.count.next', { n: next })} value={fmt.number(next)} />}
     </dl>
   );
 }
 
-/** Hours since the last index, and how long until the rule acts. */
+/** Hours since the last index, and how long until the rule looks whether there is something to do. */
 function AgeNow({ on }) {
   const t = useT();
   const fmt = useFormat();
   const { lastIndexedAt, schedule: { timeDueAt } } = useIndexing();
-  const h = useHoursSince(lastIndexedAt);
-  const left = Math.ceil((Date.parse(timeDueAt) - Date.now()) / 3_600_000);
+  const h = useHoursSince(lastIndexedAt), acts = useActs(on && timeDueAt), left = hoursUntil(timeDueAt);
   return (
     <dl className={s.now}>
       {h === Infinity ? <Fact name={t('indexing.auto.age.last')} text={t('indexing.never')} />
         : h < 1 ? <Fact name={t('indexing.auto.age.last')} text={t('indexing.underAnHour')} />
           : <Fact name={t('indexing.auto.age.last')} text={t('indexing.auto.age.now', { n: Math.floor(h) })} value={fmt.number(Math.floor(h))} />}
-      {on && timeDueAt && (left <= 0
-        ? <Fact name={t('indexing.auto.age.repeats')} text={t('indexing.auto.age.every')} value={24} note={t('indexing.auto.age.until')} />
-        : <Fact name={t('indexing.auto.next')} text={t('indexing.auto.age.next', { n: left })} value={fmt.number(left)} note={t('indexing.auto.age.note')} />)}
+      {acts && <Fact name={t('indexing.auto.next')} text={t('indexing.auto.age.next', { n: left })} value={fmt.number(left)} note={t('indexing.auto.age.note')} />}
     </dl>
   );
 }

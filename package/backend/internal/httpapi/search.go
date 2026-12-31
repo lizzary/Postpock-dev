@@ -127,9 +127,6 @@ func (a *API) search(favorites bool) http.HandlerFunc {
 			return
 		}
 		s.favorites = favorites
-		if favorites && len(in.Fields) == 0 {
-			in.Fields = []string{"title", "body", "notes", "file", "image"}
-		}
 		words, err := in.Prepare()
 		if err != nil {
 			writeProblem(w, r, err)
@@ -161,7 +158,7 @@ func (s searchSession) plan(in search.WordQuery) ([]searchMethod, map[string]str
 	image := s.models.Current("image")
 	add("words", text, "noText", models.Spec{})
 	add("meaning", text && in.Fuzzy, "disabled", s.models.Current("text"))
-	add("scenes", text && slices.Contains(in.Fields, "image"), "disabled", image)
+	add("scenes", text && (len(in.Fields) == 0 || slices.Contains(in.Fields, "image")), "disabled", image)
 	add("picture", in.PictureID != "", "noImage", image)
 	return methods, skipped
 }
@@ -351,7 +348,7 @@ func (s searchSession) searchLibraries(ctx context.Context, services Services, m
 		frame["total"], frame["posts"], frame["authors"] = hits.Total, hits.Posts, hits.Authors
 		matches := []library.Platform{}
 		for _, p := range platforms.Platforms {
-			if words.MatchesName(p.Name) {
+			if words.MatchesPlatform(p) {
 				matches = append(matches, p)
 			}
 		}

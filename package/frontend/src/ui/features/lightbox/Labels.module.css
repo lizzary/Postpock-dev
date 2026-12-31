@@ -1,0 +1,12 @@
+/* the paper and the dotted lines are those of the boxes that are written in, see NoteLayer.module.css */
+.labels { position: absolute; inset: 0; pointer-events: none; }
+.labels svg { overflow: visible; }
+.labels g { transition: opacity var(--dur-2); }
+.labels .label { text-align: left; cursor: pointer; pointer-events: auto; transform-origin: left top; transition: transform var(--rest), opacity var(--dur-2), box-shadow var(--dur-2); }
+.labels .label[data-away='true'] { transform-origin: right top; }
+.label > span { cursor: inherit; }
+.words { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; font-family: var(--font-kai); font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* one is pointed at, here or in the list: its own marks and line come out with it, and the others step back */
+.labels[data-hot='true'] [data-on='false'] { opacity: 0.2; }
+.labels .label[data-on='true'] { z-index: 2; box-shadow: 0 0 0 2px var(--star), 0 18px 40px -12px rgba(0, 0, 0, 0.75); }
+:global([data-state='exit']) .labels { opacity: 0; }

@@ -43,10 +43,10 @@ func TestBestVideoFrameInImageSearchAndFavorites(t *testing.T) {
 	q = q.ForDatabase("db_a", nil)
 	for _, picture := range []bool{false, true} {
 		hits, err := q.Images(ctx, lib, imageQuery, picture)
-		if err != nil || len(hits) != 2 && picture || len(hits) != 3 && !picture {
+		if err != nil || len(hits) != 2 {
 			t.Fatalf("picture=%v: %+v, %v", picture, hits, err)
 		}
-		top, cover := hits[0], hits[len(hits)-1]
+		top, cover := hits[0], hits[1]
 		if top.ID != "clip" || top.Kind != "video" || top.Score != 1 || top.AtMS == nil || *top.AtMS != 0 ||
 			top.ThumbnailURL != "/media/clip/frames/0?databaseId=db_a" {
 			t.Fatalf("missing winning frame: %+v", top)
@@ -54,9 +54,14 @@ func TestBestVideoFrameInImageSearchAndFavorites(t *testing.T) {
 		if cover.ID != "attachment" || cover.Kind != "video" || cover.AtMS != nil || cover.ThumbnailURL != "/media/attachment/medium?databaseId=db_a" {
 			t.Fatalf("missing video cover: %+v", cover)
 		}
-		if !picture && (hits[1].ID != "photo" || hits[1].AtMS != nil || hits[1].ThumbnailURL != "") {
-			t.Fatalf("wrong photo metadata: %+v", hits[1])
-		}
+	}
+	everywhere, err := (WordQuery{Text: "intro"}).Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := everywhere.Images(ctx, lib, imageQuery, false)
+	if err != nil || len(all) != 3 || all[1].ID != "photo" || all[1].AtMS != nil || all[1].ThumbnailURL != "" {
+		t.Fatalf("wrong photo metadata: %+v, %v", all, err)
 	}
 	for _, favorites := range []bool{true, false} {
 		ok, err := q.HasIndexedPictures(ctx, lib, imageQuery.Model, favorites)

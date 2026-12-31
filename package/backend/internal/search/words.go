@@ -31,9 +31,8 @@ const (
 	notesField
 	bodyField
 	titleField
-	postFields    = titleField | bodyField
-	fileFields    = notesField | imageField | fileField
-	defaultFields = postFields | notesField
+	postFields = titleField | bodyField
+	fileFields = notesField | imageField | fileField
 )
 
 var fieldNames = []string{"title", "body", "notes", "file", "image"}
@@ -102,8 +101,8 @@ func (in WordQuery) Prepare() (Words, error) {
 		}
 		q.platforms[id] = true
 	}
-	if q.fields == 0 && len(q.authors)+len(q.platforms) == 0 {
-		q.fields = defaultFields
+	if q.fields == 0 {
+		q.fields = postFields | fileFields
 	}
 	return q, nil
 }
@@ -152,8 +151,8 @@ func (q Words) Run(ctx context.Context, lib *library.Service) (WordResult, error
 	return q.run(ctx, lib, "", true, true)
 }
 
-// The authorization boundary intersects every field, even when a user's
-// search domains would normally be combined by union.
+// The authorization boundary applies in addition to the chosen platforms
+// and authors, before anything is counted.
 func (q Words) RunForKey(ctx context.Context, lib *library.Service, keyID string, authors, posts bool) (WordResult, error) {
 	if keyID == "" {
 		return WordResult{}, library.ErrNotFound
@@ -161,16 +160,27 @@ func (q Words) RunForKey(ctx context.Context, lib *library.Service, keyID string
 	return q.run(ctx, lib, keyID, authors, posts)
 }
 
-func (q Words) MatchesName(name string) bool {
+func (q Words) matchesName(name string) bool {
 	return q.containsAll(content.Normalize(name))
+}
+
+// MatchesPlatform also respects the chosen places: a platform is not part of
+// a search that is limited to other platforms, or to single authors.
+func (q Words) MatchesPlatform(p library.Platform) bool {
+	return (len(q.authors)+len(q.platforms) == 0 || q.platforms[p.ID]) && q.matchesName(p.Name)
 }
 
 func (q Words) run(ctx context.Context, lib *library.Service, keyID string, authors, posts bool) (WordResult, error) {
 	result := WordResult{Posts: []PostHit{}, Authors: []AuthorHit{}}
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
-		scope := make(map[int64]bool)
-		if err := q.matchAuthors(ctx, tx, scope, &result, keyID, authors); err != nil {
+		scope, err := q.scope(ctx, tx)
+		if err != nil || scope.empty() {
 			return err
+		}
+		if authors {
+			if err := q.matchAuthors(ctx, tx, scope, &result, keyID); err != nil {
+				return err
+			}
 		}
 		if !posts {
 			return nil
@@ -202,10 +212,7 @@ func (q Words) run(ctx context.Context, lib *library.Service, keyID string, auth
 	return result, err
 }
 
-func (q Words) matchAuthors(ctx context.Context, tx *sql.Tx, scope map[int64]bool, result *WordResult, keyID string, include bool) error {
-	if !include && len(q.authors)+len(q.platforms) == 0 {
-		return nil
-	}
+func (q Words) matchAuthors(ctx context.Context, tx *sql.Tx, scope authorScope, result *WordResult, keyID string) error {
 	query := `SELECT a.pk,a.id,p.id,a.name,nullif(a.avatar,'')
         FROM authors a JOIN platforms p ON p.pk=a.platform_id`
 	var args []any
@@ -218,20 +225,14 @@ func (q Words) matchAuthors(ctx context.Context, tx *sql.Tx, scope map[int64]boo
 		return err
 	}
 	defer rows.Close()
-	for rows.Next() {
+	for rows.Next() && len(result.Authors) < 6 {
 		var pk int64
 		var name string
 		var author AuthorHit
 		if err := rows.Scan(&pk, &author.ID, &author.PlatformID, &name, &author.Avatar); err != nil {
 			return err
 		}
-		if q.authors[author.ID] || q.platforms[author.PlatformID] {
-			scope[pk] = true
-		}
-		if !include || len(result.Authors) == 6 || q.fields == 0 && !scope[pk] {
-			continue
-		}
-		if q.MatchesName(name) {
+		if scope.has(pk) && q.matchesName(name) {
 			author.DatabaseID, author.PlatformID = q.databaseID, q.displayID(author.PlatformID)
 			author.Name = highlight(name, q.terms, false)
 			result.Authors = append(result.Authors, author)
@@ -249,7 +250,7 @@ func (q Words) containsAll(text string) bool {
 	return true
 }
 
-// Restrict the default file pass to the sparse set that can have notes.
+// Restrict a search for notes to the sparse set of files that can have them.
 const notedFileSQL = "f.pk IN (SELECT file_id FROM notes)"
 
 // Intersect by post, not by row of fts_files. A title and two distinct
@@ -301,13 +302,11 @@ func (m *postMatch) check(terms []string, field fieldMask, value string) {
 	}
 }
 
-func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool, keyID string) ([]postMatch, error) {
-	posts := q.fields&postFields != 0 || len(scope) > 0
-	files := q.fields&fileFields != 0 || len(scope) > 0
-	if !posts && !files {
-		return nil, nil
-	}
+func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope authorScope, keyID string) ([]postMatch, error) {
+	posts, files := q.fields&postFields != 0, q.fields&fileFields != 0
 	filter, args := q.candidates(posts, files)
+	within, ids := scope.posts()
+	filter, args = filter+within, append(args, ids...)
 	if keyID != "" {
 		filter += " AND p.author_id IN (" + library.KeyScopeSQL(keyID) + ")"
 		args = append(args, keyID)
@@ -317,28 +316,23 @@ func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool,
 	// Only file searches need a second pass to combine matches by post.
 	matches := make(map[int64]postMatch)
 	if posts {
-		rows, err := tx.QueryContext(ctx, `SELECT p.pk,p.published_at,p.author_id,s.title,s.body
+		rows, err := tx.QueryContext(ctx, `SELECT p.pk,p.published_at,s.title,s.body
             FROM fts_posts s JOIN posts p ON p.pk=s.rowid WHERE 1`+filter, args...)
 		if err != nil {
 			return nil, err
 		}
 		defer rows.Close()
 		var hit postMatch
-		var author int64
 		var title, body string
 		for rows.Next() {
 			hit = postMatch{}
-			if err := rows.Scan(&hit.pk, &hit.published, &author, &title, &body); err != nil {
+			if err := rows.Scan(&hit.pk, &hit.published, &title, &body); err != nil {
 				return nil, err
 			}
-			fields := q.fields
-			if scope[author] {
-				fields |= defaultFields
-			}
-			if fields&titleField != 0 {
+			if q.fields&titleField != 0 {
 				hit.check(q.terms, titleField, title)
 			}
-			if fields&bodyField != 0 {
+			if q.fields&bodyField != 0 {
 				hit.check(q.terms, bodyField, body)
 			}
 			if files && hit.found != 0 {
@@ -353,7 +347,7 @@ func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool,
 	}
 	if files {
 		var conditions []string
-		if q.fields&notesField != 0 || len(scope) != 0 {
+		if q.fields&notesField != 0 {
 			conditions = append(conditions, notedFileSQL)
 		}
 		if q.fields&imageField != 0 {
@@ -362,22 +356,22 @@ func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope map[int64]bool,
 		if q.fields&fileField != 0 {
 			conditions = append(conditions, "f.role='attachment'")
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT p.pk,p.published_at,p.author_id,f.kind='image',f.role='attachment',s.name,s.text,s.notes
+		rows, err := tx.QueryContext(ctx, `SELECT p.pk,p.published_at,f.kind='image',f.role='attachment',s.name,s.text,s.notes
             FROM files f JOIN posts p ON p.pk=f.post_id JOIN fts_files s ON s.rowid=f.pk
             WHERE (`+strings.Join(conditions, " OR ")+")"+filter, args...)
 		if err != nil {
 			return nil, err
 		}
 		defer rows.Close()
-		var pk, published, author int64
+		var pk, published int64
 		var image, attachment bool
 		var name, text, notes string
 		for rows.Next() {
-			if err := rows.Scan(&pk, &published, &author, &image, &attachment, &name, &text, &notes); err != nil {
+			if err := rows.Scan(&pk, &published, &image, &attachment, &name, &text, &notes); err != nil {
 				return nil, err
 			}
 			hit := matches[pk]
-			if q.fields&notesField != 0 || scope[author] {
+			if q.fields&notesField != 0 {
 				hit.check(q.terms, notesField, notes)
 			}
 			if image && q.fields&imageField != 0 {

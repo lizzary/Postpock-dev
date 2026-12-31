@@ -292,6 +292,7 @@ func (m *databases) close(beforeClose func()) error {
 
 func (m *databases) maintain(ctx context.Context) {
 	m.watch(ctx)
+	m.checkRules(ctx)
 	services, release, err := m.Acquire(ctx)
 	if err != nil {
 		return
@@ -299,11 +300,23 @@ func (m *databases) maintain(ctx context.Context) {
 	defer release()
 	for _, services := range services.All() {
 		services.Files.Expire(time.Now())
-		if err := services.Index.CheckRules(ctx, time.Now()); err != nil {
-			m.log.Error("Check automatic indexing rules", "error", err)
-		}
 		if err := services.Library.PurgeExpired(ctx); err != nil {
 			m.log.Error("Purge expired posts", "error", err)
+		}
+	}
+}
+
+// Besides the maintenance tick, which the rule about time needs, this follows
+// every change: automatic indexing starts as soon as there are enough posts.
+func (m *databases) checkRules(ctx context.Context) {
+	services, release, err := m.Acquire(ctx)
+	if err != nil {
+		return
+	}
+	defer release()
+	for _, services := range services.All() {
+		if err := services.Index.CheckRules(ctx, time.Now()); err != nil {
+			m.log.Error("Check automatic indexing rules", "error", err)
 		}
 	}
 }

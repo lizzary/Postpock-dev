@@ -88,9 +88,9 @@ func (s *server) catalog() {
 
 type keyword struct {
 	Text        string   `json:"text"`
-	Fields      []string `json:"fields,omitempty" jsonschema:"Post fields: title, body, notes, file, image."`
-	PlatformIDs []string `json:"platformIds,omitempty"`
-	AuthorIDs   []string `json:"authorIds,omitempty"`
+	Fields      []string `json:"fields,omitempty" jsonschema:"Post fields: title, body, notes, file, image. All of them by default."`
+	PlatformIDs []string `json:"platformIds,omitempty" jsonschema:"Search only these platforms and the authors in authorIds."`
+	AuthorIDs   []string `json:"authorIds,omitempty" jsonschema:"Search only these authors and the platforms in platformIds."`
 }
 
 func searchLibrary(ctx context.Context, o Scope, in keyword) (any, error) {
@@ -108,7 +108,7 @@ func searchLibrary(ctx context.Context, o Scope, in keyword) (any, error) {
 		all := platforms.Platforms
 		hits := []library.Platform{}
 		for _, p := range all {
-			if words.MatchesName(p.Name) {
+			if words.MatchesPlatform(p) {
 				hits = append(hits, p)
 			}
 		}

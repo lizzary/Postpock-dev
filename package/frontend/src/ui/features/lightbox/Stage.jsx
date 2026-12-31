@@ -5,6 +5,8 @@ import { isTouch, useSmall } from '../../lib/useNarrow.js';
 import { resolveArt } from '../../art/banners/banners.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
+import { fitWith } from './boxes.js';
+import { Labels } from './Labels.jsx';
 import { Marks } from './Marks.jsx';
 import { NoteLayer } from './NoteLayer.jsx';
 import { Playable } from './Playable.jsx';
@@ -24,18 +26,22 @@ const TWICE = 260;               // ms in which a second tap follows the first
  * Where a file is shown: as large as there is room, larger with the wheel, two fingers or a double click, and moved
  * with the pointer then. The one before stays until the next can be seen. A finger pulls the next one along with it, down
  * to leave and up for the details.
- * beside: the ids before and after this one · slid: a finger has brought it here · marks: show the notes on the picture ·
- * begin: play what can be played · onTurn(±1, slid) · onTap: a finger has touched it · onUp: it has gone up · onDown: it has
- * gone down, where that is not to close · onPull(on): the picture is pulled down · onPaused: a video or a recording has
- * stopped · onNoting(on), onSave(notes)
+ * beside: the ids before and after this one · slid: a finger has brought it here · marks: show the notes on the picture,
+ * hot: the id of the one that is pointed at, onHot(id) · begin: play what can be played · start: the id of the note that is
+ * written on first · onTurn(±1, slid) · onTap: a finger has touched it · onUp: it has gone up · onDown: it has gone down,
+ * where that is not to close · onPull(on): the picture is pulled down · onPaused: a video or a recording has stopped ·
+ * onNote(note): one is to be written on · onNoting(on), onSave(notes)
  */
-export function Stage({ id, beside, way, slid, get, frame, zoomRef, player, time, begin, noting, hot, marks, slides, onShown, onClose, onTurn, onTap, onUp, onDown, onPull, onPaused, onNoting, onSave }) {
-  const margin = useSmall() ? 0 : 22;
+export function Stage({ id, beside, way, slid, get, frame, zoomRef, player, time, begin, noting, start, hot, marks, slides, onShown, onClose, onTurn, onTap, onUp, onDown, onPull, onPaused, onHot, onNote, onNoting, onSave }) {
+  const small = useSmall(), margin = small ? 0 : 22;
   const item = get(id);
   const [sizes, setSizes] = useState({});                 // of pictures the library does not know the size of
   const sizeOf = (f) => (f?.kind === 'audio' ? SLEEVE : f?.width && f.height ? f : sizes[f?.id] ?? (f?.kind === 'video' ? WIDE : SQUARE));
   const size = sizeOf(item), still = item?.kind === 'image';
-  const zoom = useZoom({ size, margin, loose: noting && still });
+  // On a phone there is no room for text boxes. What they say is right under the picture, in the details.
+  const boxed = (f) => !small && f?.kind === 'image' && f.notes.some((n) => n.text);
+  const lay = (f) => (within) => (boxed(f) ? fitWith(f.notes, sizeOf(f), within, margin) : fitIn(sizeOf(f), within, margin));
+  const zoom = useZoom({ lay: lay(item), loose: noting && still });
   const { stage, room, rect, z, x, y, moved, held, setHeld, zoomAt, pan, reset } = zoom;
   const [failed, setFailed] = useState(null);             // the id of a file that cannot be shown or played
   const broken = failed === id;
@@ -84,7 +90,7 @@ export function Stage({ id, beside, way, slid, get, frame, zoomRef, player, time
   const tapped = useRef(null);                            // { x, y, timer }: a tap that a second one may follow
   useEffect(() => () => clearTimeout(tapped.current?.timer), []);
   const nextTo = (d) => get(beside[d < 0 ? 0 : 1]);
-  const placeOf = (f) => { const { w, h } = fitIn(sizeOf(f), room, margin); return { w, h, left: (room.w - w) / 2, top: (room.h - h) / 2 }; };
+  const placeOf = (f) => { const { w, h } = lay(f)(room); return { w, h, left: (room.w - w) / 2, top: (room.h - h) / 2 }; };
   const slide = (d) => {
     const next = nextTo(d), arrive = () => { setBefore({ id: next.id, item: next, rect: placeOf(next), for: next.id }); onTurn(d, true); };
     shift(-d * (room.w + GAP), 0);
@@ -168,10 +174,11 @@ export function Stage({ id, beside, way, slid, get, frame, zoomRef, player, time
         <div ref={frame} key={id} className={s.frame} data-frame="" style={box} {...looks}>
           <Still item={item} sized={!!item.width} onReady={ready} onBroken={fail} />
           {marks && !noting && item.notes.length > 0 && rect && <Marks notes={item.notes} size={size} share={zoom.share} hot={hot} />}
+          {marks && !noting && boxed(item) && rect && <Labels notes={item.notes} frame={zoom.frame} z={z} hot={hot} onHot={onHot} onNote={onNote} />}
         </div>
       )}
       {item && !still && !broken && room && <Playable key={id} item={item} frame={frame} box={box} looks={looks} player={player} begin={begin} time={time} slides={slides} noting={noting} onPaused={onPaused} onNoting={onNoting} onSave={onSave} onReady={ready} onBroken={fail} />}
-      {still && noting && rect && <NoteLayer key={`notes-${id}`} item={item} size={size} rect={rect} room={room} onSave={onSave} onDone={() => onNoting(false)} />}
+      {still && noting && rect && <NoteLayer key={`notes-${id}`} item={item} size={size} rect={rect} room={room} start={start} onSave={onSave} onDone={() => onNoting(false)} />}
       {zoomRef.current && <ZoomControl zoom={zoom} />}
     </div>
   );

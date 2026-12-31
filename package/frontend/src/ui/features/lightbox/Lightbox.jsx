@@ -64,7 +64,7 @@ function Open({ open, state, onClose, ids, starts, at, time, moments, noted, pla
   const narrow = useNarrow(), small = useSmall(), [touch] = useState(isTouch);
   // on a phone the details take half of the screen: there they are only open when they are asked for
   const [details, setDetails] = useState(() => !isNarrow() && (noted || detailsHabit.get())), [strip, setStrip] = useState(stripHabit.get);
-  const [noting, setNoting] = useState(false);
+  const [noting, setNoting] = useState(false), [first, setFirst] = useState(null);   // the id of the note that is written on first
   const [hot, setHot] = useState(null);                          // the note that is pointed at in the details
   const zoom = useRef(null);
   useFocusTrap(root, open);
@@ -132,9 +132,9 @@ function Open({ open, state, onClose, ids, starts, at, time, moments, noted, pla
 
   // ---------------------------------------------------------------- notes
   const timed = item && item.kind !== 'image';
-  const startNoting = () => { slides.stop(); if (timed) { player.current?.pause(); bringKeyboard(); } setNoting(true); };
+  const startNoting = (note) => { slides.stop(); if (timed) { player.current?.pause(); bringKeyboard(); } setFirst(note?.id ?? null); setHot(null); setNoting(true); };
   // opened for a note, they say nothing about how somebody likes them
-  const toggleDetails = () => { if (!narrow && !(noted && !way)) detailsHabit.set(!details); setDetails(!details); };
+  const toggleDetails = () => { if (!narrow && !(noted && !way)) detailsHabit.set(!details); setDetails(!details); setHot(null); };
   const several = ids.length > 1;
   const toggleStrip = () => { if (!several) return; stripHabit.set(!strip); setStrip(!strip); };
   const keep = () => {
@@ -155,7 +155,7 @@ function Open({ open, state, onClose, ids, starts, at, time, moments, noted, pla
     ArrowRight: () => go(i + 1), ArrowDown: () => go(i + 1), ArrowLeft: () => go(i - 1), ArrowUp: () => go(i - 1), Home: () => go(0), End: () => go(ids.length - 1),
     ' ': () => { if (timed && !slides.on) player.current?.toggle(); else slides.toggle(); },
     '+': () => zoom.current?.zoomAt(1.3), '=': () => zoom.current?.zoomAt(1.3), '-': () => zoom.current?.zoomAt(1 / 1.3), 0: () => zoom.current?.reset(),
-    i: toggleDetails, s: keep, t: toggleStrip, n: startNoting, f: toggleFull, m: () => player.current?.toggleMute(),
+    i: toggleDetails, s: keep, t: toggleStrip, n: () => startNoting(), f: toggleFull, m: () => player.current?.toggleMute(),
   };
   const onKey = (e) => {
     const { target } = e;
@@ -183,6 +183,7 @@ function Open({ open, state, onClose, ids, starts, at, time, moments, noted, pla
   const keepKeys = (e) => { if (e.target.closest('button, [role="slider"]') && !e.target.closest('[data-own-focus]')) e.preventDefault(); };
 
   const title = item ? `${item.post.title} · ${item.name}.${item.ext}` : t('common.loading');
+  const lit = item?.notes.some((n) => n.id === hot) ? hot : null;                       // a new note has another id once it is saved
   const drawing = noting && !timed;
   const counter = <span className={`${s.counter} num`} aria-live="polite">{fmt.number(i + 1)}<span> / {fmt.number(ids.length)}</span></span>;
   const from = item && (
@@ -208,7 +209,7 @@ function Open({ open, state, onClose, ids, starts, at, time, moments, noted, pla
   const menu = about(() => item && {
     type: 'file', here: true, at: onAlike && 'multimedia', file: item, post: item.post, author: item.author, toPost, leave: close, search: onAlike,
     also: [[
-      { icon: 'note', label: t('notes.add'), keys: 'N', onClick: startNoting }, { icon: 'info', label: t('lightbox.details'), keys: 'I', onClick: toggleDetails },
+      { icon: 'note', label: t('notes.add'), keys: 'N', onClick: () => startNoting() }, { icon: 'info', label: t('lightbox.details'), keys: 'I', onClick: toggleDetails },
       several && { icon: 'slides', label: t('lightbox.slideshow'), onClick: slides.start }, zoom.current?.moved && { icon: 'fit', label: t('lightbox.fit'), keys: '0', onClick: () => zoom.current?.reset() },
     ]],
   });
@@ -221,7 +222,7 @@ function Open({ open, state, onClose, ids, starts, at, time, moments, noted, pla
         <Glow src={item?.preview} />
         {/* what was pressed to get here begins by itself; what is only passed by waits */}
         <Stage id={id} beside={[ids[i - 1], ids[i + 1]]} way={way} slid={slid} get={get} frame={frame} zoomRef={zoom} player={player} time={moment?.at ?? (way ? 0 : time)} begin={!way || slides.playing}
-          noting={noting} hot={hot} marks={details} slides={slides} onShown={arrived} onClose={close} onTurn={(d, slid) => go(i + d, false, slid)} onTap={onTap} onUp={() => { if (item && !details) toggleDetails(); }} onDown={narrow && details ? toggleDetails : undefined} onPull={onPull} onPaused={comeBack} onNoting={setNoting} onSave={save} />
+          noting={noting} start={first} hot={lit} marks={details} slides={slides} onShown={arrived} onClose={close} onTurn={(d, slid) => go(i + d, false, slid)} onTap={onTap} onUp={() => { if (item && !details) toggleDetails(); }} onDown={narrow && details ? toggleDetails : undefined} onPull={onPull} onPaused={comeBack} onHot={setHot} onNote={startNoting} onNoting={setNoting} onSave={save} />
 
         {/* on a phone what can be done is at the lower edge, in reach of the thumb */}
         {narrow ? !drawing && (
@@ -242,7 +243,7 @@ function Open({ open, state, onClose, ids, starts, at, time, moments, noted, pla
           </>
         )}
         <Details open={details && !drawing} item={item} found={noted && !way ? moment?.at : undefined} onHot={setHot} onClose={toggleDetails} onLeave={close}
-          onNote={(note) => (timed ? player.current?.seek(note.at) : startNoting())} onEdit={(note) => { bringKeyboard(); player.current?.edit(note); }} onRemove={(note) => save(item.notes.filter((n) => n.id !== note.id), { quiet: true })} />
+          onNote={(note) => (timed ? player.current?.seek(note.at) : startNoting(note))} onEdit={(note) => { bringKeyboard(); player.current?.edit(note); }} onRemove={(note) => save(item.notes.filter((n) => n.id !== note.id), { quiet: true })} />
         {slides.on && <Countdown slides={slides} id={id} still={item?.kind === 'image'} player={player} />}
         {item === undefined && <div className={s.wait}><Spinner size={24} /></div>}
         {item === null && <p className={s.gone}><Icon name="alert" size={18} />{t('lightbox.gone')}</p>}

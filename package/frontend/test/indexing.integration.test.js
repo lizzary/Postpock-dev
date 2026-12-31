@@ -69,14 +69,21 @@ test('Go service: index map, exact file selection, model catalog, GPU probe and 
   ]);
   await indexing.muteReminders();
   await readIndexSettings();
-  const { settings } = indexing.getSnapshot();
-  assert.equal(indexing.getSnapshot().schedule.nextCount, 7);
+  const { settings, waiting, schedule } = indexing.getSnapshot();
+  assert.equal(waiting, 1);
+  assert.equal(schedule.nextCount, 7);
+  assert.ok(Date.parse(schedule.timeDueAt) > Date.now());
   assert.deepEqual(settings.onSync, { enabled: true, image: true, text: true, files: false });
   assert.equal(settings.remindersOff, true);
   assert.equal(settings.auto.enabled, false);
   assert.deepEqual(settings.auto.rules.count, { on: true, x: 7, remind: true, background: false });
   assert.equal(settings.auto.rules.age.x, 12);
   assert.equal(settings.auto.rules.age.background, true);
+  // the rule acts at every post, if that is what is asked for
+  await indexing.updateSettings({ auto: { rules: { count: { x: 1 } } } });
+  await readIndexSettings();
+  assert.equal(indexing.getSnapshot().settings.auto.rules.count.x, 1);
+  assert.equal(indexing.getSnapshot().schedule.nextCount, 2);
   const probe = await indexing.checkGpu();
   assert.equal((await finish(probe.taskId)).state, 'done');
   await readIndexSettings();

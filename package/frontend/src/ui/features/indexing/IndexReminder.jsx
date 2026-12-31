@@ -21,18 +21,19 @@ export function IndexReminder({ anchor, docked }) {
   const { reminder } = useIndexing();
   const { stack, open } = useOverlays();
   const [shown, setShown] = useState(reminder);              // what it says stays readable while it leaves
-  const { unindexed = 0, lastIndexedAt } = shown ?? {}, hours = useHoursSince(lastIndexedAt);
+  const { waiting = 0, unindexed = 0, lastIndexedAt } = shown ?? {}, hours = useHoursSince(lastIndexedAt);
   useEffect(() => { if (reminder) setShown(reminder); }, [reminder]);
   const card = useRef(null);
   const { mounted, state } = usePresence(!!reminder && !Object.values(stack).some((x) => x.open), 260);
   useAnchored(anchor, card, { placement: 'bottom-end', offset: 12, active: mounted && !docked });
   if (!mounted || !shown) return null;
 
-  const byCount = shown.rules.includes('count') && unindexed > 0;
+  const byCount = shown.rules.includes('count') && waiting > 0;
   const age = hours < Infinity ? t('indexing.reminder.age', { n: fmt.number(Math.floor(hours)) }) : t('indexing.never');
   const go = () => {
     indexActions.dismissReminder();
-    open('index', shown.started ? { filter: 'queued' } : { filter: unindexed ? 'none' : 'all', pick: true });
+    // the list with just those posts, if they are all of one kind
+    open('index', shown.started ? { filter: 'queued' } : { filter: unindexed === waiting ? 'none' : unindexed ? 'all' : 'stale', pick: true });
   };
   const mute = async () => {
     if (!(await indexActions.muteReminders()).ok) return;
@@ -45,7 +46,7 @@ export function IndexReminder({ anchor, docked }) {
         <div className={s.main} role="status">
           {shown.covers.length > 0 && <span className={s.covers} aria-hidden="true">{shown.covers.map((url, i) => <span key={url} style={{ '--k': i }}><img src={url} alt="" draggable={false} /></span>)}</span>}
           <div className={s.text}>
-            <h4 className="num">{byCount ? t('indexing.rail.notIndexed', { n: fmt.number(unindexed) }) : age}</h4>
+            <h4 className="num">{byCount ? t('indexing.reminder.waiting', { n: fmt.number(waiting) }) : age}</h4>
             <p>{shown.started ? t('indexing.reminder.started') : !byCount ? t('indexing.reminder.ageWhy') : shown.rules.includes('age') ? age : t('indexing.reminder.why')}</p>
           </div>
         </div>

@@ -3,25 +3,24 @@ import { NOTE_LIMITS } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { habit } from '../../lib/habit.js';
 import { bringKeyboard } from '../../lib/keyboard.js';
-import { useSmall } from '../../lib/useNarrow.js';
+import { isTouch, useSmall } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { useEscape } from '../../components/overlay.jsx';
+import { CARD, EDGE, GAP, TOP, between, tieOf } from './boxes.js';
 import { PENS, PEN_WIDTH, boundsOf } from './ink.js';
 import { Mark, Marks } from './Marks.jsx';
 import { NoteDock } from './NoteDock.jsx';
 import { fitIn } from './useZoom.js';
 import s from './NoteLayer.module.css';
 
-const CARD = { w: 212, h: 74 };  // px: a text box, about, before anything is written in it
-const EDGE = 10, TOP = 64, FOOT = 72;                                // px it keeps from the sides of the window, from what is above and from the tools below
+const FOOT = 72;                 // px a new text box keeps from the tools below
 const LEAST = 6;                 // px the pointer has to go for a stroke; anything less was a click
 const REACH = 20;                // px a finger may miss a mark by
 const DESK = { w: 1440, h: 860 }; // a larger screen, on which the text boxes of a phone get their places
 const penHabit = habit('pen', 'yellow'), knowsHow = habit('knowsNotes', false);
 const newId = () => crypto.randomUUID?.() ?? `n${Date.now()}${Math.random()}`;
-const between = (v, lo, hi) => Math.min(Math.max(lo, hi), Math.max(lo, v));
 
 /**
  * Where the text box for some marks goes, in shares of the picture: level with them beside the picture, or else beside
@@ -29,8 +28,8 @@ const between = (v, lo, hi) => Math.min(Math.max(lo, hi), Math.max(lo, v));
  */
 function spotFor(marks, rect, room, taken) {
   const b = boundsOf(marks) ?? { x0: 0.5, x1: 0.5, y0: 0.4, y1: 0.4 }, x0 = rect.left + b.x0 * rect.w, x1 = rect.left + b.x1 * rect.w;
-  const level = between(rect.top + ((b.y0 + b.y1) / 2) * rect.h - 34, TOP, room.h - CARD.h - FOOT), sides = [rect.left - CARD.w - 18, rect.left + rect.w + 18];
-  const columns = [...((b.x0 + b.x1) / 2 < 0.5 ? sides : sides.reverse()), x1 + 18, x0 - CARD.w - 18, EDGE, room.w - CARD.w - EDGE].filter((x) => x >= EDGE && x + CARD.w <= room.w - EDGE);
+  const level = between(rect.top + ((b.y0 + b.y1) / 2) * rect.h - 34, TOP, room.h - CARD.h - FOOT), sides = [rect.left - CARD.w - GAP, rect.left + rect.w + GAP];
+  const columns = [...((b.x0 + b.x1) / 2 < 0.5 ? sides : sides.reverse()), x1 + GAP, x0 - CARD.w - GAP, EDGE, room.w - CARD.w - EDGE].filter((x) => x >= EDGE && x + CARD.w <= room.w - EDGE);
   const free = (x, y) => y >= TOP && y + CARD.h <= room.h - FOOT && !taken.some((o) => Math.abs(o.x - x) < CARD.w + 6 && y < o.y + o.h + 8 && o.y < y + CARD.h + 8);
   const near = (reach) => { for (const x of columns) for (let d = 0; d <= reach; d += 10) for (const y of [level + d, level - d]) if (free(x, y)) return [x, y]; return null; };
   const [x, y] = near(240) ?? near(room.h) ?? [columns[0], level];
@@ -42,19 +41,19 @@ function spotFor(marks, rect, room, taken) {
  * until something is written in it. The wheel and the right button zoom and move the picture meanwhile (see Stage).
  * Everything is saved on leaving, whichever way. On a phone there is no room for boxes: what is written stands in one at
  * the lower edge (see NoteDock), and a mark is touched to get to its text.
- * rect: where the picture is on the stage · room: { w, h } of the stage
+ * rect: where the picture is on the stage · room: { w, h } of the stage · start: the id of the note that was pressed to get here
  */
-export function NoteLayer({ item, size, rect, room, onSave, onDone }) {
+export function NoteLayer({ item, size, rect, room, start, onSave, onDone }) {
   const t = useT();
   const layer = useRef(null);
   const docked = useSmall();
   const [notes, setNotes] = useState(item.notes);
-  const [active, setActive] = useState(null);             // the note that is worked on
+  const [active, setActive] = useState(start);            // the note that is worked on
   const [adding, setAdding] = useState(null);             // one that is drawn for, although it has its words already
   const [pen, setPen] = useState(penHabit.get);
   const [live, setLive] = useState(null);                 // the stroke under the pointer
   const [taught, setTaught] = useState(knowsHow.get);
-  const heights = useRef(new Map());
+  const [heights, setHeights] = useState({});             // of the text boxes, by the id of their note
   useEscape(true, onDone);
 
   const now = useRef(null);
@@ -84,8 +83,11 @@ export function NoteLayer({ item, size, rect, room, onSave, onDone }) {
 
   // ---------------------------------------------------------------- where things are
   const desk = useMemo(() => { const { w, h } = fitIn(size, DESK, 22); return { room: DESK, rect: { w, h, left: (DESK.w - w) / 2, top: (DESK.h - h) / 2 } }; }, [size.width, size.height]); // eslint-disable-line react-hooks/exhaustive-deps
-  const at = docked ? desk : { rect, room };
-  const placed = notes.map((n) => ({ id: n.id, x: between(at.rect.left + n.x * at.rect.w, EDGE, at.room.w - CARD.w - EDGE), y: between(at.rect.top + n.y * at.rect.h, TOP, at.room.h - CARD.h - EDGE), h: heights.current.get(n.id) ?? CARD.h }));
+  const at = docked ? desk : { rect, room }, highOf = (id) => heights[id] ?? CARD.h;
+  // wherever it is put on the stage a box stays there, on the picture or beside it: its place is only kept from going out of sight
+  const inside = (id, x, y) => ({ x: between(x, EDGE, at.room.w - CARD.w - EDGE), y: between(y, TOP, at.room.h - highOf(id) - EDGE) });
+  const placed = notes.map((n) => ({ id: n.id, h: highOf(n.id), ...inside(n.id, at.rect.left + n.x * at.rect.w, at.rect.top + n.y * at.rect.h) }));
+  const move = (id, to) => { const { x, y } = inside(id, to.x, to.y); setNotes((cur) => cur.map((n) => (n.id === id ? { ...n, x: (x - rect.left) / rect.w, y: (y - rect.top) / rect.h } : n))); };
   const full = notes.length >= NOTE_LIMITS.boxes;
   const refuse = () => toast(t('notes.full', { n: NOTE_LIMITS.boxes }), { tone: 'warn' });
   const add = (marks) => {
@@ -100,6 +102,7 @@ export function NoteLayer({ item, size, rect, room, onSave, onDone }) {
   // ---------------------------------------------------------------- drawing
   const stroke = useRef(null);
   const focus = (id) => requestAnimationFrame(() => layer.current?.querySelector(`[data-note="${id}"] textarea`)?.focus({ preventScroll: true }));
+  useEffect(() => { if (start && !isTouch()) focus(start); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const box = () => { if (full) { refuse(); return; } bringKeyboard(); focus(add([])); };
   const width = (docked ? PEN_WIDTH * 0.75 : PEN_WIDTH) / rect.w;
   const touched = (e) => { const [x, y] = shareAt(e), dx = REACH / rect.w, dy = REACH / rect.h; return notes.findLast((n) => { const b = boundsOf(n.marks); return b && x > b.x0 - dx && x < b.x1 + dx && y > b.y0 - dy && y < b.y1 + dy; }); };
@@ -145,19 +148,14 @@ export function NoteLayer({ item, size, rect, room, onSave, onDone }) {
       <div className={s.picture} style={{ left: rect.left, top: rect.top, width: rect.w, height: rect.h }}><Marks notes={notes} size={size} share={rect.w / size.width} active={docked ? active : null}>{liveMark}</Marks></div>
       {!docked && <svg className={s.lines} aria-hidden="true">
         {notes.map((n, i) => {
-          const b = boundsOf(n.marks), card = placed[i];
-          if (!b) return null;
-          const x0 = rect.left + b.x0 * rect.w, x1 = rect.left + b.x1 * rect.w, y = rect.top + ((b.y0 + b.y1) / 2) * rect.h, right = card.x > x1, left = card.x + CARD.w < x0;
-          if (!right && !left) return null;
-          const from = right ? x1 + 4 : x0 - 4, to = right ? card.x : card.x + CARD.w, bend = (to - from) / 2;
-          const d = `M${from} ${y}C${from + bend} ${y} ${to - bend} ${card.y + 18} ${to} ${card.y + 18}`;
-          return <g key={n.id} data-on={n.id === active}><path d={d} /><path d={d} /></g>;
+          const d = tieOf(n.marks, rect, placed[i]);
+          return d && <g key={n.id} data-on={n.id === active}><path d={d} /><path d={d} /></g>;
         })}
       </svg>}
       {!docked && notes.map((n, i) => (
-        <Card key={n.id} note={n} n={i + 1} at={placed[i]} active={n.id === active} adding={n.id === adding} onHeight={(h) => heights.current.set(n.id, h)}
+        <Card key={n.id} note={n} n={i + 1} at={placed[i]} active={n.id === active} adding={n.id === adding} onHeight={(h) => setHeights((cur) => (cur[n.id] === h ? cur : { ...cur, [n.id]: h }))}
           onActive={() => { setActive(n.id); if (adding !== n.id) setAdding(null); }} onWrite={(text) => write(n.id, text)} onRemove={() => remove(n.id)} onMark={() => { setActive(n.id); setAdding(adding === n.id ? null : n.id); }}
-          onMove={(x, y) => setNotes((cur) => cur.map((m) => (m.id === n.id ? { ...m, x: (x - rect.left) / rect.w, y: (y - rect.top) / rect.h } : m)))} onMoved={() => { typing.current = null; setPast((p) => [...p, notes]); setFuture([]); }} />
+          onMove={(x, y) => move(n.id, { x, y })} onMoved={() => { typing.current = null; setPast((p) => [...p, notes]); setFuture([]); }} />
       ))}
 
       {docked ? (

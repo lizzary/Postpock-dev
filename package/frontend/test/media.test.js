@@ -108,6 +108,18 @@ test('files are submitted for indexing as a whole, once each, without the text o
   assert.deepEqual(calls, [{ fileIds: ['file_a', 'file_b'] }]);
 });
 
+test('text boxes beside a picture and marks across its border are kept where they are', async (t) => {
+  const points = [-0.1, 0.4, 0.5, 1.2], note = { text: 'Beside it', x: -0.3202614379, y: 1.05, marks: [{ pen: 'red', width: 0.0075, points }] };
+  let notes = [];
+  serve(t, (path, body) => {
+    if (path === '/api/files/file_p/notes') return notes = body.notes;
+    return [{ id: 'file_p', kind: 'image', post: {}, author: { id: 'a' }, platform: { id: 'x' }, notes }];
+  });
+  const file = await media.saveNotes('file_p', [{ id: 'new', ...note }]);
+  assert.deepEqual(notes, [{ text: note.text, x: note.x, y: note.y, strokes: [{ color: '#ff7d6b', width: 0.0075, points: [[-0.1, 0.4], [0.5, 1.2]] }] }]);
+  assert.deepEqual(file.notes, [{ id: 'note-0', text: note.text, x: note.x, y: note.y, marks: [{ ...note.marks[0], color: '#ff7d6b' }] }]);
+});
+
 test('a file tells its indexes apart, and which notes have the picture of their moment', async (t) => {
   const video = {
     id: 'file_v', kind: 'video', extension: 'mp4', author: {}, platform: {}, indexStatus: 'stale',

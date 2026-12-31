@@ -95,8 +95,17 @@ func TestSearchAcrossFields(t *testing.T) {
 	if !slices.Equal(r.Posts[0].Excerpt.Ranges, []search.Range{{Start: 2, End: 5}, {Start: 7, End: 9}}) {
 		t.Fatal(r)
 	}
-	for _, text := range []string{"σxy", "a*b NOT", "\"day 2\"", "晴空", "地図"} {
+	for _, text := range []string{"σxy", "a*b NOT", "\"day 2\""} {
 		if r := c.words(t, search.WordQuery{Text: text}); r.Total != 0 {
+			t.Fatalf("unwanted match %q: %+v", text, r)
+		}
+	}
+	// The names of pictures and the text of documents belong to every search that does not leave them out.
+	for text, field := range map[string]string{"晴空": "image", "地図": "file"} {
+		if r := c.words(t, search.WordQuery{Text: text}); r.Total != 1 || !slices.Equal(r.Posts[0].Fields, []string{field}) {
+			t.Fatalf("lost %q: %+v", text, r)
+		}
+		if r := c.words(t, search.WordQuery{Text: text, Fields: []string{"title", "body", "notes"}}); r.Total != 0 {
 			t.Fatalf("unwanted match %q: %+v", text, r)
 		}
 	}
@@ -104,7 +113,7 @@ func TestSearchAcrossFields(t *testing.T) {
 	if r.Total != 0 || len(r.Authors) != 1 || r.Authors[0].ID != author || len(r.Authors[0].Name.Ranges) != 1 {
 		t.Fatal(r)
 	}
-	r = c.words(t, search.WordQuery{Text: "Day 海水色 富士山 失われた underneath 字", Fields: []string{"file", "image"}, AuthorIDs: []string{author}, Fuzzy: true})
+	r = c.words(t, search.WordQuery{Text: "Day 海水色 富士山 失われた underneath 字", AuthorIDs: []string{author}, Fuzzy: true})
 	if r.Total != 1 || len(r.Posts) != 1 {
 		t.Fatal(r)
 	}
@@ -123,7 +132,7 @@ func TestSearchAcrossFields(t *testing.T) {
 	}
 }
 
-func TestSearchUnionAndOrder(t *testing.T) {
+func TestSearchPlacesAndOrder(t *testing.T) {
 	c := client(t)
 	one := field(t, c.call(t, "POST authors", `{"platformId":"fanbox","name":"One"}`, 200), "id")
 	two := field(t, c.call(t, "POST authors", `{"platformId":"x","name":"Two"}`, 200), "id")
@@ -148,11 +157,33 @@ func TestSearchUnionAndOrder(t *testing.T) {
 		}
 	}
 	check(search.WordQuery{}, d, a, b, e)
-	check(search.WordQuery{Fields: []string{"body"}, PlatformIDs: []string{"fanbox"}}, a, b, e)
+	check(search.WordQuery{Fields: []string{"body"}}, b, e)
+	check(search.WordQuery{Fields: []string{"body"}, PlatformIDs: []string{"fanbox"}}, b)
+	check(search.WordQuery{Fields: []string{"title", "body", "image", "file", "notes"}, AuthorIDs: []string{two}}, d, e)
 	check(search.WordQuery{AuthorIDs: []string{two}}, d, e)
 	check(search.WordQuery{PlatformIDs: []string{"fanbox"}, AuthorIDs: []string{two}}, d, a, b, e)
 	check(search.WordQuery{Fields: []string{"image"}})
 	check(search.WordQuery{AuthorIDs: []string{"missing"}})
+
+	// Names of authors and platforms are looked for in the same places.
+	names := func(q search.WordQuery, authors, platforms int) {
+		t.Helper()
+		data, _ := json.Marshal(q)
+		r := httptest.NewRequest("POST", testOrigin+"/api/search", strings.NewReader(string(data)))
+		r.Header.Set("Origin", testOrigin)
+		w := httptest.NewRecorder()
+		c.ServeHTTP(w, r)
+		var found struct{ Authors, Platforms []any }
+		if err := json.Unmarshal([]byte(strings.Split(w.Body.String(), "\n")[2]), &found); err != nil || len(found.Authors) != authors || len(found.Platforms) != platforms {
+			t.Fatalf("%+v: want %d authors and %d platforms, got %+v %v", q, authors, platforms, found, err)
+		}
+	}
+	names(search.WordQuery{Text: "one"}, 1, 0)
+	names(search.WordQuery{Text: "one", AuthorIDs: []string{two}}, 0, 0)
+	names(search.WordQuery{Text: "fanbox"}, 0, 1)
+	names(search.WordQuery{Text: "fanbox", PlatformIDs: []string{"fanbox"}}, 0, 1)
+	names(search.WordQuery{Text: "fanbox", PlatformIDs: []string{"x"}}, 0, 0)
+	names(search.WordQuery{Text: "fanbox", AuthorIDs: []string{one}}, 0, 0)
 }
 
 func TestSearchValidationAndCancellation(t *testing.T) {

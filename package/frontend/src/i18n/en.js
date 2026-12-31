@@ -265,8 +265,8 @@ export default {
     },
     auto: {
       title: 'Automatic indexing', rules: 'Rules', now: 'Right now', next: 'Next time', then: 'Then', remind: 'Remind me', background: 'Index in the background', nothing: 'Choose what should happen, or this rule does nothing.', muted: 'Reminders are off', unmute: 'Turn on again',
-      count: { name: 'Unindexed posts', when: 'For every {x} unindexed posts', now: { one: '{x} post not indexed', other: '{x} posts not indexed' }, next: 'at {x} posts', least: 'At most once every {n} posts' },
-      age: { name: 'Hours since the last index', when: 'After {x} hours since the last index', last: 'Last indexed', now: { one: '{x} hour ago', other: '{x} hours ago' }, next: { one: 'in {x} hour', other: 'in {x} hours' }, note: 'Repeats every 24 hours while indexing is pending', repeats: 'Due now', every: 'every {x} hours', until: 'Until something is indexed' },
+      count: { name: 'Posts to index', when: { one: 'For every {x} unindexed or updated post', other: 'For every {x} unindexed or updated posts' }, now: { one: '{x} post to index', other: '{x} posts to index' }, next: { one: 'at {x} post', other: 'at {x} posts' } },
+      age: { name: 'Hours since the last index', when: { one: 'After {x} hour since the last index', other: 'After {x} hours since the last index' }, last: 'Last indexed', now: { one: '{x} hour ago', other: '{x} hours ago' }, next: { one: 'in {x} hour', other: 'in {x} hours' }, note: 'Skipped if there are no unindexed or updated posts' },
     },
     models: {
       text: { title: 'Text index models', desc: 'For fuzzy search: titles, author names, text, notes and documents.', offWhile: 'Fuzzy search won’t be available until it’s done.', offUntil: 'Fuzzy search won’t be available until another text index model is in use.' },
@@ -287,7 +287,7 @@ export default {
         again: 'Download again', againTitle: 'Download the GPU components again', againBody: 'PostPock will download the GPU components ({size}) and replace the current version after verification.', againConfirm: 'Download again',
         delete: 'Delete', deleteTitle: 'Delete the GPU components', deleteBody: 'Everything PostPock downloaded to run the index models on the graphics card will be deleted ({size}). The processor does the indexing from then on, which is slower.', stays: 'The driver, CUDA and cuDNN were installed separately and stay as they are.', deleted: 'GPU components deleted' },
     },
-    reminder: { age: { one: 'Last indexed {n} hour ago', other: 'Last indexed {n} hours ago' }, why: 'Fuzzy search can’t find them until they are.', ageWhy: 'Index what has been added or changed since.', started: 'Indexing has started in the background.', open: 'Go to indexing', progress: 'See progress', never: 'Don’t remind me again' },
+    reminder: { waiting: { one: '{n} post to index', other: '{n} posts to index' }, age: { one: 'Last indexed {n} hour ago', other: 'Last indexed {n} hours ago' }, why: 'Until then, fuzzy search misses new posts and finds updated ones by their old text.', ageWhy: 'Index what has been added or changed since.', started: 'Indexing has started in the background.', open: 'Go to indexing', progress: 'See progress', never: 'Don’t remind me again' },
     settings: { card: 'What is indexed', meta: '{n} of {total} posts indexed', textModel: 'Text index model', imageModel: 'Image index model' },
   },
   stats: {

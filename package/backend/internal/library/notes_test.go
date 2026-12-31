@@ -10,8 +10,9 @@ import (
 )
 
 func TestNoteLimits(t *testing.T) {
-	image := Note{Text: strings.Repeat("😀", 200), X: new(0.0), Y: new(1.0)}
-	stroke := Stroke{Width: 0.03, Color: "#FF8000", Points: [][2]float64{{0, 0}, {1, 1}}}
+	// Both may leave the picture: the box stands beside it, and the stroke crosses its border.
+	image := Note{Text: strings.Repeat("😀", 200), X: new(-0.4), Y: new(1.2)}
+	stroke := Stroke{Width: 0.03, Color: "#FF8000", Points: [][2]float64{{-0.1, 0}, {1, 1.3}}}
 	if notes, err := cleanNotes(append(slices.Repeat([]Note{image}, 20), Note{Text: " "}), "image", 0); err != nil || len(notes) != 20 {
 		t.Fatal("image limits", len(notes), err)
 	}
@@ -19,10 +20,10 @@ func TestNoteLimits(t *testing.T) {
 		t.Fatal("over 20 notes accepted")
 	}
 	for _, n := range []Note{
-		{Text: image.Text + "字"}, {Text: "x", X: new(0.5)}, {Text: "x", X: new(-1.0), Y: new(0.0)},
+		{Text: image.Text + "字"}, {Text: "x", X: new(0.5)}, {Text: "x", Y: new(0.5)},
 		{Text: "x", AtMS: new(int64(10))}, {Title: "x"},
 		{Strokes: []Stroke{{Width: 0.01}}}, {Strokes: []Stroke{{Width: 1.1, Points: stroke.Points}}},
-		{Strokes: []Stroke{{Width: 1, Color: "red", Points: stroke.Points}}}, {Strokes: []Stroke{{Width: 0.1, Points: [][2]float64{{0.9, 1.1}}}}},
+		{Strokes: []Stroke{{Width: 1, Color: "red", Points: stroke.Points}}},
 	} {
 		if _, err := cleanNotes([]Note{n}, "image", 0); err == nil {
 			t.Errorf("bad image note: %+v", n)

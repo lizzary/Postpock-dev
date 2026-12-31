@@ -48,7 +48,13 @@ test('Go search streams author, article, document and favorite hits in the selec
   assert.equal(hit.files[0].id, fileId);
   assert.deepEqual(hit.files[0].snippet.ranges, [[0, 5]]);
   assert.equal((await run(search, { text: 'win', domains: { authors: [authorId] } })).authors[0].id, authorId);
-  assert.equal((await run(search, { text: 'moon', domains: { platforms: ['x'] } })).total, 0);
+  // no field is every field; platforms and authors narrow the search, whatever the fields are
+  assert.deepEqual((await run(search, { text: 'river', domains: {} })).posts[0].files.map((f) => f.id), [fileId]);
+  assert.equal((await run(search, { text: 'river', domains: { title: true, authors: [authorId] } })).total, 0);
+  for (const chosen of [{}, fields]) {
+    assert.equal((await run(search, { text: 'moon', domains: { ...chosen, authors: [authorId] } })).total, 1);
+    assert.equal((await run(search, { text: 'moon', domains: { ...chosen, platforms: ['x'] } })).total, 0);
+  }
   const favs = await run(favoriteSearch, { text: 'moon', fields });
   assert.deepEqual(favs.hits.map((h) => h.id).sort(), [fileId, postId].sort());
   assert.deepEqual(favs.hits[0].titleRanges, [[0, 4]]);
@@ -104,7 +110,7 @@ test('Chrome production build: global and favorite search, MCP key creation, edi
   skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 70_000,
 }, (t) => withBackend(t, async ({ dir, base }) => {
   await cp('dist', join(dir, 'frontend'), { recursive: true });
-  const { postId, fileId } = await populate();
+  const { authorId, postId, fileId } = await populate();
   const { chromium } = createRequire(import.meta.url)('playwright');
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   const page = await browser.newPage({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1440, height: 960 } });
@@ -123,6 +129,22 @@ test('Chrome production build: global and favorite search, MCP key creation, edi
     assert.deepEqual(await tile.locator('mark').allTextContents(), ['Ｍoon', '花园']);
     await input.fill('Winter');
     await box.getByText('Winter', { exact: true }).waitFor();
+    // everything is searched from the start, what is written in a document as well
+    const chosen = () => box.getByRole('group').getByRole('button', { pressed: true }).allTextContents();
+    assert.deepEqual(await chosen(), ['标题', '正文', '图像', '文件', '备注']);
+    await input.fill('riverbank');
+    await tile.waitFor();
+    await input.press('Escape');
+    // on the page of an author, everything of that author
+    await page.goto(base + '/#/author/' + authorId);
+    await page.getByRole('heading', { name: 'Winter', level: 1 }).waitFor();
+    const asked = page.waitForRequest('**/api/search');
+    await click('搜索');
+    assert.deepEqual(await chosen(), ['标题', '正文', '图像', '文件', '备注']);
+    await input.fill('snow');
+    await tile.waitFor();
+    const { fields, authorIds } = (await asked).postDataJSON();
+    assert.deepEqual([fields, authorIds], [['title', 'body', 'image', 'file', 'notes'], [authorId]]);
     await input.press('Escape');
     await click('设置');
     await click('MCP');

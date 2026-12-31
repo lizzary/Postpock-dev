@@ -73,15 +73,18 @@ func Run(dir, version string, noTUI bool) (err error) {
 	a.log.Logger().Info("Starting PostPock", "version", version, "no_tui", noTUI, "logMode", console != nil)
 	refreshLibrary := make(chan struct{}, 1)
 	refreshSize := make(chan struct{}, 1)
+	checkRules := make(chan struct{}, 1)
 	a.bus.OnChange(func(c events.Change) {
 		switch c.Topic {
-		case events.Library, events.Settings, events.Reset, events.Databases, events.Connections:
-			if c.Progress {
-				return
+		case events.Library, events.Index, events.Models:
+			if !c.Progress {
+				wake(checkRules)
 			}
-			select {
-			case refreshLibrary <- struct{}{}:
-			default:
+		}
+		switch c.Topic {
+		case events.Library, events.Settings, events.Reset, events.Databases, events.Connections:
+			if !c.Progress {
+				wake(refreshLibrary)
 			}
 		default:
 			a.notify()
@@ -182,20 +185,17 @@ func Run(dir, version string, noTUI bool) (err error) {
 		case <-purge.C:
 			dbs.maintain(ctx)
 			continue
+		case <-checkRules:
+			dbs.checkRules(ctx)
+			continue
 		case <-refreshLibrary:
 			a.refreshLibrary(ctx, dbs)
-			select {
-			case refreshSize <- struct{}{}:
-			default:
-			}
+			wake(refreshSize)
 			continue
 		case <-refresh.C:
 			api.RefreshNetwork()
 			a.refreshWeb()
-			select {
-			case refreshSize <- struct{}{}:
-			default:
-			}
+			wake(refreshSize)
 			continue
 		case <-a.quit:
 		case <-signals:
@@ -255,6 +255,15 @@ func Run(dir, version string, noTUI bool) (err error) {
 		a.log.Logger().Warn("Task shutdown interrupted", "error", taskErr)
 	}
 	return err
+}
+
+// wake asks the main loop for something. Requests that pile up before it gets
+// to them count as one.
+func wake(ch chan<- struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
 }
 
 func resolve(dir, path string) string {

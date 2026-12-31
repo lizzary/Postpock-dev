@@ -58,7 +58,7 @@ function gpuSettings() {
 function reminderView(reminder, settings) {
   if (!reminder) { reminderArt = null; return null; }
   if (reminderArt?.at !== reminder.at) {
-    const art = reminderArt = { at: reminder.at, covers: [] };
+    const art = reminderArt = { at: reminder.at, covers: reminderArt?.covers ?? [] };       // those from before stay until there are others
     request('/posts/covers?limit=3', { quiet: true }).then((posts) => {
       if (art !== reminderArt) return;
       art.covers = posts.map((p) => previewUrl(fileUrl(p.coverId), 400)).filter(Boolean);
@@ -71,19 +71,20 @@ function reminderView(reminder, settings) {
   return {
     rules: [reminder.count && 'count', reminder.time && 'age'].filter(Boolean),
     started: background && tasks.getSnapshot().some((t) => t.type === 'index' && active(t)),
-    covers: reminderArt.covers, unindexed: those.reduce((n, d) => n + d.unindexed, 0), lastIndexedAt: since.includes(null) ? null : since.sort((a, b) => Date.parse(a) - Date.parse(b))[0],
+    covers: reminderArt.covers, waiting: those.reduce((n, d) => n + d.waiting, 0), unindexed: those.reduce((n, d) => n + d.unindexed, 0), lastIndexedAt: since.includes(null) ? null : since.sort((a, b) => Date.parse(a) - Date.parse(b))[0],
   };
 }
 
 function show() {
   if (!overview || !models || !gpu) return;
-  const { total, indexed, unindexed, pending, lastIndexedAt, reminder, settings: s } = overview;
+  const { total, indexed, unindexed, waiting, pending, lastIndexedAt, reminder, settings: s } = overview;
   const available = models.map(modelView);
   const selected = (kind) => available.find((m) => m.kind === kind && m.inUse && m.state === 'ready')?.name ?? null;
   state.set({
-    unindexed, pending, lastIndexedAt, schedule: overview.schedule,
+    // unindexed: posts that never were · waiting: those, and posts that need an update, which is what the rules count · pending: every part of a post
+    unindexed, waiting, pending, lastIndexedAt, schedule: overview.schedule,
     // the rules are the same for all databases that are open, but each of them counts for itself
-    each: (overview.databases ?? []).map((d) => ({ databaseId: d.databaseId, unindexed: d.unindexed, lastIndexedAt: d.lastIndexedAt, schedule: d.schedule })),
+    each: (overview.databases ?? []).map((d) => ({ databaseId: d.databaseId, waiting: d.waiting, lastIndexedAt: d.lastIndexedAt, schedule: d.schedule })),
     coverage: { posts: { total, indexed, none: unindexed } },
     ready: { text: selected('text'), image: selected('image') }, models: available, gpu: gpuSettings(),
     settings: {

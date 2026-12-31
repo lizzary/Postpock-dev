@@ -52,7 +52,7 @@ func TestSearchTwoLibraries(t *testing.T) {
 		}
 		return all
 	}
-	q := search.WordQuery{Text: "cat", PlatformIDs: []string{"fanbox"}, Fuzzy: true}
+	q := search.WordQuery{Text: "cat", Fields: []string{"title"}, PlatformIDs: []string{"fanbox"}, Fuzzy: true}
 	found := results(q)
 	if hits := found["words"]; hits.Total != 2 || len(hits.Posts) != 2 || hits.Posts[0].ID != "q2" || hits.Posts[0].DatabaseID != b || hits.Posts[0].PlatformID != "fanbox" || hits.Posts[1].DatabaseID != a {
 		t.Fatalf("global exact ranking: %+v", hits)
@@ -60,14 +60,13 @@ func TestSearchTwoLibraries(t *testing.T) {
 	if hits := found["meaning"]; hits.Total != 2 || len(hits.Posts) != 2 || hits.Posts[0].ID != "q1" || hits.Posts[1].ID != "p2" || encoder.calls.Load() != 1 {
 		t.Fatalf("cross-library row ID interference: %+v", hits)
 	}
-	if hits := results(search.WordQuery{Text: "Artist"})["words"]; len(hits.Authors) != 2 || hits.Authors[0].ID == hits.Authors[1].ID {
+	if hits := results(search.WordQuery{Text: "Artist", Fields: []string{"title"}})["words"]; len(hits.Authors) != 2 || hits.Authors[0].ID == hits.Authors[1].ID {
 		t.Fatalf("merged authors: %+v", hits)
 	}
-	if hits := results(search.WordQuery{Text: "Fanbox"})["words"]; len(hits.Platforms) != 1 || len(hits.Platforms[0].Sources) != 2 {
+	if hits := results(search.WordQuery{Text: "Fanbox", Fields: []string{"title"}})["words"]; len(hits.Platforms) != 1 || len(hits.Platforms[0].Sources) != 2 {
 		t.Fatalf("platform name search: %+v", hits)
 	}
 	session.favorites = true
-	q.Fields = []string{"title"}
 	found = results(q)
 	if hits := found["words"]; hits.Total != 2 || len(hits.Favorites) != 2 || hits.Favorites[0].ID != "q2" || hits.Favorites[0].DatabaseID != b {
 		t.Fatalf("favorite order: %+v", hits)

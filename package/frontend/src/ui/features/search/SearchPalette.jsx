@@ -27,9 +27,8 @@ const FEW = { picture: 8, scenes: 4 };          // pictures that are shown at fi
 const FIELDS = [['title', 'text'], ['body', 'file'], ['image', 'image'], ['files', 'archive'], ['notes', 'note']];
 
 const CAN_DROP = !matchMedia('(hover: none) and (pointer: coarse)').matches;      // not on a phone
-const initialDomains = (authorId) => (authorId
-  ? { platforms: [], authors: [authorId], title: false, body: false, image: false, files: false, notes: false }
-  : { platforms: [], authors: [], title: true, body: true, image: false, files: false, notes: true });
+/** Every field is searched at first. On the page of an author, all of them within that author. */
+const initialDomains = (authorId) => ({ platforms: [], authors: authorId ? [authorId] : [], ...Object.fromEntries(FIELDS.map(([id]) => [id, true])) });
 
 /** authorId: only look there at first · text: what is looked for at first */
 export default function SearchPalette({ open, onClose, authorId, text: given = '', nonce }) {

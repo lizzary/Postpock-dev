@@ -42,9 +42,6 @@ func (q Words) FavoriteWords(ctx context.Context, lib *library.Service) ([]Favor
 			return err
 		}
 		found := map[string]*favoriteMatch{}
-		if q.fields == 0 {
-			q.fields = defaultFields
-		}
 		// An author's name isn't stored in FTS. In the title domain a term
 		// may match only that name, so only prefilter other domains.
 		var filter string
@@ -86,7 +83,7 @@ func (q Words) FavoriteWords(ctx context.Context, lib *library.Service) ([]Favor
 			if err := rows.Scan(&h.ID, &h.post, &h.file, &author, &h.published, &title, &name, &body); err != nil {
 				return err
 			}
-			if scope != nil && !scope[author] {
+			if !scope.has(author) {
 				continue
 			}
 			check(h, titleField, "title", title)
@@ -176,7 +173,7 @@ func (q Words) FavoriteVectors(ctx context.Context, lib *library.Service, v stor
 	hits := []FavoriteHit{}
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
 		scope, err := q.scope(ctx, tx)
-		if err != nil || scope != nil && len(scope) == 0 {
+		if err != nil || scope.empty() {
 			return err
 		}
 		query := "SELECT id,post_id,coalesce(file_id,0),'' FROM favorites WHERE removed_at IS NULL"
@@ -228,7 +225,7 @@ func (q Words) FavoriteVectors(ctx context.Context, lib *library.Service, v stor
 		}
 		var readErr error
 		err = v.Nearest(ctx, tx, scope.single(), first, last, func(n store.Neighbor) bool {
-			if scope != nil && !scope[n.Author] {
+			if !scope.has(n.Author) {
 				return true
 			}
 			field := "image"

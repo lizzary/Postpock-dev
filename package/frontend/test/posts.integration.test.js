@@ -107,11 +107,13 @@ test('Go service: article files, view data, conflict recovery and file edits', {
   assert.equal(item.url, original.cover.url);
   assert.equal(item.author.name, 'Writer');
   assert.equal((await fetch(item.preview)).status, 200);
+  // a text box beside the picture and a stroke across its border stay where they were put
   const marks = [{ pen: 'red', width: 0.01, points: [-0.1, 0.4, 1.2, 0.5] }];
-  const kept = await media.saveNotes(item.id, [{ text: 'Notes on the garden', x: -0.2, y: 0.3, marks }]);
-  assert.equal(kept.notes[0].x, 0);
-  assert.equal(kept.notes[0].marks[0].pen, 'red');
-  assert.deepEqual(kept.notes[0].marks[0].points, [0, 0.4, 1, 0.5]);
+  await media.saveNotes(item.id, [{ text: 'Notes on the garden', x: -0.2, y: 1.3, marks }]);
+  const [kept] = (await media.items([item.id]))[0].notes;
+  assert.deepEqual([kept.x, kept.y], [-0.2, 1.3]);
+  assert.equal(kept.marks[0].pen, 'red');
+  assert.deepEqual(kept.marks[0].points, marks[0].points);
   assert.deepEqual((await media.find({ authors: [authorId], noted: true })).ids, lightbox.ids);
   assert.equal((await media.pick({}, { count: 1, seed: 37 }))[0].id, item.id);
   assert.deepEqual((await media.saveNotes(item.id, [])).notes, []);

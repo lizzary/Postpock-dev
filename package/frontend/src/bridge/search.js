@@ -47,12 +47,14 @@ function useRunning(one, query, { idle, forget, concerns }) {
   return state;
 }
 const useWords = (text) => useDebounced(text.trim(), 140);
-const indexCounts = (topic, query, images) => topic === 'indexStatus' && (query.fuzzy || query.picture || images);
+// with no field chosen every one is searched, and pictures too
+const inPictures = ({ title, body, image, files, notes }) => image || !(title || body || files || notes);
+const indexCounts = (topic, query, fields) => topic === 'indexStatus' && (query.fuzzy || query.picture || inPictures(fields));
 
 const LIBRARY = {
   idle: { question: null, text: '', picture: null, found: { ...OVER, platforms: [], authors: [], posts: [], total: 0, similar: 0, scenes: [], images: [] } },
   forget: (found) => ({ ...found, images: [], searched: null }),
-  concerns: (topic, query) => topic === 'library' || topic === 'settings' || indexCounts(topic, query, query.domains.image),
+  concerns: (topic, query) => topic === 'library' || topic === 'settings' || indexCounts(topic, query, query.domains),
 };
 /** The whole library (see api.search). */
 export function useSearch(text, domains, { fuzzy = false, picture = null, open, authors } = {}) {
@@ -74,7 +76,7 @@ export function useSearch(text, domains, { fuzzy = false, picture = null, open, 
 const FAVORITES = {
   idle: { question: null, text: '', picture: null, found: { ...OVER, hits: [] } },
   forget: (found) => ({ ...found, hits: found.hits.filter((h) => h.way !== 'picture'), searched: null }),
-  concerns: (topic, query) => topic === 'library' || topic === 'settings' || topic === 'favorites' || indexCounts(topic, query, query.fields.image),
+  concerns: (topic, query) => topic === 'library' || topic === 'settings' || topic === 'favorites' || indexCounts(topic, query, query.fields),
 };
 /** Only the favorites (see api.favorites). */
 export function useFavoritesSearch(text, fields, { fuzzy = false, picture = null } = {}) {

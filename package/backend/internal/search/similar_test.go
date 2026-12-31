@@ -67,22 +67,27 @@ func TestSemanticFieldsAndScope(t *testing.T) {
 		}
 		return result
 	}
-	r := check(WordQuery{}, "p3", "p1", "p2")
+	r := check(WordQuery{Fields: []string{"title", "body", "notes"}}, "p3", "p1", "p2")
 	if p := r.Posts[2]; p.CoverID == nil || *p.CoverID != "f3" {
 		t.Fatalf("missing video cover: %+v", p)
 	}
 	if p := r.Posts[1]; p.Field != "notes" || p.FileID == nil || *p.FileID != "f1" || p.Excerpt != "beautiful 天空" || p.Score < .97 || p.Score > .98 {
 		t.Fatal(p)
 	}
+	check(WordQuery{}, "p1", "p3", "p2")
 	check(WordQuery{Text: "夏日"}, "p1", "p2")
 	check(WordQuery{AuthorIDs: []string{"a"}}, "p1")
 	check(WordQuery{AuthorIDs: []string{"missing"}})
 	check(WordQuery{PlatformIDs: []string{"fanbox"}}, "p1", "p2")
+	check(WordQuery{PlatformIDs: []string{"fanbox"}, AuthorIDs: []string{"c"}}, "p1", "p3", "p2")
 	check(WordQuery{Fields: []string{"image"}})
 	check(WordQuery{Fields: []string{"title"}}, "p3", "p2", "p1")
-	check(WordQuery{Fields: []string{"body"}, AuthorIDs: []string{"c"}}, "p3", "p1")
-	check(WordQuery{Fields: []string{"title", "notes"}, AuthorIDs: []string{"b"}}, "p3", "p1", "p2")
-	r = check(WordQuery{Fields: []string{"file"}, AuthorIDs: []string{"b"}}, "p1", "p2")
+	// Fields add up, the chosen authors and platforms limit all of them.
+	check(WordQuery{Fields: []string{"body"}, AuthorIDs: []string{"c"}})
+	check(WordQuery{Fields: []string{"title", "notes"}, AuthorIDs: []string{"b"}}, "p2")
+	check(WordQuery{Fields: []string{"title", "body"}, PlatformIDs: []string{"x"}}, "p3")
+	check(WordQuery{Fields: []string{"file"}, AuthorIDs: []string{"b"}})
+	r = check(WordQuery{Fields: []string{"file"}}, "p1")
 	if r.Posts[0].Field != "file" || r.Posts[0].Score != 1 {
 		t.Fatal(r)
 	}
@@ -118,7 +123,10 @@ func TestScenesDeduplicateAndPictureScope(t *testing.T) {
 			}
 		}
 	}
-	check(WordQuery{AuthorIDs: []string{"a"}}, false, "f4", "f2")
+	check(WordQuery{}, false, "f4", "f2")
+	check(WordQuery{AuthorIDs: []string{"a"}}, false, "f1", "f2")
+	check(WordQuery{Fields: []string{"title", "image"}, PlatformIDs: []string{"x"}}, false, "f4")
+	check(WordQuery{AuthorIDs: []string{"missing"}}, false)
 	check(WordQuery{}, true, "f4", "f1", "f2")
 	check(WordQuery{AuthorIDs: []string{"a"}}, true, "f1", "f2")
 	check(WordQuery{PlatformIDs: []string{"x"}, AuthorIDs: []string{"a"}}, true, "f4", "f1", "f2")

@@ -201,6 +201,10 @@ func TestQueryStreamWithUploadedPicture(t *testing.T) {
 	if err := files.Discard(upload.ID); err != nil {
 		t.Fatal(err)
 	}
+	// Without a choice of fields every one of them is searched.
+	if f := runQuery(t, s, search.WordQuery{Text: "cat"}); !slices.Equal(f[0].Running, []string{"words", "scenes"}) {
+		t.Fatal(f)
+	}
 	// A cache hit must not resurrect a discarded upload.
 	f := runQuery(t, s, search.WordQuery{PictureID: upload.ID})
 	if !slices.Equal(f[0].Running, []string{"picture"}) || f[1].Code != "notFound" {
@@ -245,7 +249,7 @@ func TestQueryFailureIsolationAndSwitch(t *testing.T) {
 		defer cancel()
 		return s.dbs.Switch(ctx, "")
 	}
-	frames = runQuery(t, s, search.WordQuery{Text: "kitten", Fuzzy: true})
+	frames = runQuery(t, s, search.WordQuery{Text: "kitten", Fields: []string{"title"}, Fuzzy: true})
 	for _, f := range frames {
 		if f.Method == "meaning" && f.Code == "switching" {
 			return
@@ -263,7 +267,7 @@ func TestQueryDisconnectDuringInference(t *testing.T) {
 		close(stopped)
 		return ctx.Err()
 	}
-	in := search.WordQuery{Text: "cat", Fuzzy: true}
+	in := search.WordQuery{Text: "cat", Fields: []string{"title"}, Fuzzy: true}
 	q, err := in.Prepare()
 	if err != nil {
 		t.Fatal(err)

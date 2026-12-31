@@ -32,6 +32,7 @@ type Service struct {
 	models  Provider
 	frames  func(context.Context, *os.File, media.Info, *int64) ([]byte, []byte, error)
 	rules   sync.Mutex
+	looked  *look // protected by rules
 	primary atomic.Pointer[Service]
 
 	mu     sync.Mutex

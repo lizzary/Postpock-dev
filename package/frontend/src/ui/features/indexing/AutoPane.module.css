@@ -21,6 +21,7 @@
 .now { flex: 1; display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 0 29px; padding: 15px 0 16px; border-block: 1px solid var(--line); transition: opacity var(--dur-3); }
 .each { flex: 1; display: grid; grid-template-columns: fit-content(40%) auto minmax(0, 1fr); gap: 9px 24px; margin: 0 0 0 29px; padding: 14px 0; border-block: 1px solid var(--line); font-size: 13.5px; color: var(--ink-2); transition: opacity var(--dur-3); }
 .each li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+.each li > .line { grid-column: 2 / -1; }                  /* two of them are too long for one row */
 .each b { margin-right: 2px; font-weight: 600; color: var(--ink); }
 .rule[data-on='false'] :is(.now, .each), .rule[data-on='false'] .then { opacity: 0.55; }
 .fact + .fact { padding-left: 20px; border-left: 1px solid var(--line); }
@@ -45,6 +46,7 @@
 @media (max-width: 700px) {
   .then, .hint, .arrive > :nth-child(2) { padding-left: 0; }
   .now { margin-left: 0; }
+  .each li > :not(:first-child) { grid-column: 2 / -1; }
   .heading { font-size: 16px; }
   .arrive { padding: 12px 14px 14px; }
   .arriveName { font-size: 15px; }

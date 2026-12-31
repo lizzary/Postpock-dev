@@ -23,17 +23,16 @@ function toNote(note, i, file, frames) {
   };
 }
 
-// A note card may sit outside the picture, while stored coordinates and
-// strokes are fractions of the original dimensions in the closed range 0–1.
-const fraction = (x) => Math.max(0, Math.min(x, 1));
+// Places are shares of the picture and are kept as they are: a text box may
+// stand beside it, and a stroke may cross its border.
 function noteInput(note) {
   if (note.at != null) return { title: note.title, text: note.text, atMs: Math.round(note.at * 1000) };
   return {
-    text: note.text, x: fraction(note.x), y: fraction(note.y),
+    text: note.text, x: note.x, y: note.y,
     strokes: note.marks.map((mark) => {
       const points = [];
-      for (let i = 0; i < mark.points.length; i += 2) points.push([fraction(mark.points[i]), fraction(mark.points[i + 1])]);
-      return { color: mark.color ?? PENS[mark.pen], width: fraction(mark.width), points };
+      for (let i = 0; i < mark.points.length; i += 2) points.push([mark.points[i], mark.points[i + 1]]);
+      return { color: mark.color ?? PENS[mark.pen], width: Math.min(mark.width, 1), points };
     }),
   };
 }

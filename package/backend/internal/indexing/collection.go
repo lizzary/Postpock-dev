@@ -38,6 +38,7 @@ func (c Collection) Overview(ctx context.Context) (Summary, error) {
 		out.Total += v.Total
 		out.Indexed += v.Indexed
 		out.Unindexed += v.Unindexed
+		out.Waiting += v.Waiting
 		out.Files += v.Files
 		out.IndexedFiles += v.IndexedFiles
 		out.Pending += v.Pending
@@ -46,12 +47,11 @@ func (c Collection) Overview(ctx context.Context) (Summary, error) {
 		}
 		if i == 0 {
 			out.Settings = v.Settings
-			out.Schedule.CountStep = v.Schedule.CountStep
-			out.Schedule.NextCount = v.Schedule.CountStep
+			out.Schedule.NextCount = v.Settings.Count.Every
 		}
 		// Each counter advances independently. Show the nearest possible
 		// trigger and retain the exact thresholds for each library.
-		out.Schedule.NextCount = min(out.Schedule.NextCount, v.Schedule.NextCount-v.Unindexed)
+		out.Schedule.NextCount = min(out.Schedule.NextCount, v.Schedule.NextCount-v.Waiting)
 		if due := v.Schedule.TimeDueAt; due != nil && (out.Schedule.TimeDueAt == nil || due.Before(*out.Schedule.TimeDueAt)) {
 			out.Schedule.TimeDueAt = due
 		}
@@ -66,7 +66,7 @@ func (c Collection) Overview(ctx context.Context) (Summary, error) {
 			out.Reminder.Time = out.Reminder.Time || r.Time
 		}
 	}
-	out.Schedule.NextCount += out.Unindexed
+	out.Schedule.NextCount += out.Waiting
 	return out, nil
 }
 

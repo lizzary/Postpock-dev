@@ -17,13 +17,16 @@ import (
 const HasNoteTextSQL = `EXISTS(SELECT 1 FROM notes WHERE file_id=f.pk
 	AND (json_extract(data,'$.text')<>'' OR json_extract(data,'$.title')<>''))`
 
-// Coordinates and pen width are relative to the original image.
+// Coordinates and pen width are relative to the original image. A point below
+// 0 or above 1 lies beside it: a stroke can cross its border.
 type Stroke struct {
 	Width  float64      `json:"width"`
 	Color  string       `json:"color,omitempty"`
 	Points [][2]float64 `json:"points"`
 }
 
+// X and Y are where the text box of a drawn note begins. Like the points of a
+// stroke they may lie outside the image, since that is where boxes have room.
 type Note struct {
 	Text    string   `json:"text"`
 	Title   string   `json:"title,omitempty"`
@@ -39,17 +42,12 @@ func (n Note) validateImage() error {
 	if n.AtMS != nil || n.Title != "" || utf8.RuneCountInString(n.Text) > 200 {
 		return invalid("notes")
 	}
-	if (n.X == nil) != (n.Y == nil) || n.X != nil && (*n.X < 0 || *n.X > 1 || *n.Y < 0 || *n.Y > 1) {
+	if (n.X == nil) != (n.Y == nil) {
 		return invalid("notes")
 	}
 	for _, stroke := range n.Strokes {
 		if stroke.Width <= 0 || stroke.Width > 1 || len(stroke.Points) == 0 || stroke.Color != "" && !hexColor.MatchString(stroke.Color) {
 			return invalid("notes.strokes")
-		}
-		for _, p := range stroke.Points {
-			if p[0] < 0 || p[0] > 1 || p[1] < 0 || p[1] > 1 {
-				return invalid("notes.strokes.points")
-			}
 		}
 	}
 	return nil

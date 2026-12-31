@@ -3,6 +3,8 @@ import { cp, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+import { crc32, deflateSync } from 'node:zlib';
 import { watchPage, withBackend } from '../test-support/backend.js';
 import { request } from '../src/data/api/http.js';
 import { media, multimediaView } from '../src/data/api/media.js';
@@ -51,11 +53,27 @@ test('Long author names and titles fit touch screens, and failed large previews 
   } finally { await browser.close(); }
 }));
 
-async function createArticle(platformId, title, names) {
+/** A black picture of this size. */
+function blank(width, height) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width);
+  head.writeUInt32BE(height, 4);
+  head[8] = 8;                                             // bits for each pixel, all of them grey
+  return Buffer.concat([png.subarray(0, 8), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.alloc((width + 1) * height))), chunk('IEND', Buffer.alloc(0))]);
+}
+
+async function createArticle(platformId, title, names, bytes = png) {
   const { id } = await post('/authors', { platformId, name: title + ' author' });
   const body = [];
   for (const name of names) {
-    const response = await fetch('/api/uploads?name=' + name, { method: 'POST', body: png });
+    const response = await fetch('/api/uploads?name=' + name, { method: 'POST', body: bytes });
     assert.ok(response.ok);
     body.push({ type: 'image', fileId: (await response.json()).id });
   }
@@ -155,4 +173,62 @@ test('multimedia, lightbox notes, index requests and downloads use the Go servic
   } finally {
     await browser.close();
   }
+}));
+
+test('a text box that was put beside a picture stays there, for reading and for writing', {
+  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 45_000,
+}, (t) => withBackend(t, async ({ base, dir }) => {
+  await cp('dist', join(dir, 'frontend'), { recursive: true });
+  await post('/setup', {});
+  const article = await createArticle('fanbox', 'Tower', ['tower.png'], blank(600, 900)), [file] = article.files;
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const errors = [];
+  try {
+    const page = await browser.newPage({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(8000);
+    watchPage(page, base, errors);
+    await page.goto(base + '/#/post/' + article.id);
+    await page.locator(`article button[data-media="${file.id}"]`).click();
+    const dialog = page.getByRole('dialog'), picture = dialog.locator('[data-frame] > img').last(), box = dialog.locator('[data-note]'), label = dialog.locator('[data-frame] button', { hasText: 'Beside' });
+    const click = (name) => dialog.getByRole('button', { name, exact: true }).click();
+    const save = async () => { const saved = page.waitForResponse('**/api/files/*/notes'); await click('完成'); return (await (await saved).json())[0]; };
+    /** Where something is, once the details beside it have come or gone. */
+    const rest = async (what) => {
+      for (let was; ;) {
+        const is = await what.boundingBox();
+        if (was && is.x === was.x && is.y === was.y) return is;
+        was = is;
+        await setTimeout(80);
+      }
+    };
+    await click('添加备注 (N)');
+    await click('添加文本框');
+    await dialog.getByPlaceholder('写下备注').fill('Beside');
+    const to = await rest(picture), from = await rest(box);
+    // it is taken by its upper edge, and follows from there
+    await page.mouse.move(from.x + 14, from.y + 16);
+    await page.mouse.down();
+    await page.mouse.move(to.x - 240 + 14, to.y + 200 + 16, { steps: 5 });
+    await page.mouse.up();
+    const put = await rest(box);
+    assert.ok(put.x + put.width < to.x, 'it is beside the picture');
+    assert.ok((await save()).x < 0);
+
+    const near = (a, b, what) => { for (const k of ['x', 'y']) assert.ok(Math.abs(a[k] - b[k]) < 1.5, `${what}: ${JSON.stringify([a, b])}`); };
+    await click('添加备注 (N)');
+    near(await rest(box), put, 'opened again');
+    await page.keyboard.press('Escape');
+    await box.waitFor({ state: 'detached' });
+    await click('详情 (I)');
+    await label.waitFor();
+    const read = await rest(label), shown = await rest(picture);
+    assert.ok(read.x + read.width <= shown.x + 1 && read.x > 0, `beside the picture in the details: ${JSON.stringify([read, shown])}`);
+    // pressed, it is written on, where it was
+    await label.click();
+    assert.equal(await box.locator('textarea').inputValue(), 'Beside');
+    await page.waitForFunction(() => document.activeElement.matches('[data-note] textarea'));
+    near(await rest(box), put, 'opened from the details');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
 }));

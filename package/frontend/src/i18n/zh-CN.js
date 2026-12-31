@@ -265,8 +265,8 @@ export default {
     },
     auto: {
       title: '自动索引', rules: '规则', now: '当前', next: '下次触发', then: '处理方式', remind: '弹窗提醒', background: '后台自动索引', nothing: '请选择处理方式，否则这条规则不会生效。', muted: '已关闭弹窗提醒', unmute: '重新开启',
-      count: { name: '未索引的文章数', when: '未索引的文章每增加 {x} 篇时', now: '{x} 篇未索引', next: '达到 {x} 篇时', least: '两次触发至少相隔 {n} 篇' },
-      age: { name: '距离上次索引的小时数', when: '距离上次索引满 {x} 小时时', last: '上次索引', now: '{x} 小时前', next: '{x} 小时后', note: '仍有待索引内容时，每 24 小时检查一次', repeats: '已到期', every: '每 {x} 小时一次', until: '直到有内容完成索引' },
+      count: { name: '待索引的文章数', when: '未索引或有更新的文章每满 {x} 篇时', now: '{x} 篇待索引', next: '达到 {x} 篇时' },
+      age: { name: '距离上次索引的小时数', when: '距离上次索引满 {x} 小时时', last: '上次索引', now: '{x} 小时前', next: '{x} 小时后', note: '没有待索引的文章时跳过' },
     },
     models: {
       text: { title: '文本索引模型', desc: '用于模糊搜索：标题、作者名、正文、备注和文档。', offWhile: '下载完成之前无法使用模糊搜索。', offUntil: '在使用其他文本索引模型之前，无法使用模糊搜索。' },
@@ -287,7 +287,7 @@ export default {
         again: '重新下载', againTitle: '重新下载 GPU 推理依赖', againBody: '将重新下载 GPU 推理依赖（{size}），校验通过后替换当前版本。', againConfirm: '重新下载',
         delete: '删除', deleteTitle: '删除 GPU 推理依赖', deleteBody: '将删除 PostPock 为了在显卡上运行索引模型而下载的全部文件（{size}）。之后由处理器进行索引，速度较慢。', stays: '显卡驱动、CUDA 和 cuDNN 是单独安装的，不受影响。', deleted: '已删除 GPU 推理依赖' },
     },
-    reminder: { age: '上次索引为 {n} 小时前', why: '完成索引后才能通过模糊搜索找到它们。', ageWhy: '可以为之后新增和修改的内容建立索引。', started: '已在后台开始索引。', open: '前往索引页', progress: '查看进度', never: '不再提醒' },
+    reminder: { waiting: '{n} 篇文章待索引', age: '上次索引为 {n} 小时前', why: '索引之前，模糊搜索找不到新文章，有更新的文章也只能按旧内容找到。', ageWhy: '可以为之后新增和修改的内容建立索引。', started: '已在后台开始索引。', open: '前往索引页', progress: '查看进度', never: '不再提醒' },
     settings: { card: '索引状态', meta: '已索引 {n} / {total} 篇文章', textModel: '文本索引模型', imageModel: '图索引模型' },
   },
   stats: {
