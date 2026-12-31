@@ -16,6 +16,37 @@ import (
 
 var ErrInvalidIDs = errors.New("select authors from this account's list")
 
+// RosterID returns a candidate for a manual author, never a permanent binding.
+// Check the active primary login in the same read as its roster, even if the
+// author belongs to an attached library. Ambiguous handles give no evidence.
+func (b *Batch) RosterID(ctx context.Context, handle string) (string, error) {
+	ctx, cancel := b.Context(ctx)
+	defer cancel()
+	if err := context.Cause(b.life); err != nil {
+		return "", err
+	}
+	release, err := b.site.gate.EnterTask(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	var id string
+	err = b.site.db.db.Read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT CASE WHEN count(a.remote_id)=1 THEN min(a.remote_id) ELSE '' END
+			FROM connections c JOIN platforms p ON p.pk=c.platform_id
+			LEFT JOIN account_authors a ON a.platform_id=c.platform_id AND a.handle=? COLLATE NOCASE
+			WHERE p.id=? AND c.revision=? AND c.invalid=0 GROUP BY c.platform_id`,
+			handle, b.site.info.ID, b.revision).Scan(&id)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrConflict
+	}
+	if err != nil {
+		return "", err
+	}
+	return (connector.Author{ID: id}).StableID(), nil
+}
+
 type ListedAuthor struct {
 	connector.Author
 	InLibrary bool    `json:"inLibrary"`

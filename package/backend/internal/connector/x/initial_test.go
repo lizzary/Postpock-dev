@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	"postpock/internal/connector/internal/site"
@@ -50,6 +51,75 @@ func TestFirstPageInDocument(t *testing.T) {
 	err = collectPosts(t.Context(), stream{}, first.posts, author.Author, "", new(site.Limiter), nil, nil)
 	if !errors.Is(err, site.ErrIncomplete) {
 		t.Fatal("accepted a different author's first page")
+	}
+}
+
+func TestCombinedProfileAndTimelineInDocument(t *testing.T) {
+	raw := originalsByName(postEntry(detailsTweet("Selected", ""))+",", "0|done")
+	raw = strings.Replace(raw, `"__typename":"User"`, `"__typename":"User","core":{"screen_name":"Artist","name":"Artist Name"}`, 1)
+	for _, field := range []string{"profile_user_originals_timeline", "timeline", "timeline_v2", "posts_timeline", "tweets_timeline"} {
+		t.Run(field, func(t *testing.T) {
+			doc := documentResult(strings.Replace(raw, "profile_user_originals_timeline", field, 1))
+			doc += documentResult(strings.Replace(raw, `"Artist"`, `"other"`, 1))
+			first, err := parseInitial([]byte(doc), "artist", "")
+			if err != nil || first.profile == nil || first.posts == nil {
+				t.Fatalf("missing profile or timeline: %v", err)
+			}
+			profile, err := first.profile.profile("artist")
+			if err != nil || profile.ID != "42" || profile.Name != "Artist Name" {
+				t.Fatalf("unexpected profile: %+v, %v", profile, err)
+			}
+			// No further GraphQL request is issued for this layout.
+			var matched bool
+			err = collectPosts(t.Context(), stream{}, first.posts, profile.Author, "", new(site.Limiter), func(ts []*tweet) (bool, error) {
+				matched = len(ts) == 1 && ts[0].ID == "101"
+				return false, nil
+			}, func() error { t.Fatal("unexpected scroll"); return nil })
+			if err != nil || !matched {
+				t.Fatalf("unexpected timeline: %v", err)
+			}
+		})
+	}
+}
+
+func TestDocumentProfileFormats(t *testing.T) {
+	const raw = `{"extensions":{},"data":{"user":{"result":{"rest_id":"42","legacy":{"screen_name":"artist","name":"Artist"},"timeline_v2":{"instructions":[{"type":"TimelineTerminateTimeline","direction":"Bottom"}]}}}}}`
+	encoded, _ := json.Marshal(raw)
+	for _, doc := range []string{
+		documentResult(raw),
+		`<script>consume({ "value" : ` + string(encoded) + ` });</script>`,
+		`<script>consume({kind:0, value : ` + raw + `});</script>`,
+		`<script>const unused={value:{user:42}};consume({"value":` + raw + `});</script>`,
+		`<script type="application/json">` + raw + `</script>`,
+	} {
+		first, err := parseInitial([]byte(doc), "artist", "")
+		if err != nil || first.profile == nil || first.posts == nil {
+			t.Fatalf("missing profile or first page: %v", err)
+		}
+		profile, err := first.profile.profile("artist")
+		if err != nil || profile.ID != "42" || profile.Name != "Artist" {
+			t.Fatalf("unexpected profile: %+v, %v", profile, err)
+		}
+		err = collectPosts(t.Context(), stream{}, first.posts, profile.Author, "", new(site.Limiter), func(ts []*tweet) (bool, error) {
+			return false, nil
+		}, nil)
+		if err != nil {
+			t.Fatalf("first page rejected: %v", err)
+		}
+		other, err := parseInitial([]byte(doc), "other", "")
+		if err != nil || other.profile != nil || other.posts != nil {
+			t.Fatal("accepted a different author")
+		}
+	}
+}
+
+func TestInitialNamedValueWithWhitespace(t *testing.T) {
+	const raw = `{"data":{"user_result_by_screen_name":{"result":{"rest_id":"42","core":{"screen_name":"artist","name":"Artist"}}}}}`
+	encoded, _ := json.Marshal(raw)
+	doc := `<script>($R=>$R[2].next({ kind:0, "value" : ` + string(encoded) + ` }))($R)</script>`
+	first, err := parseInitial([]byte(doc), "artist", "")
+	if err != nil || first.profile == nil {
+		t.Fatalf("quoted value field not recognized: %v", err)
 	}
 }
 

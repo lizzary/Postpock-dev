@@ -94,9 +94,17 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 	var profile connector.Profile
 	first := a.through == nil
 	if first {
+		// Only use a roster match to verify an unbound author. FillProfile
+		// commits the verified ID together with the completed checklist.
+		if _, ok := j.Platform.(connector.AuthorProfiler); ok && a.ID == "" {
+			a.ID, err = j.session.RosterID(ctx, a.Handle)
+			if err != nil {
+				return nil, err
+			}
+		}
 		err = j.read(ctx, func(ctx context.Context, page pw.Page) error {
 			var err error
-			profile, err = j.Profile(ctx, page, a.Handle)
+			profile, err = connector.ReadProfile(ctx, j.Platform, page, a.Author)
 			return err
 		})
 		if err != nil {

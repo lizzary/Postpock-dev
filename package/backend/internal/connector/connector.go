@@ -53,6 +53,19 @@ type Platform interface {
 
 func All() []Platform { return []Platform{fanbox.Platform{}, x.Platform{}} }
 
+// AuthorProfiler can check the page against a previously known author ID.
+// Some pages only identify the author in the timeline request.
+type AuthorProfiler interface {
+	ProfileFor(context.Context, pw.Page, Author) (Profile, error)
+}
+
+func ReadProfile(ctx context.Context, p Platform, page pw.Page, a Author) (Profile, error) {
+	if known, ok := p.(AuthorProfiler); ok && a.StableID() != "" {
+		return known.ProfileFor(ctx, page, a)
+	}
+	return p.Profile(ctx, page, a.Handle)
+}
+
 func Lookup(id string) (Platform, bool) {
 	for _, p := range All() {
 		if p.Info().ID == id {

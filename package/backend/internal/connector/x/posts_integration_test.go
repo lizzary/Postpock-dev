@@ -35,7 +35,7 @@ func TestBrowserTimelineAndFallback(t *testing.T) {
 	defer driver.Stop()
 	browser, err := driver.Chromium.Launch(pw.BrowserTypeLaunchOptions{
 		Channel:  pw.String(cmp.Or(os.Getenv("POSTPOCK_TEST_BROWSER"), "chrome")),
-		Headless: pw.Bool(true), ChromiumSandbox: pw.Bool(true), Proxy: &pw.Proxy{Server: "http://127.0.0.1:1"},
+		Headless: pw.Bool(os.Getenv("POSTPOCK_TEST_HEADED") != "1"), ChromiumSandbox: pw.Bool(true), Proxy: &pw.Proxy{Server: "http://127.0.0.1:1"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -52,12 +52,19 @@ func TestBrowserTimelineAndFallback(t *testing.T) {
 		opts := pw.RouteFulfillOptions{ContentType: pw.String("application/json")}
 		switch u.Path {
 		case "/artist":
-			navigations.Add(1)
+			n := navigations.Add(1)
 			opts.ContentType = pw.String("text/html")
-			opts.Body = `<body style="height:6500px"><script>
+			// 检查时只有侧栏旁的时间线可滚动；批次读取时整页滚动。
+			layout := `<body style="height:6500px"><script>const scroller = window`
+			if n <= 2 {
+				layout = `<nav style="position:fixed;inset:0 80% 0 0"></nav>
+    <main style="position:fixed;inset:0 20%;overflow:auto"><div style="height:6500px"></div></main>
+    <script>const scroller = document.querySelector("main")`
+			}
+			opts.Body = layout + `
     const load = cursor => fetch("/i/api/graphql/example/UserOriginalsTimeline?variables="+encodeURIComponent(JSON.stringify({userId:"42",cursor})))
     load(null)
-    addEventListener("scroll",()=>load("next"),{once:true})
+    scroller.addEventListener("scroll",()=>load("next"),{once:true})
    </script></body>`
 		case "/i/api/graphql/example/UserOriginalsTimeline":
 			if navigations.Load() == 1 {

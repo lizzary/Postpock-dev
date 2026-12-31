@@ -9,6 +9,41 @@ import (
 	"postpock/internal/store"
 )
 
+func TestBatchRosterIDRequiresUniqueMatchAndSameLogin(t *testing.T) {
+	s, _, _ := serviceForTest(t)
+	if v := signIn(t, s, "x"); v.State != Connected {
+		t.Fatal(v)
+	}
+	ctx := t.Context()
+	b, err := s.Batch(ctx, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(handle, want string) {
+		t.Helper()
+		if got, err := b.RosterID(ctx, handle); err != nil || got != want {
+			t.Fatalf("lookup %q: got %q, %v; want %q", handle, got, err, want)
+		}
+	}
+	check("ALICE", "1")
+	check("unknown", "")
+	err = s.db.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO account_authors(platform_id,remote_id,handle,name,profile)
+			SELECT pk,'2','Alice','Another','{}' FROM platforms WHERE id='x'`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("alice", "")
+	if v := signIn(t, s, "x"); v.State != Connected {
+		t.Fatal(v)
+	}
+	if got, err := b.RosterID(ctx, "alice"); got != "" || !errors.Is(err, ErrConflict) {
+		t.Fatalf("previous batch accessed replacement roster: %q %v", got, err)
+	}
+}
+
 func TestPrimaryRosterAndAttachedMembership(t *testing.T) {
 	ctx := t.Context()
 	primary, attached := testStorage(t), testStorage(t)

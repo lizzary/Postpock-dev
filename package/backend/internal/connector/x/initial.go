@@ -2,8 +2,10 @@ package x
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	pw "github.com/mxschmitt/playwright-go"
@@ -39,9 +41,40 @@ func openDocument(ctx context.Context, page pw.Page, name, detail string) (initi
 	return parseInitial(data, name, detail)
 }
 
+// Decode just the JSON value of a stream entry. Quoting, whitespace and the
+// order of data and extensions can change independently of the response type.
+var (
+	initialValue  = regexp.MustCompile(`(?:^|[,{])\s*(?:value|"value")\s*:\s*("\s*\{\s*\\"|\{\s*")`)
+	initialObject = regexp.MustCompile(`^\{\s*"(?:data|extensions|errors)"\s*:`)
+)
+
+func nextInitialValue(script []byte) (raw, rest []byte, err error) {
+	if !initialObject.Match(script) {
+		loc := initialValue.FindSubmatchIndex(script)
+		if loc == nil {
+			return nil, nil, nil
+		}
+		script = script[loc[2]:]
+	}
+	dec := json.NewDecoder(bytes.NewReader(script))
+	if script[0] == '"' {
+		var value string
+		err = dec.Decode(&value)
+		raw = []byte(value)
+	} else {
+		var value json.RawMessage
+		err = dec.Decode(&value)
+		raw = value
+	}
+	if err != nil {
+		return nil, nil, incomplete("首屏数据片段无法解码")
+	}
+	return raw, script[dec.InputOffset():], nil
+}
+
 func parseInitial(doc []byte, name, detail string) (initialPage, error) {
 	var initial initialPage
-	field := "user_result_by_screen_name"
+	field := "user"
 	if detail != "" {
 		field = "tweet_result_by_rest_id"
 	}
@@ -59,25 +92,19 @@ func parseInitial(doc []byte, name, detail string) (initialPage, error) {
 			if !bytes.Contains(script, []byte(field)) {
 				continue
 			}
-			const key = `value:"{\"data\":`
-			for {
-				i := bytes.Index(script, []byte(key))
-				if i < 0 {
-					break
+			script = bytes.TrimSpace(script)
+			for len(script) > 0 {
+				raw, rest, err := nextInitialValue(script)
+				if err != nil {
+					return initialPage{}, err
 				}
-				script = script[i+len("value:"):]
-				dec := json.NewDecoder(bytes.NewReader(script))
-				var raw string
-				if dec.Decode(&raw) != nil {
-					return initialPage{}, site.ErrIncomplete
-				}
-				script = script[dec.InputOffset():]
-				if !strings.Contains(raw, field) {
+				script = rest
+				if !bytes.Contains(raw, []byte(field)) || !bytes.Contains(raw, []byte(`"data"`)) {
 					continue
 				}
 				var p payload
-				if json.Unmarshal([]byte(raw), &p) != nil {
-					return initialPage{}, site.ErrIncomplete
+				if json.Unmarshal(raw, &p) != nil {
+					return initialPage{}, incomplete("首屏数据结构无法识别")
 				}
 				if detail != "" {
 					// Later fragments can contain only a subset of the same tweet.
@@ -87,16 +114,26 @@ func parseInitial(doc []byte, name, detail string) (initialPage, error) {
 					}
 					continue
 				}
-				u := p.Data.ByName.Result
+				// The document has no request variables. Normalize both known
+				// layouts to the by-name shape for the same owner checks.
+				u := cmp.Or(p.Data.ByName.Result, p.Data.User.Result)
 				if u == nil {
 					continue
 				}
-				switch {
-				case u.Originals != nil:
+				p.Data.ByName.Result, p.Data.User.Result = u, nil
+				actual := cmp.Or(u.Core.Handle, u.Legacy.Handle)
+				if actual != "" && !strings.EqualFold(actual, name) {
+					continue
+				}
+				// 同一段首屏数据可能同时包含资料和时间线，后续没有单独的请求。
+				// 时间线有时只给出节点 ID，交给 collectPosts 核对作者。
+				hasTimeline := u.postsTimeline() != nil
+				if hasTimeline {
 					initial.posts = &p
-				case strings.EqualFold(u.Core.Handle, name) && u.Core.Name != "":
-					// Several profile fragments share this result type. A navigation
-					// fragment with just a handle does not contain the full profile.
+				}
+				// 优先使用独立的完整资料，忽略只包含用户名的导航片段。
+				if actual != "" && number.MatchString(u.id()) && cmp.Or(u.Core.Name, u.Legacy.Name) != "" &&
+					(!hasTimeline || initial.profile == nil) {
 					initial.profile = &p
 				}
 			}

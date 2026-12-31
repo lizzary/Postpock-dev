@@ -190,7 +190,8 @@ type mockSession struct{}
 func (mockSession) Context(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithCancel(ctx)
 }
-func (mockSession) Verify(ctx context.Context) error { return ctx.Err() }
+func (mockSession) Verify(ctx context.Context) error                 { return ctx.Err() }
+func (mockSession) RosterID(context.Context, string) (string, error) { return "", nil }
 func (mockSession) Read(ctx context.Context, fn func(context.Context, pw.Page) error) error {
 	return fn(ctx, mockPage{ctx: ctx})
 }
@@ -290,7 +291,7 @@ func (f *fixture) open(t *testing.T) {
 	f.files = files
 	files.Activate()
 	f.Service = New(db, lib, processor, NewPlatforms(prefs, nil), gate, bus)
-	f.sites["fanbox"].open = func(context.Context) (session, error) { return mockSession{}, nil }
+	f.sites["fanbox"].open = func(context.Context) (Session, error) { return mockSession{}, nil }
 	f.close = func() {
 		must(t, queue.Shutdown(context.Background()))
 		files.Close()

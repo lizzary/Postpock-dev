@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	pw "github.com/mxschmitt/playwright-go"
@@ -23,10 +25,16 @@ const (
 
 type Platform struct{}
 
+// Only fixed stage descriptions belong in errors. Request addresses, cursors,
+// page content and Playwright error strings can contain session data.
+func incomplete(stage string) error {
+	return fmt.Errorf("X %s，%w", stage, site.ErrIncomplete)
+}
+
 func (Platform) Info() site.Info {
 	return site.Info{ID: "x", Name: "X", URL: home, LoginURL: home + "i/flow/login", AuthorURL: home + "{id}",
 		Domains: []string{"x.com", "www.x.com", "api.x.com"}, HeadedFallback: true,
-		FileDomains: []string{"pbs.twimg.com", "video.twimg.com", "abs.twimg.com"}, ParserVersion: 1, LimitedHistory: true}
+		FileDomains: []string{"pbs.twimg.com", "video.twimg.com", "abs.twimg.com"}, ParserVersion: 3, LimitedHistory: true}
 }
 
 var postPath = regexp.MustCompile(`^/(?:[A-Za-z0-9_]{1,15}/status(?:es)?|i/web/status)/([0-9]+)(?:/(?:photo|video)/[0-9]+)?/?$`)
@@ -53,7 +61,7 @@ func (r response) read() (*payload, error) {
 	}
 	var p payload
 	if err := r.res.JSON(&p); err != nil {
-		return nil, site.ErrIncomplete
+		return nil, incomplete("页面响应无法解析为 JSON")
 	}
 	return &p, p.check()
 }
@@ -78,13 +86,15 @@ func (r response) variables() (variables, error) {
 type stream struct {
 	events   chan response
 	overflow chan struct{}
+	ready    chan struct{}
 	close    func()
 }
 
 // 在触发导航前注册，离开步骤时立即移除。Playwright 事件回调不能等页面
 // RPC 返回，读取响应体和解析工作交给页面的调用者。
 func observe(page pw.Page, ops ...string) stream {
-	s := stream{events: make(chan response, 32), overflow: make(chan struct{}, 1)}
+	s := stream{events: make(chan response, 32), overflow: make(chan struct{}, 1), ready: make(chan struct{})}
+	ready := sync.OnceFunc(func() { close(s.ready) })
 	listener := func(r pw.Response) {
 		if method := r.Request().Method(); method != "GET" && method != "POST" {
 			return
@@ -99,6 +109,7 @@ func observe(page pw.Page, ops ...string) stream {
 		if !(web || direct) || !slices.Contains(ops, op) {
 			return
 		}
+		ready()
 		select {
 		case s.events <- response{op, r}:
 		default:
@@ -148,9 +159,12 @@ func (Platform) Account(ctx context.Context, page pw.Page) (site.Account, error)
 		case <-ctx.Done():
 			return site.Account{}, ctx.Err()
 		case <-s.overflow:
-			return site.Account{}, site.ErrIncomplete
+			return site.Account{}, incomplete("首页响应过多")
 		case <-deadline:
-			return site.Account{}, site.ErrIncomplete
+			if authenticated {
+				return site.Account{}, incomplete("等待首页个人资料入口超时")
+			}
+			return site.Account{}, incomplete("等待首页账号或时间线响应超时")
 		case e := <-s.events:
 			p, err := e.read()
 			if err != nil {
@@ -185,7 +199,7 @@ func (Platform) Account(ctx context.Context, page pw.Page) (site.Account, error)
 		}
 		if authenticated && handle.MatchString(name) {
 			if me.Handle != "" && !strings.EqualFold(me.Handle, name) {
-				return site.Account{}, site.ErrIncomplete
+				return site.Account{}, incomplete("首页账号与导航入口不一致")
 			}
 			me.Handle = name
 			me.Name = cmp.Or(me.Name, "@"+name)
@@ -194,34 +208,19 @@ func (Platform) Account(ctx context.Context, page pw.Page) (site.Account, error)
 	}
 }
 
-func (Platform) Profile(ctx context.Context, page pw.Page, name string) (site.Profile, error) {
-	if err := ctx.Err(); err != nil {
-		return site.Profile{}, err
+func pageAccess(page pw.Page) error {
+	if !site.Official(page.URL(), "x.com", "www.x.com") {
+		return site.ErrChallenge
 	}
-	if !handle.MatchString(name) {
-		return site.Profile{}, site.ErrIncomplete
-	}
-	s := observe(page, "UserByScreenName", "profileQuery", "userByScreenNameQuery")
-	defer s.close()
-	first, err := openDocument(ctx, page, name, "")
+	state, err := page.Evaluate(navigation)
 	if err != nil {
-		return site.Profile{}, err
+		return site.ErrNetwork
 	}
-	if first.profile != nil {
-		return first.profile.profile(name)
+	switch state {
+	case "login!":
+		return site.ErrSignedOut
+	case "challenge!":
+		return site.ErrChallenge
 	}
-	select {
-	case <-ctx.Done():
-		return site.Profile{}, ctx.Err()
-	case <-time.After(timeout):
-		return site.Profile{}, site.ErrIncomplete
-	case <-s.overflow:
-		return site.Profile{}, site.ErrIncomplete
-	case e := <-s.events:
-		p, err := e.read()
-		if err != nil {
-			return site.Profile{}, err
-		}
-		return p.profile(name)
-	}
+	return nil
 }

@@ -24,16 +24,18 @@ import (
 	"postpock/internal/workspace"
 )
 
-type session interface {
+// Session supplies verified browser pages for one account during a sync job.
+type Session interface {
 	Context(context.Context) (context.Context, context.CancelFunc)
 	Verify(context.Context) error
+	RosterID(context.Context, string) (string, error)
 	Read(context.Context, func(context.Context, pw.Page) error) error
 }
 
 type site struct {
 	connector.Platform
 	limit connector.Limiter
-	open  func(context.Context) (session, error)
+	open  func(context.Context) (Session, error)
 }
 
 type Service struct {
@@ -60,9 +62,17 @@ func NewPlatforms(prefs *settings.Service, connections *connect.Service) *Platfo
 	shared := &Platforms{prefs: prefs, sites: make(map[string]*site)}
 	for _, p := range connector.All() {
 		id := p.Info().ID
-		shared.sites[id] = &site{Platform: p, open: func(ctx context.Context) (session, error) { return connections.Batch(ctx, id) }}
+		shared.sites[id] = &site{Platform: p, open: func(ctx context.Context) (Session, error) { return connections.Batch(ctx, id) }}
 	}
 	return shared
+}
+
+// NewSinglePlatform binds a caller-owned session to one connector. The caller
+// keeps the session alive until the scheduler has stopped.
+func NewSinglePlatform(prefs *settings.Service, p connector.Platform, session Session) *Platforms {
+	return &Platforms{prefs: prefs, sites: map[string]*site{
+		p.Info().ID: {Platform: p, open: func(context.Context) (Session, error) { return session, nil }},
+	}}
 }
 
 func New(db *store.DB, lib *library.Service, p *filestore.Processor, platforms *Platforms, gate *workspace.Gate, bus *events.Bus) *Service {
@@ -258,7 +268,7 @@ type run struct {
 	period  checkRange
 	authors []author
 	items   []work
-	session session
+	session Session
 	task    *tasks.Task
 	total   int64
 

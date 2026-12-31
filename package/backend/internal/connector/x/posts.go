@@ -206,32 +206,32 @@ func browse(ctx context.Context, page pw.Page, author site.Author, detail string
 	}
 }
 
+var timelineOperations = []string{"UserOriginalsTimeline", "UserTweets", "userTweetsQuery", "profileTweetsQuery", "postsQuery", "profileQuery"}
+
 func readPage(ctx context.Context, page pw.Page, author site.Author, detail string, limit *site.Limiter, visit visitPage) error {
-	operations := []string{"UserOriginalsTimeline", "UserTweets", "userTweetsQuery", "profileTweetsQuery", "postsQuery", "profileQuery"}
+	operations := timelineOperations
 	if detail != "" {
 		operations = []string{"TweetDetail", "TweetResultByRestId", "tweetDetailQuery", "tweetResultByRestIdQuery"}
 	}
-	s := observe(page, operations...)
-	defer s.close()
-	first, err := openDocument(ctx, page, author.Handle, detail)
+	first, s, err := openAuthor(ctx, page, author.Handle, detail, operations, false)
 	if err != nil {
 		return err
 	}
-	if state, err := page.Evaluate(navigation); err == nil {
-		switch state {
-		case "login!":
-			return site.ErrSignedOut
-		case "challenge!":
-			return site.ErrChallenge
-		}
-	}
+	defer s.close()
 	return collectPosts(ctx, s, first.posts, author, detail, limit, visit, func() error {
 		if !site.Official(page.URL(), "x.com", "www.x.com") {
 			return site.ErrChallenge
 		}
+		// 默认坐标 (0, 0) 可能落在固定侧栏，滚轮事件到不了独立滚动的时间线。
+		mouse := page.Mouse()
+		if size := page.ViewportSize(); size != nil {
+			if err := mouse.Move(float64(size.Width)/2, float64(size.Height)/2); err != nil {
+				return site.ErrNetwork
+			}
+		}
 		// A media-heavy page can be dozens of viewports tall. Approach the
 		// bottom in larger steps and keep validating every pagination cursor.
-		if err := page.Mouse().Wheel(0, 12500); err != nil {
+		if err := mouse.Wheel(0, 12500); err != nil {
 			return site.ErrNetwork
 		}
 		return nil
@@ -255,19 +255,25 @@ func collectPosts(ctx context.Context, s stream, first *payload, author site.Aut
 			return true, err
 		}
 		u, _, err := p.owner(site.Account{ID: author.ID, Handle: author.Handle}, v)
-		if err != nil || v.Cursor != cursor {
-			return false, site.ErrIncomplete
+		if err != nil {
+			return false, incomplete("时间线作者缺失或不匹配")
+		}
+		if v.Cursor != cursor {
+			return false, incomplete("时间线请求的分页游标不连续")
 		}
 		if strings.EqualFold(u.Type, "UserUnavailable") {
 			return false, site.ErrNoAccess
 		}
 		b, err := u.postsTimeline().posts(author.ID, "")
 		if err != nil {
+			if errors.Is(err, site.ErrIncomplete) {
+				return false, incomplete("时间线条目或结束标记无法识别")
+			}
 			return false, err
 		}
 		seen[cursor] = true
 		if b.cursor != "" && seen[b.cursor] && !b.last {
-			return false, site.ErrIncomplete
+			return false, incomplete("时间线返回重复的分页游标")
 		}
 		done, err := visit(b.tweets)
 		if ctx.Err() != nil {
@@ -293,9 +299,15 @@ func collectPosts(ctx context.Context, s stream, first *payload, author site.Aut
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-s.overflow:
-			return site.ErrIncomplete
+			return incomplete("文章响应过多")
 		case <-deadline.C:
-			return site.ErrIncomplete
+			if detail != "" {
+				return incomplete("等待文章详情超时")
+			}
+			if cursor == "" {
+				return incomplete("等待时间线首屏超时")
+			}
+			return incomplete("等待时间线下一页超时")
 		case <-wheel.C:
 			if cursor == "" {
 				continue
@@ -306,7 +318,7 @@ func collectPosts(ctx context.Context, s stream, first *payload, author site.Aut
 		case e := <-s.events:
 			v, err := e.variables()
 			if err != nil {
-				return err
+				return incomplete("文章请求的查询参数无法识别")
 			}
 			if detail != "" && cmp.Or(v.FocalTweetID, v.TweetID) != detail {
 				continue

@@ -45,6 +45,26 @@ func timelineEvent(cursor, next, entries string) response {
 	return response{"UserTweets", postResponse{fakeResponse{rawURL: raw, body: timelineFixture(entries, next)}, 200, nil}}
 }
 
+func TestTimelineDiagnosticsDoNotExposeRequestData(t *testing.T) {
+	for _, tc := range []struct {
+		event response
+		want  string
+	}{
+		{timelineEvent("private-cursor", "0|end", ""), "不连续"},
+		{timelineEvent("", "private-cursor", `{"entryId":"tweet-123","content":{}},`), "结束标记"},
+	} {
+		s := stream{events: make(chan response, 1)}
+		s.events <- tc.event
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		err := collectPosts(ctx, s, nil, poster, "", &site.Limiter{}, nil, nil)
+		cancel()
+		if !errors.Is(err, site.ErrIncomplete) || !strings.Contains(err.Error(), tc.want) ||
+			strings.Contains(err.Error(), "private-cursor") || strings.Contains(err.Error(), "https://") {
+			t.Fatalf("unexpected diagnostic: %v", err)
+		}
+	}
+}
+
 func TestTimelineFiltersAndPagination(t *testing.T) {
 	first := timelineEvent("", "more", strings.Join([]string{
 		postEntry(rawTweet("101", "first", "")),
