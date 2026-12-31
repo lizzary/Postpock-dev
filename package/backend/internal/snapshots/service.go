@@ -12,11 +12,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"postpock/internal/events"
 	"postpock/internal/filestore"
@@ -91,7 +93,7 @@ func (s *Service) submit(kind, subject, unit string, run func(context.Context, *
 		default:
 			return nil, err
 		}
-		return nil, tasks.Fail(code, err)
+		return nil, tasks.FailWith(code, Details(err), err)
 	}})
 	return Accepted{TaskID: id}, err
 }
@@ -107,6 +109,43 @@ func ErrorCode(err error) string {
 		return "sameAuthors"
 	}
 	return ""
+}
+
+// unreadable names the snapshot an error is about. Its commit still tells the
+// name and the date when the database in it cannot be opened.
+type unreadable struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"createdAt"`
+	error
+}
+
+func (e *unreadable) Unwrap() error { return e.error }
+
+func about(co *object.Commit, err error) error {
+	x, parseErr := parseCommit(co)
+	if parseErr != nil {
+		return err
+	}
+	return &unreadable{x.ID, x.Name, x.CreatedAt, err}
+}
+
+// Details adds to ErrorCode what a message for the user needs: which snapshot it
+// is about, how its version differs, and whether the files are only off limits.
+func Details(err error) any {
+	data := make(map[string]any)
+	if x, ok := errors.AsType[*unreadable](err); ok {
+		data["snapshot"] = x
+	}
+	if v := store.VersionOf(err); v != nil {
+		data["version"] = v
+	} else if errors.Is(err, os.ErrPermission) {
+		data["reason"] = "access"
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	return data
 }
 
 func validName(v string) bool {

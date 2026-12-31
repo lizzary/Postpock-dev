@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,7 +16,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mattn/go-sqlite3"
+
 	"postpock"
+	"postpock/internal/library"
 )
 
 const origin = "http://127.0.0.1:6180"
@@ -192,6 +196,25 @@ func TestCompressionRecoveryAndLogs(t *testing.T) {
 		var decoded string
 		if err := json.NewDecoder(reader).Decode(&decoded); err != nil || decoded != value {
 			t.Fatalf("bad output: %v", err)
+		}
+	}
+}
+
+// Snapshots are unpacked to be read. Calling them damaged when there was no room
+// for that would send the user looking in the wrong place.
+func TestFullDiskIsNotDamage(t *testing.T) {
+	for _, tt := range []struct {
+		cause error
+		code  string
+	}{
+		{errors.New("missing original"), "checksum"},
+		{sqlite3.Error{Code: sqlite3.ErrFull}, "diskFull"},
+	} {
+		w := httptest.NewRecorder()
+		writeProblem(&response{ResponseWriter: w}, httptest.NewRequest("GET", origin+"/api/snapshots", nil), fmt.Errorf("%w: %w", library.ErrSnapshotChecksum, tt.cause))
+		var p problem
+		if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil || p.Code != tt.code {
+			t.Fatalf("%v reported as %s: %v", tt.cause, p.Code, err)
 		}
 	}
 }

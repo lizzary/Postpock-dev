@@ -65,6 +65,7 @@ func TestNewerSnapshotWithoutAnchor(t *testing.T) {
 		t.Fatal(err)
 	}
 	x := newSnapshot("Future", plan{}, Counts{})
+	created := x.CreatedAt
 	if err := s.publish(ctx, repo, x, tree, plan{}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,8 +91,21 @@ func TestNewerSnapshotWithoutAnchor(t *testing.T) {
 			t.Fatalf("expected update prompt, got %v", err)
 		}
 	}
+	// The page names the snapshot and the version, and must not parse messages.
+	describe := func(details any) {
+		t.Helper()
+		data, _ := details.(map[string]any)
+		v, _ := data["version"].(*store.VersionError)
+		if v == nil || v.Reason != "newer" || v.Found != "99999.0.0" {
+			t.Fatalf("version details %+v", v)
+		}
+		if about, _ := data["snapshot"].(*unreadable); about == nil || about.ID != x.ID || about.Name != "Future" || !about.CreatedAt.Equal(created) {
+			t.Fatalf("snapshot details %+v", about)
+		}
+	}
 	_, err = s.List(ctx)
 	check(err)
+	describe(Details(err))
 	_, err = s.Changes(ctx, "working")
 	check(err)
 	_, err = s.Load(ctx, x.ID, true)
@@ -111,6 +125,7 @@ func TestNewerSnapshotWithoutAnchor(t *testing.T) {
 			if v.Error != "snapshotVersion" || !strings.Contains(v.Message, "update PostPock") {
 				t.Fatal(v)
 			}
+			describe(v.Data)
 			break
 		}
 		if time.Now().After(deadline) {

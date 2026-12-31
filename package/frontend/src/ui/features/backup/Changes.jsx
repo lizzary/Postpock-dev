@@ -1,21 +1,35 @@
 import { useState } from 'react';
 import { Link, paths } from '../../../app/router.jsx';
+import { errorText } from '../../../i18n/errors.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { Segmented } from '../../components/controls.jsx';
+import { Button, Segmented } from '../../components/controls.jsx';
 import { Avatar, Picture } from '../../components/media.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { Spinner } from '../../components/feedback.jsx';
+import { CopyButton } from '../../components/share.jsx';
 import s from './BackupSheet.module.css';
 
 const GLYPH = { added: 'plus', modified: 'edit', deleted: 'minus' };
 
-/** What changed, shown as the database's own things (with covers), or as files of the database folder. */
-export function Changes({ data, directory, loading, baseName, onNavigate }) {
+/** What changed, shown as the database's own things (with covers), or as files of the database folder. error: why that is not known */
+export function Changes({ data, directory, loading, error, onRetry, baseName, onNavigate }) {
   const t = useT();
   const fmt = useFormat();
   const [view, setView] = useState('items');
+  if (!data && error) {
+    return (
+      <div className={s.same} role="alert" data-problem="">
+        <Icon name="alert" size={22} />
+        <span>{errorText(t, error)}</span>
+        <div className={s.sameActions}>
+          <Button size="sm" icon="refresh" onClick={onRetry}>{t('backup.unread.again')}</Button>
+          {error.explanation && <CopyButton text={error.explanation} label={t('backup.unread.copy')} />}
+        </div>
+      </div>
+    );
+  }
   if (!data) return <div className={s.changesWait}>{loading && <Spinner size={18} />}</div>;
   const none = !data.groups.length;
 

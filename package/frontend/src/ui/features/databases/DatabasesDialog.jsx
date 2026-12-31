@@ -15,7 +15,7 @@ import { FolderPicker } from '../folders/FolderPicker.jsx';
 import { Books, NoBooks, Shelf, authorsIn } from './Books.jsx';
 import { CopySettingsDialog, PromoteDialog, UnmountDialog } from './DatabaseDialogs.jsx';
 import { useTrade } from './useTrade.js';
-import { reasonText, refusal } from './words.js';
+import { useReasons } from './words.js';
 import s from './DatabasesDialog.module.css';
 
 /** The attached ones are listed in the order they were made, which stays the same when they come and go. */
@@ -27,6 +27,7 @@ const byAge = (a, b) => (a.id < b.id ? -1 : 1);
  */
 export default function DatabasesDialog({ open, onClose }) {
   const t = useT();
+  const why = useReasons();
   const { list, primary, several } = useDatabases();
   const { defaultDbPath } = useSettings();
   const { data, loading } = useDatabaseContents(open), contents = useKept(data, !open);      // they stay while the window closes
@@ -48,7 +49,7 @@ export default function DatabasesDialog({ open, onClose }) {
     setProblem(null);
     const { ok, error } = await action();
     setBusy(null);
-    if (!ok) setProblem({ at, path, text: refusal(t, error, list) });
+    if (!ok) setProblem({ at, path, text: why.refusal(error) });
     return ok;
   };
   const mount = (at, path, found) => { holdPlaces(); return run(at, path, () => storageActions.mount(path, { create: found && !found.database })); };
@@ -56,7 +57,7 @@ export default function DatabasesDialog({ open, onClose }) {
     holdPlaces();
     if (!await run(database.id, database.path, () => storageActions.unmount(database.id)) || !database.available) return;
     // by then the window may be closed: that it could not be taken back is told where the message was
-    const takeBack = async () => { const { ok, error } = await storageActions.mount(database.path); if (!ok) toast(refusal(t, error, list), { tone: 'warn' }); };
+    const takeBack = async () => { const { ok, error } = await storageActions.mount(database.path); if (!ok) toast(why.refusal(error), { tone: 'warn' }); };
     undoToast(t('databases.unmounted', { name: database.name }), { icon: 'database', label: t('common.undo'), onUndo: takeBack });
   };
   // What is at work there would be stopped, and what cannot be opened cannot be added again either: those are asked about
@@ -175,6 +176,7 @@ function Stage({ database, named, content, authors, children }) {
 /** One that is attached, on its shelf. order: how many are over it · size: of its books */
 function Row({ database: d, order, size, content, authors, busy, problem, onRetry, onPromote, onUnmount }) {
   const t = useT();
+  const why = useReasons();
   return (
     <li className={s.row} data-id={d.id} style={{ '--i': order }}>
       <Books database={d} authors={authors} size={size} lively />
@@ -182,12 +184,13 @@ function Row({ database: d, order, size, content, authors, busy, problem, onRetr
       <div className={s.text}>
         <h4 className={s.name}>{d.name}</h4>
         <Place database={d} />
-        {d.available ? <Contents content={content} /> : <p className={s.off}><Icon name="alert" size={14} />{problem?.text ?? reasonText(t, d.problem)}</p>}
+        {d.available ? <Contents content={content} /> : <p className={s.off}><Icon name="alert" size={14} />{problem?.text ?? why.of(d)}</p>}
         {d.available && problem && <Problem {...problem} />}
       </div>
       <div className={s.actions}>
+        {/* one that needs a newer PostPock is opened by that when it starts */}
         {d.available ? <Button size="sm" disabled={!!busy} onClick={onPromote}>{t('databases.promote')}</Button>
-          : <Button size="sm" icon="refresh" loading={busy === d.id} disabled={!!busy} onClick={onRetry}>{t('databases.mountAgain')}</Button>}
+          : !d.needs && <Button size="sm" icon="refresh" loading={busy === d.id} disabled={!!busy} onClick={onRetry}>{t('databases.mountAgain')}</Button>}
         <Button size="sm" variant="ghost" loading={d.available && busy === d.id} disabled={!!busy} onClick={onUnmount}>{t(d.available ? 'databases.unmount' : 'common.remove')}</Button>
       </div>
     </li>

@@ -6,6 +6,7 @@ import (
 	"postpock/internal/host"
 	"postpock/internal/httpapi"
 	"postpock/internal/library"
+	"postpock/internal/store"
 	"postpock/internal/workspace"
 )
 
@@ -33,7 +34,7 @@ func (m *databases) DatabasesList(ctx context.Context) ([]httpapi.DatabaseInfo, 
 		} else {
 			info.Problem = httpapi.DatabaseReason(problem)
 			if info.Problem == "databaseVersion" {
-				info.Message = problem.Error()
+				info.Message, info.Version = problem.Error(), store.VersionOf(problem)
 			}
 		}
 		out = append(out, info)

@@ -63,9 +63,12 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, access.ErrPasswordLength):
 		p = &problem{status: 400, Code: "invalid", Message: "Password must contain 4 to 128 characters.", Fields: []string{"password"}}
 	case errors.Is(err, store.ErrDatabaseVersion):
-		p = &problem{status: 422, Code: "databaseVersion", Message: err.Error(), Data: map[string]string{"reason": "databaseVersion"}}
+		p = &problem{status: 422, Code: "databaseVersion", Message: err.Error(), Data: map[string]any{"reason": "databaseVersion", "version": store.VersionOf(err)}}
+	// Reading a snapshot unpacks it first. Without room for that it is not damaged.
+	case host.DiskFull(err), store.DiskFull(err):
+		p = &problem{status: 507, Code: "diskFull", Message: "Not enough free disk space."}
 	case snapshots.ErrorCode(err) != "":
-		p = &problem{status: 422, Code: snapshots.ErrorCode(err), Message: err.Error()}
+		p = &problem{status: 422, Code: snapshots.ErrorCode(err), Message: err.Error(), Data: snapshots.Details(err)}
 	case errors.As(err, &field):
 		p = invalid(string(field))
 	case errors.As(err, &setting):
@@ -92,8 +95,6 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, store.ErrAuthorGrant):
 		w.(*response).cause = err
 		p = &problem{status: 503, Code: "mcpGrantFailed", Message: "The author was saved. Update the MCP key grants after the primary database is available."}
-	case host.DiskFull(err), store.DiskFull(err):
-		p = &problem{status: 507, Code: "diskFull", Message: "Not enough free disk space."}
 	case errors.Is(err, library.ErrTooLarge):
 		p = &problem{status: 413, Code: "tooLarge", Message: "Post body exceeds 2 MiB.", Fields: []string{"body"}}
 	case errors.Is(err, workspace.ErrSwitching):

@@ -4,8 +4,9 @@ import { emit } from './events.js';
 import { fileUrl } from './files.js';
 import { request } from './http.js';
 import { databases, within } from './databases.js';
-import { waitTask } from './tasks.js';
+import { waitTask, watch } from './tasks.js';
 import { toAuthor, toPlatform } from './catalog.js';
+import { SNAPSHOT_TROUBLES } from '../domain/snapshots.js';
 
 // Every database has a history of its own, and a snapshot only ever holds that one database. databaseId says whose it is.
 const path = (id) => '/snapshots/' + encodeURIComponent(id);
@@ -45,9 +46,10 @@ function changes({ added, modified, deleted, content, files, authors }) {
   };
 }
 
+// Why it cannot be read is said where the timeline would be.
 async function overview(databaseId) {
   const { list, primary } = databases.getSnapshot();
-  const [timeline, { authors, platforms, overview }] = await Promise.all([request(within('/snapshots', databaseId)), request(within('/home', databaseId))]);
+  const [timeline, { authors, platforms, overview }] = await Promise.all([request(within('/snapshots', databaseId), { quiet: true }), request(within('/home', databaseId), { quiet: true })]);
   const { snapshots, currentId, bytes, estimatedBytes, working } = timeline;
   return {
     databaseId, dbPath: (list.find((l) => l.id === databaseId) ?? primary)?.path, storage: bytes, estimatedBytes, head: currentId,
@@ -62,26 +64,30 @@ async function overview(databaseId) {
 }
 
 const failed = (error) => ({ ok: false, error: error.name === 'AbortError' ? error.name : error.code });
+/** The same for a dialog that says itself what went wrong. */
+const explained = (error) => (error.name === 'AbortError' ? failed(error) : { ...failed(error), problem: error });
 
 // The dialog may close after acceptance. A tracked completion also covers
 // jobs that finished before the first tasks event, and reports task errors.
-async function submit(url, databaseId, body, onProgress) {
+// quiet: the dialog stays open, and reports them itself.
+async function submit(url, databaseId, body, { onProgress, quiet = false } = {}) {
+  const no = quiet ? explained : failed;
   try {
-    const { taskId } = await request(within(url, databaseId), { method: 'POST', body });
-    const done = waitTask(taskId, onProgress).then((task) => ({ ok: true, task }), failed);
+    const { taskId } = await request(within(url, databaseId), { method: 'POST', body, quiet });
+    const done = (quiet ? watch : waitTask)(taskId, onProgress).then((task) => ({ ok: true, task }), no);
     return { ok: true, taskId, done };
-  } catch (error) { return failed(error); }
+  } catch (error) { return no(error); }
 }
 
 export const backup = {
   overview,
   async changes(id, databaseId) {
-    const diff = await optional(within(path(id) + '/changes', databaseId));
+    const diff = await optional(within(path(id) + '/changes', databaseId), SNAPSHOT_TROUBLES);
     return diff && changes(diff);
   },
   create: (name, authorIds, databaseId) => submit('/snapshots', databaseId, { name: name.trim(), authorIds }),
   async load(id, { databaseId, saveFirst, onProgress } = {}) {
-    const accepted = await submit(path(id) + '/load', databaseId, { saveBefore: !!saveFirst }, onProgress);
+    const accepted = await submit(path(id) + '/load', databaseId, { saveBefore: !!saveFirst }, { onProgress, quiet: true });
     if (!accepted.ok) return accepted;
     const result = await accepted.done;
     // Normally reset arrives first and cancels the waiter. If polling saw
@@ -110,12 +116,12 @@ export const backup = {
   exportTo: ({ ids, dir, databaseId }) => submit('/snapshots/export', databaseId, { ids, path: dir.trim() }),
   async inspect(file, databaseId) {
     try {
-      const rows = await request(within('/snapshots/inspect', databaseId), { method: 'POST', reads: true, body: { path: file }, quiet: ['invalid', 'notFound'] });
+      const rows = await request(within('/snapshots/inspect', databaseId), { method: 'POST', reads: true, body: { path: file }, quiet: true });
       return {
         ok: true, path: file, name: file.split(/[\\/]/).pop(),
         snapshots: rows.map(({ id, name, createdAt, exists }) => ({ id, name, createdAt, present: exists })),
       };
-    } catch (error) { return failed(error); }
+    } catch (error) { return explained(error); }
   },
   importFrom: (file, ids, databaseId) => submit('/snapshots/import', databaseId, { path: file, ids }),
 };

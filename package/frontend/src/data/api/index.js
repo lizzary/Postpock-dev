@@ -23,6 +23,7 @@ export { search } from './search.js';
 export { CHECK_RANGES, daysOf, isWithin } from '../domain/checkRange.js';
 export { FILE_KINDS, kindOfExt } from '../domain/fileKinds.js';
 export { NOTE_LIMITS } from '../domain/media.js';
+export { snapshotTrouble } from '../domain/snapshots.js';
 export { FAVORITE_KINDS, favoriteKind, nameOf } from '../domain/favorites.js';
 
 export const mcp = {

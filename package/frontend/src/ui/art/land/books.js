@@ -1,5 +1,5 @@
 // A database as a set of books: volumes bound alike, in its colour, and more of them the more authors are in it. On a shelf they stand with their
-// backs to us, on a desk they lie in a pile. And the shelf they stand on.
+// backs to us, on a desk they lie in a pile. One that is all there, but only for another version of PostPock, is tied up and sealed. And the shelf they stand on.
 import { Painter, TAU, clamp, dash, fillPoly, hash, hx, lerp, litCanvas, mixC, mk, pal, pick, rng, vnoise } from '../starry/engine.js';
 import { inksOf } from './inks.js';
 
@@ -57,6 +57,21 @@ function lying(seed, count, size) {
   });
 }
 
+/** The ribbons round a set that is tied up, and the seal on them. → { ribbons: [points], seal: { at, r, flat: how much is left of its height, seen from where we are } } */
+function tieOf(flat, volumes, size) {
+  const last = volumes.at(-1), r = size * 0.105;
+  if (!flat) {
+    const up = size * 0.47, on = (v, w) => v.back(up / v.long, w), points = [on(volumes[0], 0), ...volumes.map((v) => on(v, 0.5)), on(last, 1)];
+    return { ribbons: [points], seal: { at: [(points[0][0] + points.at(-1)[0]) / 2, -up], r, flat: 1 } };
+  }
+  /** Over the topmost one and down a side of all of them, where it is taut: it does not follow every edge. */
+  const round = (over, side) => { const edge = over.at(-1), foot = side(volumes[0], 1), n = volumes.length; return [...over, ...volumes.slice(1).reverse().map((v, i) => { const [x, y] = side(v, 1), t = (i + 1) / n; return [lerp(lerp(edge[0], foot[0], t), x, 0.22), y]; }), foot]; };
+  return {
+    ribbons: [round(span(4, (t) => last.top(1 - t, 0.5)), (v, t) => v.end(0.5, v.thick * (1 - t))), round(span(4, (t) => last.top(0.5, t)), (v, t) => v.back(0.5, t))],
+    seal: { at: last.top(0.5, 0.5), r, flat: 0.52 },
+  };
+}
+
 const quad = (side) => [side(0, 0), side(1, 0), side(1, 1), side(0, 1)];
 /** The room that some points take with the strokes about them, in whole units. */
 function around(points, room) {
@@ -65,10 +80,11 @@ function around(points, room) {
 }
 /**
  * A set as it is laid out. pose: 'standing', from x = 0 to the right, or 'lying', about x = 0; both on y = 0 · size: how long a tall volume is.
- * → { ground: what its shadow lies on, volumes: from the first on the shelf, or the lowest of the pile, wide: how far it reaches on the shelf }. Of each
- * part x, y, w, h: the room for its picture. Of a volume also sides: what can be seen of it, [{ is: 'board' | 'pages' | 'back', points }] · middle: that of its back
+ * → { ground: what its shadow lies on, volumes: from the first on the shelf, or the lowest of the pile, tie: what is over all of them if it is tied up, wide: how
+ * far it reaches on the shelf }. Of each part x, y, w, h: the room for its picture. Of a volume also sides: what can be seen of it, [{ is: 'board' | 'pages' |
+ * 'back', points }] · middle: that of its back
  */
-export function arrange(pose, seed, count, size) {
+export function arrange(pose, seed, count, size, tied = false) {
   const flat = pose === 'lying', room = Math.max(2, size * 0.045);
   const volumes = (flat ? lying : standing)(seed, count, size).map((v) => {
     const pages = flat && [v.end(0, v.thick), v.end(1, v.thick), v.end(1, 0), v.end(0, 0)];
@@ -78,12 +94,14 @@ export function arrange(pose, seed, count, size) {
   });
   const [wide] = volumes.at(-1).back(0, 1);
   const ground = flat ? around([[-size * 0.55, -size * 0.36], [size * 0.86, size * 0.04]], room) : around([[0, -1], [wide + size * 0.24, size * 0.035]], 2);
-  return { ground, volumes, wide };
+  const tie = tied && tieOf(flat, volumes, size);
+  return { ground, volumes, wide, tie: tie ? { ...tie, ...around([...tie.ribbons.flat(), ...[-1, 1].map((k) => [tie.seal.at[0] + k * tie.seal.r, tie.seal.at[1] + k * tie.seal.r])], room) } : null };
 }
 
 // ------------------------------------------------------------------ the paints
 const GOLD = { base: pal(['#d5a23c', '#c9942f', '#dfb04c']), light: pal(['#f3d675', '#f7e29a', '#ecc85c']) };
 const NIGHT = pal(['#1b1c38', '#231f3c', '#171a33']), RIBBON = pal(['#c0452f', '#d4583a', '#a83a2c']), INK = [hx('#5a4a3a')];
+const BAND = { base: pal(['#e6d8b2', '#dccca2', '#eee2c0']), light: pal(['#fbf5e0', '#f6ecce']) }, WAX = { base: pal(['#a92f28', '#b83a2e', '#9c2a28']), light: pal(['#e0705a', '#d65f4c']), dark: pal(['#651c26', '#74202a']) };
 /** For a set in one colour (hex). shade, dusk: see inksOf. The shade only gets into the darkest places, or it looks like stains. */
 function paintsOf(colour, shade, dusk) {
   const ink = inksOf(colour, shade, dusk), dim = inksOf(shade, shade, dusk), dark = (t) => mixC(ink.dark[0], dim.dark[0], t), leather = [dark(0.7), dim.dark[0]];
@@ -185,6 +203,29 @@ function paintLying(P, key, v, style, size, ink, { last, ribbon }) {
   }
 }
 
+/** The ribbons, light enough for a set of any colour, and the wax that holds them. */
+function paintTie(P, key, { ribbons, seal: { at: [x, y], r, flat } }, size) {
+  const wide = Math.max(1.7, size * 1.45), by = (points, d) => points.map(([a, b]) => [a + d, b + d]);
+  for (const [i, points] of ribbons.entries()) {
+    line(P, `${key}under${i}`, by(points, wide * 0.36), wide * 0.95, NIGHT, NIGHT, 85, 4);
+    line(P, `${key}band${i}`, points, wide, BAND.base, BAND.light, 190, 4);
+    line(P, `${key}light${i}`, by(points, -wide * 0.2), wide * 0.36, BAND.light, BAND.light, 225, 4);
+  }
+  const ring = (k, n = 14) => span(n, (t) => [x + Math.cos(t * TAU) * r * k, y + Math.sin(t * TAU) * r * k * flat]);
+  // wax runs a little as it is pressed
+  const blot = span(16, (t) => { const k = 1 + 0.13 * Math.sin(t * TAU * 3 + 1) + 0.06 * Math.sin(t * TAU * 5); return [x + Math.cos(t * TAU) * r * k, y + Math.sin(t * TAU) * r * k * flat]; });
+  fillPoly(P, by(blot, r * 0.17), NIGHT[0], 70, 0.8);
+  fillPoly(P, blot, WAX.base[0], 165);
+  for (const [k, inks, over, broad, h] of [[0.84, WAX.base, WAX.light, 0.34, 200], [0.42, WAX.base, WAX.dark, 0.5, 130]]) line(P, `${key}wax${k}`, ring(k), r * broad, inks, over, h, 5);
+  line(P, key + 'shine', ring(0.86).slice(7, 12), r * 0.18, WAX.light, BAND.light, 235, 5);
+  if (r < 5) return;
+  // the pocket of PostPock is pressed into it, which makes a good shield
+  const pocket = (k) => [[-0.4, -0.34], [0.4, -0.34], ...span(8, (t) => [Math.cos(t * Math.PI) * 0.4, 0.04 + Math.sin(t * Math.PI) * 0.4])].map(([a, b]) => [x + a * k * r, y + b * k * r * flat]);
+  fillPoly(P, pocket(1.12), WAX.dark[0], 90);
+  fillPoly(P, pocket(0.94), WAX.light[0], 200);
+  line(P, key + 'hem', span(2, (t) => [x + lerp(-0.3, 0.3, t) * r, y - 0.16 * r * flat]), r * 0.09, WAX.dark, WAX.base, 120);
+}
+
 /** The shadow of a set, to its right, on whatever it is on. */
 function paintGround(P, seed, { pose, size, wide }, stroke, ink) {
   const flat = pose === 'lying';
@@ -196,12 +237,13 @@ function paintGround(P, seed, { pose, size, wide }, stroke, ink) {
 }
 
 /** Paint a set of so many volumes: every part of it by itself, side by side in the order of arrange, so that each can be moved on the page. → a canvas */
-export function paintBooks({ S, pose, seed, count, size, colour, shade, dusk }) {
-  const { ground, volumes, wide } = arrange(pose, seed, count, size), ink = paintsOf(colour, shade, dusk), stroke = clamp(size / 32, 1.15, 4.7), style = seed % 4;
-  const marked = Math.max(0, count - 1 - (seed % 2)), parts = [ground, ...volumes].map((part) => {
+export function paintBooks({ S, pose, seed, count, size, tied, colour, shade, dusk }) {
+  const { ground, volumes, tie, wide } = arrange(pose, seed, count, size, tied), ink = paintsOf(colour, shade, dusk), stroke = clamp(size / 32, 1.15, 4.7), style = seed % 4;
+  const marked = Math.max(0, count - 1 - (seed % 2)), parts = [ground, ...volumes, ...(tie ? [tie] : [])].map((part) => {
     const P = new Painter(S, part.x, part.y, part.w, part.h), key = `${seed}/${part.nr}`;
     P.clear();
     if (part === ground) paintGround(P, seed, { pose, size, wide }, stroke, ink);
+    else if (part === tie) paintTie(P, `${seed}/tie`, tie, stroke);
     else if (pose === 'lying') paintLying(P, key, part, style, stroke, ink, { last: part.nr === count - 1, ribbon: part.nr === marked || (count > 4 && part.nr === marked - 3) });
     else paintStanding(P, key, part, style, stroke, ink);
     return litCanvas(P, { relief: 0.02 });

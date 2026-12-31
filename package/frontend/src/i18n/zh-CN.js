@@ -20,6 +20,7 @@ export default {
     switching: '正在切换数据库，请稍后重试',
     databaseUnavailable: '无法打开主数据库',
     libraryOffline: '这个数据库现在打不开',
+    databaseVersion: '当前版本的 PostPock 无法打开这个数据库',
     mcpGrantFailed: '作者已保存，但没能加入 MCP 密钥，请检查密钥的作者范围',
     diskFull: '磁盘剩余空间不足',
     network: '连接失败，请检查网络和服务状态',
@@ -93,6 +94,8 @@ export default {
     all: '将一并删除 {what}。', size: '{what}（{size}）', signedOut: '{name} 的登录也会退出。',
     from: '从这些数据库中删除', safeEach: '全部内容都已保存在各数据库自己的快照中，载入后即可恢复。', noSnapshotIn: '{names} 还没有快照，删除后无法恢复。',
     safe: '全部内容都已保存在快照「{name}」中，载入该快照即可恢复。', unsaved: '其中有 {n} 处更改尚未保存到快照，删除后无法恢复。', noSnapshot: '还没有快照，删除后无法恢复。',
+    snapshotsUpdate: '更新 PostPock 之前无法使用快照，删除后暂时不能恢复。', snapshotsUpdateIn: '更新 PostPock 之前无法使用 {names} 的快照，删除后暂时不能恢复。',
+    snapshotsUnread: '快照无法读取，删除后不能恢复。', snapshotsUnreadIn: '{names} 的快照无法读取，删除后不能恢复。',
     snapshotFirst: '先创建快照', snapshotName: '删除「{name}」之前', busy: '正在创建另一个快照，请在完成后重试。',
   },
   editor: {
@@ -392,13 +395,22 @@ export default {
     current: '当前状态', comparedTo: '与「{name}」相比', basedOn: '当前状态基于这个快照', imported: '导入',
     contains: '{authors} 位作者 · {posts} 篇文章', sincePrev: '与上一个快照相比', first: '第一个快照',
     load: '载入此快照', loadTitle: '载入快照', loadWarn: '载入后，所有尚未保存到快照的更改都会丢失。', onlyDatabase: '只会替换「{name}」中的内容，其他数据库不受影响。',
-    loadPending: '当前有 {n} 处更改尚未保存到快照。', loadClean: '当前没有未保存的更改。', saveFirst: '载入前先为当前状态创建快照',
+    loadPending: '当前有 {n} 处更改尚未保存到快照。', loadClean: '当前没有未保存的更改。', saveFirst: '载入前先为当前状态创建快照', loadFailed: '未能载入，当前内容没有变化。',
     loading: '正在载入快照', loaded: '已载入「{name}」', loadAction: '载入', busy: '正在创建快照，请稍候',
     delete: '删除',
     last: { title: '删除最后一个快照', body: '「{name}」是最后一个快照。删除它会清除全部快照记录，包括之前删除的快照，并且无法撤销。', stays: '将释放 {size}，数据库中的内容不受影响。', confirm: '清除快照记录', busy: '正在创建、导出或导入快照，请在完成后重试。', done: '已清除快照记录' },
     export: '导出快照', exportOne: '导出', exportPick: '要导出的快照', exportTo: '导出到', chooseDir: '选择文件夹', exportStart: '导出 {n} 个快照', exportStarted: '正在导出 {n} 个快照',
     import: '导入快照', importPick: '选择快照文件', importChange: '换一个文件', importTo: '导入到「{name}」', importContains: '包含 {n} 个快照', importPresent: '已在时间线上',
-    importStart: '导入 {n} 个快照', importNone: '这些快照都已在时间线上', importStarted: '正在导入快照', notArchive: '无法读取这个文件',
+    importStart: '导入 {n} 个快照', importNone: '这些快照都已在时间线上', importStarted: '正在导入快照', notArchive: '无法读取这个文件，它可能已损坏，或不是快照文件',
+    trouble: {
+      of: '「{name}」：{why}', newer: '需要 PostPock {found} 或更高版本，请先更新 PostPock', migration: '由 PostPock {found} 创建，未能转换到当前版本', unknown: '无法识别版本，可能已损坏',
+      damaged: '部分文件缺失或已损坏', access: '没有权限读取文件',
+    },
+    unread: {
+      update: '更新 PostPock 后才能使用这些快照', title: '无法读取这些快照', newer: '「{name}」由 PostPock {found} 创建，当前版本是 {version}。更新之前，无法在这里查看、载入或创建快照。',
+      there: '请在运行 PostPock 的电脑上更新。', safe: '已有的快照不受影响，其他功能都可以正常使用。', fine: '数据库本身不受影响，其他功能都可以正常使用。',
+      damaged: '如果移动或删除过这个文件夹中的内容，请放回原处，然后重新检查。', access: '请检查这个文件夹的访问权限，然后重新检查。', again: '重新检查', copy: '复制错误详情', madeWith: 'PostPock {version}',
+    },
     view: { items: '内容', files: '文件' },
     groups: {
       post: { added: '新增的文章', modified: '修改过的文章', deleted: '移除的文章' },
@@ -453,7 +465,7 @@ export default {
     database: 'PostPock 数据库', newDatabase: '将新建数据库', opened: '已打开', pickEmpty: '请选择数据库或空文件夹', notFound: '找不到这个文件夹', chooseFile: '选择此文件',
   },
   databases: {
-    title: '数据库', all: '全部数据库', count: '{n} 个数据库', primary: '主数据库', attached: '附加数据库', missing: '「{name}」现在打不开',
+    title: '数据库', all: '全部数据库', count: '{n} 个数据库', primary: '主数据库', attached: '附加数据库', missing: '「{name}」现在打不开', needsUpdate: '「{name}」需要更新 PostPock 才能打开',
     about: '与主数据库一起浏览，但各自独立保存。设置、平台账号和 MCP 密钥使用主数据库的。',
     firstTitle: '一起浏览多个数据库', firstBody: '其他文件夹或磁盘上的数据库也可以添加进来，和现在这个一起浏览。它们仍然各自独立保存。',
     contains: '{authors} 位作者 · {posts} 篇文章 · {size}', free: '磁盘剩余 {size}',
@@ -464,7 +476,7 @@ export default {
     promoteStops: '有 {n} 个同步或检查任务还没有完成，切换后会取消。已经保存的文章会保留。',
     promoteKept: '「{name}」会继续作为附加数据库打开，它的设置和账号都会保留。', takeSettings: '先把现在的设置同步过去', takeExcept: '不包括 MCP 密钥、平台账号和自定义排序',
     unmountTitle: '卸载「{name}」', unmountTasks: '这个数据库里还有 {n} 个任务没有完成，卸载会取消它们。',
-    forgetTitle: '移除「{name}」', forgetBody: '其中的内容不受影响，磁盘接回后可以重新添加。',
+    forgetTitle: '移除「{name}」', forgetBody: '其中的内容不受影响，磁盘接回后可以重新添加。', forgetUpdate: '其中的内容不受影响，更新 PostPock 后可以重新添加。',
     same: '其中的作者 {names} 也在「{database}」中，例如两边载入过同一个快照。这样的两个数据库不能一起打开。',
     sameMore: '其中的 {names} 等 {n} 位作者也在「{database}」中，例如两边载入过同一个快照。这样的两个数据库不能一起打开。',
     copy: {
@@ -474,12 +486,18 @@ export default {
     },
     recovery: {
       title: '主数据库现在打不开', other: '先用另一个数据库作为主数据库', otherHint: '原来的主数据库会留在列表中，恢复后可以重新挂载。', choose: '打开其他位置的数据库',
+      update: '更新 PostPock 后才能打开这个数据库', needs: '它需要 PostPock {found} 或更高版本，当前版本是 {version}。其中的内容没有任何改动。', otherUpdate: '原来的主数据库会留在列表中，更新后会重新打开。',
+      then: '更新后重新启动 PostPock，这个页面会自动继续。', thenThere: '请在运行 PostPock 的电脑上更新并重新启动，之后这个页面会自动继续。',
     },
     reasons: {
       unavailable: '找不到它的文件夹，磁盘可能没有接上', locked: '另一个 PostPock 正在使用它', access: '没有权限访问它的文件夹', network: '不能使用网络位置上的文件夹',
-      invalidDatabase: '它已损坏，或来自其他版本', invalidPath: '请选择本地磁盘上的文件夹', nested: '不能放在另一个打开的数据库里面，也不能包含它',
+      invalidDatabase: '它已损坏，或不是 PostPock 的数据库', invalidPath: '请选择本地磁盘上的文件夹', nested: '不能放在另一个打开的数据库里面，也不能包含它',
       occupied: '这个文件夹里有其他内容。请选择空文件夹，或已有的数据库', mounted: '这个数据库已经打开了', copy: '它是另一个打开的数据库的副本，两个不能一起打开',
       sameAuthors: '其中有作者也在另一个打开的数据库中，不能一起打开', closed: '主数据库恢复后会再打开',
+      version: {
+        newer: '需要 PostPock {found} 或更高版本，当前版本是 {version}', migration: '它来自 PostPock {found}，未能转换到当前版本。其中的内容没有任何改动。',
+        space: '它来自 PostPock {found}，需要先转换，但所在磁盘的剩余空间不足', unknown: '无法识别它的版本，可能已损坏，或来自早期的测试版本',
+      },
     },
   },
   settings: {
@@ -488,6 +506,7 @@ export default {
     about: 'PostPock {version}', of: '主数据库「{name}」的设置',
     sections: { general: '常规', data: '数据与备份', index: '索引', access: '访问与安全', mcp: 'MCP' },
     backupNone: '还没有快照', backupMeta: '{n} 个快照 · 最近一次在{date}', backupPending: '{n} 处更改尚未保存到快照', backupClean: '所有更改都已保存到快照', open: '打开',
+    backupUpdate: '更新 PostPock 后才能使用快照', backupUpdateOf: '更新 PostPock 后才能使用「{name}」的快照', backupUnread: '快照无法读取', backupUnreadOf: '「{name}」的快照无法读取',
   },
   time: { justNow: '刚刚', minutes: '{n} 分钟', hours: '{n} 小时' },
 };

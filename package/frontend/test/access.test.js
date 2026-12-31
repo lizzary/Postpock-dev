@@ -135,3 +135,19 @@ test('the setup key carries the selected grants and author scope, without retain
   assert.equal(result.secret, secret);
   assert.equal('secret' in result.key, false);
 });
+
+test('after an update the page starts anew with that of the new version, and otherwise goes on', async (t) => {
+  let loads = 0;
+  globalThis.location = { reload: () => { loads++; } };
+  t.after(() => { delete globalThis.location; });
+  const calls = responses(t, state, info, opened, prefs, state, info, opened, prefs, state, { ...info, version: '1.4.0' }, opened);
+  await initializeAccess();
+  emit('reset');
+  await initializeAccess();
+  assert.equal(loads, 0);
+  emit('reset');
+  initializeAccess();                                         // it never ends: the page goes away
+  for (let i = 0; i < 20 && !loads; i++) await setImmediate();
+  assert.equal(loads, 1);
+  assert.equal(calls.length, 11);
+});

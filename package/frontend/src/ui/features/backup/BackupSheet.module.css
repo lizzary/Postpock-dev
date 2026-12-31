@@ -50,7 +50,10 @@
 .tally [data-change='modified'] i { background: var(--accent); }
 .tally [data-change='deleted'] i { background: var(--danger); }
 .same { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; font-size: 14px; color: var(--ink-2); text-align: center; }
-.same svg { color: var(--ok); }
+.same > svg { color: var(--ok); }
+.same[data-problem] > span { max-width: 440px; line-height: 1.65; overflow-wrap: anywhere; }
+.same[data-problem] > svg { color: var(--warn); }
+.sameActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
 
 .groups { flex: 1; min-height: 0; overflow: auto; padding: 4px 22px 24px; }
 .group + .group { margin-top: 22px; }
@@ -111,6 +114,7 @@ a.post:hover .cover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--l
 .snapCardMeta { font-size: 13px; color: var(--ink-3); }
 .warn { display: flex; gap: 12px; padding: 14px 16px; border-radius: var(--r-3); background: var(--warn-soft); color: color-mix(in srgb, var(--warn) 85%, var(--ink)); }
 .warn > svg { flex-shrink: 0; margin-top: 1px; }
+.warn[data-tone='danger'] { background: var(--danger-soft); color: color-mix(in srgb, var(--danger) 85%, var(--ink)); }
 .warnTitle { font-size: 14px; font-weight: 560; line-height: 1.55; }
 .warnBody { margin-top: 2px; font-size: 13px; line-height: 1.55; color: var(--ink-2); }
 .saveFirst { font-size: 14px; }
@@ -137,7 +141,8 @@ a.post:hover .cover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--l
 .archiveText { flex: 1; min-width: 0; }
 .archiveName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 560; }
 .archiveMeta { font-size: 12.5px; color: var(--ink-3); }
-.archiveBad { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--danger); }
+.archiveBad { display: flex; gap: 6px; font-size: 12.5px; line-height: 1.5; color: var(--danger); }
+.archiveBad svg { flex-shrink: 0; margin-top: 2px; }
 .importList { display: flex; flex-direction: column; gap: 2px; }
 .importList li { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: var(--r-2); font-size: 13.5px; animation: rise 360ms var(--ease-out) both; }
 .importList li svg { flex-shrink: 0; color: var(--star); }
@@ -205,7 +210,7 @@ a.post:hover .cover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--l
 }
 /* on its side everything scrolls as one, between the bars */
 @media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) {
-  .sheet { display: block; overflow: auto; overscroll-behavior: contain; }
+  .sheet:not([data-unread]) { display: block; overflow: auto; overscroll-behavior: contain; }
   .head, .foot { position: sticky; z-index: 6; background: var(--bg-raised); }
   .head { top: 0; padding-block: 4px; }
   .foot { bottom: 0; padding-block: 6px; }

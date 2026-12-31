@@ -59,6 +59,7 @@ export function useTaskText() {
       if (task.type === 'import' && task.result?.failed) return t('import.failed', { n: fmt.number(task.result.failed) });
       if (task.missingBytes) return t('tasks.needSpace', { size: fmt.bytes(task.missingBytes) });
       if (task.resumeAt && task.error?.code === 'rateLimited') return t('tasks.resume', { time: fmt.time(task.resumeAt) });
+      if (task.type.startsWith('snapshot-')) return errorText(t, { code: task.error?.code, details: task });
       return reason(task.error?.code, platformName(task.platformId));
     },
     issues: (task) => task.issues?.map(({ authorId, remoteId, reason: code }) => [

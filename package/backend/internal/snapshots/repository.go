@@ -290,7 +290,11 @@ func databaseCatalog(ctx context.Context, filename string) (catalog, error) {
 func readSnapshot(ctx context.Context, repo *git.Repository, commit plumbing.Hash) (snapshotDB, error) {
 	db, err := openSnapshot(ctx, repo, commit)
 	if err != nil {
-		return snapshotDB{}, fmt.Errorf("%w: commit %s: %w", errCorrupt, commit, err)
+		err = fmt.Errorf("%w: commit %s: %w", errCorrupt, commit, err)
+		if co, e := repo.CommitObject(commit); e == nil {
+			err = about(co, err)
+		}
+		return snapshotDB{}, err
 	}
 	return db, nil
 }

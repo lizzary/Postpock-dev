@@ -10,11 +10,13 @@ events.subscribe((topic) => {
 });
 
 export class ApiError extends Error {
-  constructor(status, { code = 'internal', fields = [], data } = {}) {
+  /** message: what the service says went wrong, in English. It is for whoever looks for the cause, and not shown */
+  constructor(status, { code = 'internal', message, fields = [], data } = {}) {
     super(code);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.explanation = message;
     this.fields = fields;
     this.details = data;
   }

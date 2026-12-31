@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { readdir, rename } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { withBackend } from '../test-support/backend.js';
 import { folders, initializeAccess, settings } from '../src/data/api/access.js';
 import { backup } from '../src/data/api/backup.js';
 import { connections, readConnections } from '../src/data/api/connections.js';
 import { databases } from '../src/data/api/databases.js';
+import { emit } from '../src/data/api/events.js';
 import { library } from '../src/data/api/library.js';
 import { search } from '../src/data/api/search.js';
 import { stats } from '../src/data/api/stats.js';
@@ -85,4 +88,45 @@ test('Go service: databases are browsed together, and everything stays in the on
   assert.deepEqual(open().map((l) => l.id), [b.id, a.id]);
   assert.equal(settings.getSnapshot().syncThreads, 7);
   assert.deepEqual(ids((await library.home()).authors), ids([one, two]));
+}));
+
+test('Go service: snapshots that are damaged or newer, and a newer database, leave everything else as it is', {
+  skip: !process.env.POSTPOCK_TEST_EXE, timeout: 60_000,
+}, (t) => withBackend(t, async ({ dir }) => {
+  emit('reset');                                               // the service of the test before is gone
+  await initializeAccess();
+  const folder = await folders.create(dir, 'Second');
+  await databases.mount(folder.path, { create: true });
+  const [, b] = open(), author = await library.createAuthor({ platformId: 'x', name: 'Kept', databaseId: b.id });
+  const created = await backup.create('Only one', [author.id], b.id);
+  await readTasks();
+  assert.ok((await created.done).ok);
+  // what nobody has open can be changed as another program or another version would
+  const changed = async (change) => {
+    assert.equal((await databases.unmount(b.id)).ok, true);
+    await change();
+    return databases.mount(b.path);
+  };
+  const { DatabaseSync } = await import('node:sqlite');
+  const sql = (text) => { const db = new DatabaseSync(join(b.path, 'postpock.db')); try { db.exec(text); } finally { db.close(); } };
+
+  const packs = join(b.path, 'history', 'objects', 'pack'), files = await readdir(packs);
+  assert.ok(files.some((name) => name.endsWith('.pack')));
+  const move = async (from, to) => { for (const name of files) await rename(join(from, name), join(to, name)); };
+  assert.deepEqual(await changed(() => move(packs, dir)), { ok: true });
+  assert.deepEqual(ids((await library.home()).authors), [author.id]);
+  await assert.rejects(backup.overview(b.id), { code: 'checksum' });
+  assert.deepEqual((await settings.backup()).troubles.map((x) => [x.databaseId, x.kind]), [[b.id, 'damaged']]);
+  const impact = await library.wouldDelete({ authorId: author.id, databaseId: b.id });
+  assert.deepEqual([impact.authors, impact.trouble.kind], [1, 'damaged']);
+  await move(dir, packs);
+  assert.equal((await backup.overview(b.id)).snapshots.length, 1);
+
+  const { version } = settings.getSnapshot(), mark = (to) => sql(`UPDATE app_state SET value='${to}' WHERE key='database.version'`);
+  const { ok, error } = await changed(() => mark('99.0.0'));
+  assert.equal(ok, false);
+  assert.deepEqual(error.details, { reason: 'databaseVersion', version: { reason: 'newer', found: '99.0.0' } });
+  assert.equal(open().length, 1);
+  mark(version);
+  assert.deepEqual(await databases.mount(b.path), { ok: true });
 }));

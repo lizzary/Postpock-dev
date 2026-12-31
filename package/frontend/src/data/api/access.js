@@ -1,6 +1,7 @@
 import { emit, events, store } from './events.js';
 import { request } from './http.js';
 import { databases, eachDatabase, readDatabases, within } from './databases.js';
+import { SNAPSHOT_TROUBLES, snapshotTrouble } from '../domain/snapshots.js';
 
 // Before authentication only /access is public. Keep the first-paint theme while
 // waiting for the database's own preferences, without persisting any credentials.
@@ -10,6 +11,7 @@ const initial = {
 };
 const preferences = store(initial);
 let info, saved = initial, pending = [], writes = Promise.resolve(), epoch = 0;
+let served;                       // the version of PostPock this page came from
 
 function status(data) {
   const port = info?.port;
@@ -51,6 +53,12 @@ async function enter(data, at) {
   } else if (!info) {
     const [host, { problem }] = await Promise.all([request('/info'), readDatabases()]);
     if (at !== epoch) return false;
+    // PostPock was updated while the page was open. Everything starts anew here, so it can do so with the page of the new version.
+    if (served && served !== host.version && globalThis.location?.reload) {
+      location.reload();
+      return new Promise(() => {});
+    }
+    served = host.version;
     const prefs = problem ? saved : await request('/settings');
     if (at !== epoch) return false;
     info = host;
@@ -158,13 +166,18 @@ export const settings = {
   ...preferences, update,
   /** Resolves once every edit so far has been saved. They are meant for the database that is the primary one now. */
   settled: () => writes,
+  /** → { snapshots, pending: { total }, troubles: [{ databaseId, … }], see snapshotTrouble: the databases whose snapshots cannot be read, and are not counted } */
   async backup() {
-    // Each database has a history of its own, and changes of its own that are not saved yet.
-    const parts = await Promise.all(eachDatabase().map((id) => request(within('/snapshots', id))));
+    // Each database has a history of its own, and changes of its own that are not saved yet. One that cannot be read says nothing about the others.
+    const troubles = [], parts = (await Promise.all(eachDatabase().map((id) => request(within('/snapshots', id), { quiet: SNAPSHOT_TROUBLES }).catch((error) => {
+      const trouble = snapshotTrouble(error);
+      if (!trouble) throw error;
+      troubles.push({ databaseId: id, ...trouble });
+    })))).filter(Boolean);
     const snapshots = parts.flatMap((part) => part.snapshots).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     return {
       snapshots: snapshots.map(({ id, createdAt, changes }) => ({ id, createdAt, changes: { total: total(changes) } })),
-      pending: { total: parts.reduce((sum, part) => sum + total(part.working), 0) },
+      pending: { total: parts.reduce((sum, part) => sum + total(part.working), 0) }, troubles,
     };
   },
 };

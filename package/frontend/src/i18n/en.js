@@ -20,6 +20,7 @@ export default {
     switching: 'Databases are being opened or closed. Try again shortly.',
     databaseUnavailable: 'The primary database can’t be opened',
     libraryOffline: 'This database can’t be opened right now',
+    databaseVersion: 'This database can’t be opened with this version of PostPock',
     mcpGrantFailed: 'The author was saved, but couldn’t be added to the MCP keys. Check which authors the keys can use.',
     diskFull: 'Not enough free disk space',
     network: 'Check the network and the PostPock service',
@@ -93,6 +94,8 @@ export default {
     all: 'This also deletes {what}.', size: '{what} ({size})', signedOut: 'You will be signed out of {name}.',
     from: 'Delete from these databases', safeEach: 'All of it is in the snapshots of each database, and loading those brings it back.', noSnapshotIn: '{names} has no snapshot to bring anything back from.',
     safe: 'All of it is in the snapshot “{name}”, and loading that brings it back.', unsaved: { one: '{n} change is in no snapshot yet and can’t be brought back.', other: '{n} changes are in no snapshot yet and can’t be brought back.' }, noSnapshot: 'There is no snapshot to bring anything back from.',
+    snapshotsUpdate: 'Snapshots can’t be used until PostPock is updated, so this can’t be brought back for now.', snapshotsUpdateIn: 'The snapshots of {names} can’t be used until PostPock is updated, so nothing can be brought back there for now.',
+    snapshotsUnread: 'The snapshots can’t be read, so this can’t be brought back.', snapshotsUnreadIn: 'The snapshots of {names} can’t be read, so nothing can be brought back there.',
     snapshotFirst: 'Create a snapshot first', snapshotName: 'Before deleting “{name}”', busy: 'Another snapshot is being created. Try again when it’s done.',
   },
   editor: {
@@ -392,13 +395,22 @@ export default {
     current: 'Current state', comparedTo: 'Compared with “{name}”', basedOn: 'The current state is based on this snapshot', imported: 'Imported',
     contains: '{authors} authors · {posts} posts', sincePrev: 'Compared with the snapshot before', first: 'First snapshot',
     load: 'Load this snapshot', loadTitle: 'Load snapshot', loadWarn: 'Loading it discards every change that hasn’t been saved in a snapshot.', onlyDatabase: 'Only the content of “{name}” is replaced. The other databases stay as they are.',
-    loadPending: { one: '{n} change hasn’t been saved in a snapshot.', other: '{n} changes haven’t been saved in a snapshot.' }, loadClean: 'There are no unsaved changes.', saveFirst: 'Create a snapshot of the current state first',
+    loadPending: { one: '{n} change hasn’t been saved in a snapshot.', other: '{n} changes haven’t been saved in a snapshot.' }, loadClean: 'There are no unsaved changes.', saveFirst: 'Create a snapshot of the current state first', loadFailed: 'It couldn’t be loaded. Your content hasn’t changed.',
     loading: 'Loading snapshot', loaded: 'Loaded “{name}”', loadAction: 'Load', busy: 'A snapshot is being created',
     delete: 'Delete',
     last: { title: 'Delete the last snapshot', body: '“{name}” is the last snapshot. Deleting it erases the whole snapshot history, including snapshots you deleted earlier. This can’t be undone.', stays: 'This frees {size}. The database itself stays as it is.', confirm: 'Erase snapshot history', busy: 'Snapshots are being created, exported or imported. Try again when that’s done.', done: 'Snapshot history erased' },
     export: 'Export snapshots', exportOne: 'Export', exportPick: 'Snapshots to export', exportTo: 'Export to', chooseDir: 'Choose folder', exportStart: { one: 'Export {n} snapshot', other: 'Export {n} snapshots' }, exportStarted: { one: 'Exporting {n} snapshot', other: 'Exporting {n} snapshots' },
     import: 'Import snapshots', importPick: 'Choose a snapshot file', importChange: 'Choose another file', importTo: 'Imports into “{name}”', importContains: { one: 'Holds {n} snapshot', other: 'Holds {n} snapshots' }, importPresent: 'Already on the timeline',
-    importStart: { one: 'Import {n} snapshot', other: 'Import {n} snapshots' }, importNone: 'These snapshots are all on the timeline already', importStarted: 'Importing snapshots', notArchive: 'This file can’t be read',
+    importStart: { one: 'Import {n} snapshot', other: 'Import {n} snapshots' }, importNone: 'These snapshots are all on the timeline already', importStarted: 'Importing snapshots', notArchive: 'This file can’t be read. It may be damaged, or isn’t a snapshot file.',
+    trouble: {
+      of: '“{name}”: {why}', newer: 'Needs PostPock {found} or later. Update PostPock first.', migration: 'It’s from PostPock {found} and couldn’t be converted for this version', unknown: 'Its version can’t be read. It may be damaged.',
+      damaged: 'Some of the files are missing or damaged', access: 'PostPock isn’t allowed to read the files',
+    },
+    unread: {
+      update: 'Update PostPock to use these snapshots', title: 'These snapshots can’t be read', newer: '“{name}” was created with PostPock {found}, and this is {version}. Until you update, snapshots can’t be viewed, loaded or created here.',
+      there: 'PostPock has to be updated on the computer it runs on.', safe: 'The snapshots are safe, and the rest of PostPock works as usual.', fine: 'The database itself isn’t affected, and the rest of PostPock works as usual.',
+      damaged: 'If you moved or deleted anything in this folder, put it back and check again.', access: 'Check who is allowed to open this folder, then check again.', again: 'Check again', copy: 'Copy error details', madeWith: 'PostPock {version}',
+    },
     view: { items: 'Content', files: 'Files' },
     groups: {
       post: { added: 'New posts', modified: 'Edited posts', deleted: 'Removed posts' },
@@ -453,7 +465,7 @@ export default {
     database: 'PostPock database', newDatabase: 'Starts a new database', opened: 'Already open', pickEmpty: 'Choose a database or an empty folder', notFound: 'That folder could not be found', chooseFile: 'Select file',
   },
   databases: {
-    title: 'Databases', all: 'All databases', count: { one: '{n} database', other: '{n} databases' }, primary: 'Primary database', attached: 'Attached databases', missing: '“{name}” can’t be opened right now',
+    title: 'Databases', all: 'All databases', count: { one: '{n} database', other: '{n} databases' }, primary: 'Primary database', attached: 'Attached databases', missing: '“{name}” can’t be opened right now', needsUpdate: '“{name}” needs a newer PostPock',
     about: 'You browse them together with the primary database, but each one is stored on its own. Settings, platform accounts and MCP keys come from the primary one.',
     firstTitle: 'Browse several databases together', firstBody: 'Add databases from other folders or drives and browse them along with this one. Each is still stored on its own.',
     contains: '{authors} authors · {posts} posts · {size}', free: '{size} free on this drive',
@@ -464,7 +476,7 @@ export default {
     promoteStops: { one: '{n} sync or check isn’t finished and will be canceled. Posts that are already saved are kept.', other: '{n} syncs or checks aren’t finished and will be canceled. Posts that are already saved are kept.' },
     promoteKept: '“{name}” stays open as an attached database, and keeps its settings and accounts.', takeSettings: 'Copy the current settings there first', takeExcept: 'Except MCP keys, platform accounts and custom order',
     unmountTitle: 'Unmount “{name}”', unmountTasks: { one: '{n} task in this database isn’t finished. Unmounting cancels it.', other: '{n} tasks in this database aren’t finished. Unmounting cancels them.' },
-    forgetTitle: 'Remove “{name}”', forgetBody: 'Its content isn’t touched. You can add it again when the drive is back.',
+    forgetTitle: 'Remove “{name}”', forgetBody: 'Its content isn’t touched. You can add it again when the drive is back.', forgetUpdate: 'Its content isn’t touched. You can add it again after updating PostPock.',
     same: '{names} is also in “{database}”, for example because both loaded the same snapshot. Two databases like that can’t be open together.',
     sameMore: '{n} authors, including {names}, are also in “{database}”, for example because both loaded the same snapshot. Two databases like that can’t be open together.',
     copy: {
@@ -474,12 +486,18 @@ export default {
     },
     recovery: {
       title: 'The primary database can’t be opened', other: 'Use another database as the primary one for now', otherHint: 'The original one stays in the list, and can be mounted again once it’s back.', choose: 'Open a database somewhere else',
+      update: 'Update PostPock to open this database', needs: 'It needs PostPock {found} or later, and this is {version}. Nothing in it was changed.', otherUpdate: 'The original one stays in the list, and opens again after the update.',
+      then: 'After the update, start PostPock again. This page then goes on by itself.', thenThere: 'Update PostPock on the computer it runs on, and start it again there. This page then goes on by itself.',
     },
     reasons: {
       unavailable: 'Its folder can’t be found. The drive may not be connected.', locked: 'Another PostPock is using it', access: 'PostPock isn’t allowed to open its folder', network: 'Folders on a network can’t be used',
-      invalidDatabase: 'It’s damaged, or from another version', invalidPath: 'Choose a folder on a local drive', nested: 'It can’t be inside another open database, or contain one',
+      invalidDatabase: 'It’s damaged, or isn’t a PostPock database', invalidPath: 'Choose a folder on a local drive', nested: 'It can’t be inside another open database, or contain one',
       occupied: 'This folder has other content. Choose an empty folder or an existing database.', mounted: 'This database is already open', copy: 'It’s a copy of another open database. The two can’t be open together.',
       sameAuthors: 'Some of its authors are also in another open database, so they can’t be open together', closed: 'Opens again once the primary database is back',
+      version: {
+        newer: 'It needs PostPock {found} or later, and this is {version}', migration: 'It’s from PostPock {found} and couldn’t be converted for this version. Nothing in it was changed.',
+        space: 'It’s from PostPock {found} and has to be converted, but there isn’t enough free space on its drive', unknown: 'Its version can’t be read. It may be damaged, or from an early test version.',
+      },
     },
   },
   settings: {
@@ -488,6 +506,7 @@ export default {
     about: 'PostPock {version}', of: 'Settings of the primary database “{name}”',
     sections: { general: 'General', data: 'Data and backup', index: 'Indexing', access: 'Access and security', mcp: 'MCP' },
     backupNone: 'No snapshots yet', backupMeta: { one: '{n} snapshot · last {date}', other: '{n} snapshots · last {date}' }, backupPending: { one: '{n} change not in a snapshot yet', other: '{n} changes not in a snapshot yet' }, backupClean: 'Every change is saved in a snapshot', open: 'Open',
+    backupUpdate: 'Update PostPock to use the snapshots', backupUpdateOf: 'Update PostPock to use the snapshots of “{name}”', backupUnread: 'The snapshots can’t be read', backupUnreadOf: 'The snapshots of “{name}” can’t be read',
   },
   time: { justNow: 'just now', minutes: '{n} min', hours: '{n} h' },
 };

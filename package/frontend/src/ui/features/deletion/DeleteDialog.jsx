@@ -55,7 +55,7 @@ export default function DeleteDialog({ open, onClose, author, platform, database
     const problems = [];
     // one database that is busy does not keep it in the others
     for (const p of parts) {
-      const how = { databaseId: p.databaseId, snapshot: snapshot && p.unsaved > 0, onProgress: ({ done, total }) => setProgress(total ? fmt.percent(done / total) : null) };
+      const how = { databaseId: p.databaseId, snapshot: snapshot && p.unsaved > 0 && !p.trouble, onProgress: ({ done, total }) => setProgress(total ? fmt.percent(done / total) : null) };
       try {
         await (author ? libraryActions.deleteAuthor(author.id, how) : libraryActions.deletePlatform(p.platformId, how));
         putAway((author ? [author] : (authors ?? []).filter((a) => a.platformId === platform.id && (!a.databaseId || a.databaseId === p.databaseId))).map((a) => draftKey(a.id, ''))).discard();
@@ -113,14 +113,14 @@ export default function DeleteDialog({ open, onClose, author, platform, database
             <WayBack parts={parts} />
           </div>
         )}
-        {parts && sum(parts, 'unsaved') > 0 && <Checkbox checked={snapshot} disabled={!asking} onChange={setSnapshot} label={t('deletion.snapshotFirst')} className={s.first} />}
+        {parts?.some((p) => p.unsaved > 0 && !p.trouble) && <Checkbox checked={snapshot} disabled={!asking} onChange={setSnapshot} label={t('deletion.snapshotFirst')} className={s.first} />}
         {refused && <p className={s.refused} role="alert"><Icon name="alert" size={15} />{t('deletion.busy')}</p>}
       </div>
     </Dialog>
   );
 }
 
-/** Whether it could be brought back afterwards. Every database has snapshots of its own. */
+/** Whether it could be brought back afterwards. Every database has snapshots of its own, and they may be out of use. */
 function WayBack({ parts }) {
   const t = useT();
   const fmt = useFormat();
@@ -131,9 +131,14 @@ function WayBack({ parts }) {
   if (some.every((p) => p.snapshot && p.restorable)) {
     return line(true, some.length > 1 ? t('deletion.safeEach') : t('deletion.safe', { name: snapshot.name || t('backup.untitled', { date: fmt.dateSmart(snapshot.createdAt) }) }));
   }
-  const without = some.filter((p) => !p.snapshot), unsaved = sum(some.filter((p) => p.snapshot && !p.restorable), 'unsaved');
-  const names = without.map((p) => list.find((l) => l.id === p.databaseId)?.name).join(t('common.and'));
-  return <>{[without.length > 0 && line(false, some.length > 1 ? t('deletion.noSnapshotIn', { names }) : t('deletion.noSnapshot')), unsaved > 0 && line(false, t('deletion.unsaved', { n: fmt.number(unsaved) }))]}</>;
+  const waits = (p) => p.trouble?.kind === 'newer';
+  /** A line about those of them that something applies to, with their names if that is not all there is. */
+  const about = (applies, text) => {
+    const those = some.filter(applies), names = those.map((p) => list.find((l) => l.id === p.databaseId)?.name).join(t('common.and'));
+    return those.length > 0 && line(false, some.length > 1 ? t(text + 'In', { names }) : t(text));
+  };
+  const unsaved = sum(some.filter((p) => (p.snapshot || waits(p)) && !p.restorable), 'unsaved');
+  return <>{[about(waits, 'deletion.snapshotsUpdate'), about((p) => p.trouble && !waits(p), 'deletion.snapshotsUnread'), about((p) => !p.trouble && !p.snapshot, 'deletion.noSnapshot'), unsaved > 0 && line(false, t('deletion.unsaved', { n: fmt.number(unsaved) }))]}</>;
 }
 
 /** Some of what is saved there, hanging on a rail. It comes loose when the button is pointed at, and falls once it is deleted. */

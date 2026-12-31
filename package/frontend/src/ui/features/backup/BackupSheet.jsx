@@ -11,6 +11,7 @@ import { Spinner, toast, undoToast } from '../../components/feedback.jsx';
 import { Timeline, snapshotTitle } from './Timeline.jsx';
 import { Changes } from './Changes.jsx';
 import { CreateDialog, ExportDialog, ImportFlow, LastDialog, LoadDialog } from './BackupDialogs.jsx';
+import { Unreadable } from './Unreadable.jsx';
 import s from './BackupSheet.module.css';
 
 /** Data security. Every database has a history of its own: databaseId is the one that is shown first, and that is the primary one if nothing else is asked for. */
@@ -33,7 +34,10 @@ function Backup({ open, database, onDatabase, onHold, onClose }) {
   const t = useT();
   const fmt = useFormat();
   const databaseId = database?.id;
-  const { data: fetched, error, refetch } = useBackup(open, databaseId);
+  const { data: fetched, error, trouble, loading, refetch } = useBackup(open, databaseId);
+  // with trouble nothing can be done here, whatever was shown before. It stays on the page while it is looked at again
+  const unread = useKept(error && (trouble || !fetched) ? { trouble, error } : null, loading);
+  const { primary } = useDatabases(), folder = (database ?? primary)?.path;
   const tasks = useTasks();
   const [selected, setSelected] = useState('now');
   const [dialog, setDialog] = useState(null);         // { kind: 'load' | 'last' | 'export' | 'import', snap? }
@@ -47,6 +51,8 @@ function Backup({ open, database, onDatabase, onHold, onClose }) {
   const returning = useRef(null);                     // a deleted snapshot that is on its way back
 
   useEffect(() => { onHold(!!dialog); return () => onHold(false); }, [dialog, onHold]);
+  const shut = !!unread;
+  useEffect(() => { if (shut) { setDialog(null); setNaming(false); } }, [shut]);
   useEffect(() => {
     if (open && !backupDir) backupActions.defaultDirectory().then((dir) => setBackupDir((current) => current || dir), () => {});
   }, [open, backupDir]);
@@ -72,6 +78,7 @@ function Backup({ open, database, onDatabase, onHold, onClose }) {
   const snap = snaps.find((x) => x.id === selected) ?? null;
   useEffect(() => { if (data && selected !== 'now' && !snap && !leaving) setSelected('now'); }, [data, snap, selected, leaving]);
   const history = useBackupChanges(open && snap ? snap.id : null, databaseId);
+  const broken = !!snap && history.trouble?.snapshot?.id === snap.id;
   const head = snaps.find((x) => x.id === data?.head) ?? null;
   const pending = data?.pending.total ?? 0;
   const busy = !!developing;
@@ -127,25 +134,34 @@ function Backup({ open, database, onDatabase, onHold, onClose }) {
     return false;
   };
 
+  const header = (
+    <header className={s.head}>
+      <span className={s.mark}><Icon name="snapshot" size={19} /></span>
+      <h2 className={s.title}>{t('backup.title')}</h2>
+      {database && <DatabaseSelect size="sm" className={s.database} value={databaseId} onChange={onDatabase} />}
+      {!unread && (
+        <>
+          <Button variant="ghost" size="sm" icon="import" onClick={() => setDialog({ kind: 'import' })}>{t('backup.import')}</Button>
+          <Button variant="ghost" size="sm" icon="export" disabled={!snaps.length} onClick={() => setDialog({ kind: 'export' })}>{t('backup.export')}</Button>
+          <span className={s.headSep} />
+        </>
+      )}
+      <IconButton icon="close" label={t('common.close')} onClick={onClose} />
+    </header>
+  );
+  if (unread) return <div className={s.sheet} data-unread>{header}<Unreadable {...unread} folder={folder && folder.replace(/\\$/, '') + '\\history'} checking={loading} onCheck={refetch} /></div>;
+
   const index = snap ? snaps.indexOf(snap) : -1;
   return (
     <>
       <div className={s.sheet}>
-        <header className={s.head}>
-          <span className={s.mark}><Icon name="snapshot" size={19} /></span>
-          <h2 className={s.title}>{t('backup.title')}</h2>
-          {database && <DatabaseSelect size="sm" className={s.database} value={databaseId} onChange={onDatabase} />}
-          <Button variant="ghost" size="sm" icon="import" onClick={() => setDialog({ kind: 'import' })}>{t('backup.import')}</Button>
-          <Button variant="ghost" size="sm" icon="export" disabled={!snaps.length} onClick={() => setDialog({ kind: 'export' })}>{t('backup.export')}</Button>
-          <span className={s.headSep} />
-          <IconButton icon="close" label={t('common.close')} onClick={onClose} />
-        </header>
+        {header}
 
         <div className={s.wall}>
           {data ? (
             <Timeline ref={timeline} snapshots={snaps} head={data.head} pending={pending} selected={selected} onSelect={setSelected} onDelete={remove}
               developing={developing} fresh={fresh} leaving={snaps.length > 1 ? leaving : null} />
-          ) : <div className={s.wallWait}>{error ? <Button onClick={refetch}>{t('common.retry')}</Button> : <Spinner size={20} />}</div>}
+          ) : <div className={s.wallWait}><Spinner size={20} /></div>}
           {data && !snaps.length && !developing && (
             <div className={s.firstTime}>
               <h3>{t('backup.emptyTitle')}</h3>
@@ -159,7 +175,7 @@ function Backup({ open, database, onDatabase, onHold, onClose }) {
             {selected === 'now' || !snap ? (
               <>
                 <span className={s.kicker}>{developing ? t('backup.creating') : t('backup.current')}</span>
-                <h3 className={`${s.aboutTitle} num`}>{pending ? t('backup.changesN', { n: fmt.number(pending) }) : t('backup.allSaved')}</h3>
+                {data && <h3 className={`${s.aboutTitle} num`}>{pending ? t('backup.changesN', { n: fmt.number(pending) }) : t('backup.allSaved')}</h3>}
                 {head && <p className={s.aboutMeta}>{t('backup.comparedTo', { name: snapshotTitle(t, fmt, head) })}</p>}
                 {data && <p className={`${s.aboutMeta} num`}>{t('backup.contains', { authors: fmt.number(data.current.authors), posts: fmt.number(data.current.posts) })}</p>}
               </>
@@ -174,14 +190,14 @@ function Backup({ open, database, onDatabase, onHold, onClose }) {
                 <p className={s.aboutSub}>{index > 0 ? t('backup.sincePrev') : t('backup.first')}</p>
                 {snap.id === data.head && <p className={s.headNote}><span className={s.headDot} />{t('backup.basedOn')}</p>}
                 <div className={s.aboutActions}>
-                  <Button icon="history" disabled={busy} onClick={() => setDialog({ kind: 'load', snap })}>{t('backup.load')}</Button>
-                  <Button variant="ghost" icon="export" onClick={() => setDialog({ kind: 'export', snap })}>{t('backup.exportOne')}</Button>
+                  <Button icon="history" disabled={busy || broken} onClick={() => setDialog({ kind: 'load', snap })}>{t('backup.load')}</Button>
+                  <Button variant="ghost" icon="export" disabled={broken} onClick={() => setDialog({ kind: 'export', snap })}>{t('backup.exportOne')}</Button>
                   <Button variant="ghost" icon="trash" className={s.deleteBtn} disabled={!!leaving} onClick={() => remove(snap)}>{t('backup.delete')}</Button>
                 </div>
               </>
             )}
           </aside>
-          <Changes data={snap ? (history.settled ? history.data : null) : data?.working} directory={data?.directory} loading={history.loading}
+          <Changes data={snap ? (history.settled ? history.data : null) : data?.working} directory={data?.directory} loading={history.loading} error={snap ? history.error : null} onRetry={history.refetch}
             baseName={selected === 'now' ? (head ? snapshotTitle(t, fmt, head) : null) : (index > 0 ? snapshotTitle(t, fmt, snaps[index - 1]) : null)}
             onNavigate={onClose} />
         </div>

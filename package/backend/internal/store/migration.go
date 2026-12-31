@@ -45,6 +45,30 @@ type Migration struct {
 	ReadVersion, WriteVersion string
 }
 
+// VersionError carries in parts what its message says in a sentence. Only a newer
+// file asks the user for another program, the other reasons need another remedy.
+type VersionError struct {
+	Reason string `json:"reason"`          // see the constants below
+	Found  string `json:"found,omitempty"` // the version of the file, if it has a valid one
+	err    error
+}
+
+const (
+	versionNewer     = "newer"     // made for a later version of the program
+	versionMigration = "migration" // older, and it could not be brought up to date
+	versionSpace     = "space"     // the same, for lack of disk space
+	versionUnknown   = "unknown"   // the marker is missing or damaged
+)
+
+func (e *VersionError) Error() string { return e.err.Error() }
+func (e *VersionError) Unwrap() error { return e.err }
+
+// VersionOf returns the outermost version problem of an error, or nil.
+func VersionOf(err error) *VersionError {
+	v, _ := errors.AsType[*VersionError](err)
+	return v
+}
+
 func validVersion(v string) bool {
 	core, _, _ := strings.Cut(v, "+")
 	core, _, _ = strings.Cut(core, "-")
@@ -56,19 +80,19 @@ func (m Migration) Version(ctx context.Context, tx *sql.Tx) (string, error) {
 	var v string
 	if err := tx.QueryRowContext(ctx, m.ReadVersion).Scan(&v); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", fmt.Errorf("%w: cannot read %s version, expected exactly one version marker", m.ErrVersion, m.Kind)
+			return "", &VersionError{versionUnknown, "", fmt.Errorf("%w: cannot read %s version, expected exactly one version marker", m.ErrVersion, m.Kind)}
 		}
-		return "", fmt.Errorf("%w: read %s version: %w", m.ErrVersion, m.Kind, err)
+		return "", &VersionError{versionUnknown, "", fmt.Errorf("%w: read %s version: %w", m.ErrVersion, m.Kind, err)}
 	}
 	if !validVersion(v) {
-		return "", fmt.Errorf("%w: invalid %s version %q", m.ErrVersion, m.Kind, v)
+		return "", &VersionError{versionUnknown, "", fmt.Errorf("%w: invalid %s version %q", m.ErrVersion, m.Kind, v)}
 	}
 	current := postpock.Version()
 	if !validVersion(current) || m.Minimum != "" && (!validVersion(m.Minimum) || semver.Compare("v"+m.Minimum, "v"+current) > 0) {
-		return "", fmt.Errorf("%w: invalid %s version range %q to %q", m.ErrVersion, m.Kind, m.Minimum, current)
+		return "", &VersionError{versionMigration, v, fmt.Errorf("%w: invalid %s version range %q to %q", m.ErrVersion, m.Kind, m.Minimum, current)}
 	}
 	if semver.Compare("v"+v, "v"+current) > 0 {
-		return "", fmt.Errorf("%w: %s %s is newer than PostPock %s, please update PostPock", m.ErrVersion, m.Kind, v, current)
+		return "", &VersionError{versionNewer, v, fmt.Errorf("%w: %s %s is newer than PostPock %s, please update PostPock", m.ErrVersion, m.Kind, v, current)}
 	}
 	return v, nil
 }
@@ -146,7 +170,11 @@ func (m Migration) step(ctx context.Context, trial *sql.DB, from, to string) err
 func (m Migration) Apply(ctx context.Context, path, from string, validate func(*sql.Tx) error) (err error) {
 	defer func() {
 		if err != nil {
-			err = fmt.Errorf("%w: migrate %s from %s (minimum %s): %w", m.ErrVersion, m.Kind, from, m.Minimum, err)
+			reason := versionMigration
+			if DiskFull(err) {
+				reason = versionSpace
+			}
+			err = &VersionError{reason, from, fmt.Errorf("%w: migrate %s from %s (minimum %s): %w", m.ErrVersion, m.Kind, from, m.Minimum, err)}
 		}
 	}()
 	steps, err := m.plan(from, postpock.Version())

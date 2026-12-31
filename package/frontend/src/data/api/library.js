@@ -6,6 +6,7 @@ import { moveUploads } from './uploads.js';
 import { authorInput, fetchAuthor, optional, platformInput, toAuthor, toPlatform, toPostSummary } from './catalog.js';
 import { post, createPost, updatePost } from './posts.js';
 import { waitTask } from './tasks.js';
+import { snapshotTrouble } from '../domain/snapshots.js';
 
 const authorPath = (id) => '/authors/' + encodeURIComponent(id);
 const platformPath = (id) => '/platforms/' + encodeURIComponent(id);
@@ -119,6 +120,7 @@ async function restorePosts(tokens) {
 /**
  * What goes with an author or a platform in one database: { authorId | platformId, databaseId }. A platform has an ID of
  * its own in every database, see `sources`.
+ * → …, snapshot: the one the database is based on, if there is one · trouble: the snapshots cannot be read, see snapshotTrouble
  */
 async function wouldDelete({ authorId, platformId, databaseId }) {
   const path = authorId ? authorPath(authorId) : platformPath(platformId);
@@ -129,11 +131,15 @@ async function wouldDelete({ authorId, platformId, databaseId }) {
         posts.map((p) => ({ id: p.id, cover: fileUrl(p.coverId) })))
       : request(within('/authors', databaseId)).then((authors) => authors.filter((a) => a.platformId === platformId).slice(0, 5)
         .map(toAuthor).map((a) => ({ id: a.id, avatar: a.avatar, cover: a.cover ?? a.banner }))),
-    request(within('/snapshots', databaseId)),
+    // It is good to know whether it could be brought back. But not knowing is no reason to keep what is not wanted any more.
+    request(within('/snapshots', databaseId), { quiet: true }).catch((error) => {
+      if (error.name === 'AbortError') throw error;
+      return { snapshots: [], trouble: snapshotTrouble(error) ?? { kind: 'other' } };
+    }),
   ]);
   return impact && {
     ...impact, authorId, platformId, databaseId, looks, authors: impact.authorCount, posts: impact.postCount, files: impact.fileCount,
-    snapshot: timeline.snapshots.find((s) => s.id === timeline.currentId),
+    snapshot: timeline.snapshots.find((s) => s.id === timeline.currentId), trouble: timeline.trouble ?? null,
   };
 }
 

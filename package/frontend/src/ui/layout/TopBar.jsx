@@ -13,6 +13,7 @@ import { StatusDot } from '../components/feedback.jsx';
 import { TasksPanel } from '../features/tasks/TasksPanel.jsx';
 import { ConnectionsPanel } from '../features/connections/ConnectionsPanel.jsx';
 import { useConnectionNews } from '../features/connections/useConnectionNews.js';
+import { goneText } from '../features/databases/words.js';
 import { useImportNews } from '../features/importing/useImportNews.js';
 import { ServerPanel } from '../features/server/ServerPanel.jsx';
 import { IndexReminder } from '../features/indexing/IndexReminder.jsx';
@@ -161,7 +162,7 @@ function SettingsButton({ art, onClick }) {
   const t = useT();
   const gone = useDatabases().list.find((d) => !d.available);
   return (
-    <IconButton label={[t('bar.settings'), gone && t('databases.missing', { name: gone.name })].filter(Boolean).join(' · ')} tone={art ? 'art' : undefined} onClick={() => onClick(gone && 'data')}>
+    <IconButton label={[t('bar.settings'), gone && goneText(t, gone)].filter(Boolean).join(' · ')} tone={art ? 'art' : undefined} onClick={() => onClick(gone && 'data')}>
       <Icon name="settings" size={19} />
       {gone && <span className={s.serverDot} data-state="gone" />}
     </IconButton>

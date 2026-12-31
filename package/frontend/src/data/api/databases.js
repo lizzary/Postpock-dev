@@ -7,11 +7,14 @@ import { databaseNames, databaseSlots } from '../domain/databases.js';
 const NONE = { list: [], primary: null, several: false, problem: null, generation: null };
 const state = store(NONE);
 
+// problem: why it cannot be opened, or null. With 'databaseVersion' there is also version: { reason, found }. found: the version of PostPock it is from ·
+// reason: 'newer' (than this PostPock), 'migration' (older, and it could not be converted), 'space' (there was no room for that) or 'unknown'
+// needs: the version of PostPock it takes to open it, if that is all that is the matter
 function view({ databases, generation }) {
   const names = databaseNames(databases.map((d) => d.path)), slots = databaseSlots(databases.map((d) => d.id || d.path));
-  const list = databases.map(({ id, path, primary, available, problem, freeBytes }, i) => ({
+  const list = databases.map(({ id, path, primary, available, problem, version, freeBytes }, i) => ({
     id, path, primary, available, name: names[i], slot: slots.get(id || path),
-    problem: available ? null : problem ?? 'unavailable', free: freeBytes ?? null,
+    problem: available ? null : problem ?? 'unavailable', version: version ?? null, needs: version?.reason === 'newer' ? version.found : null, free: freeBytes ?? null,
   }));
   const primary = list[0] ?? null;
   return { list, primary, several: list.length > 1, problem: primary?.problem ?? null, generation };
@@ -74,7 +77,11 @@ async function change(path, method, body) {
     const data = await request('/database' + path, { method, body, quiet: true });
     if (data.databases) accept(data); else await readDatabases();
     return { ok: true };
-  } catch (error) { return { ok: false, error }; }
+  } catch (error) {
+    // It is open already, which this page may not have heard yet, as after a restart.
+    if (error.details?.reason === 'mounted') await readDatabases().catch(() => {});
+    return { ok: false, error };
+  }
 }
 export const databases = {
   ...state,

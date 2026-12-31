@@ -212,7 +212,7 @@ func (db *DB) prepareExisting(ctx context.Context, m Migration) error {
 		if version != postpock.Version() {
 			return db.Read(ctx, func(tx *sql.Tx) error {
 				if err := checkDatabaseSchema(ctx, tx); err != nil {
-					return fmt.Errorf("%w: incompatible database %s: %w", ErrDatabaseVersion, version, err)
+					return &VersionError{versionMigration, version, fmt.Errorf("%w: incompatible database %s: %w", ErrDatabaseVersion, version, err)}
 				}
 				return nil
 			})

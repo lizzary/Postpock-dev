@@ -6,6 +6,8 @@
 .why { display: flex; gap: 8px; margin-top: 10px; font-size: 14px; line-height: 1.6; color: var(--warn); text-align: left; }
 .why svg { flex-shrink: 0; margin-top: 4px; }
 .why b { display: block; font-weight: 560; overflow-wrap: anywhere; }
+.update { margin-top: 16px; font-size: 15px; line-height: 1.7; color: var(--ink-2); text-wrap: balance; }
+.update p + p { margin-top: 6px; }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 22px; }
 
 .others { width: 100%; margin-top: 40px; text-align: left; }

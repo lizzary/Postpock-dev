@@ -246,6 +246,7 @@ export const indexActions = {
 // ------------------------------------------------------------------ statistics
 const spaceQuery = (scope) => [`space:${scope.platformId ?? ''}:${scope.authorId ?? ''}`, () => api.stats.space(scope), ['stats']];
 export const useSettingsStorage = () => useQuery('settings-storage', api.stats.overview, ['stats']);
+/** The snapshots of all databases together. troubles: those that cannot be read */
 export const useSettingsBackup = () => useQuery('settings-backup', api.settings.backup, ['snapshots']);
 /** What takes up the room in a scope. `data` stays that of the scope before until the new one is here. */
 export function useSpace(scope) { const query = useQuery(...spaceQuery(scope)); return { ...query, data: useSteady(query.data) }; }
@@ -275,9 +276,11 @@ export const mcpActions = { create: api.mcp.create, update: api.mcp.update, remo
 export const mcpClientConfig = api.mcp.clientConfig;
 
 // ------------------------------------------------------------------ snapshots (data security)
+/** trouble: what is the matter with the snapshots, so that they cannot be read. See snapshotTrouble in data/domain/snapshots.js. It is not announced, but left to whoever asks. */
+const withTrouble = (query) => ({ ...query, trouble: api.snapshotTrouble(query.error) });
 // Every database has a history of its own. databaseId: undefined when there is only one
-export const useBackup = (open, databaseId) => useQuery(open ? `backup:${databaseId ?? ''}` : null, () => api.backup.overview(databaseId), ['snapshots'], { retain: false });
-export const useBackupChanges = (id, databaseId) => useQuery(id ? `backup-changes:${databaseId ?? ''}:${id}` : null, () => api.backup.changes(id, databaseId), ['snapshots'], { retain: false });
+export const useBackup = (open, databaseId) => withTrouble(useQuery(open ? `backup:${databaseId ?? ''}` : null, () => api.backup.overview(databaseId), ['snapshots'], { retain: false }));
+export const useBackupChanges = (id, databaseId) => withTrouble(useQuery(id ? `backup-changes:${databaseId ?? ''}:${id}` : null, () => api.backup.changes(id, databaseId), ['snapshots'], { retain: false }));
 export const backupActions = {
   defaultDirectory: api.backup.defaultDirectory,
   create: api.backup.create,

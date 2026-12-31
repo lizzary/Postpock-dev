@@ -297,13 +297,14 @@ func TestNewerDatabaseRequiresUpdate(t *testing.T) {
 		}
 	}
 	requireUpdate(c.call(t, "GET info", "", 200, `"databaseProblem":"databaseVersion"`, `"databaseMessage":`))
-	requireUpdate(c.call(t, "GET database", "", 200, `"available":false`, `"problem":"databaseVersion"`, `"message":`))
-	requireUpdate(c.call(t, "GET home", "", 422, `"code":"databaseVersion"`))
+	const version = `"version":{"reason":"newer","found":"999.0.0"}`
+	requireUpdate(c.call(t, "GET database", "", 200, `"available":false`, `"problem":"databaseVersion"`, `"message":`, version))
+	requireUpdate(c.call(t, "GET home", "", 422, `"code":"databaseVersion"`, version))
 
 	// Recovery still works. A rejected switch or mount must keep this library active.
 	requireUpdate(c.call(t, "PUT database/primary", fmt.Sprintf(`{"id":%q}`, otherID), 200, `"problem":"databaseVersion"`))
 	for _, route := range []string{"PUT database", "POST database/mount"} {
-		requireUpdate(c.call(t, route, databasePath(newer), 422, `"code":"databaseVersion"`, `"reason":"databaseVersion"`))
+		requireUpdate(c.call(t, route, databasePath(newer), 422, `"code":"databaseVersion"`, `"reason":"databaseVersion"`, version))
 		c.call(t, "GET home", "", 200, "On B", `"authorCount":1`)
 		c.call(t, "GET info", "", 200, `"databaseGeneration":1`, `"databaseProblem":null`)
 	}

@@ -75,6 +75,7 @@
   .row > :first-child { grid-row: span 2; align-self: end; }
   .row > .text, .row > .hint { padding-bottom: 8px; }
   .row > .plus { justify-self: start; }
+  .actions > :only-child { margin-left: -11px; }           /* it has no border: its words are in line with the others */
   .faces > :nth-child(n + 4) { display: none; }
 }
 /* there is not enough height for the words under the books */

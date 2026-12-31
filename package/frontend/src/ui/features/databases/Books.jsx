@@ -21,11 +21,11 @@ function useInks(box, slot) {
  * How a set is laid out (see arrange), and the place it takes: width, height, and where in it x = 0 is. On a shelf that is as wide as the set. A pile has
  * the same place however many are in it, and rises over it.
  */
-function useSet(pose, seed, count, size) {
+function useSet(pose, seed, count, size, tied) {
   return useMemo(() => {
-    const set = arrange(pose, seed, count, size), width = pose === 'lying' ? size * 1.2 : Math.ceil(set.wide);
+    const set = arrange(pose, seed, count, size, tied), width = pose === 'lying' ? size * 1.2 : Math.ceil(set.wide);
     return { ...set, width, height: Math.round(size * (pose === 'lying' ? 0.5 : 1 + HEAD)), left: pose === 'lying' ? width / 2 : 0 };
-  }, [pose, seed, count, size]);
+  }, [pose, seed, count, size, tied]);
 }
 
 // ------------------------------------------------------------------ in lines, or in plain colours
@@ -52,8 +52,8 @@ function Sketch({ set: { volumes, width, height, left } }) {
 
 // ------------------------------------------------------------------ painted
 /** A set that is painted, every volume on a canvas of its own. job: null while its paints are not known; the places are there already · lively: a volume that is touched gives way */
-function Volumes({ set: { ground, volumes, width, height, left }, job, rank, lively }) {
-  const parts = [ground, ...volumes], canvases = useRef([]);
+function Volumes({ set: { ground, volumes, tie, width, height, left }, job, rank, lively }) {
+  const parts = [ground, ...volumes, ...(tie ? [tie] : [])], canvases = useRef([]);
   const there = usePicture(job, rank, (sheet, S) => {
     let x = 0;
     for (const [i, { w, h }] of parts.entries()) {
@@ -71,8 +71,8 @@ function Volumes({ set: { ground, volumes, width, height, left }, job, rank, liv
     <span className={s.set} data-there={there} {...(lively && { 'data-lively': '', onPointerDown: touch, onPointerMove: touch, onPointerLeave: leave, onPointerCancel: leave, onPointerUp: (e) => e.pointerType !== 'mouse' && leave() })}>
       {!there && <svg className={s.plain} width={width} height={height} viewBox={`${-left} ${-height} ${width} ${height}`}>{volumes.map((v) => v.sides.map(({ is, points }) => <path key={v.nr + is} className={s[is]} d={path(points) + 'Z'} />))}</svg>}
       {parts.map(({ nr, middle, x, y, w, h }, i) => (
-        <canvas key={i} ref={(el) => { canvases.current[i] = el; }} className={i ? s.volume : s.ground} data-volume={nr} data-touched={i > 0 && nr === touched}
-          style={{ left: left + x, top: height + y, width: w, height: h, '--nr': nr, transformOrigin: middle && `${middle[0] - x}px ${middle[1] - y}px` }} />
+        <canvas key={i} ref={(el) => { canvases.current[i] = el; }} className={i ? s.volume : s.ground} data-volume={nr} data-touched={nr != null && nr === touched}
+          style={{ left: left + x, top: height + y, width: w, height: h, '--nr': nr ?? volumes.length, transformOrigin: middle && `${middle[0] - x}px ${middle[1] - y}px` }} />
       ))}
     </span>
   );
@@ -84,17 +84,19 @@ export const SOME = 5;
 export const authorsIn = ({ data, loading }, { id }) => data?.get(id)?.authors ?? (data && !loading ? SOME : undefined);
 
 /**
- * A database as a set of books, see art/land/books.js. One that cannot be opened is only drawn.
+ * A database as a set of books, see art/land/books.js. One that cannot be opened is only drawn, unless it is known to be there and only waits for another
+ * version of PostPock: then it is tied up.
  * authors: how many are in it, see authorsIn · pose: 'standing' on a shelf, or 'lying' in a pile · size: how long a tall volume is, in px ·
  * most: no more volumes than that · lively: see Volumes · rank: see Painted
  */
-export function Books({ database: { id, path: folder, slot, available }, authors, pose = 'standing', size, most = Infinity, lively, rank = 1 }) {
+export function Books({ database: { id, path: folder, slot, available, version }, authors, pose = 'standing', size, most = Infinity, lively, rank = 1 }) {
+  const tied = !available && !!version && version.reason !== 'unknown';
   const box = useRef(null), inks = useInks(box, slot), seed = hash(id || folder) % 997, count = Math.min(most, volumesFor(available ? authors ?? 0 : SOME));
-  const set = useSet(pose, seed, count, size);
+  const set = useSet(pose, seed, count, size, tied);
   return (
     <span ref={box} className={s.books} style={{ width: set.width, height: set.height, '--tone': `var(--database-${slot})` }} data-books={id} data-pose={pose} data-size={size} aria-hidden="true">
-      {!available && <Sketch set={set} />}
-      {available && authors != null && <Volumes key={`${seed}/${count}`} set={set} job={inks && { type: 'books', pose, seed, count, size, ...inks }} rank={rank} lively={lively} />}
+      {!available && !tied && <Sketch set={set} />}
+      {(tied || (available && authors != null)) && <Volumes key={`${seed}/${count}/${tied}`} set={set} job={inks && { type: 'books', pose, seed, count, size, tied, ...inks }} rank={rank} lively={lively && !tied} />}
     </span>
   );
 }

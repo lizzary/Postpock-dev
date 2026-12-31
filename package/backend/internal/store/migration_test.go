@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/mattn/go-sqlite3"
+
 	"postpock"
 )
 
@@ -63,10 +65,10 @@ func TestDatabaseVersion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, tt := range []struct{ sql, reason string }{
-		{"UPDATE app_state SET value='999.0.0' WHERE key='database.version'; DELETE FROM app_state WHERE key='database.id'", "please update PostPock"},
-		{"UPDATE app_state SET value='bad' WHERE key='database.version'", "invalid database version"},
-		{"DELETE FROM app_state WHERE key='database.version'", "read database version"},
+	for _, tt := range []struct{ sql, reason, kind, found string }{
+		{"UPDATE app_state SET value='999.0.0' WHERE key='database.version'; DELETE FROM app_state WHERE key='database.id'", "please update PostPock", versionNewer, "999.0.0"},
+		{"UPDATE app_state SET value='bad' WHERE key='database.version'", "invalid database version", versionUnknown, ""},
+		{"DELETE FROM app_state WHERE key='database.version'", "read database version", versionUnknown, ""},
 	} {
 		writer, err := sql.Open(driverName, fileURI(path)+"?mode=rw")
 		if err != nil {
@@ -87,6 +89,8 @@ func TestDatabaseVersion(t *testing.T) {
 		}
 		if db, err := Open(ctx, path, 4); db != nil || !errors.Is(err, ErrDatabaseVersion) || !strings.Contains(err.Error(), tt.reason) {
 			t.Fatalf("expected %s: %v", tt.reason, err)
+		} else if v := VersionOf(err); v == nil || v.Reason != tt.kind || v.Found != tt.found {
+			t.Fatalf("expected %s %q: %+v", tt.kind, tt.found, v)
 		}
 		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
 			t.Fatalf("modified rejected database: %v", err)
@@ -175,6 +179,8 @@ func TestDatabaseMigrationFailure(t *testing.T) {
 		_, err := openDatabase(t.Context(), path, 4, m)
 		if !errors.Is(err, ErrDatabaseVersion) || !strings.Contains(err.Error(), tt.reason) {
 			t.Fatalf("expected %s: %v", tt.reason, err)
+		} else if v := VersionOf(err); v == nil || v.Reason != versionMigration || v.Found != "0.0.0" {
+			t.Fatalf("failed migration described as %+v", v)
 		}
 		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
 			t.Fatalf("modified original: %v", err)
@@ -182,6 +188,23 @@ func TestDatabaseMigrationFailure(t *testing.T) {
 		if matches, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".postpock-migration-*")); err != nil || len(matches) > 0 {
 			t.Fatalf("trial files: %v %v", matches, err)
 		}
+	}
+}
+
+// A full disk is the one failure a user can put right without another program.
+func TestMigrationWithoutSpace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "postpock.db")
+	db := openTestDB(t, path)
+	if _, err := db.writer.Exec("UPDATE app_state SET value='0.0.0' WHERE key='database.version'"); err != nil {
+		t.Fatal(err)
+	}
+	m := trialMigration("SELECT 1")
+	err := m.Apply(t.Context(), path, "0.0.0", func(*sql.Tx) error { return sqlite3.Error{Code: sqlite3.ErrFull} })
+	if v := VersionOf(err); !errors.Is(err, ErrDatabaseVersion) || v == nil || v.Reason != versionSpace || v.Found != "0.0.0" {
+		t.Fatalf("%+v: %v", v, err)
+	}
+	if err := db.Check(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }
 

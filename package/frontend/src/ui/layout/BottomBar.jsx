@@ -8,6 +8,7 @@ import { useWayDown } from '../lib/useWayDown.js';
 import { Icon } from '../icons/Icon.jsx';
 import { Drawer } from '../components/overlay.jsx';
 import { ConnectionsPanel } from '../features/connections/ConnectionsPanel.jsx';
+import { goneText } from '../features/databases/words.js';
 import { IndexReminder } from '../features/indexing/IndexReminder.jsx';
 import { ServerPanel } from '../features/server/ServerPanel.jsx';
 import { TasksPanel } from '../features/tasks/TasksPanel.jsx';
@@ -88,7 +89,7 @@ function More({ entries, tasks, onShow, onClose, current }) {
         { id: 'index', icon: 'index', label: t('indexing.title'), says: unindexed > 0 && t('author.unindexed', { n: fmt.number(unindexed) }), tone: 'star', onClick: go(entries.index) },
         { id: 'tasks', icon: 'tasks', label: t('bar.tasks'), says: tasks > 0 && t('bar.running', { n: tasks }), tone: 'star', onClick: () => onShow('tasks') },
         { id: 'connections', icon: 'plug', label: t('bar.connections'), says: expired.length > 0 && `${expired[0].name} · ${t(`status.${expired[0].status}`)}`, tone: 'warn', onClick: () => onShow('connections') },
-        { id: 'databases', icon: 'database', label: t('databases.title'), says: gone ? t('databases.missing', { name: gone.name }) : several && t('databases.count', { n: databases.length }), tone: gone && 'warn', onClick: go(entries.databases) },
+        { id: 'databases', icon: 'database', label: t('databases.title'), says: gone ? goneText(t, gone) : several && t('databases.count', { n: databases.length }), tone: gone && 'warn', onClick: go(entries.databases) },
         state && { id: 'server', icon: 'broadcast', label: t('server.title'), says: t(`server.${state}`), tone: state === 'running' ? 'ok' : 'warn', onClick: () => onShow('server') },
         { id: 'settings', icon: 'settings', label: t('bar.settings'), onClick: go(entries.settings) },
       ].filter(Boolean).map(tile)}

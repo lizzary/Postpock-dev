@@ -465,12 +465,14 @@ func TestBrokenSnapshotDoesNotBlockLibrary(t *testing.T) {
 	if err := os.Rename(pack, pack+".away"); err != nil {
 		t.Fatal(err)
 	}
-	c.call(t, "GET snapshots/"+id+"/changes", "", 422, `"code":"checksum"`, "missing snapshot.db pack")
+	named := fmt.Sprintf(`"data":{"snapshot":{"id":%q,"name":"Saved","createdAt":`, id)
+	c.call(t, "GET snapshots/"+id+"/changes", "", 422, `"code":"checksum"`, "missing snapshot.db pack", named)
 	job := c.call(t, "POST snapshots/"+id+"/load", "{}", 202)
 	v := waitTask(t, c, field(t, job, "taskId"), tasks.Failed)
 	if v.Error != "checksum" || !strings.Contains(v.Message, "missing snapshot.db pack") {
 		t.Fatal(v)
 	}
+	c.call(t, "GET tasks", "", 200, `"error":"checksum"`, named)
 	// Simulate a process exit followed by a missing database pack.
 	if err := c.dbs.active.db.Write(t.Context(), func(tx *sql.Tx) error {
 		_, err := tx.Exec("INSERT INTO app_state VALUES('snapshotLoading',?)", id)
@@ -486,7 +488,7 @@ func TestBrokenSnapshotDoesNotBlockLibrary(t *testing.T) {
 	}
 	reopen()
 	c.call(t, "GET posts/"+post, "", 200, "Live edit")
-	c.call(t, "GET snapshots", "", 422, "missing snapshot.db pack")
+	c.call(t, "GET snapshots", "", 422, "missing snapshot.db pack", named)
 	c.call(t, "GET stats/overview", "", 200)
 	c.call(t, "PATCH posts/"+post, `{"revision":2,"title":"Edit after failure"}`, 200)
 	if err := os.Rename(pack+".away", pack); err != nil {

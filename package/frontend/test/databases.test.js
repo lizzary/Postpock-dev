@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { settings } from '../src/data/api/access.js';
 import { connections } from '../src/data/api/connections.js';
 import { emit, events } from '../src/data/api/events.js';
 import { request } from '../src/data/api/http.js';
@@ -232,4 +233,53 @@ test('a key keeps authors that are not listed right now, unless its authors are 
   assert.deepEqual(calls.at(-1), ['PATCH', '/mcp/keys/k', { includeFutureAuthors: true }]);
   await keyActions.update('k', { scope: { authorIds: ['one'], future: true } }, before);
   assert.deepEqual(calls.at(-1), ['PATCH', '/mcp/keys/k', { authorIds: ['one'], includeFutureAuthors: true }]);
+});
+
+test('a database from another version says which one it takes, and only a newer one can be opened by an update', async (t) => {
+  const old = (reason, found) => ({ available: false, problem: 'databaseVersion', version: { reason, found } });
+  service(t, list(1, a, { ...b, ...old('newer', '1.4.0') }, { ...c, ...old('migration', '0.0.0') }));
+  await readDatabases();
+  const [first, second, third] = databases.getSnapshot().list;
+  assert.deepEqual([first.version, first.needs], [null, null]);
+  assert.deepEqual([second.problem, second.needs], ['databaseVersion', '1.4.0']);
+  assert.deepEqual([third.version.reason, third.needs], ['migration', null]);
+});
+
+test('a database that turns out to be open already is shown, and one that is refused for another reason is not looked for', async (t) => {
+  const { calls } = service(t, list(1, a), failure(409, 'conflict', { reason: 'mounted' }), list(1, a, b), failure(422, 'databaseVersion', { reason: 'databaseVersion', version: { reason: 'newer', found: '1.4.0' } }));
+  await readDatabases();
+  assert.equal((await databases.mount(b.path)).ok, false);
+  assert.equal(databases.getSnapshot().list.length, 2);
+  assert.equal((await databases.mount(c.path)).error.details.version.found, '1.4.0');
+  assert.equal(calls.length, 4);
+});
+
+test('snapshots that cannot be read are left out of the sum and named, and any other error is one', async (t) => {
+  const { topics } = service(t, list(1, a, b), { snapshots: [{ id: 's', createdAt: '2026-12-30', changes: { added: 2, modified: 0, deleted: 0 } }], working: { added: 1, modified: 0, deleted: 0 } }, failure(422, 'checksum'),
+    failure(500, 'internal'), { snapshots: [], working: { added: 0, modified: 0, deleted: 0 } });
+  await readDatabases();
+  const { snapshots, pending, troubles } = await settings.backup();
+  assert.deepEqual([snapshots.length, pending.total], [1, 1]);
+  assert.deepEqual(troubles.map((x) => [x.databaseId, x.kind]), [['db_b', 'damaged']]);
+  assert.deepEqual(topics, []);
+  await assert.rejects(settings.backup(), { code: 'internal' });
+});
+
+test('what goes with an author is known without the snapshots, too', async (t) => {
+  const { topics } = service(t, list(1, a));
+  await readDatabases();
+  t.mock.method(globalThis, 'fetch', async (url) => (url.includes('/snapshots') ? failure(422, 'snapshotVersion', { version: { reason: 'newer', found: '1.4.0' } }) : Response.json(/impact|delet/.test(url) ? { postCount: 3, fileCount: 4, authorCount: 1 } : [])));
+  const { posts, snapshot, trouble } = await library.wouldDelete({ authorId: 'x', databaseId: 'db_a' });
+  assert.deepEqual([posts, snapshot, trouble.found], [3, undefined, '1.4.0']);
+  assert.deepEqual(topics, []);
+});
+
+test('the ribbon goes round every volume and the seal is within its picture, on the shelf and on the desk', () => {
+  for (const [pose, size] of [['standing', 78], ['lying', 152]]) for (let seed = 0; seed < 200; seed += 7) for (let count = 1; count <= 7; count++) {
+    const { tie, volumes } = arrange(pose, seed, count, size, true), { at: [x, y], r } = tie.seal;
+    assert.ok(x - r >= tie.x && x + r <= tie.x + tie.w && y - r >= tie.y && y + r <= tie.y + tie.h, `${pose} ${seed} ${count}`);
+    const xs = tie.ribbons.flat().map((p) => p[0]), middles = volumes.map((v) => v.middle[0]);
+    assert.ok(Math.min(...xs) <= Math.min(...middles) && Math.max(...xs) >= Math.max(...middles));
+  }
+  assert.equal(arrange('lying', 1, 3, 78).tie, null);
 });

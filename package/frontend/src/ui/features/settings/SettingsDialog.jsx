@@ -9,8 +9,10 @@ import { IconButton, Segmented } from '../../components/controls.jsx';
 import { Drum } from '../../components/database.jsx';
 import { Dialog } from '../../components/overlay.jsx';
 import { navigate, paths } from '../../../app/router.jsx';
+import { Painted } from '../../art/land/Painted.jsx';
 import { StackMark, useStorageWords } from '../../pages/stats/Storage.jsx';
 import { Books, Shelf, authorsIn } from '../databases/Books.jsx';
+import { goneText } from '../databases/words.js';
 import { PasswordSetting, ServerSetting } from './AccessSettings.jsx';
 import { McpSetting } from './McpSettings.jsx';
 import { IndexSetting } from './IndexSettings.jsx';
@@ -36,7 +38,7 @@ export default function SettingsDialog({ open, onClose, section = 'general', foc
   useEffect(() => { if (open) { setCurrent(section); setSpot(focus ? { id: focus, n: Date.now() } : null); } }, [open, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   const go = (id, f = null) => { setCurrent(id); setSpot(f ? { id: f, n: Date.now() } : null); };
   // the big work surfaces open on their own; settings steps aside for them
-  const handOff = (name) => { onClose(); openOverlay(name); };
+  const handOff = (name, props) => { onClose(); openOverlay(name, props); };
 
   const status = {
     access: [access.password.enabled && 'lock', (access.server.enabled || access.server.running) && 'broadcast'].filter(Boolean),
@@ -73,7 +75,7 @@ export default function SettingsDialog({ open, onClose, section = 'general', foc
           </header>
           <div className={s.paneBody} key={current}>
             {current === 'general' && <General />}
-            {current === 'data' && <Data onOpenDatabases={() => handOff('databases')} onOpenBackup={() => handOff('backup')} onOpenStats={() => { onClose(); navigate(paths.stats()); }} />}
+            {current === 'data' && <Data onOpenDatabases={() => handOff('databases')} onOpenBackup={(databaseId) => handOff('backup', { databaseId })} onOpenStats={() => { onClose(); navigate(paths.stats()); }} />}
             {current === 'access' && (
               <>
                 <PasswordSetting highlight={spot?.id === 'password' ? spot.n : 0} />
@@ -156,7 +158,7 @@ function DatabasesCard({ onOpen }) {
       <span className={s.backupText}>
         <span className={s.backupTitle}><Icon name="database" size={16} />{t('databases.title')}</span>
         <span className={s.backupMeta}>{several ? t('databases.count', { n: list.length }) : primary?.path}</span>
-        {gone ? <span className={`${s.backupMeta} ${s.gone}`}>{t('databases.missing', { name: gone.name })}</span>
+        {gone ? <span className={`${s.backupMeta} ${s.gone}`}>{goneText(t, gone)}</span>
           : several && <span className={`${s.backupMeta} ${s.names}`}>{list.map((d) => d.name).join(t('common.and'))}</span>}
       </span>
       <span className={s.backupGo}>{t('common.manage')}<Icon name="arrow-right" size={15} /></span>
@@ -184,17 +186,41 @@ function StorageCard({ onOpen }) {
 }
 
 /**
- * The data-backup entry: the recent snapshots as a small timeline — each one placed by its date, its bar showing how
- * much it saved — ending in "now" with what is still unsaved.
+ * The data-backup entry: how the snapshots stand. If those of a database cannot be read it says so, and leads there. onOpen(databaseId): undefined for the one that is
+ * shown first anyway
  */
 function BackupCard({ onOpen }) {
   const t = useT();
   const fmt = useFormat();
+  const { list } = useDatabases();
   const { data } = useSettingsBackup();
-  const snaps = data?.snapshots ?? [];
-  const last = snaps.at(-1);
-  const pending = data?.pending.total ?? 0;
-  const shown = snaps.slice(-8);
+  const snaps = data?.snapshots ?? [], last = snaps.at(-1), pending = data?.pending.total ?? 0;
+  const [trouble] = data?.troubles ?? [], newer = trouble?.kind === 'newer', owner = trouble?.databaseId && list.find((d) => d.id === trouble.databaseId)?.name;
+  const none = !!trouble && !last;               // there is nothing to tell but that
+  return (
+    <button type="button" className={s.backup} onClick={() => onOpen(trouble?.databaseId)}>
+      {none ? <SmallCanvases bare={!newer} /> : <SmallTimeline snaps={snaps} pending={pending} />}
+      <span className={s.backupText}>
+        <span className={s.backupTitle}><Icon name="snapshot" size={16} />{t('backup.entry')}</span>
+        {!none && <span className={s.backupMeta}>{data ? (last ? t('settings.backupMeta', { n: snaps.length, date: fmt.relative(last.createdAt) }) : t('settings.backupNone')) : '\u00a0'}</span>}
+        {trouble ? <span className={`${s.backupMeta} ${s.gone} ${s.whole}`}>{t(`settings.backup${newer ? 'Update' : 'Unread'}${owner ? 'Of' : ''}`, { name: owner })}</span>
+          : data && (pending > 0 || last) && <span className={s.backupState} data-pending={pending > 0}><i />{pending > 0 ? t('settings.backupPending', { n: fmt.number(pending) }) : t('settings.backupClean')}</span>}
+      </span>
+      <span className={s.backupGo}>{t('settings.open')}<Icon name="arrow-right" size={15} /></span>
+    </button>
+  );
+}
+
+/** Some canvases that are turned to the wall, as in the window that the card leads to. bare: the one in the middle has lost its cloth */
+function SmallCanvases({ bare }) {
+  const { theme } = useSettings();
+  const canvases = [{ x: 30, y: 38, w: 38, h: 30, turn: -0.04 }, { x: 103, y: 38, w: 34, h: 37, turn: 0.05 }, { x: 66, y: 40, w: 46, h: 34, turn: -0.01, bare }];
+  return <Painted className={s.mini} w={140} h={44} rank={2} job={{ type: 'turned', w: 140, h: 44, canvases, size: 0.95, shade: theme === 'dark' ? '#34335c' : '#a596b4' }} />;
+}
+
+/** The recent snapshots, each one placed by its date, its bar showing how much it saved, ending in "now" with what is still unsaved. */
+function SmallTimeline({ snaps, pending }) {
+  const last = snaps.at(-1), shown = snaps.slice(-8);
   const W = 140, AXIS = 34, X0 = 6, X1 = W - 8;
   const t0 = shown.length ? Date.parse(shown[0].createdAt) : Date.now(), t1 = Date.now();
   const xOf = (iso) => X0 + ((Date.parse(iso) - t0) / Math.max(1, t1 - t0)) * (X1 - X0 - 16);
@@ -202,30 +228,22 @@ function BackupCard({ onOpen }) {
   const h = (n) => (n ? 4 + 18 * Math.sqrt(n / max) : 0);
   const lastX = last ? xOf(last.createdAt) : X0;
   return (
-    <button type="button" className={s.backup} onClick={onOpen}>
-      <svg className={s.mini} viewBox={`0 0 ${W} 44`} aria-hidden="true">
-        <path d={`M2 ${AXIS}H${W - 2}`} className={s.miniAxis} />
-        {last && <path d={`M${lastX} ${AXIS}H${X1}`} className={s.miniLit} data-pending={pending > 0} />}
-        {shown.map((x, i) => {
-          const cx = xOf(x.createdAt);
-          return (
-            <g key={x.id} className={s.miniSnap} style={{ '--k': i }}>
-              <rect x={cx - 2} y={AXIS - 5 - h(x.changes.total)} width={4} height={h(x.changes.total)} rx={1.5} />
-              <circle cx={cx} cy={AXIS} r={2.6} />
-            </g>
-          );
-        })}
-        <g className={s.miniNow} data-pending={pending > 0} style={{ '--k': shown.length }}>
-          {pending > 0 && <rect x={X1 - 2.5} y={AXIS - 5 - h(pending)} width={5} height={h(pending)} rx={1.5} />}
-          <circle cx={X1} cy={AXIS} r={3.4} />
-        </g>
-      </svg>
-      <span className={s.backupText}>
-        <span className={s.backupTitle}><Icon name="snapshot" size={16} />{t('backup.entry')}</span>
-        <span className={s.backupMeta}>{data ? (last ? t('settings.backupMeta', { n: snaps.length, date: fmt.relative(last.createdAt) }) : t('settings.backupNone')) : ' '}</span>
-        {data && (pending > 0 || last) && <span className={s.backupState} data-pending={pending > 0}><i />{pending > 0 ? t('settings.backupPending', { n: fmt.number(pending) }) : t('settings.backupClean')}</span>}
-      </span>
-      <span className={s.backupGo}>{t('settings.open')}<Icon name="arrow-right" size={15} /></span>
-    </button>
+    <svg className={s.mini} viewBox={`0 0 ${W} 44`} aria-hidden="true">
+      <path d={`M2 ${AXIS}H${W - 2}`} className={s.miniAxis} />
+      {last && <path d={`M${lastX} ${AXIS}H${X1}`} className={s.miniLit} data-pending={pending > 0} />}
+      {shown.map((x, i) => {
+        const cx = xOf(x.createdAt);
+        return (
+          <g key={x.id} className={s.miniSnap} style={{ '--k': i }}>
+            <rect x={cx - 2} y={AXIS - 5 - h(x.changes.total)} width={4} height={h(x.changes.total)} rx={1.5} />
+            <circle cx={cx} cy={AXIS} r={2.6} />
+          </g>
+        );
+      })}
+      <g className={s.miniNow} data-pending={pending > 0} style={{ '--k': shown.length }}>
+        {pending > 0 && <rect x={X1 - 2.5} y={AXIS - 5 - h(pending)} width={5} height={h(pending)} rx={1.5} />}
+        <circle cx={X1} cy={AXIS} r={3.4} />
+      </g>
+    </svg>
   );
 }

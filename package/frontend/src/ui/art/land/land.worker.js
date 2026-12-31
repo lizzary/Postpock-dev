@@ -1,4 +1,4 @@
-// Paints the pictures of the statistics, the multimedia page, the favorites and the databases away from the pages themselves: one job in, one picture out.
+// Paints the pictures of the statistics, the multimedia page, the favorites, the databases and the snapshots away from the pages themselves: one job in, one picture out.
 import { Painter, litCanvas } from '../starry/engine.js';
 import { paintBookcase } from './bookcase.js';
 import { SHELF, paintBooks, paintShelf } from './books.js';
@@ -8,6 +8,7 @@ import { FRAME_ROOM, paintFrame, paintRoom } from './room.js';
 import { STACK_RATIO, paintStack } from './stacks.js';
 import { EDGE } from './strips.js';
 import { paintStudy } from './study.js';
+import { paintStudio, paintTurned } from './turned.js';
 
 /** Every job has S, the pixels to a unit, and is laid out in units; what is not painted stays clear. */
 function on(S, x, y, w, h, paint) {
@@ -40,6 +41,8 @@ const JOBS = {
   books: paintBooks,
   shelf: ({ S, w, scale, ...shelf }) => on(S, 0, 0, w, SHELF * scale, (P) => paintShelf(P, { w, scale, ...shelf })),
   study: ({ S, w, h, ...study }) => on(S, 0, 0, w, h, (P) => paintStudy(P, { w, h, ...study })),
+  studio: ({ S, w, h, bare }) => on(S, 0, 0, w, h, (P) => paintStudio(P, { w, h, bare })),
+  turned: ({ S, w, h, ...turned }) => on(S, 0, 0, w, h, (P) => paintTurned(P, turned)),
   room: ({ S, w, h, ...room }) => on(S, 0, 0, w, h, (P) => paintRoom(P, { w, h, ...room })),
   bookcase: ({ S, w, h, ...bookcase }) => on(S, 0, 0, w, h, (P) => paintBookcase(P, { w, h, ...bookcase })),
   /** With room around it for its shadow and its cord. */

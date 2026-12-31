@@ -7,7 +7,7 @@ import { Button, Checkbox } from '../../components/controls.jsx';
 import { Drum } from '../../components/database.jsx';
 import { Dialog } from '../../components/overlay.jsx';
 import { toast } from '../../components/feedback.jsx';
-import { reasonText, refusal } from './words.js';
+import { useReasons } from './words.js';
 import s from './DatabaseDialogs.module.css';
 
 const Problem = ({ children }) => (children ? <p className={s.problem} role="alert"><Icon name="alert" size={15} />{children}</p> : null);
@@ -21,8 +21,8 @@ const SYNCING = new Set(['sync', 'status-check', 'update-check']);
  */
 export function PromoteDialog({ database, from, onStart, onClose }) {
   const t = useT();
+  const why = useReasons();
   const shown = useKept(database, !database), before = useKept(from, !database);
-  const { list } = useDatabases();
   const syncing = useTasks().filter((x) => SYNCING.has(x.type) && (x.state === 'running' || x.state === 'queued')).length, stopped = useKept(syncing, !database);
   const [take, setTake] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -35,7 +35,7 @@ export function PromoteDialog({ database, from, onStart, onClose }) {
     if (copied.ok) onStart([before.id, shown.id]);
     const { ok, error } = copied.ok ? await storageActions.promote(shown.id) : copied;
     setBusy(false);
-    if (!ok) { onStart([]); setProblem(refusal(t, error, list)); return; }
+    if (!ok) { onStart([]); setProblem(why.refusal(error)); return; }
     onClose();
     toast(t('databases.promoted', { name: shown.name }), { tone: 'ok', icon: 'moon' });
   };
@@ -65,7 +65,7 @@ export function UnmountDialog({ database, tasks, onClose, onConfirm }) {
         <Button variant="ghost" onClick={onClose} data-autofocus>{t('common.cancel')}</Button>
         <Button variant="danger" onClick={() => onConfirm(shown)}>{t(shown.available ? 'databases.unmount' : 'common.remove')}</Button>
       </>}>
-      <p className={s.says}>{shown.available ? t('databases.unmountTasks', { n: count }) : t('databases.forgetBody')}</p>
+      <p className={s.says}>{shown.available ? t('databases.unmountTasks', { n: count }) : t(shown.needs ? 'databases.forgetUpdate' : 'databases.forgetBody')}</p>
     </Dialog>
   );
 }
@@ -73,6 +73,7 @@ export function UnmountDialog({ database, tasks, onClose, onConfirm }) {
 /** The settings of the primary database for others, which then look and work the same when they are opened on their own. */
 export function CopySettingsDialog({ open, onClose }) {
   const t = useT();
+  const why = useReasons();
   const { list, primary } = useDatabases();
   const others = list.filter((d) => !d.primary);
   const [left, setLeft] = useState([]);                   // those that were taken out of the choice
@@ -85,7 +86,7 @@ export function CopySettingsDialog({ open, onClose }) {
     setProblem(null);
     const { ok, error } = await storageActions.copySettings(chosen);
     setBusy(false);
-    if (!ok) { setProblem(refusal(t, error, list)); return; }
+    if (!ok) { setProblem(why.refusal(error)); return; }
     onClose();
     toast(t('databases.copy.done', { n: chosen.length }), { tone: 'ok', icon: 'sliders' });
   };
@@ -100,7 +101,7 @@ export function CopySettingsDialog({ open, onClose }) {
         {others.map((d) => (
           <li key={d.id}>
             <Checkbox className={s.pick} checked={chosen.includes(d.id)} disabled={busy || !d.available} onChange={(on) => setLeft((cur) => (on ? cur.filter((id) => id !== d.id) : [...cur, d.id]))}
-              label={<span className={s.database}><Drum database={d} size={22} /><span className={s.label}>{d.name}<small>{d.available ? d.path : reasonText(t, d.problem)}</small></span></span>} />
+              label={<span className={s.database}><Drum database={d} size={22} /><span className={s.label}>{d.name}<small>{d.available ? d.path : why.of(d)}</small></span></span>} />
           </li>
         ))}
       </ul>

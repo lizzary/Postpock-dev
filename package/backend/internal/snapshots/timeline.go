@@ -281,6 +281,28 @@ func (s *Service) checkVersions(ctx context.Context, repo *git.Repository, commi
 	}
 	var packs map[plumbing.Hash]databasePack
 	checked := make(map[plumbing.Hash]bool)
+	check := func(co *object.Commit) error {
+		tree, err := repo.TreeObject(co.TreeHash)
+		if err != nil {
+			return err
+		}
+		entry, err := tree.FindEntry(databaseName)
+		if err != nil {
+			return fmt.Errorf("missing snapshot.db: %w", err)
+		}
+		if checked[entry.Hash] {
+			return nil
+		}
+		pack, ok := packs[entry.Hash]
+		if !ok {
+			return fmt.Errorf("missing snapshot.db pack for %s", entry.Hash)
+		}
+		if err := pack.checkVersion(ctx, src, filepath.Join(s.root.Name(), "temp")); err != nil {
+			return err
+		}
+		checked[entry.Hash] = true
+		return nil
+	}
 	for _, co := range commits {
 		if known[co.Hash.String()] {
 			continue
@@ -291,25 +313,9 @@ func (s *Service) checkVersions(ctx context.Context, repo *git.Repository, commi
 				return err
 			}
 		}
-		tree, err := repo.TreeObject(co.TreeHash)
-		if err != nil {
-			return err
+		if err := check(co); err != nil {
+			return about(co, fmt.Errorf("commit %s: %w", co.Hash, err))
 		}
-		entry, err := tree.FindEntry(databaseName)
-		if err != nil {
-			return fmt.Errorf("missing snapshot.db in commit %s: %w", co.Hash, err)
-		}
-		if checked[entry.Hash] {
-			continue
-		}
-		pack, ok := packs[entry.Hash]
-		if !ok {
-			return fmt.Errorf("missing snapshot.db pack for %s", entry.Hash)
-		}
-		if err := pack.checkVersion(ctx, src, filepath.Join(s.root.Name(), "temp")); err != nil {
-			return fmt.Errorf("commit %s: %w", co.Hash, err)
-		}
-		checked[entry.Hash] = true
 	}
 	return nil
 }

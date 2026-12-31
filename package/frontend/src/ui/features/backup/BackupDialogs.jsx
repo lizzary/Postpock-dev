@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { backupActions } from '../../../bridge/index.js';
+import { errorText } from '../../../i18n/errors.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { useKept } from '../../lib/useKept.js';
@@ -109,14 +110,16 @@ export function LoadDialog({ snap, database, pending, onClose, onLoaded }) {
   const fmt = useFormat();
   const [saveFirst, setSaveFirst] = useState(false);
   const [progress, setProgress] = useState(null);
+  const [problem, setProblem] = useState(null);       // why it could not be loaded
   const loading = !!progress;
   const [shown, setShown] = useState(snap);
-  useEffect(() => { if (snap) { setShown(snap); setSaveFirst(false); setProgress(null); } }, [snap]);
+  useEffect(() => { if (snap) { setShown(snap); setSaveFirst(false); setProgress(null); setProblem(null); } }, [snap]);
   const load = async () => {
+    setProblem(null);
     setProgress({ stage: 'queued' });
     const res = await backupActions.load(shown.id, { databaseId: database?.id, saveFirst, onProgress: setProgress });
     setProgress(null);
-    if (res.ok) onLoaded(shown);
+    if (res.ok) onLoaded(shown); else if (res.error !== 'AbortError') setProblem(res.problem);
   };
   return (
     <Dialog open={!!snap} onClose={loading ? () => {} : onClose} dismissible={!loading} size="md" title={t('backup.loadTitle')}
@@ -134,14 +137,24 @@ export function LoadDialog({ snap, database, pending, onClose, onLoaded }) {
             </div>
           ) : (
             <>
-              <div className={s.warn}>
-                <Icon name="alert" size={18} />
-                <div>
-                  <p className={s.warnTitle}>{t('backup.loadWarn')}</p>
-                  <p className={`${s.warnBody} num`}>{pending > 0 ? t('backup.loadPending', { n: fmt.number(pending) }) : t('backup.loadClean')}</p>
-                  {database && <p className={s.warnBody}>{t('backup.onlyDatabase', { name: database.name })}</p>}
+              {problem ? (
+                <div className={s.warn} data-tone="danger" role="alert">
+                  <Icon name="x-circle" size={18} />
+                  <div>
+                    <p className={s.warnTitle}>{t('backup.loadFailed')}</p>
+                    <p className={s.warnBody}>{errorText(t, problem)}</p>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className={s.warn}>
+                  <Icon name="alert" size={18} />
+                  <div>
+                    <p className={s.warnTitle}>{t('backup.loadWarn')}</p>
+                    <p className={`${s.warnBody} num`}>{pending > 0 ? t('backup.loadPending', { n: fmt.number(pending) }) : t('backup.loadClean')}</p>
+                    {database && <p className={s.warnBody}>{t('backup.onlyDatabase', { name: database.name })}</p>}
+                  </div>
+                </div>
+              )}
               {pending > 0 && <Checkbox checked={saveFirst} onChange={setSaveFirst} label={t('backup.saveFirst')} className={s.saveFirst} />}
             </>
           )}
@@ -252,15 +265,16 @@ export function ImportFlow({ open, onClose, database, backupDir, onStarted }) {
   const t = useT();
   const fmt = useFormat();
   const [picking, setPicking] = useState(false);
+  const [name, setName] = useState('');               // of the archive that was chosen
   const [info, setInfo] = useState(null);
-  const [bad, setBad] = useState(false);
+  const [bad, setBad] = useState(null);               // why it cannot be read
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   const last = useRef(null);
   const picked = useRef(false);
   const inspection = useRef(0);
   useEffect(() => {
-    if (open) { setInfo(null); setBad(false); setReading(false); setPicking(true); }
+    if (open) { setInfo(null); setBad(null); setReading(false); setPicking(true); }
     return () => { inspection.current++; };
   }, [open]);
   useEffect(() => { if (picking) picked.current = false; }, [picking]);
@@ -269,13 +283,14 @@ export function ImportFlow({ open, onClose, database, backupDir, onStarted }) {
     picked.current = true;
     last.current = path.slice(0, path.lastIndexOf('\\') + 1) || backupDir;
     setReading(true);
-    setBad(false);
+    setBad(null);
     setInfo(null);
+    setName(path.slice(path.lastIndexOf('\\') + 1));
     const res = await backupActions.inspect(path, database?.id);
     if (ticket !== inspection.current) return;
     setReading(false);
     if (res.ok) setInfo({ ...res, size: file.size, modifiedAt: file.modifiedAt });
-    else setBad(true);
+    else setBad(res.problem);
   };
   const fresh = info?.snapshots.filter((x) => !x.present) ?? [];
   const start = async () => {
@@ -287,7 +302,7 @@ export function ImportFlow({ open, onClose, database, backupDir, onStarted }) {
   return (
     <>
       <FolderPicker open={open && picking} onClose={() => { setPicking(false); if (!picked.current && !info && !bad) onClose(); }} onPick={pick} initialPath={last.current ?? backupDir} kind="archive" accept={['ppsnap']} />
-      <Dialog open={open && !picking && (!!info || bad || reading)} onClose={busy ? undefined : onClose} dismissible={!busy} size="md" title={t('backup.import')}
+      <Dialog open={open && !picking && (!!info || !!bad || reading)} onClose={busy ? undefined : onClose} dismissible={!busy} size="md" title={t('backup.import')}
         footer={<>
           <Button variant="ghost" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" icon="import" loading={busy} disabled={busy || !fresh.length} onClick={start}>
@@ -298,10 +313,10 @@ export function ImportFlow({ open, onClose, database, backupDir, onStarted }) {
           <div className={s.archive}>
             <span className={s.archiveIcon}><Icon name="snapshot" size={20} /></span>
             <div className={s.archiveText}>
-              <div className={s.archiveName}>{reading ? <Spinner /> : info?.name ?? '—'}</div>
+              <div className={s.archiveName}>{reading ? <Spinner /> : name}</div>
               {database && <div className={s.archiveMeta}>{t('backup.importTo', { name: database.name })}</div>}
               {info && <div className={`${s.archiveMeta} num`}>{fmt.dateSmart(info.modifiedAt)} · {fmt.bytes(info.size)} · {t('backup.importContains', { n: info.snapshots.length })}</div>}
-              {bad && <div className={s.archiveBad}><Icon name="alert" size={14} />{t('backup.notArchive')}</div>}
+              {bad && <div className={s.archiveBad} role="alert"><Icon name="alert" size={14} />{['invalid', 'notFound', 'checksum'].includes(bad.code) ? t('backup.notArchive') : errorText(t, bad)}</div>}
             </div>
             <Button size="sm" variant="ghost" disabled={reading || busy} onClick={() => setPicking(true)}>{t('backup.importChange')}</Button>
           </div>

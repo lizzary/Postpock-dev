@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"postpock/internal/store"
 	"postpock/internal/workspace"
 )
 
@@ -14,13 +15,14 @@ type DatabaseChange struct {
 }
 
 type DatabaseInfo struct {
-	ID        string `json:"id"`
-	Path      string `json:"path"`
-	Primary   bool   `json:"primary"`
-	Available bool   `json:"available"`
-	Problem   string `json:"problem,omitempty"`
-	Message   string `json:"message,omitempty"`
-	FreeBytes uint64 `json:"freeBytes,omitempty"`
+	ID        string              `json:"id"`
+	Path      string              `json:"path"`
+	Primary   bool                `json:"primary"`
+	Available bool                `json:"available"`
+	Problem   string              `json:"problem,omitempty"`
+	Message   string              `json:"message,omitempty"`
+	Version   *store.VersionError `json:"version,omitempty"`
+	FreeBytes uint64              `json:"freeBytes,omitempty"`
 }
 
 // databaseList is what browsers know about the libraries that are open. The

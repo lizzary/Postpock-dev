@@ -37,11 +37,16 @@ var (
 
 type failure struct {
 	code string
+	data any
 	error
 }
 
 // Fail exposes a stable code while keeping the underlying error in the log.
-func Fail(code string, err error) error { return &failure{code, err} }
+func Fail(code string, err error) error { return &failure{code, nil, err} }
+
+// FailWith also exposes what it takes to explain the code, as the data of a
+// failed request does. It must not be modified afterwards.
+func FailWith(code string, data any, err error) error { return &failure{code, data, err} }
 
 type Result map[string]int64
 
@@ -112,6 +117,7 @@ type View struct {
 	Listed       int            `json:"listed,omitempty"`
 	Error        string         `json:"error,omitempty"`
 	Message      string         `json:"message,omitempty"`
+	Data         any            `json:"data,omitempty"`
 }
 
 type Scheduler struct {
@@ -426,7 +432,7 @@ func (t *Task) finish(result Result, err error) {
 		}
 		var f *failure
 		if errors.As(err, &f) {
-			v.Error = f.code
+			v.Error, v.Data = f.code, f.data
 		}
 	default:
 		v.State = Done

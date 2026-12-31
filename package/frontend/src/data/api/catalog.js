@@ -2,8 +2,8 @@ import { request } from './http.js';
 import { fileUrl } from './files.js';
 import { connections } from './connections.js';
 
-export async function optional(path) {
-  try { return await request(path, { quiet: ['notFound'] }); }
+export async function optional(path, quiet = []) {
+  try { return await request(path, { quiet: ['notFound', ...quiet] }); }
   catch (error) {
     if (error.code === 'notFound') return null;
     throw error;
