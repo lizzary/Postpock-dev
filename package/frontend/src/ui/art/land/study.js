@@ -1,6 +1,5 @@
 // Where the books of the primary database lie: a room full of books at night. Between its shelves one looks at a tall window with the moon in it,
-// and in front of that is a desk with a candle. Painted with the brush and the blues of the Starry Night. The library of the favorites page has the
-// same walls, window and light (hall.js).
+// and in front of that is a desk with a candle. Painted with the brush and the blues of the Starry Night.
 import { TAU, arcPts, clamp, dash, fillPoly, hash, hx, lerp, mixC, pal, pick, rng, smoothPath, vnoise } from '../starry/engine.js';
 import { SKY } from '../starry/paint.js';
 
@@ -16,7 +15,7 @@ const MOON = { body: pal(['#fbe88e', '#f6da66', '#f1d35a', '#eec958']), edge: pa
 
 const span = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
 /** Places for strokes, each a little out of line, in the order they are put on. */
-export function scatter(key, dx, dy, x0, y0, x1, y1) {
+function scatter(key, dx, dy, x0, y0, x1, y1) {
   const out = [];
   for (let j = -1; y0 + j * dy < y1 + dy; j++) for (let i = -1; x0 + i * dx < x1 + dx; i++) { const R = rng(hash(key, i, j)); out.push({ order: R(), x: x0 + (i + R()) * dx, y: y0 + (j + R()) * dy, R }); }
   return out.sort((a, b) => a.order - b.order);
@@ -56,7 +55,7 @@ export function paintStudy(P, { w, h, edge, pile, candle }) {
 }
 
 // ------------------------------------------------------------------ the wall at the end, and its window
-export function paintEnd(P, room, edge, light) {
+function paintEnd(P, room, edge, light) {
   const { vx, far, left, right, moon, window: { x: mid, half, top, sill, fine } } = room, to = vx + (right - vx) * far;
   for (const { x, y, R } of scatter('end', 7.5, 9, vx + (left - vx) * far, 0, to, edge)) dash(P, [[x + (R() - 0.5) * 2, y - 8], [x, y], [x + (R() - 0.5) * 2, y + 8]], lerp(4.6, 6.6, R()), mixC(pick(WALL, R), COOL, 0.16 * light.cool(x, y) * R()), pick(SKY.mid, R), R, { h: 125 + R() * 20, mix: 0.25 });
   const arch = (wider) => [[mid - half - wider, sill], ...arcPts(mid, top + half, half + wider, Math.PI, TAU, 22), [mid + half + wider, sill]];
@@ -149,8 +148,7 @@ function paintHill(P, { window: { x: mid, half, top, sill, fine } }) {
 }
 
 // ------------------------------------------------------------------ the shelves along both walls
-/** Of a room as roomOf gives it. set: which books are on them */
-export function paintShelves(P, { vx, vy, far, left, right, top, floor, rows, thick, set = '' }, w, edge, light) {
+function paintShelves(P, { vx, vy, far, left, right, top, floor, rows, thick }, w, edge, light) {
   const row = (floor - top) / rows, py = (y, s) => vy + (y - vy) * s;
   for (const [side, wall, inward] of [['left', left, 1], ['right', right, -1]]) {
     // `s`: how large things are at a distance z along the wall: 1 close to us, `far` at its end. It starts where it comes into the picture
@@ -161,7 +159,7 @@ export function paintShelves(P, { vx, vy, far, left, right, top, floor, rows, th
     for (let r = 0; r < rows; r++) {
       const base = top + (r + 1) * row;
       if (py(base, from) < -10 && py(base, far) < -10) continue;
-      paintRow(P, { key: `${set}${side}${r}`, base, row, thick, z0, z1, inward, px, py, sizeAt, edge, light });
+      paintRow(P, { key: `${side}${r}`, base, row, thick, z0, z1, inward, px, py, sizeAt, edge, light });
       // the board they stand on
       for (let t = 0; t < 1;) {
         const R = rng(hash(side, 'board', r, t)), to = Math.min(1, t + lerp(0.1, 0.2, R())), s = (u) => sizeAt(lerp(z0, z1, u * (0.6 + 0.4 * u))), points = [t, (t + to) / 2, to].map((u) => [px(s(u)), py(base - row * 0.03, s(u))]), [x, y] = points[1];
@@ -222,7 +220,7 @@ function paintDesk(P, { w, h, edge, light, pool, deep }) {
 }
 
 /** A candle on its brass plate, with its light around it. x, y: where it stands · tall: how high its flame is over that */
-export function paintCandle(P, { x, y, tall }) {
+function paintCandle(P, { x, y, tall }) {
   const top = y - tall, k = clamp(tall / 84, 0.5, 1.2), far = 74 * k, wash = P.c.createRadialGradient(x, top, 4 * k, x, top, far);
   for (const [at, alpha] of [[0, 0.6], [0.3, 0.34], [0.65, 0.12], [1, 0]]) wash.addColorStop(at, `rgba(246, 190, 92, ${alpha})`);
   P.c.save(); P.c.globalCompositeOperation = 'screen'; P.c.fillStyle = wash; P.c.fillRect(x - far, top - far, 2 * far, 2 * far); P.c.restore();

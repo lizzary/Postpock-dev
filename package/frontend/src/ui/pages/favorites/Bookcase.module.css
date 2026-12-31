@@ -1,0 +1,28 @@
+/* a bookcase at night, in both themes (the words on it are set as in the room on the multimedia page, see Room.module.css) */
+.bookcase { user-select: none; }
+/* its shelves go on beyond every edge. At the lower one they melt into the page like all paintings, but only just */
+.scene { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: #2a1d2c; -webkit-mask-image: linear-gradient(#000 calc(100% - 56px), rgba(0, 0, 0, 0.72) calc(100% - 33px), rgba(0, 0, 0, 0.25) calc(100% - 12px), transparent); mask-image: linear-gradient(#000 calc(100% - 56px), rgba(0, 0, 0, 0.72) calc(100% - 33px), rgba(0, 0, 0, 0.25) calc(100% - 12px), transparent); }
+.plain { position: absolute; top: 0; left: 0; background: #6a4632; filter: brightness(0.52) saturate(0.9); }
+/* behind the top bar and behind the words */
+.veil { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(rgba(8, 13, 32, 0.62), rgba(8, 13, 32, 0.42) 56px, transparent 120px), radial-gradient(ellipse 420px 300px at calc(max(var(--gutter), (100% - var(--maxw)) / 2) + 130px) 56%, rgba(8, 13, 36, 0.66), rgba(8, 13, 36, 0.44) 46%, transparent); -webkit-mask-image: linear-gradient(#000 calc(100% - 130px), transparent calc(100% - 20px)); mask-image: linear-gradient(#000 calc(100% - 130px), transparent calc(100% - 20px)); }
+
+/* what stands before the books. --rim: px of paper around it */
+.cards { position: absolute; inset: 0; pointer-events: none; }
+.card { position: absolute; z-index: 1; display: block; container-type: inline-size; pointer-events: auto; cursor: pointer; border-radius: 2px; color: var(--ink); transition: scale 420ms var(--ease-back), rotate 420ms var(--ease-out); animation: forth 640ms var(--ease-out) calc(180ms + var(--i) * 80ms) backwards; }
+/* out of the dark between the books, and back there when others are asked for */
+@keyframes forth { from { opacity: 0; scale: 0.9; filter: brightness(0.2); } }
+.cards[data-away='true'] .card { opacity: 0; scale: 0.9; filter: brightness(0.2); transition: opacity 260ms var(--ease-in-out), scale 280ms var(--ease-in-out), filter 220ms var(--ease-in-out); }
+.card[data-media] { overflow: hidden; background: #fbf6ea; box-shadow: 0 0 0 var(--rim) #fbf6ea, 0 6px 2px rgba(8, 7, 28, 0.55); cursor: zoom-in; }
+/* a sheet of paper: it is light in both themes, so what is written on it is dark */
+.card:not([data-media], [data-type='post']) > span { --ink: #232a37; background: color-mix(in srgb, var(--tint) 20%, #fbf6ea); }
+.card:hover, .card:focus-visible { z-index: 2; scale: 1.07; rotate: 0deg !important; }
+.card:focus-visible { outline: 3px solid #f6e7b4; outline-offset: calc(var(--rim) + 2px); box-shadow: 0 0 0 var(--rim) #fbf6ea; }
+
+.shelf { position: absolute; overflow: hidden; }
+.shelf > i { position: absolute; border-radius: 3px; box-shadow: 7px 2px 9px 3px rgba(8, 7, 28, 0.74), 2px 0 3px 1px rgba(8, 7, 28, 0.6); transition: box-shadow 420ms var(--ease-out), opacity 260ms var(--ease-in-out); animation: shade 640ms var(--ease-out) calc(180ms + var(--i) * 80ms) backwards; }
+@keyframes shade { from { opacity: 0; } }
+:is(.card:hover, .card:focus-visible) + .shelf > i { box-shadow: 15px 5px 20px 8px rgba(8, 7, 28, 0.7), 4px 0 6px 2px rgba(8, 7, 28, 0.5); }
+.cards[data-away='true'] .shelf > i { opacity: 0; }
+
+/* there the words are over the shelves, not beside them */
+@media (max-width: 760px) { .veil { background: linear-gradient(rgba(8, 13, 36, 0.5), transparent 84px), radial-gradient(ellipse 330px 170px at 90px 84px, rgba(8, 13, 36, 0.62), rgba(8, 13, 36, 0.4) 55%, transparent); } }
