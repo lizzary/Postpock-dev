@@ -59,7 +59,7 @@ func running(lang string) *fakeApp {
 	for i := 0; i < 40; i++ {
 		state := TaskState(i % 5)
 		a.snap.Tasks = append(a.snap.Tasks, Task{
-			ID: fmt.Sprint(i), Type: []string{"sync", "index", "snapshot-create", "unknown-type", "status-check"}[i%5], State: state,
+			ID: fmt.Sprint(i), Type: []string{"sync", "index", "snapshot-create", "unknown-type", "post-list"}[i%5], State: state,
 			Stage: "downloading", Platform: "Fanbox", Authors: []string{long, "白樺ノア"}, AuthorN: 30, Done: int64(i * 7), Total: int64(i * 9),
 			Unit: Unit(i % 5), Queue: i, Started: now.Add(-time.Minute), Finished: now,
 			Result: []Count{{Key: "saved", N: 3}, {Key: "odd", N: 1}}, Error: "someNewCode",

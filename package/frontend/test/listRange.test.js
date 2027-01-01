@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CHECK_RANGES, daysOf, isWithin } from '../src/data/domain/checkRange.js';
+import { LIST_RANGES, daysOf, isWithin } from '../src/data/domain/listRange.js';
 
 test('the last days include today and cross months, years and leap days', () => {
   assert.deepEqual(daysOf('d7', '2026-12-28'), { from: '2026-12-22' });
@@ -15,7 +15,7 @@ test('the last days include today and cross months, years and leap days', () => 
 test('chosen days stay as they are, and two of the ranges are not about days', () => {
   const days = { from: '2025-03-03', to: '2025-03-12' };
   assert.equal(daysOf(days, '2026-12-28'), days);
-  assert.deepEqual(CHECK_RANGES.map((range) => !!daysOf(range, '2026-12-28')), [false, true, true, false]);
+  assert.deepEqual(LIST_RANGES.map((range) => !!daysOf(range, '2026-12-28')), [false, true, true, false]);
 });
 
 test('both days count, by the date of the database whatever the offset, and without an end up to now', () => {

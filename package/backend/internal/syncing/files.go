@@ -70,6 +70,7 @@ type staging struct {
 	paths     map[string]string
 	added     []filestore.File
 	docs      map[string]*filestore.Document
+	waiting   *library.Update // the update that waited for the same post before
 	committed bool
 }
 
@@ -161,7 +162,10 @@ type existing struct {
 	crc                    uint32
 }
 
-func (j *run) originals(ctx context.Context, item article) ([]existing, error) {
+// Originals of the post can be used again, and so can those of an update that
+// still waits, which would otherwise be downloaded with every fetch.
+func (s *staging) originals(ctx context.Context, item article) ([]existing, error) {
+	j := s.job
 	if item.postID == "" {
 		return nil, nil
 	}
@@ -171,6 +175,10 @@ func (j *run) originals(ctx context.Context, item article) ([]existing, error) {
 	}
 	defer release()
 	var out []existing
+	s.waiting, err = j.lib.WaitingUpdate(ctx, item.postID)
+	if err != nil && !errors.Is(err, library.ErrNotFound) {
+		return nil, err
+	}
 	err = j.db.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT f.id,f.extension,f.source_id,f.size,f.sample_hash,f.crc32 FROM files f
    JOIN posts p ON f.post_id=p.pk WHERE p.id=? AND f.source_id IS NOT NULL ORDER BY f.position`, item.postID)
@@ -192,7 +200,17 @@ func (j *run) originals(ctx context.Context, item article) ([]existing, error) {
 		}
 		return rows.Err()
 	})
-	return out, err
+	if err != nil || s.waiting == nil {
+		return out, err
+	}
+	for _, f := range s.waiting.Added {
+		path, err := f.Path(item.AuthorID, item.postID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, existing{f.ID, s.waiting.Source.Files[f.ID].SourceID, path, f.SampleHash, f.Size, f.CRC32})
+	}
+	return out, nil
 }
 
 func sameBytes(ctx context.Context, root *os.Root, left, right string) (bool, error) {
@@ -232,7 +250,7 @@ func sameBytes(ctx context.Context, root *os.Root, left, right string) (bool, er
 // identical bytes from taking the file and notes of a later exact match.
 func (s *staging) resolve(ctx context.Context, item article, refs []connector.File) (map[string]string, error) {
 	j := s.job
-	old, err := j.originals(ctx, item)
+	old, err := s.originals(ctx, item)
 	if err != nil {
 		return nil, err
 	}
@@ -306,6 +324,21 @@ func (s *staging) resolve(ctx context.Context, item article, refs []connector.Fi
 	return ids, nil
 }
 
+// content puts local file IDs in place of those the platform uses. Download
+// addresses can carry a signature, so they end here.
+func (item article) content(d connector.Draft, hash string, ids map[string]string) (library.PostPatch, library.Source) {
+	body := slices.Clone(d.Body)
+	for i := range body {
+		b := &body[i]
+		b.FileID, b.PosterID = ids[b.FileID], ids[b.PosterID]
+	}
+	src := library.Source{Platform: item.author.platform, Hash: hash, Post: d.Post, Keys: d.Keys, Files: map[string]connector.File{}}
+	for _, f := range d.Files {
+		src.Files[ids[f.SourceID]] = connector.File{SourceID: f.SourceID, Name: f.Name}
+	}
+	return library.PostPatch{Title: &d.Title, Subtitle: &d.Subtitle, PublishedAt: &d.PublishedAt, Body: &body, CoverID: new(ids[d.CoverID])}, src
+}
+
 func (j *run) save(ctx context.Context, item article, d connector.Draft, hash string) error {
 	stage := staging{job: j}
 	defer stage.cleanup()
@@ -313,30 +346,18 @@ func (j *run) save(ctx context.Context, item article, d connector.Draft, hash st
 	if err != nil {
 		return err
 	}
-	body := slices.Clone(d.Body)
-	for i := range body {
-		b := &body[i]
-		b.FileID, b.PosterID = ids[b.FileID], ids[b.PosterID]
-	}
-	src := library.Source{Platform: item.author.platform, Hash: hash, Post: d.Post, Keys: d.Keys, Files: map[string]connector.File{}, Overwrite: item.Overwrite}
-	for _, f := range d.Files {
-		src.Files[ids[f.SourceID]] = f
-	}
+	input, src := item.content(d, hash, ids)
+	input.ArchivedAt = new(time.Now())
 	release, err := j.gate.EnterTask(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
-	if j.deleted(item.AuthorID, item.postID) {
+	if j.deleted(item.AuthorID, "") {
 		return library.ErrNotFound
 	}
-	input := library.PostPatch{Title: &d.Title, Subtitle: &d.Subtitle, PublishedAt: &d.PublishedAt, Body: &body, CoverID: new(ids[d.CoverID])}
-	id, author := item.postID, ""
-	if id == "" {
-		id, author = "post_"+ulid.Make().String(), item.AuthorID
-		input.ArchivedAt = new(time.Now())
-	}
-	edit, err := j.lib.PrepareRemote(ctx, id, author, input, stage.added, src)
+	id := "post_" + ulid.Make().String()
+	edit, err := j.lib.PrepareRemote(ctx, id, item.AuthorID, input, stage.added, src)
 	if err != nil {
 		return err
 	}

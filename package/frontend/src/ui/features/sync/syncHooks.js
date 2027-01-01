@@ -5,7 +5,8 @@ import { useFormat } from '../../lib/format.js';
 import { toast, undoToast } from '../../components/feedback.jsx';
 import { useTaskText } from '../tasks/TasksPanel.jsx';
 
-export function useSyncSubmit() {
+/** → (posts) => …: saves posts that are not in the database yet, and says when something went wrong with that. */
+export function useSaving() {
   const t = useT();
   const busy = useRef(false);
   const tasks = useTasks();
@@ -17,18 +18,18 @@ export function useSyncSubmit() {
     if (!finished.length) return;
     for (const task of finished) {
       if (task.state === 'failed') toast(text.error(task), { tone: 'warn' });
-      else if (task.result?.failed || task.result?.kept) toast(text.result(task), { tone: 'warn' });
+      else if (task.result?.failed) toast(text.result(task), { tone: 'warn' });
     }
     setWatching((ids) => ids.filter((id) => !finished.some((task) => task.id === id)));
   }, [tasks, watching, text]);
-  return async (type, items) => {
-    if (busy.current || !items.length) return false;
+  return async (posts) => {
+    if (busy.current || !posts.length) return false;
     busy.current = true;
     try {
-      const { taskIds } = await syncActions.submit(type, items);
+      const { taskIds } = await syncActions.save(posts);
       if (!taskIds.length) { toast(t('sync.nothing'), { tone: 'warn' }); return false; }
       setWatching((ids) => [...ids, ...taskIds]);
-      toast(t(type === 'sync' ? 'sync.submittedSync' : 'sync.submittedUpdate', { n: items.length }), { tone: 'ok', icon: type === 'sync' ? 'sync' : 'layers' });
+      toast(t('sync.submitted', { n: posts.length }), { tone: 'ok', icon: 'sync' });
       return true;
     } catch { return false; } // The HTTP client already announced the error.
     finally { busy.current = false; }
@@ -44,9 +45,10 @@ export const modifiedOf = (status) => `${status}+`;
 /** Does a post belong to what is picked: 'all', a status, or the modified part of one? */
 export const belongsTo = (filter) => (i) => filter === 'all' || filter === i.status || (!!i.modified && filter === modifiedOf(i.status));
 
-/** What can be done with a post: syncing it (over what was changed here, which is asked about first), comparing it with the platform, or never listing it as not synced. */
-export const canSync = (i) => !i.hidden && (i.status === 'unsynced' || i.status === 'updated' || (i.status === 'synced' && !!i.modified));
+/** What can be done with a post: saving it, fetching its latest version, going back to the original of what was changed here, or never listing it as not synced. */
+export const canSync = (i) => i.status === 'unsynced';
 export const canUpdate = (i) => !!i.postId;
+export const canRestore = (i) => i.status === 'synced' && !!i.modified;
 export const canIgnore = (i) => i.status === 'unsynced' || i.status === 'expired';
 
 /** How many posts there are of every status and of its modified part. */
@@ -59,7 +61,7 @@ export function useStatusCounts(lists) {
 }
 
 // Ignoring does not replace the underlying availability or reason. A newly
-// saved post always wins over an outstanding click on an older checklist.
+// saved post always wins over an outstanding click on an older list.
 export function useIgnoring(read, onChange) {
   const t = useT();
   const fmt = useFormat();

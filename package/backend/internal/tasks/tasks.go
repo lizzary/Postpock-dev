@@ -212,7 +212,7 @@ func (s *Scheduler) Document(ctx context.Context) (func(), error) {
 }
 
 func (j Job) usesConnection() bool {
-	return j.Type == "sync" || j.Type == "status-check" || j.Type == "update-check"
+	return j.Type == "sync" || j.Type == "post-list" || j.Type == "update-fetch"
 }
 
 func lane(j Job) (string, int, error) {
@@ -229,14 +229,14 @@ func lane(j Job) (string, int, error) {
 		return "gpu", 1, nil
 	case "snapshot-create", "snapshot-load", "snapshot-export", "snapshot-import":
 		return "snapshot", 1, nil
-	case "status-check", "update-check", "sync":
+	case "post-list", "update-fetch", "sync":
 		if j.Platform == "" {
 			return "", 0, errors.New("platform required for platform task")
 		}
 		if j.Type == "sync" {
 			return "sync:" + j.Platform, 1, nil
 		}
-		return "check:" + j.Platform, 1, nil
+		return "fetch:" + j.Platform, 1, nil
 	default:
 		return "", 0, fmt.Errorf("unsupported task type %q", j.Type)
 	}

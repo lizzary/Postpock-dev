@@ -148,14 +148,16 @@ CREATE TABLE notes (
     UNIQUE(file_id, position)
 );
 
-CREATE TABLE checklists (
+-- What an author has posted, as the platform listed it last. Only what the
+-- platform said is kept: whether a post is saved, or has an update waiting,
+-- follows from posts and post_updates whenever the list is read.
+CREATE TABLE post_lists (
     author_id INTEGER PRIMARY KEY REFERENCES authors(pk) ON DELETE CASCADE,
-    checked_at INTEGER NOT NULL
+    fetched_at INTEGER NOT NULL
 );
-CREATE TABLE checklist_items (
-    author_id INTEGER NOT NULL REFERENCES checklists(author_id) ON DELETE CASCADE,
+CREATE TABLE listed_posts (
+    author_id INTEGER NOT NULL REFERENCES post_lists(author_id) ON DELETE CASCADE,
     remote_id TEXT NOT NULL,
-    status TEXT NOT NULL,
     reason TEXT,
     title TEXT NOT NULL DEFAULT '',
     published_at INTEGER,
@@ -163,6 +165,19 @@ CREATE TABLE checklist_items (
     plan TEXT,
     source_updated_at INTEGER,
     PRIMARY KEY(author_id, remote_id)
+);
+
+-- The version of a saved post that was last fetched from its platform. It waits
+-- here until the reader applies or discards it. New originals (files) are in
+-- the post's media folder already, but do not belong to the post before that.
+CREATE TABLE post_updates (
+    post_id INTEGER PRIMARY KEY REFERENCES posts(pk) ON DELETE CASCADE,
+    id TEXT NOT NULL UNIQUE,
+    fetched_at INTEGER NOT NULL,
+    source_hash TEXT NOT NULL,
+    content TEXT NOT NULL,
+    files TEXT NOT NULL,
+    documents TEXT NOT NULL
 );
 
 CREATE TABLE connections (

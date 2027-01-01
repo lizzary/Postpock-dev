@@ -13,7 +13,7 @@ import s from './DatabaseDialogs.module.css';
 const Problem = ({ children }) => (children ? <p className={s.problem} role="alert"><Icon name="alert" size={15} />{children}</p> : null);
 
 /** What goes through a platform account, and is canceled when that is another one. */
-const SYNCING = new Set(['sync', 'status-check', 'update-check']);
+const SYNCING = new Set(['sync', 'post-list', 'update-fetch']);
 
 /**
  * Whose settings and accounts apply is about to change, and that can be seen all over the app: so it says what is going to, and offers

@@ -116,15 +116,11 @@ func (t *text) progress(k Task) string {
 	return s
 }
 
-// result is what a finished task achieved. A key may read differently for one type of task, as "updated" does for
-// an update check ("3 with updates") and for a sync ("3 updated").
+// result is what a finished task achieved.
 func (t *text) result(k Task) string {
 	var parts []string
 	for _, c := range k.Result {
-		f, ok := t.results[k.Type+"."+c.Key]
-		if !ok {
-			f, ok = t.results[c.Key]
-		}
+		f, ok := t.results[c.Key]
 		n := number(c.N)
 		if c.Key == "bytes" {
 			n = sizeText(c.N)

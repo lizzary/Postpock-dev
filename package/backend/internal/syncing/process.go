@@ -91,22 +91,15 @@ func (j *run) pending(ctx context.Context) ([]article, error) {
 			}
 			key := ""
 			switch {
-			case err != nil || w.ignored || original != "" && w.postID != original || j.deleted(w.AuthorID, original):
+			case j.kind == "update-fetch":
+				if err != nil || w.postID == "" || w.postID != original && original != "" || j.deleted(w.AuthorID, original) {
+					key = "missing"
+				}
+			case err != nil || w.ignored || w.postID != "" || original != "" || j.deleted(w.AuthorID, ""):
 				key = "skipped"
-				if j.kind == "update-check" {
-					key = "missing"
-				}
-			case j.kind == "update-check":
-				if w.postID == "" {
-					key = "missing"
-				}
-			case w.modified && !w.Overwrite:
-				key = "kept"
 			case w.reason != "":
 				key = "skipped"
 				j.issues = append(j.issues, tasks.Issue{AuthorID: w.AuthorID, RemoteID: w.RemoteID, Reason: w.reason})
-			case w.status == "synced" && !w.modified || w.status == "unavailable":
-				key = "skipped"
 			}
 			if key != "" {
 				j.counts[key]++
@@ -164,19 +157,15 @@ func (j *run) process(ctx context.Context) error {
 		}
 	}
 	if len(items) > n {
-		if j.kind == "sync" {
-			j.progress("downloading", 0)
-		} else {
-			j.progress("comparing", 0)
-		}
+		j.progress("downloading", 0)
 		if err := j.workers(ctx, items[n:]); err != nil {
 			return err
 		}
 	}
-	if j.kind == "sync" && j.counts["saved"]+j.counts["updated"] == 0 {
+	if j.kind == "sync" && j.counts["saved"] == 0 {
 		return nothingSaved
 	}
-	if j.kind == "update-check" && len(items) > 0 && j.counts["failed"] == int64(len(items)) {
+	if j.kind == "update-fetch" && len(items) > 0 && j.counts["failed"] == int64(len(items)) {
 		return connector.ErrIncomplete
 	}
 	return context.Cause(ctx)
@@ -248,13 +237,19 @@ func (j *run) one(ctx context.Context, item article, trial bool) error {
 }
 
 func (j *run) handle(ctx context.Context, item article) (string, error) {
-	if j.deleted(item.AuthorID, item.postID) {
-		return "skipped", nil
+	absent := "skipped" // what a post counts as that is no longer there to work on
+	if j.kind == "update-fetch" {
+		absent = "missing"
 	}
-	if ignored, err := j.ignored(ctx, item); err != nil {
-		return "", err
-	} else if ignored {
-		return "skipped", nil
+	if j.deleted(item.AuthorID, item.postID) {
+		return absent, nil
+	}
+	if j.kind == "sync" {
+		if ignored, err := j.ignored(ctx, item); err != nil {
+			return "", err
+		} else if ignored {
+			return absent, nil
+		}
 	}
 	var d connector.Draft
 	err := j.read(ctx, func(ctx context.Context, page pw.Page) error {
@@ -272,75 +267,50 @@ func (j *run) handle(ctx context.Context, item article) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if j.kind == "update-check" {
-		return j.mark(ctx, item, hash, "")
-	}
-	err = j.save(ctx, item, d, hash)
+	key := "saved"
 	switch {
-	case errors.Is(err, library.ErrKeepLocal):
-		return "kept", nil
+	case j.kind == "sync":
+		err = j.save(ctx, item, d, hash)
+	case hash == item.hash && !(item.Restore && item.modified):
+		key, err = "unchanged", j.confirm(ctx, item, d)
+	default:
+		key, err = j.propose(ctx, item, d, hash)
+	}
+	switch {
 	case errors.Is(err, library.ErrNotFound):
-		return "skipped", nil
+		return absent, nil
 	case errors.Is(err, connector.ErrNoAccess), errors.Is(err, connector.ErrGone):
 		return "skipped", err
 	case err != nil:
 		return "", err
-	case item.postID != "":
-		return "updated", nil
-	default:
-		return "saved", nil
-	}
-}
-
-func (j *run) unavailable(ctx context.Context, item article, why string) (string, error) {
-	key, err := j.mark(ctx, item, "", why)
-	if err != nil {
-		return "", err
-	}
-	if j.kind == "sync" {
-		if why == "gone" {
-			return "skipped", connector.ErrGone
-		}
-		return "skipped", connector.ErrNoAccess
 	}
 	return key, nil
 }
 
-// A parallel sync can install a newer original while a check is reading.
-// Don't apply the comparison if its baseline no longer exists.
-func (j *run) mark(ctx context.Context, item article, hash, why string) (string, error) {
+// Whether a post can still be seen belongs to the list. What is saved of it
+// stays, and so does an update that waits: it may be the last one there is.
+func (j *run) unavailable(ctx context.Context, item article, why string) (string, error) {
 	release, err := j.gate.EnterTask(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer release()
-	key, status := "unchanged", "synced"
-	if why != "" {
-		key = "hidden"
-		if item.postID == "" {
-			status = "unavailable"
-		}
-	} else if item.hash != hash {
-		key, status = "updated", "updated"
-	}
 	err = j.db.Write(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE checklist_items AS i SET status=?,reason=nullif(?,'')
-   WHERE i.remote_id=? AND i.author_id=(SELECT a.pk FROM authors a JOIN platforms pl ON a.platform_id=pl.pk
-   LEFT JOIN posts p ON p.author_id=a.pk AND p.remote_id=i.remote_id
-   WHERE a.id=? AND pl.id=? AND coalesce(p.id,'')=? AND coalesce(p.source_hash,'')=?)`,
-			status, why, item.RemoteID, item.AuthorID, item.author.platform, item.postID, item.hash)
-		if err != nil {
-			return err
-		}
-		n, err := result.RowsAffected()
-		if n == 0 {
-			key = "missing"
-		}
+		_, err := tx.ExecContext(ctx, `UPDATE listed_posts SET reason=? WHERE remote_id=? AND author_id=(
+   SELECT a.pk FROM authors a JOIN platforms pl ON a.platform_id=pl.pk WHERE a.id=? AND pl.id=?)`,
+			why, item.RemoteID, item.AuthorID, item.author.platform)
 		return err
 	})
 	if err != nil {
 		return "", err
 	}
 	j.changed(item.AuthorID)
-	return key, nil
+	key := "skipped"
+	if j.kind == "update-fetch" {
+		key = "hidden"
+	}
+	if why == "gone" {
+		return key, connector.ErrGone
+	}
+	return key, connector.ErrNoAccess
 }

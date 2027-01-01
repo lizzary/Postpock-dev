@@ -12,7 +12,7 @@ import s from './TasksPanel.module.css';
 
 const TYPE_ICON = {
   ingest: 'edit', import: 'import', 'snapshot-create': 'snapshot', 'snapshot-load': 'snapshot', 'gpu-install': 'download', 'gpu-check': 'gpu', 'gpu-remove': 'trash',
-  'status-check': 'refresh', sync: 'sync', 'update-check': 'layers', export: 'export', 'snapshot-export': 'export', 'snapshot-import': 'import',
+  'post-list': 'fetch-list', sync: 'sync', 'update-fetch': 'changes', export: 'export', 'snapshot-export': 'export', 'snapshot-import': 'import',
   index: 'index', 'model-download': 'download',
 };
 const INDEX_STAGES = new Set(['loading-model', 'indexing-text', 'indexing-images']);
@@ -34,7 +34,7 @@ export function useTaskText() {
     return platform ? connectionError(t, code, platform) : errorText(t, { code });
   };
   return {
-    stage,
+    stage, reason,
     scope: (task) => {
       const [first] = task.authors;
       if (!first) return task.label ?? platformName(task.platformId) ?? '';
@@ -43,8 +43,8 @@ export function useTaskText() {
     result: (task) => {
       const r = task.result;
       if (!r || task.type === 'ingest') return t(task.type === 'ingest' ? 'tasks.saved' : 'tasks.stages.done');
-      if (['status-check', 'sync', 'update-check'].includes(task.type)) {
-        const parts = { ignored: 'ignored', kept: 'syncKept', skipped: 'skipped', hidden: 'hidden', missing: 'missing', failed: 'syncFailed' };
+      if (['post-list', 'sync', 'update-fetch'].includes(task.type)) {
+        const parts = { unavailable: 'unavailable', ignored: 'ignored', skipped: 'skipped', hidden: 'hidden', missing: 'missing', failed: 'syncFailed' };
         return t('tasks.result.' + task.type, r) + Object.entries(parts)
           .filter(([key]) => r[key]).map(([, label]) => t('tasks.result.' + label, r)).join('');
       }
@@ -114,6 +114,7 @@ export function TasksPanel({ onLeave }) {
       )}
       {/* Completed export plans can be downloaded again until history is cleared. */}
       {task.archive && <IconButton icon="download" size="sm" label={t('common.download')} className={s.save} onClick={() => save(task.id)} />}
+      {task.type === 'update-fetch' && task.finishedAt && task.result?.ready > 0 && <IconButton icon="changes" size="sm" label={t('updates.title')} className={s.save} onClick={() => { onLeave(); open('updates'); }} />}
       {task.finishedAt && task.imports?.some((x) => x.reason) && <IconButton icon="info" size="sm" label={t('import.result')} className={s.save} onClick={() => { onLeave(); open('importResult', { taskId: task.id }); }} />}
     </li>
   );

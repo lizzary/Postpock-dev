@@ -56,7 +56,7 @@ func (f *fixture) search(t *testing.T, text, field string, want int) {
 func TestSyncedVideoCover(t *testing.T) {
 	ctx := t.Context()
 	f := setup(t, 1)
-	expect(t, f.check(t), tasks.Done, "unsynced", 1)
+	expect(t, f.list(t), tasks.Done, "unsynced", 1)
 
 	archive, err := filestore.New("extras.zip")
 	must(t, err)
@@ -74,8 +74,7 @@ func TestSyncedVideoCover(t *testing.T) {
 	p, err := f.lib.SavePost(ctx, edit, "")
 	must(t, err)
 	item := f.items(t)[0]
-	if p.ExplicitCoverID != nil || p.CoverID == nil || *p.CoverID != video.ID || p.LocalModified ||
-		item.LocalCoverID == nil || *item.LocalCoverID != video.ID || item.LocalModified {
+	if p.ExplicitCoverID != nil || p.CoverID == nil || *p.CoverID != video.ID || p.LocalModified || item.LocalModified {
 		t.Fatalf("unexpected video cover: post %+v, item %+v", p, item)
 	}
 	f.edit(t, p, "Local title")
@@ -84,14 +83,14 @@ func TestSyncedVideoCover(t *testing.T) {
 	}
 }
 
-func TestCheckSyncUpdateOverwrite(t *testing.T) {
+func TestListSyncAndUpdate(t *testing.T) {
 	ctx := t.Context()
 	f := setup(t, 1)
 	s := f.remote
 	s.profile.Store(true)
 	s.pictures.Store(true)
 	s.document.Store(true)
-	expect(t, f.check(t), tasks.Done, "unsynced", 1)
+	expect(t, f.list(t), tasks.Done, "unsynced", 1)
 	if s.read.Load() != 0 || s.downloads.Load() != 1 {
 		t.Fatal("listing read article or files")
 	}
@@ -100,8 +99,8 @@ func TestCheckSyncUpdateOverwrite(t *testing.T) {
 	if a.Bio == nil || *a.Bio != "Remote bio" || a.Name != "My artist" || a.Avatar == nil {
 		t.Fatalf("profile = %+v", a)
 	}
-	expect(t, f.run(t, false, true), tasks.Done, "missing", 1)
-	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	expect(t, f.update(t), tasks.Done, "missing", 1)
+	expect(t, f.sync(t), tasks.Done, "saved", 1)
 	p := f.post(t)
 	if len(p.Body) != 4 || p.Body[0].Type != "paragraph" || p.Body[1].Type != "image" || p.Body[2].Type != "file" || p.Body[3].Runs[0].Text != "last paragraph" ||
 		len(p.Files) != 2 || p.CoverID == nil || p.Files[0].ID != *p.CoverID || p.Files[0].Width != 3 || p.Files[1].TextStatus == nil || *p.Files[1].TextStatus != "ready" {
@@ -114,38 +113,51 @@ func TestCheckSyncUpdateOverwrite(t *testing.T) {
 	must(t, err)
 	f.search(t, "persistent", "notes", 1)
 	p = f.edit(t, p, "Local title")
-	expect(t, f.run(t, false, true), tasks.Done, "unchanged", 1)
+	expect(t, f.update(t), tasks.Done, "unchanged", 1)
 	if s.read.Load() != 2 {
-		t.Fatal("update check did not re-read the locally edited article")
+		t.Fatal("the update did not read the locally edited article again")
 	}
 	item := f.items(t)[0]
 	if !item.LocalModified || !slices.Equal(item.ModifiedFields, []string{"title"}) || item.Status != "synced" || item.EditedAt == nil {
 		t.Fatalf("local status: %+v", item)
 	}
-	expect(t, f.run(t, false, false), tasks.Failed, "kept", 1)
-	expect(t, f.run(t, true, false), tasks.Done, "updated", 1)
+
+	// Syncing saves what is missing, and is no way around the confirmation.
+	expect(t, f.sync(t), tasks.Failed, "skipped", 1)
+	original := f.selected()
+	original[0].Restore = true
+	if _, err := f.Submit(ctx, original, false); !errors.Is(err, library.InvalidField("items")) {
+		t.Fatalf("restoring by syncing: %v", err)
+	}
+	expect(t, f.submit(t, original, true), tasks.Done, "ready", 1)
+	if item := f.items(t)[0]; item.Status != "synced" || f.post(t).Title != "Local title" {
+		t.Fatalf("the original took effect, or counts as news from the platform: %+v", item)
+	}
+	if got := f.apply(t); !slices.Equal(got.Applied, []string{p.ID}) {
+		t.Fatalf("restore: %+v", got)
+	}
 	p = f.post(t)
 	if p.LocalModified || p.Title != "Original 1 v0" || p.EditedAt != nil {
 		t.Fatal("did not restore original")
 	}
+
 	p = f.edit(t, p, "Local title")
 	s.version.Store(1)
-	expect(t, f.run(t, false, true), tasks.Done, "updated", 1)
-	expect(t, f.check(t), tasks.Done, "updated", 1)
+	expect(t, f.update(t), tasks.Done, "ready", 1)
+	expect(t, f.list(t), tasks.Done, "updated", 1)
 	item = f.items(t)[0]
 	if item.Status != "updated" || !item.LocalModified || *item.LocalTitle != p.Title || s.downloads.Load() != before {
-		t.Fatalf("update check changed files or lost edit: %+v", item)
+		t.Fatalf("fetching an update changed files or lost the edit: %+v", item)
 	}
-	expect(t, f.run(t, false, false), tasks.Failed, "kept", 1)
-	expect(t, f.run(t, true, false), tasks.Done, "updated", 1)
+	f.apply(t)
 	next := f.post(t)
 	if !next.ArchivedAt.Equal(p.ArchivedAt) || next.ID != p.ID || next.Title != "Original 1 v1" || next.LocalModified || s.downloads.Load() != before || next.Files[0].ID != p.Files[0].ID {
-		t.Fatalf("overwrite = %+v", next)
+		t.Fatalf("applied = %+v", next)
 	}
 	s.version.Store(2)
 	s.asset.Store(2)
-	expect(t, f.run(t, false, true), tasks.Done, "updated", 1)
-	expect(t, f.run(t, false, false), tasks.Done, "updated", 1)
+	expect(t, f.update(t), tasks.Done, "ready", 1)
+	f.apply(t)
 	next = f.post(t)
 	if next.Files[0].ID != p.Files[0].ID || s.downloads.Load() != before+1 {
 		t.Fatal("identical file with a new source ID lost its local identity")
@@ -162,13 +174,22 @@ func TestCheckSyncUpdateOverwrite(t *testing.T) {
 		}
 		return nil
 	}))
+
+	// A picture that was uploaded once more makes no difference to a reader.
+	s.asset.Store(3)
+	for range 2 {
+		expect(t, f.update(t), tasks.Done, "unchanged", 1)
+	}
+	if got := f.post(t); got.Files[0].ID != p.Files[0].ID || s.downloads.Load() != before+2 {
+		t.Fatalf("the new reference was not remembered: %d downloads", s.downloads.Load()-before)
+	}
+	next = f.post(t)
 	s.denied.Store(1)
-	expect(t, f.run(t, false, true), tasks.Done, "hidden", 1)
+	expect(t, f.update(t), tasks.Done, "hidden", 1)
 	item = f.items(t)[0]
 	if item.Status != "synced" || !item.Hidden || *item.Reason != "noAccess" {
 		t.Fatalf("hidden = %+v", item)
 	}
-	expect(t, f.run(t, true, false), tasks.Failed, "skipped", 1)
 	if f.post(t).Revision != next.Revision {
 		t.Fatal("invisible article was changed")
 	}
@@ -177,12 +198,11 @@ func TestCheckSyncUpdateOverwrite(t *testing.T) {
 func TestPlatformErrorsAndCircuitBreaker(t *testing.T) {
 	f := setup(t, 9)
 	f.remote.denied.Store(9)
-	expect(t, f.check(t), tasks.Done, "unavailable", 1)
+	expect(t, f.list(t), tasks.Done, "unavailable", 1)
 	old := f.items(t)
 	f.remote.failList.Store(403)
-	check := f.check(t)
-	if check.Error != "challenge" || len(f.items(t)) != len(old) {
-		t.Fatalf("failed refresh lost checklist: %+v", check)
+	if v := f.list(t); v.Error != "challenge" || len(f.items(t)) != len(old) {
+		t.Fatalf("failed refresh lost the list: %+v", v)
 	}
 	f.remote.failList.Store(0)
 	for _, tc := range []struct {
@@ -192,7 +212,7 @@ func TestPlatformErrorsAndCircuitBreaker(t *testing.T) {
 	}{{401, "connectionExpired", 1}, {403, "challenge", 1}, {503, "network", 3}, {200, "incomplete", 5}, {429, "rateLimited", 1}} {
 		f.remote.failRead.Store(tc.status)
 		f.remote.attempts.Store(0)
-		v := f.run(t, false, false)
+		v := f.sync(t)
 		if v.Error != tc.code || f.remote.attempts.Load() != tc.attempts || len(v.Issues) == 0 {
 			t.Fatalf("%d: attempts %d, view %+v", tc.status, f.remote.attempts.Load(), v)
 		}
@@ -205,33 +225,42 @@ func TestPlatformErrorsAndCircuitBreaker(t *testing.T) {
 func TestCancellationAndConcurrentEdit(t *testing.T) {
 	f := setup(t, 1)
 	ctx := t.Context()
-	expect(t, f.check(t), tasks.Done, "unsynced", 1)
-	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	expect(t, f.list(t), tasks.Done, "unsynced", 1)
+	expect(t, f.sync(t), tasks.Done, "saved", 1)
 	p := f.post(t)
 	f.remote.version.Store(1)
-	expect(t, f.run(t, false, true), tasks.Done, "updated", 1)
 	barrier := f.remote.pause(f.remote.read.Load() + 1)
-	a, err := f.Submit(ctx, f.selected(false), false)
+	a, err := f.Submit(ctx, f.selected(), true)
 	must(t, err)
 	barrier.wait(t)
-	b, err := f.Submit(ctx, f.selected(false), false)
-	must(t, err)
-	f.edit(t, p, "Wait for me")
+	edited := f.edit(t, p, "Wait for me")
 	close(barrier.resume)
-	for _, id := range []string{a.TaskIDs[0], b.TaskIDs[0]} {
-		expect(t, f.await(t, id), tasks.Failed, "kept", 1)
+	expect(t, f.await(t, a.TaskIDs[0]), tasks.Done, "ready", 1)
+	u, err := f.lib.Update(ctx, p.ID)
+	must(t, err)
+	if u.Post.Revision != edited.Revision || u.Current.Title != "Wait for me" || u.Proposed.Title != "Original 1 v1" || f.post(t).Title != "Wait for me" {
+		t.Fatalf("compared with an older version: %+v", u.PendingUpdate)
 	}
-	if f.post(t).Title != "Wait for me" {
-		t.Fatal("lost a concurrent edit")
+
+	// An edit after the comparison has to be looked at again.
+	ref := library.UpdateRef{PostID: p.ID, ID: u.ID, Revision: u.Post.Revision}
+	edited = f.edit(t, edited, "Later edit")
+	out, err := Collection{f.Service}.Apply(ctx, []library.UpdateRef{ref})
+	must(t, err)
+	if len(out.Applied) != 0 || !slices.Equal(out.Conflicts, []string{p.ID}) || f.post(t).Title != "Later edit" {
+		t.Fatalf("lost a concurrent edit: %+v", out)
 	}
-	expect(t, f.run(t, true, false), tasks.Done, "updated", 1)
-	_, _, err = f.files.Update(ctx, p.ID, library.PostPatch{Title: new("stale"), Revision: p.Revision})
+	if got := f.apply(t); len(got.Applied) != 1 || f.post(t).Title != "Original 1 v1" {
+		t.Fatalf("confirmed update: %+v", got)
+	}
+	_, _, err = f.files.Update(ctx, p.ID, library.PostPatch{Title: new("stale"), Revision: edited.Revision})
 	if !errors.Is(err, library.ErrConflict) {
 		t.Fatalf("stale edit: %v", err)
 	}
+
 	barrier = f.remote.pause(f.remote.read.Load() + 1)
 	f.remote.version.Store(2)
-	request, err := f.Submit(ctx, f.selected(false), true)
+	request, err := f.Submit(ctx, f.selected(), true)
 	must(t, err)
 	barrier.wait(t)
 	undo, err := f.lib.DeletePosts(ctx, []string{p.ID})
@@ -240,7 +269,7 @@ func TestCancellationAndConcurrentEdit(t *testing.T) {
 		t.Fatalf("deleted target kept running: %+v", v)
 	}
 	close(barrier.resume)
-	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	expect(t, f.sync(t), tasks.Done, "saved", 1)
 	if _, err = f.lib.RestorePosts(ctx, undo.Token); !errors.Is(err, library.ErrConflict) {
 		t.Fatalf("restored over re-sync: %v", err)
 	}
@@ -259,9 +288,9 @@ func TestShutdownAndResume500(t *testing.T) {
 	f := setup(t, 500)
 	ctx := t.Context()
 	f.remote.delay.Store(int64(time.Millisecond))
-	expect(t, f.check(t), tasks.Done, "unsynced", 500)
+	expect(t, f.list(t), tasks.Done, "unsynced", 500)
 	p := f.remote.pause(60)
-	_, err := f.Submit(ctx, f.selected(false), false)
+	_, err := f.Submit(ctx, f.selected(), false)
 	must(t, err)
 	p.wait(t)
 	// While all workers are active, read, edit and search the committed prefix.
@@ -282,15 +311,14 @@ func TestShutdownAndResume500(t *testing.T) {
 	f.close()
 	close(p.resume)
 	f.open(t)
-	check := f.check(t)
-	n := check.Result["synced"]
+	n := f.list(t).Result["synced"]
 	if n < 5 || n >= 500 {
 		t.Fatalf("committed %d", n)
 	}
 	f.remote.read.Store(0)
-	v := f.run(t, false, false)
+	v := f.sync(t)
 	expect(t, v, tasks.Done, "saved", 500-n)
-	if v.Result["kept"] != 1 || v.Result["skipped"] != n-1 || int64(f.remote.read.Load()) != 500-n {
+	if v.Result["skipped"] != n || int64(f.remote.read.Load()) != 500-n {
 		t.Fatalf("wrong resume: %+v", v)
 	}
 	f.search(t, "Kept on restart", "title", 1)
@@ -306,7 +334,7 @@ func TestRateWaitAndCancellation(t *testing.T) {
 	l := &f.sites["fanbox"].limit
 	l.Until(time.Now().Add(10 * time.Second))
 	ctx := t.Context()
-	a, err := f.Checks(ctx, Scope{AuthorIDs: []string{f.id}})
+	a, err := f.FetchLists(ctx, Scope{AuthorIDs: []string{f.id}})
 	must(t, err)
 	deadline := time.Now().Add(3 * time.Second)
 	for {
@@ -337,8 +365,8 @@ func TestInvalidSource(t *testing.T) {
 func TestReadingDuringSync(t *testing.T) {
 	f := setup(t, 150)
 	f.remote.delay.Store(int64(8 * time.Millisecond))
-	expect(t, f.check(t), tasks.Done, "unsynced", 150)
-	a, err := f.Submit(t.Context(), f.selected(false), false)
+	expect(t, f.list(t), tasks.Done, "unsynced", 150)
+	a, err := f.Submit(t.Context(), f.selected(), false)
 	must(t, err)
 	var elapsed [3]time.Duration
 	samples, first, last := 0, 0, 0

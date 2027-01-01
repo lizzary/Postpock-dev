@@ -179,7 +179,7 @@ const ModelIdle = 5 * time.Minute
 // Task is one background task, with the tasks module's own names for its type, stage and error.
 type Task struct {
 	ID       string
-	Type     string // status-check, sync, update-check, ingest, import, index, export, model-download, gpu-check, gpu-install, gpu-remove, snapshot-create, snapshot-load, snapshot-export or snapshot-import
+	Type     string // post-list, sync, update-fetch, ingest, import, index, export, model-download, gpu-check, gpu-install, gpu-remove, snapshot-create, snapshot-load, snapshot-export or snapshot-import
 	State    TaskState
 	Stage    string   // such as connecting, listing, comparing, trial, downloading, waiting
 	Platform string   // the platform's name, for tasks about one platform
@@ -193,7 +193,7 @@ type Task struct {
 	Resume   time.Time // while the platform limits requests: when it accepts them again
 	Started  time.Time
 	Finished time.Time
-	Result   []Count // what a finished task achieved, such as {saved 12} {kept 2} {failed 1}
+	Result   []Count // what a finished task achieved, such as {saved 12} {skipped 2} {failed 1}
 	Error    string  // the error code of a failed task
 }
 
@@ -221,7 +221,7 @@ const (
 
 // Count is one figure of a task's result, keyed as the tasks module reports it.
 type Count struct {
-	Key string // saved, updated, skipped, kept, failed, synced, unsynced, unavailable, unchanged, hidden, missing, posts, files, bytes, changes, snapshots
+	Key string // saved, skipped, failed, synced, unsynced, updated, unavailable, ignored, ready, unchanged, hidden, missing, posts, files, bytes, changes, snapshots
 	N   int64
 }
 

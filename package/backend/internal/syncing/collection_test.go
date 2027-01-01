@@ -11,7 +11,7 @@ import (
 
 // Same connector, account, author name/handle and remote item numbers. Only
 // the library-local author IDs differ. The fixture intercepts all HTTP traffic.
-func TestCollectionOwnsEachChecklistAndTask(t *testing.T) {
+func TestCollectionOwnsEachListAndTask(t *testing.T) {
 	ctx := t.Context()
 	a := setup(t, 2)
 	b := &fixture{dir: t.TempDir(), remote: a.remote, id: "author_01ARZ3NDEKTSV4RRFFQ69G5FAW"}
@@ -27,21 +27,21 @@ func TestCollectionOwnsEachChecklistAndTask(t *testing.T) {
 	if len(scope) != 2 || len(scope[0].Authors) != 2 || scope[0].Authors[0].DatabaseID != a.db.ID || scope[0].Authors[1].DatabaseID != b.db.ID {
 		t.Fatalf("lost library identity: %+v", scope)
 	}
-	check, err := c.Checks(ctx, Scope{PlatformIDs: []string{"fanbox"}, AuthorIDs: []string{b.id}})
+	check, err := c.FetchLists(ctx, Scope{PlatformIDs: []string{"fanbox"}, AuthorIDs: []string{b.id}})
 	must(t, err)
 	if len(check.TaskIDs) != 2 {
 		t.Fatalf("expected one task per library: %+v", check)
 	}
 	expect(t, a.await(t, check.TaskIDs[0]), tasks.Done, "unsynced", 2)
 	expect(t, b.await(t, check.TaskIDs[1]), tasks.Done, "unsynced", 2)
-	lists, err := c.Checklists(ctx, []string{a.id, b.id})
+	lists, err := c.PostLists(ctx, []string{a.id, b.id})
 	must(t, err)
 	if len(lists) != 2 || lists[0].DatabaseID != a.db.ID || lists[1].DatabaseID != b.db.ID || len(lists[0].Items) != 2 || len(lists[1].Items) != 2 {
-		t.Fatalf("wrong checklists: %+v", lists)
+		t.Fatalf("wrong lists: %+v", lists)
 	}
 
 	// Validate the other library too before starting anything.
-	_, err = c.Submit(ctx, []Selection{{a.id, "1", false}, {b.id, "bad", false}}, false)
+	_, err = c.Submit(ctx, []Selection{{AuthorID: a.id, RemoteID: "1"}, {AuthorID: b.id, RemoteID: "bad"}}, false)
 	if !errors.Is(err, library.ErrNotFound) || len(a.queue.List()) != 1 || len(b.queue.List()) != 1 {
 		t.Fatalf("invalid request partially enqueued: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestCollectionOwnsEachChecklistAndTask(t *testing.T) {
 	if !slices.Equal(changed, ignore) {
 		t.Fatalf("undo lost request order: %+v", changed)
 	}
-	accepted, err := c.Submit(ctx, append(a.selected(false), b.selected(false)...), false)
+	accepted, err := c.Submit(ctx, append(a.selected(), b.selected()...), false)
 	must(t, err)
 	if len(accepted.TaskIDs) != 2 {
 		t.Fatalf("missing task: %+v", accepted)

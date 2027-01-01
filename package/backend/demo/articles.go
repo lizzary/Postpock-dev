@@ -24,7 +24,7 @@ func selectAuthor(list []author, key string) (author, error) {
 	return author{}, errors.New("请使用 X 关注名单中的编号或 @用户名，名单过期时请先刷新")
 }
 
-func checkScope(value string, now time.Time) (syncing.Scope, error) {
+func listScope(value string, now time.Time) (syncing.Scope, error) {
 	switch strings.ToLower(value) {
 	case "all":
 		return syncing.Scope{}, nil
@@ -66,7 +66,7 @@ func (c console) articles(ctx context.Context, op string, args []string) error {
 		return errors.New("请使用 -h 查看命令参数")
 	}
 	var scope syncing.Scope
-	if op == "check" || op == "flow" {
+	if op == "list" || op == "flow" {
 		value := ""
 		if interactive {
 			value, err = c.ask(ctx, "  最近 7 / 30 天，all 全部，since 增量，回车默认 30 天    > ")
@@ -76,7 +76,7 @@ func (c console) articles(ctx context.Context, op string, args []string) error {
 		} else if len(args) > 0 {
 			value = args[0]
 		}
-		scope, err = checkScope(value, time.Now())
+		scope, err = listScope(value, time.Now())
 		if err != nil {
 			return err
 		}
@@ -87,18 +87,18 @@ func (c console) articles(ctx context.Context, op string, args []string) error {
 	report("作者 @%s  ·  演示文章库  %s", target.Handle, dir)
 	run := func() error {
 		return withArticleLibrary(ctx, dir, session, func(l *articleLibrary) error {
-			id, err := l.authorID(ctx, target, op == "check" || op == "flow")
+			id, err := l.authorID(ctx, target, op == "list" || op == "flow")
 			if err != nil {
 				return err
 			}
-			if op == "check" || op == "flow" {
+			if op == "list" || op == "flow" {
 				scope.AuthorIDs = []string{id}
-				a, err := l.syncer.Checks(ctx, scope)
+				a, err := l.syncer.FetchLists(ctx, scope)
 				if err = l.wait(ctx, a, err); err != nil {
-					return fmt.Errorf("检查未完成，未替换原清单，%w", err)
+					return fmt.Errorf("获取未完成，未替换原列表，%w", err)
 				}
 			}
-			list, err := l.checklist(ctx, id)
+			list, err := l.posts(ctx, id)
 			if err != nil {
 				return err
 			}
@@ -114,7 +114,7 @@ func (c console) articles(ctx context.Context, op string, args []string) error {
 						return l.showPost(ctx, item)
 					}
 				}
-				return errors.New("此作者的清单中没有该文章 ID")
+				return errors.New("此作者的文章列表中没有该文章 ID")
 			default:
 				showItems(list, 0)
 				return nil
@@ -128,7 +128,7 @@ func (c console) articles(ctx context.Context, op string, args []string) error {
 }
 
 func showItems(list []syncing.Item, start int) {
-	labels := map[string]string{"unsynced": "未同步", "synced": "已同步", "updated": "有更新", "unavailable": "不可用"}
+	labels := map[string]string{"unsynced": "未同步", "synced": "已同步", "unavailable": "不可用"}
 	for i, item := range list {
 		published := "-"
 		if item.PublishedAt != nil {
@@ -144,7 +144,7 @@ func showItems(list []syncing.Item, start int) {
 
 func (c console) browsePosts(ctx context.Context, l *articleLibrary, id string, list []syncing.Item, online bool) error {
 	if len(list) == 0 {
-		report("清单为空，可换更大的检查范围再试")
+		report("列表为空，可换更大的时间范围再试")
 		return nil
 	}
 	const size = 15
@@ -212,10 +212,10 @@ func selections(id string, list []syncing.Item, ids []string) ([]syncing.Selecti
 	for _, key := range ids {
 		item, ok := byID[key]
 		if !ok {
-			return nil, errors.New("文章 ID 重复或不在该作者清单中，已取消拉取")
+			return nil, errors.New("文章 ID 重复或不在该作者的文章列表中，已取消拉取")
 		}
-		if item.Status != "unsynced" && item.Status != "updated" || item.Ignored || item.LocalModified {
-			return nil, fmt.Errorf("文章 %s 不可拉取，请只选择未同步或有更新且未经本地修改的文章", key)
+		if item.Status != "unsynced" || item.Ignored {
+			return nil, fmt.Errorf("文章 %s 不可拉取，请只选择未同步的文章", key)
 		}
 		delete(byID, key)
 		selected = append(selected, syncing.Selection{AuthorID: id, RemoteID: key})
@@ -237,7 +237,7 @@ func (l *articleLibrary) pull(ctx context.Context, id string, list []syncing.Ite
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	saved, err := l.checklist(ctx, id)
+	saved, err := l.posts(ctx, id)
 	if err != nil {
 		return errors.Join(result, err)
 	}
@@ -258,7 +258,7 @@ func (l *articleLibrary) pull(ctx context.Context, id string, list []syncing.Ite
 		}
 	}
 	if result == nil && len(wanted) != 0 {
-		return errors.New("有选中的文章未能在本地清单中确认已同步")
+		return errors.New("有选中的文章未能在本地文章列表中确认已同步")
 	}
 	return result
 }

@@ -75,7 +75,7 @@ func (o *operation) selectDatabase(pattern string, in any) error {
 		kind = "author"
 	case strings.Contains(pattern, "/platforms/{id}"):
 		kind = "platform"
-	case strings.Contains(pattern, "/posts/{id}"):
+	case strings.Contains(pattern, "/posts/{id}"), strings.Contains(pattern, "/updates/{id}"):
 		kind = "post"
 	case strings.Contains(pattern, "/files/{id}"):
 		kind = "file"

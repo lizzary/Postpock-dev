@@ -9,6 +9,7 @@ const PANELS = {
   import: deferred(() => import('./importing/ImportDialog.jsx')),
   importResult: deferred(() => import('./importing/ImportResult.jsx')),
   sync: deferred(() => import('./sync/SyncSheet.jsx')),
+  updates: deferred(() => import('./updates/UpdatesSheet.jsx')),
   settings: deferred(() => import('./settings/SettingsDialog.jsx')),
   databases: deferred(() => import('./databases/DatabasesDialog.jsx')),
   newAuthor: deferred(() => import('./editors/AuthorDialog.jsx')),

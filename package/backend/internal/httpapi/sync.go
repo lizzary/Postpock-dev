@@ -40,8 +40,8 @@ func (a *API) syncRoutes() {
 		})
 		return scope, nil
 	})
-	noBody(a, "GET /api/sync/checklists", func(o operation) (any, error) {
-		return o.syncLibraries().Checklists(o, strings.Split(o.q.Get("authorIds"), ","))
+	noBody(a, "GET /api/sync/lists", func(o operation) (any, error) {
+		return o.syncLibraries().PostLists(o, strings.Split(o.q.Get("authorIds"), ","))
 	}, "authorIds")
 	type ignoreRequest struct {
 		Items   []syncing.Target `json:"items"`
@@ -54,8 +54,8 @@ func (a *API) syncRoutes() {
 		changed, err := o.syncLibraries().SetIgnored(o, in.Items, *in.Ignored)
 		return map[string][]syncing.Target{"changed": changed}, err
 	})
-	route(a, "POST /api/sync/checks", func(o operation, in syncing.Scope) (any, error) {
-		return o.syncLibraries().Checks(o, in)
+	route(a, "POST /api/sync/lists", func(o operation, in syncing.Scope) (any, error) {
+		return o.syncLibraries().FetchLists(o, in)
 	})
 	type request struct {
 		Items []syncing.Selection `json:"items"`
@@ -65,4 +65,28 @@ func (a *API) syncRoutes() {
 			return o.syncLibraries().Submit(o, in.Items, name == "updates")
 		})
 	}
+	noBody(a, "GET /api/sync/updates", func(o operation) (any, error) {
+		return o.syncLibraries().Updates(o)
+	})
+	noBody(a, "GET /api/sync/updates/{id}", func(o operation) (any, error) {
+		update, err := o.Library.Update(o, o.id)
+		if err != nil {
+			return nil, err
+		}
+		for _, post := range []*library.Post{&update.Current, &update.Proposed} {
+			if *post, err = o.presentPost(*post, nil); err != nil {
+				return nil, err
+			}
+		}
+		return update, nil
+	})
+	type decision struct {
+		Items []library.UpdateRef `json:"items"`
+	}
+	route(a, "POST /api/sync/updates/apply", func(o operation, in decision) (any, error) {
+		return o.syncLibraries().Apply(o, in.Items)
+	})
+	route(a, "POST /api/sync/updates/discard", func(o operation, in decision) (any, error) {
+		return nil, o.syncLibraries().Discard(o, in.Items)
+	})
 }

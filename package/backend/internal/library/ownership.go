@@ -12,7 +12,7 @@ import (
 var objectQueries = map[string]string{
 	"author":   "SELECT id FROM authors WHERE id IN requested",
 	"post":     "SELECT id FROM posts WHERE id IN requested",
-	"file":     "SELECT id FROM files WHERE id IN requested",
+	"file":     "SELECT id FROM files WHERE id IN requested UNION SELECT f.value->>'id'" + waitingFiles + "WHERE f.value->>'id' IN requested",
 	"platform": "SELECT id FROM platforms WHERE id IN requested AND (builtin=0 OR ?2=1)",
 	"favorite": "SELECT id FROM favorites WHERE id IN requested",
 	"snapshot": "SELECT id FROM snapshots WHERE id IN requested",

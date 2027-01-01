@@ -37,6 +37,24 @@ func (o Original) Fingerprint() string {
 	return string(data)
 }
 
+// ChangedFrom names the fields that differ from a saved fingerprint.
+func (o Original) ChangedFrom(fingerprint string) ([]string, error) {
+	var old, now map[string]string
+	if err := json.Unmarshal([]byte(fingerprint), &old); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(o.Fingerprint()), &now); err != nil {
+		return nil, err
+	}
+	fields := []string{}
+	for _, name := range []string{"title", "subtitle", "publishedAt", "coverId", "body"} {
+		if old[name] != now[name] {
+			fields = append(fields, name)
+		}
+	}
+	return fields, nil
+}
+
 type SourceFile struct {
 	SourceID string
 	Name     string

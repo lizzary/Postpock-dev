@@ -48,11 +48,16 @@ func TestSyncAPIUsesPrimaryConnection(t *testing.T) {
 	if scoped := c.call(t, "GET sync/scope"+onlyB, "", 200, "author_x"); strings.Contains(scoped, author) {
 		t.Fatal("another library's author in scoped result")
 	}
-	c.call(t, "GET sync/checklists?authorIds="+author+",author_x", "", 200, author, "post_author_x_42")
-	c.call(t, "GET sync/checklists?authorIds=author_x&databaseId="+a.db.ID, "", 400)
+	c.call(t, "GET sync/lists?authorIds="+author+",author_x", "", 200, author, "post_author_x_42")
+	c.call(t, "GET sync/lists?authorIds=author_x&databaseId="+a.db.ID, "", 400)
+	// An update that waits in an attachment is decided on like any other.
+	c.call(t, "GET sync/updates", "", 200, `[{"databaseId":"`+b.db.ID+`","id":"update_1"`)
+	c.call(t, "GET sync/updates/post_author_fanbox_42", "", 200, `"databaseId":"`+b.db.ID+`"`, "Second edition")
+	c.call(t, "POST sync/updates/apply", `{"items":[{"postId":"post_author_fanbox_42","id":"update_1","revision":1}]}`, 200, `"applied":["post_author_fanbox_42"]`)
+	c.call(t, "GET posts/post_author_fanbox_42", "", 200, "Second edition")
 	check := func(code string) {
 		t.Helper()
-		data := c.call(t, "POST sync/checks", `{"platformIds":["x"]}`, 202)
+		data := c.call(t, "POST sync/lists", `{"platformIds":["x"]}`, 202)
 		var accepted syncing.Accepted
 		if err := json.Unmarshal([]byte(data), &accepted); err != nil || len(accepted.TaskIDs) != 2 {
 			t.Fatalf("expected one task per content library: %v %s", err, data)
@@ -71,7 +76,7 @@ func TestSyncAPIUsesPrimaryConnection(t *testing.T) {
 	events("connections", "Archive account")
 	c.call(t, "GET connections/x/authors?databaseId="+a.db.ID, "", 200, "artist")
 	check("connectionExpired")
-	c.call(t, "GET sync/checklists?authorIds=author_x", "", 200, "post_author_x_42")
+	c.call(t, "GET sync/lists?authorIds=author_x", "", 200, "post_author_x_42")
 	c.call(t, "DELETE connections/x?databaseId="+a.db.ID, "", 200)
 	c.call(t, "GET connections/x/authors"+onlyB, "", 409, "notConnected")
 	check("notConnected")
@@ -187,7 +192,7 @@ func TestPromotionCancelsOnlyPlatformWork(t *testing.T) {
 	}
 	running := submit(a, "sync")
 	queued := submit(b, "sync")
-	checking := submit(b, "status-check")
+	checking := submit(b, "post-list")
 	indexing := submit(b, "index")
 	defer c.Tasks.Cancel(indexing)
 	if list := b.tasks.List(); len(list) != 3 || list[2].ID != queued || list[2].State != tasks.Queued {

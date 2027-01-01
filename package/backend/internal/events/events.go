@@ -13,7 +13,7 @@ const (
 	Library     = "library"
 	Settings    = "settings"
 	Connections = "connections"
-	Checklists  = "checklists"
+	PostLists   = "postLists"
 	Tasks       = "tasks"
 	Models      = "models"
 	GPU         = "gpu"
@@ -149,7 +149,7 @@ func (s *Subscription) enqueue(c Change) {
 				return false
 			}
 			switch key.topic {
-			case Library, Favorites, MCPKeys, GPU, Checklists, Settings, Tasks, Connections, Index, Snapshots, Stats, Databases, Reset:
+			case Library, Favorites, MCPKeys, GPU, PostLists, Settings, Tasks, Connections, Index, Snapshots, Stats, Databases, Reset:
 				return true
 			}
 			return false
@@ -212,7 +212,7 @@ func (s *Subscription) Drain() []Change {
 
 func (c Change) interval() time.Duration {
 	switch c.Topic {
-	case Library, Favorites, Checklists, Index:
+	case Library, Favorites, PostLists, Index:
 		return 300 * time.Millisecond
 	case Stats:
 		return 5 * time.Second

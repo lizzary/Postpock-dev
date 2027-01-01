@@ -261,7 +261,7 @@ func (s *Service) saveAuthor(ctx context.Context, id string, create bool, in Aut
 				if linked {
 					return ErrConflict
 				}
-				if _, err := tx.ExecContext(ctx, "DELETE FROM checklists WHERE author_id=?", pk); err != nil {
+				if _, err := tx.ExecContext(ctx, "DELETE FROM post_lists WHERE author_id=?", pk); err != nil {
 					return err
 				}
 			}
@@ -316,7 +316,7 @@ func (s *Service) saveAuthor(ctx context.Context, id string, create bool, in Aut
 			s.bus.Publish(events.Change{Topic: events.MCPKeys, AuthorIDs: []string{id}})
 		}
 		if !create && (in.Handle != nil || in.PlatformID != nil) {
-			s.checklistChanged([]string{id}, nil)
+			s.listsChanged([]string{id}, nil)
 		}
 	}
 	return result, err

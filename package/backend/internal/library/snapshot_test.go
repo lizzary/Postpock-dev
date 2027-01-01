@@ -152,7 +152,8 @@ func TestSnapshotRestoreContentsAndIndexes(t *testing.T) {
 		INSERT INTO connections(platform_id,account,session) VALUES(1,'{"name":"privateAccount"}',x'CAFE');
 		INSERT INTO settings VALUES('key','privateSetting');
 		INSERT INTO mcp_keys(id,name,digest,suffix,permissions,created_at) VALUES('privateToken','Key',x'01','001','[]',10);
-		INSERT INTO checklists VALUES(1,1);`)
+		INSERT INTO post_lists VALUES(1,1);
+		INSERT INTO post_updates SELECT pk,'update_'||pk,5,'hash','{}','[]','{}' FROM posts;`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -242,7 +243,7 @@ func TestSnapshotRestoreContentsAndIndexes(t *testing.T) {
 		if err != nil || len(media) != 2 || !reflect.DeepEqual(media[0].Notes, imageNotes) || media[1].DurationMS != 1234 {
 			t.Fatal(media, err)
 		}
-		assertRecordCount(t, target, 0, "deleted_posts", "checklists")
+		assertRecordCount(t, target, 0, "deleted_posts", "post_lists", "post_updates")
 		assertRecordCount(t, target, 1, "fts_files WHERE fts_files MATCH 'annotation'", "fts_files WHERE fts_files MATCH 'extractable'", "files WHERE source_id='poster'")
 		count := 0
 		if target == s {
@@ -278,8 +279,8 @@ func TestIgnoreMarkersStayLocalThroughRestore(t *testing.T) {
 	// unsaved entry should still be ignored after restoring the saved post.
 	testAuthor(t, s)
 	if err := s.db.RestoreSnapshot(ctx, filename, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO checklists SELECT pk,1000 FROM authors;
-			INSERT INTO app_state SELECT 'checkGap:'||pk,'500' FROM authors;
+		_, err := tx.Exec(`INSERT INTO post_lists SELECT pk,1000 FROM authors;
+			INSERT INTO app_state SELECT 'listGap:'||pk,'500' FROM authors;
 			WITH ids(id) AS (VALUES('saved'),('pending'))
 			INSERT INTO app_state SELECT 'ignored:'||a.pk||':'||ids.id,a.pk||':'||a.platform_id
 			FROM authors a CROSS JOIN ids`)
@@ -291,7 +292,7 @@ func TestIgnoreMarkersStayLocalThroughRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRecordCount(t, s, 1, "app_state WHERE key GLOB 'ignored:*'", "app_state WHERE key GLOB 'ignored:*:pending'")
-	assertRecordCount(t, s, 0, "app_state WHERE key GLOB 'checkGap:*'")
+	assertRecordCount(t, s, 0, "app_state WHERE key GLOB 'listGap:*'")
 	if !reflect.DeepEqual(records, snapshotRecords(t, s)) {
 		t.Fatal("local ignore markers changed snapshot contents")
 	}

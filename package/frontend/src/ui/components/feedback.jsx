@@ -78,16 +78,18 @@ export { clearToasts, dismiss, toast, undoToast } from '../lib/toasts.js';
 export function useToastsAbove(bar) {
   useLayoutEffect(() => {
     const { style } = document.documentElement, el = bar.current, box = el.closest('[role="dialog"]');
-    const place = () => style.setProperty('--toasts', `${Math.round(innerHeight - el.getBoundingClientRect().top) + 12}px`);
+    const place = () => { if (bars.at(-1) === place) style.setProperty('--toasts', `${Math.round(innerHeight - el.getBoundingClientRect().top) + 12}px`); };
+    bars.push(place);
     // the window may still be on its way to its place
     const settled = (e) => { if (e.target === box) place(); };
     const ro = new ResizeObserver(place);
     ro.observe(el);
     box?.addEventListener('transitionend', settled);
     window.addEventListener('resize', place);
-    return () => { ro.disconnect(); box?.removeEventListener('transitionend', settled); window.removeEventListener('resize', place); style.removeProperty('--toasts'); };
+    return () => { ro.disconnect(); box?.removeEventListener('transitionend', settled); window.removeEventListener('resize', place); bars.splice(bars.indexOf(place), 1); if (bars.length) bars.at(-1)(); else style.removeProperty('--toasts'); };
   }, [bar]);
 }
+const bars = [];                 // of the windows that lie over each other, that of the topmost last
 const TONE_ICON = { info: 'info', ok: 'check-circle', warn: 'alert', error: 'x-circle' };
 /**
  * A message waits while it is pointed at. One that comes up under a mouse at rest is not: messages come up where the button was that has just

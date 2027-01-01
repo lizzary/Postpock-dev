@@ -91,12 +91,13 @@ type Accepted struct {
 	TaskIDs []string `json:"taskIds"`
 }
 
-func (s *Service) Checks(ctx context.Context, in Scope) (Accepted, error) {
-	return Collection{s}.Checks(ctx, in)
+func (s *Service) FetchLists(ctx context.Context, in Scope) (Accepted, error) {
+	return Collection{s}.FetchLists(ctx, in)
 }
 
-func (c Collection) Checks(ctx context.Context, in Scope) (Accepted, error) {
-	period, err := in.checkRange(time.Local)
+// FetchLists reads what the chosen authors have posted, and nothing of the posts themselves.
+func (c Collection) FetchLists(ctx context.Context, in Scope) (Accepted, error) {
+	period, err := in.listRange(time.Local)
 	if err != nil {
 		return Accepted{}, err
 	}
@@ -126,20 +127,22 @@ func (c Collection) Checks(ctx context.Context, in Scope) (Accepted, error) {
 	if len(ids) == 0 {
 		return Accepted{}, library.InvalidField("authorIds")
 	}
-	return c.submit(ctx, "status-check", ids, nil, period)
+	return c.submit(ctx, "post-list", ids, nil, period)
 }
 
 func (s *Service) Submit(ctx context.Context, items []Selection, update bool) (Accepted, error) {
 	return Collection{s}.Submit(ctx, items, update)
 }
 
+// Submit saves listed posts that are not in the library yet. With update it
+// fetches the latest version of those that are, which then wait for the reader.
 func (c Collection) Submit(ctx context.Context, items []Selection, update bool) (Accepted, error) {
 	if len(items) == 0 {
 		return Accepted{}, library.InvalidField("items")
 	}
 	kind := "sync"
 	if update {
-		kind = "update-check"
+		kind = "update-fetch"
 	}
 	ids := []string{}
 	seen := map[string]map[string]bool{}
@@ -148,16 +151,16 @@ func (c Collection) Submit(ctx context.Context, items []Selection, update bool) 
 			seen[v.AuthorID] = map[string]bool{}
 			ids = append(ids, v.AuthorID)
 		}
-		if v.AuthorID == "" || v.RemoteID == "" || seen[v.AuthorID][v.RemoteID] || update && v.Overwrite {
+		if v.AuthorID == "" || v.RemoteID == "" || seen[v.AuthorID][v.RemoteID] || v.Restore && !update {
 			return Accepted{}, library.InvalidField("items")
 		}
 		seen[v.AuthorID][v.RemoteID] = true
 	}
-	return c.submit(ctx, kind, ids, items, checkRange{})
+	return c.submit(ctx, kind, ids, items, listRange{})
 }
 
 // Remember the local post ID so a queued update cannot recreate a deleted article.
-func (s *Service) prepare(ctx context.Context, kind string, ids []string, items []Selection, period checkRange) ([]*run, error) {
+func (s *Service) prepare(ctx context.Context, kind string, ids []string, items []Selection, period listRange) ([]*run, error) {
 	byID := make(map[string]author)
 	groups := make(map[string]*run)
 	included := make(map[string]bool)
@@ -186,7 +189,7 @@ func (s *Service) prepare(ctx context.Context, kind string, ids []string, items 
 				return err
 			}
 			byID[id] = a
-			if kind == "status-check" {
+			if kind == "post-list" {
 				include(a)
 			}
 		}
@@ -216,7 +219,7 @@ func (s *Service) prepare(ctx context.Context, kind string, ids []string, items 
 }
 
 // Validate the whole request before enqueueing any library or platform.
-func (c Collection) submit(ctx context.Context, kind string, ids []string, items []Selection, period checkRange) (Accepted, error) {
+func (c Collection) submit(ctx context.Context, kind string, ids []string, items []Selection, period listRange) (Accepted, error) {
 	owners, err := c.owners(ctx, ids)
 	if err != nil {
 		return Accepted{}, err
@@ -245,7 +248,7 @@ func (c Collection) submit(ctx context.Context, kind string, ids []string, items
 	out := Accepted{TaskIDs: []string{}}
 	for _, j := range jobs {
 		job := tasks.Job{Type: kind, Platform: j.Info().ID, Unit: "posts", Total: int64(len(j.items)), Run: j.start, Remove: j.remove}
-		if kind == "status-check" {
+		if kind == "post-list" {
 			job.Unit, job.Total = "authors", int64(len(j.authors))
 		}
 		for _, a := range j.authors {
@@ -265,7 +268,7 @@ type run struct {
 	*Service
 	*site
 	kind    string
-	period  checkRange
+	period  listRange
 	authors []author
 	items   []work
 	session Session
@@ -295,7 +298,7 @@ func (j *run) remove(authors, posts []string) bool {
 	for _, id := range posts {
 		j.removed[id] = true
 	}
-	if j.kind == "status-check" {
+	if j.kind == "post-list" {
 		for _, a := range j.authors {
 			if !j.removed[a.local] {
 				return false
@@ -321,17 +324,18 @@ func (j *run) start(ctx context.Context, t *tasks.Task) (tasks.Result, error) {
 	j.task = t
 	j.progress("connecting", 0)
 	for _, key := range map[string][]string{
-		"sync":         {"saved", "updated", "kept", "skipped", "failed"},
-		"status-check": {"synced", "unsynced", "updated", "unavailable", "ignored", "failed"},
-		"update-check": {"updated", "unchanged", "hidden", "missing", "failed"},
+		"sync":         {"saved", "skipped", "failed"},
+		"post-list":    {"posts", "synced", "unsynced", "updated", "unavailable", "ignored", "failed"},
+		"update-fetch": {"ready", "unchanged", "hidden", "missing", "failed"},
 	}[j.kind] {
 		j.counts[key] = 0
 	}
 	ctx = connector.WithWaitReporter(ctx, j.waitingFor)
 	err := j.execute(ctx)
-	if len(j.saved) != 0 && j.Index != nil && ctx.Err() == nil {
-		if submitErr := j.Index.Synced(ctx, j.saved); submitErr != nil && ctx.Err() == nil {
-			j.log.Warn("Submit saved articles for indexing", "error", submitErr)
+	if len(j.saved) != 0 && ctx.Err() == nil {
+		if release, gateErr := j.gate.EnterTask(ctx); gateErr == nil {
+			j.index(ctx, j.saved)
+			release()
 		}
 	}
 	var resume *time.Time
@@ -366,10 +370,21 @@ func (j *run) execute(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if j.kind == "status-check" {
-		return j.check(ctx)
+	if j.kind == "post-list" {
+		return j.fetchLists(ctx)
 	}
 	return j.process(ctx)
+}
+
+// Index what has just arrived, if the settings ask for it. The caller holds
+// the library's gate. A failure does not undo what was saved.
+func (s *Service) index(ctx context.Context, posts []string) {
+	if s.Index == nil || len(posts) == 0 {
+		return
+	}
+	if err := s.Index.Synced(ctx, posts); err != nil && ctx.Err() == nil {
+		s.log.Warn("Submit saved articles for indexing", "error", err)
+	}
 }
 
 func (j *run) progress(stage string, listed int) {

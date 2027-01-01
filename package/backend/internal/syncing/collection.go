@@ -60,7 +60,7 @@ func (c Collection) owners(ctx context.Context, ids []string) (map[string]*Servi
 	return result, nil
 }
 
-func (c Collection) Checklists(ctx context.Context, ids []string) ([]Checklist, error) {
+func (c Collection) PostLists(ctx context.Context, ids []string) ([]PostList, error) {
 	if len(ids) == 0 {
 		return nil, library.InvalidField("authorIds")
 	}
@@ -73,12 +73,12 @@ func (c Collection) Checklists(ctx context.Context, ids []string) ([]Checklist, 
 		s := owners[id]
 		groups[s] = append(groups[s], id)
 	}
-	var out []Checklist
+	var out []PostList
 	for _, s := range c {
 		if len(groups[s]) == 0 {
 			continue
 		}
-		list, err := s.Checklists(ctx, groups[s])
+		list, err := s.PostLists(ctx, groups[s])
 		if err != nil {
 			return nil, err
 		}

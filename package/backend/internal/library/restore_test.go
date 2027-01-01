@@ -34,8 +34,9 @@ func seedCatalogFiles(t *testing.T, s *Service) (Author, Post, string) {
             INSERT INTO image_sources(pk,file_id,at_ms,thumbnail) VALUES(7,1,0,x'FFD81234FFD9');
             INSERT INTO vec_siglip2_224(rowid,vector,author_id,field) VALUES(7,vec1_from_json('[1,0,0,0]'),1,1);
             INSERT INTO fts_files(rowid,name,text,notes) VALUES(1,'file','file text','一段备注');
-            INSERT INTO checklists VALUES(1,1);
-            INSERT INTO checklist_items(author_id,remote_id,status) VALUES(1,'remote','updated');
+            INSERT INTO post_lists VALUES(1,1);
+            INSERT INTO listed_posts(author_id,remote_id,reason) VALUES(1,'remote','gone');
+            INSERT INTO post_updates VALUES(1,'update_1',5,'hash','{"Post":{"title":"“新”"}}','[{"id":"file_2"}]','{}');
             INSERT INTO mcp_keys(id,name,digest,suffix,permissions,created_at) VALUES('key','Key',x'01','001','[]',10);
             INSERT INTO mcp_key_authors VALUES(1,1);
             INSERT INTO connections(platform_id,account) VALUES(1,'{"id":"1","name":"account","handle":"user"}');
@@ -73,7 +74,7 @@ func assertRecordCount(t *testing.T, s *Service, want int, tables ...string) {
 	}
 }
 
-var postTables = []string{"files", "notes", "index_entries", "file_texts", "text_chunks", "post_keys", "fts_files", "image_sources", "vec_siglip2_224", "vec_qwen3_06b"}
+var postTables = []string{"files", "notes", "index_entries", "file_texts", "text_chunks", "post_keys", "post_updates", "fts_files", "image_sources", "vec_siglip2_224", "vec_qwen3_06b"}
 
 func TestDeleteAndRestore(t *testing.T) {
 	s := testLibrary(t)
@@ -94,7 +95,7 @@ func TestDeleteAndRestore(t *testing.T) {
 	}
 	assertRecordCount(t, s, 2, "deleted_posts")
 	assertRecordCount(t, s, 0, append(postTables, "posts", "fts_posts")...)
-	assertRecordCount(t, s, 1, "checklist_items WHERE status='unsynced'")
+	assertRecordCount(t, s, 1, "listed_posts WHERE reason='gone'")
 	if _, err := s.root.Stat(path); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func TestDeleteAndRestore(t *testing.T) {
 	assertRecordCount(t, s, 0, "deleted_posts")
 	assertRecordCount(t, s, 2, "posts", "fts_posts")
 	assertRecordCount(t, s, 1, postTables...)
-	assertRecordCount(t, s, 1, "checklist_items WHERE status='updated'", `notes WHERE data='{"text":"一段备注"}'`,
+	assertRecordCount(t, s, 1, "listed_posts WHERE reason='gone'", `post_updates WHERE content->>'$.Post.title'='“新”' AND files->>'$[0].id'='file_2'`, `notes WHERE data='{"text":"一段备注"}'`,
 		"fts_files WHERE fts_files MATCH '一段备注'", "fts_files WHERE fts_files MATCH 'text'",
 		"image_sources WHERE pk=7 AND file_id=1 AND at_ms=0 AND thumbnail=x'FFD81234FFD9'",
 		"vec_qwen3_06b WHERE vector=vec1_from_json('[0,1,2,3]')", "vec_siglip2_224 WHERE vector=vec1_from_json('[1,0,0,0]')")
@@ -238,7 +239,7 @@ func TestPermanentDeletion(t *testing.T) {
 	if _, err := s.RestorePosts(ctx, undo.Token); !errors.Is(err, ErrConflict) {
 		t.Fatalf("undo: %v", err)
 	}
-	assertRecordCount(t, s, 0, "authors", "posts", "checklist_items", "checklists", "mcp_key_authors", "deleted_posts")
+	assertRecordCount(t, s, 0, "authors", "posts", "listed_posts", "post_lists", "post_updates", "mcp_key_authors", "deleted_posts")
 	assertRecordCount(t, s, 1, "mcp_keys", "connections")
 	if err := s.Delete(ctx, "platform", "fanbox"); err != nil {
 		t.Fatal(err)

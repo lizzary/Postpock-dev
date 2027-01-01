@@ -53,8 +53,12 @@ func (s *Service) OpenFile(ctx context.Context, id string) (*os.File, File, erro
 	var f File
 	var author, post string
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT "+fileColumns+`,a.id,coalesce(p.id,'') FROM files f JOIN authors a ON f.author_id=a.pk
+		err := tx.QueryRowContext(ctx, "SELECT "+fileColumns+`,a.id,coalesce(p.id,'') FROM files f JOIN authors a ON f.author_id=a.pk
    LEFT JOIN posts p ON f.post_id=p.pk LEFT JOIN file_texts t ON f.pk=t.file_id WHERE f.id=?`, id).Scan(append(f.columns(), &author, &post)...)
+		if errors.Is(err, sql.ErrNoRows) {
+			f, author, post, err = waitingFile(ctx, tx, id)
+		}
+		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, f, ErrNotFound
@@ -86,7 +90,7 @@ func (s *Service) Duplicate(ctx context.Context, f filestore.File) (bool, error)
 func (s *Service) FileExists(ctx context.Context, id string) (bool, error) {
 	var exists bool
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM files WHERE id=?)", id).Scan(&exists)
+		return tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM files WHERE id=?1) OR EXISTS(SELECT 1`+waitingFiles+`WHERE f.value->>'id'=?1)`, id).Scan(&exists)
 	})
 	return exists, err
 }
@@ -281,7 +285,8 @@ func (s *Service) removeFiles(author, post string, files []filestore.File) {
 func (s *Service) MediaReferences(ctx context.Context) (map[string]bool, error) {
 	keep := map[string]bool{}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id FROM files UNION ALL SELECT 'media/'||a.id||'/'||d.post_id FROM deleted_posts d JOIN authors a ON d.author_id=a.pk`)
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM files UNION ALL SELECT f.value->>'id'`+waitingFiles+`
+   UNION ALL SELECT 'media/'||a.id||'/'||d.post_id FROM deleted_posts d JOIN authors a ON d.author_id=a.pk`)
 		if err != nil {
 			return err
 		}

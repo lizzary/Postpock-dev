@@ -1,11 +1,11 @@
-// How far back a status check reads, by the day posts were published. Usually only what is new is wanted, and going through
-// the whole history of an author for that takes long. A range is one of these, or { from, to }: days ('YYYY-MM-DD') that both
-// count, and without `to` everything up to now.
+// How far back the list of an author's posts is fetched, by the day they were published. Usually only what is new is wanted,
+// and going through a whole history for that takes long. A range is one of these, or { from, to }: days ('YYYY-MM-DD') that
+// both count, and without `to` everything up to now.
 //
-//   last      what came after each author was last checked, and everything of those who never were
+//   last      what came after each author's list was last fetched, and everything of those who have none yet
 //   d7, d30   the last 7 or 30 days, today included
 //   all       everything
-export const CHECK_RANGES = ['last', 'd7', 'd30', 'all'];
+export const LIST_RANGES = ['last', 'd7', 'd30', 'all'];
 const LENGTH = { d7: 7, d30: 30 };
 
 // Counted in UTC, where no day is shorter or longer than the others.

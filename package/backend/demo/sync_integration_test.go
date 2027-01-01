@@ -143,31 +143,31 @@ func TestBrowserXSync(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		check := func() error {
-			job, err := l.syncer.Checks(ctx, syncing.Scope{AuthorIDs: []string{id}})
+		fetch := func() error {
+			job, err := l.syncer.FetchLists(ctx, syncing.Scope{AuthorIDs: []string{id}})
 			return l.wait(ctx, job, err)
 		}
 		items := func(status string) []syncing.Item {
 			t.Helper()
-			got, err := l.checklist(ctx, id)
+			got, err := l.posts(ctx, id)
 			if err != nil || len(got) != 2 || got[0].RemoteID != "102" || got[0].Status != "unsynced" ||
 				got[1].RemoteID != "101" || got[1].Status != status {
 				t.Fatalf("expected unsynced, %s: %+v (%v)", status, got, err)
 			}
 			return got
 		}
-		if err := check(); err != nil {
+		if err := fetch(); err != nil {
 			return err
 		}
 		list := items("unsynced")
 		if img.count.Load() != 0 || list[1].PostID != nil {
-			t.Fatal("checking the timeline downloaded article content")
+			t.Fatal("reading the timeline downloaded article content")
 		}
 		c := console{lines: readInput(strings.NewReader("2\n"))}
 		if err = c.browsePosts(ctx, l, id, list, true); err != nil {
 			return err
 		}
-		if err = check(); err != nil {
+		if err = fetch(); err != nil {
 			return err
 		}
 		saved := items("synced")[1]
@@ -187,9 +187,9 @@ func TestBrowserXSync(t *testing.T) {
 			t.Fatalf("saved image does not match: %v", err)
 		}
 
-		// A mismatched second-page owner cannot truncate the last good checklist.
+		// A mismatched second-page owner cannot truncate the last good list.
 		broken.Store(true)
-		if err = check(); err == nil || !strings.Contains(err.Error(), "incomplete") {
+		if err = fetch(); err == nil || !strings.Contains(err.Error(), "incomplete") {
 			t.Fatalf("bad pagination: %v", err)
 		}
 		items("synced")

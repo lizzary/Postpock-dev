@@ -18,9 +18,9 @@ import { Popover, Tooltip } from '../../components/overlay.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
 import { PostStrip } from '../../components/PostStrip.jsx';
 import { AddOptionsButton } from '../indexing/AddOptions.jsx';
-import { OverwriteDialog } from './OverwriteDialog.jsx';
+import { useUpdating } from '../updates/updateHooks.js';
 import { useRangeName } from './RangePicker.jsx';
-import { NOW_AND_THEN, STATUSES, belongsTo, canIgnore, canSync, canUpdate, modifiedOf, useChanged, useIgnoring, useStatusCounts, useStatusName, useSyncSubmit } from './syncHooks.js';
+import { NOW_AND_THEN, STATUSES, belongsTo, canIgnore, canRestore, canSync, canUpdate, modifiedOf, useChanged, useIgnoring, useSaving, useStatusCounts, useStatusName } from './syncHooks.js';
 import s from './SyncSheet.module.css';
 
 const tickState = (n, total) => (n === 0 ? 'off' : n === total ? 'on' : 'mixed');
@@ -64,20 +64,22 @@ function Rows({ watch, items, children }) {
 }
 
 /**
- * The checklist of a status check: pick posts to sync, to check for updates, or to ignore.
+ * What the chosen authors have posted, as it was last fetched: pick posts to sync, to update, or to ignore. Nothing that is
+ * saved changes from here: an update is fetched first and then shown in a window of its own, where it is confirmed.
  * A post that was modified here has a status like any other, and a mark of its own with it: the colour of the status, but
- * hatched. Syncing one is asked about first.
+ * hatched.
  * Built for many authors: groups fold away (their header still shows counts and the timeline), an author filter narrows
  * the list, and bulk tools work at every level — author ticks, shift-click ranges, press-and-drag, timeline drags. What can be done with
  * a post, with all that are picked and with an author is in the menu of the right mouse button too.
- * period: { range, days }, when the last check was about certain days: then their posts are listed and nothing else, until the others are wanted as well
- * onCheck(author ids): check the posts of these authors again, canCheck(author)
+ * period: { range, days }, when the last fetch was about certain days: then their posts are listed and nothing else, until the others are wanted as well
+ * onFetch(author ids): fetch the lists of these authors again, canFetch(author)
  */
-export function Checklist({ lists: read, platforms, show, period, onCheck, canCheck }) {
+export function PostList({ lists: read, platforms, show, period, onFetch, canFetch }) {
   const t = useT();
   const fmt = useFormat();
   const narrow = useSmall(), tight = useSlim() || narrow;
-  const submit = useSyncSubmit();
+  const save = useSaving();
+  const { fetch, review } = useUpdating();
   const { close } = useOverlays();
   const body = useRef(null), bar = useRef(null);
   useToastsAbove(bar);
@@ -106,7 +108,6 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
     if (posts.length <= FEW_ENOUGH) setOpen((cur) => new Set([...cur, ...posts.map((i) => i.authorId)]));
   }, [period]); // eslint-disable-line react-hooks/exhaustive-deps
   const [picking, setPicking] = useState(false);
-  const [asking, setAsking] = useState(null);             // the posts that are to be synced, while it is asked whether the modified ones may be overwritten
   const focusBtn = useRef(null);
 
   const byKey = useMemo(() => new Map(lists.flatMap((l) => l.items.map((i) => [i.key, i]))), [lists]);
@@ -139,22 +140,14 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
   };
 
   const chosen = [...selected].map((k) => byKey.get(k)).filter(Boolean);
-  const live = new Set(lists.filter((l) => canCheck(l.author)).map((l) => l.author.id));
+  const live = new Set(lists.filter((l) => canFetch(l.author)).map((l) => l.author.id));
   const syncable = (i) => live.has(i.authorId) && canSync(i);
   const updatable = (i) => live.has(i.authorId) && canUpdate(i);
-  const forSync = chosen.filter(syncable), forUpdate = chosen.filter(updatable), forIgnoring = chosen.filter(canIgnore), ignored = chosen.filter((i) => i.ignored);
+  const restorable = (i) => live.has(i.authorId) && canRestore(i);
+  const forSync = chosen.filter(syncable), forUpdate = chosen.filter(updatable), forRestoring = chosen.filter(restorable), forIgnoring = chosen.filter(canIgnore), ignored = chosen.filter((i) => i.ignored);
   /** Afterwards nothing is picked any more, unless it was done with a post that was not. */
-  const run = async (type, items, overwrite) => {
-    const sent = await submit(type, items.map((i) => ({ authorId: i.authorId, remoteId: i.remoteId, overwrite: !!i.modified && !!overwrite?.has(i.key) })));
-    if (sent && items.some((i) => selected.has(i.key))) setSelected(new Set());
-    return sent;
-  };
-  /** What was changed in modified posts would be lost, so that is asked first. */
-  const sync = (items) => (items.some((i) => i.modified) ? setAsking(items.map((i) => i.key)) : run('sync', items));
-  const asked = (asking ?? []).map((k) => byKey.get(k)).filter((i) => i && syncable(i)), modified = asked.filter((i) => i.modified);
-  const syncOver = async (keys) => {
-    if (await run('sync', asked.filter((i) => !i.modified || keys.has(i.key)), keys)) setAsking(null);
-  };
+  const run = async (send, posts) => { if (await send(posts) && posts.some((i) => selected.has(i.key))) setSelected(new Set()); };
+  const sync = (posts) => run(save, posts), update = (posts) => run(fetch, posts), restore = (posts) => run((some) => fetch(some, { restore: true }), posts);
   const unsyncedIn = (some) => some.flatMap((g) => g.unsynced);
   const listAuthors = lists.map((l) => ({ ...l.author, postCount: l.items.length }));
   const authorOf = (i) => lists.find((l) => l.author.id === i.authorId)?.author;
@@ -175,14 +168,19 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
       return {
         type: 'listed', look: <Icon name="select" size={24} />, title: t('sync.selected', { n: chosen.length }), sub: parts.map(([st, n]) => t('sync.mixed', { n, status: t(`sync.statuses.${st}`).toLowerCase() })).join(' · '),
         also: [
-          [forSync.length > 0 && { icon: 'sync', label: t('sync.syncN', { n: forSync.length }), onClick: () => sync(forSync) }, forUpdate.length > 0 && { icon: 'layers', label: t('sync.updateN', { n: forUpdate.length }), onClick: () => run('update-check', forUpdate) }],
+          [forSync.length > 0 && { icon: 'sync', label: t('sync.syncN', { n: forSync.length }), onClick: () => sync(forSync) }, forUpdate.length > 0 && { icon: 'changes', label: t('sync.updateN', { n: forUpdate.length }), onClick: () => update(forUpdate) }, forRestoring.length > 0 && { icon: 'history', label: t('sync.restoreN', { n: forRestoring.length }), onClick: () => restore(forRestoring) }],
           ignoring(chosen), [{ icon: 'close', label: t('common.selectNone'), onClick: () => setSelected(new Set()) }],
         ],
       };
     }
     const author = authorOf(i), platform = platformOf(author);
     const also = [
-      [syncable(i) && { icon: 'sync', label: t('sync.syncThis'), onClick: () => sync([i]) }, updatable(i) && { icon: 'layers', label: t('sync.updateThis'), onClick: () => run('update-check', [i]) }],
+      [
+        i.status === 'updated' && { icon: 'changes', label: t('updates.reviewThis'), onClick: () => review(i) },
+        syncable(i) && { icon: 'sync', label: t('sync.syncThis'), onClick: () => sync([i]) },
+        updatable(i) && { icon: i.status === 'updated' ? 'refresh' : 'changes', label: t(i.status === 'updated' ? 'updates.again' : 'sync.updateThis'), onClick: () => update([i]) },
+        restorable(i) && { icon: 'history', label: t('sync.restoreThis'), onClick: () => restore([i]) },
+      ],
       ignoring([i]),
       [!selected.has(i.key) && { icon: 'select', label: t('multimedia.select'), onClick: () => setMany([i.key], true) }, i.url && { icon: 'arrow-up-right', label: t('author.openOn', { platform: platform.name }), onClick: () => window.open(i.url, '_blank', 'noreferrer') }],
     ];
@@ -191,7 +189,7 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
   const authorMenu = (g) => {
     const { author } = g, platform = platformOf(author), open = unsyncedIn([g]), n = open.length;
     const also = [
-      [canCheck(author) && { icon: 'refresh', label: t('sync.check'), onClick: () => onCheck([author.id]) }],
+      [canFetch(author) && { icon: 'fetch-list', label: t('sync.fetch'), onClick: () => onFetch([author.id]) }],
       [
         n > 0 && { icon: 'select', label: t('sync.selectNotSynced', { n }), onClick: () => { setMany(open.map((i) => i.key), true); setOpen((cur) => new Set([...cur, author.id])); } },
         n > 0 && { icon: 'eye-off', label: t('sync.ignoreAll', { n }), onClick: () => ignore(open, true) },
@@ -203,7 +201,7 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
     type: 'listed', here: true,
     also: [
       [counts.unsynced > 0 && { icon: 'select', label: t('sync.selectNotSynced', { n: unsyncedIn(groups).length }), onClick: () => setMany(unsyncedIn(groups).map((i) => i.key), true) }, chosen.length > 0 && { icon: 'close', label: t('common.selectNone'), onClick: () => setSelected(new Set()) }],
-      [groups.length > 0 && { icon: allOpen ? 'chevron-up' : 'chevron-down', label: t(allOpen ? 'sync.collapseAll' : 'sync.expandAll'), onClick: unfoldAll }, lists.some((l) => canCheck(l.author)) && { icon: 'refresh', label: t('sync.check'), onClick: () => onCheck() }],
+      [groups.length > 0 && { icon: allOpen ? 'chevron-up' : 'chevron-down', label: t(allOpen ? 'sync.collapseAll' : 'sync.expandAll'), onClick: unfoldAll }, lists.some((l) => canFetch(l.author)) && { icon: 'fetch-list', label: t('sync.fetch'), onClick: () => onFetch() }],
     ],
   });
 
@@ -230,6 +228,7 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
     <>
       {forIgnoring.length > 0 && <Button variant="ghost" size={narrow ? 'sm' : 'md'} icon="eye-off" onClick={() => ignore(forIgnoring, true)}>{t('sync.ignoreN', { n: forIgnoring.length })}</Button>}
       {ignored.length > 0 && <Button variant="ghost" size={narrow ? 'sm' : 'md'} icon="eye" onClick={() => ignore(ignored, false)}>{t('sync.heedN', { n: ignored.length })}</Button>}
+      {forRestoring.length > 0 && <Button variant="ghost" size={narrow ? 'sm' : 'md'} icon="history" onClick={() => restore(forRestoring)}>{t('sync.restoreN', { n: forRestoring.length })}</Button>}
     </>
   );
   return (
@@ -297,7 +296,7 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
                 <Avatar src={g.author.avatar} name={g.author.name} size={24} />
                 <div className={s.groupName}>
                   <span className={s.groupTitle}><span>{g.author.name}</span><DatabaseMark id={g.author.databaseId} size={12} /></span>
-                  <span className={s.groupMeta}>{t('sync.checkedAt', { date: fmt.relative(g.checkedAt) })}</span>
+                  <span className={s.groupMeta}>{t('sync.fetchedAt', { date: fmt.relative(g.fetchedAt) })}</span>
                 </div>
                 <span className={`${s.groupCounts} num`}>
                   {n > 0 && <span className={s.groupSel}>{t('sync.selected', { n })}</span>}
@@ -322,8 +321,9 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
                               <span className={s.modified} data-status={i.status}><Icon name="edit" size={12} />{t('sync.modifiedHere')}</span>
                             </Tooltip>
                           )}
+                          {i.status === 'updated' && <button type="button" className={s.inline} data-stays="" aria-label={`${t('updates.review')}: ${i.title}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); review(i); }}>{t('updates.review')}</button>}
                           {/* with a finger they are picked first, and the bar below has it */}
-                          {(canIgnore(i) || i.ignored) && <button type="button" className={s.ignore} aria-label={`${t(i.ignored ? 'sync.heed' : 'sync.ignore')}: ${i.title}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ignore([i], !i.ignored); }}>{t(i.ignored ? 'sync.heed' : 'sync.ignore')}</button>}
+                          {(canIgnore(i) || i.ignored) && <button type="button" className={s.inline} aria-label={`${t(i.ignored ? 'sync.heed' : 'sync.ignore')}: ${i.title}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ignore([i], !i.ignored); }}>{t(i.ignored ? 'sync.heed' : 'sync.ignore')}</button>}
                         </span>
                         {i.plan && <span className={s.plan} title={i.plan}>{i.plan}</span>}
                         <time className={`${s.rowDate} num`}>{fmt.dateNum(i.publishedAt)}</time>
@@ -352,11 +352,10 @@ export function Checklist({ lists: read, platforms, show, period, onCheck, canCh
         <div className={s.go}>
           {!narrow && aside}
           <AddOptionsButton where="onSync" short={tight} />
-          <Button icon={tight ? undefined : 'layers'} disabled={!forUpdate.length} onClick={() => run('update-check', forUpdate)}>{t('sync.updateN', { n: forUpdate.length })}</Button>
+          <Button icon={tight ? undefined : 'changes'} disabled={!forUpdate.length} onClick={() => update(forUpdate)}>{t('sync.updateN', { n: forUpdate.length })}</Button>
           <Button variant="primary" icon={tight ? undefined : 'sync'} disabled={!forSync.length} onClick={() => sync(forSync)}>{t('sync.syncN', { n: forSync.length })}</Button>
         </div>
       </footer>
-      <OverwriteDialog open={!!asking} items={modified} rest={asked.length - modified.length} authorOf={authorOf} onClose={() => setAsking(null)} onConfirm={syncOver} />
     </section>
   );
 }

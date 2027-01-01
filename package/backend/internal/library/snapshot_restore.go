@@ -63,7 +63,8 @@ func RestoreSnapshot(ctx context.Context, tx *sql.Tx, records []SnapshotRecord) 
 
 const restoreLibrarySQL = `
 DELETE FROM deleted_posts;
-DELETE FROM checklists;
+DELETE FROM post_lists;
+DELETE FROM post_updates;
 DELETE FROM favorites;
 DELETE FROM posts WHERE id NOT IN (SELECT id FROM snap.posts) OR id IN (SELECT id FROM temp.restoring);
 DELETE FROM authors WHERE id NOT IN (SELECT id FROM snap.authors);

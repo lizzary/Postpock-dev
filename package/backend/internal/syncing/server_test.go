@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -50,6 +51,7 @@ type platformServer struct {
 	failList, failRead, failFile                      atomic.Int32
 	delay                                             atomic.Int64
 	paused                                            atomic.Pointer[pause]
+	body                                              atomic.Pointer[map[string]any] // of every post, in place of the usual one
 }
 
 type pause struct {
@@ -133,7 +135,8 @@ func (s *platformServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			w.Header().Set("Content-Type", "image/png")
 			var buf bytes.Buffer
-			png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 3, 2)))
+			n, _ := strconv.Atoi(q.Get("n"))
+			png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 3+n, 2)))
 			w.Write(buf.Bytes())
 		}
 		return
@@ -166,8 +169,26 @@ func (s *platformServer) record(i int, detail bool) map[string]any {
 		}
 		body["blocks"] = append(blocks, map[string]any{"type": "p", "text": "last paragraph"})
 		m["body"] = body
+		if custom := s.body.Load(); custom != nil {
+			m["body"] = *custom
+		}
 	}
 	return m
+}
+
+// write makes a post of these blocks: text, or a picture as "#3".
+func (s *platformServer) write(blocks ...string) {
+	list, images := []any{}, map[string]any{}
+	for _, b := range blocks {
+		if n, ok := strings.CutPrefix(b, "#"); ok {
+			id := "custom" + n
+			images[id] = map[string]any{"id": id, "originalUrl": "https://downloads.fanbox.cc/file.png?n=" + n}
+			list = append(list, map[string]any{"type": "image", "imageId": id})
+			continue
+		}
+		list = append(list, map[string]any{"type": "p", "text": b})
+	}
+	s.body.Store(&map[string]any{"blocks": list, "imageMap": images})
 }
 
 type transport struct {
@@ -317,34 +338,51 @@ func (f *fixture) await(t *testing.T, id string) tasks.View {
 	return tasks.View{}
 }
 
-func (f *fixture) check(t *testing.T) tasks.View {
+func (f *fixture) list(t *testing.T) tasks.View {
 	t.Helper()
-	a, err := f.Checks(t.Context(), Scope{AuthorIDs: []string{f.id}})
+	a, err := f.FetchLists(t.Context(), Scope{AuthorIDs: []string{f.id}})
 	must(t, err)
 	return f.await(t, a.TaskIDs[0])
 }
 
 func (f *fixture) items(t *testing.T) []Item {
 	t.Helper()
-	rows, err := f.Checklists(t.Context(), []string{f.id})
+	rows, err := f.PostLists(t.Context(), []string{f.id})
 	must(t, err)
-	if len(rows) != 1 || rows[0].CheckedAt == nil || len(rows[0].Items) == 0 {
-		t.Fatalf("empty checklist: %+v", rows)
+	if len(rows) != 1 || rows[0].FetchedAt == nil || len(rows[0].Items) == 0 {
+		t.Fatalf("empty post list: %+v", rows)
 	}
 	return rows[0].Items
 }
 
-func (f *fixture) selected(overwrite bool) []Selection {
+func (f *fixture) selected() []Selection {
 	var out []Selection
 	for i := 1; i <= f.remote.count; i++ {
-		out = append(out, Selection{f.id, strconv.Itoa(i), overwrite})
+		out = append(out, Selection{AuthorID: f.id, RemoteID: strconv.Itoa(i)})
 	}
 	return out
 }
 
-func (f *fixture) run(t *testing.T, overwrite, update bool) tasks.View {
+func (f *fixture) submit(t *testing.T, items []Selection, update bool) tasks.View {
 	t.Helper()
-	a, err := f.Submit(t.Context(), f.selected(overwrite), update)
+	a, err := f.Submit(t.Context(), items, update)
 	must(t, err)
 	return f.await(t, a.TaskIDs[0])
+}
+
+func (f *fixture) sync(t *testing.T) tasks.View   { t.Helper(); return f.submit(t, f.selected(), false) }
+func (f *fixture) update(t *testing.T) tasks.View { t.Helper(); return f.submit(t, f.selected(), true) }
+
+// apply confirms everything that waits, just as it is listed.
+func (f *fixture) apply(t *testing.T) Applied {
+	t.Helper()
+	list, err := Collection{f.Service}.Updates(t.Context())
+	must(t, err)
+	var refs []library.UpdateRef
+	for _, u := range list {
+		refs = append(refs, library.UpdateRef{PostID: u.Post.ID, ID: u.ID, Revision: u.Post.Revision})
+	}
+	out, err := Collection{f.Service}.Apply(t.Context(), refs)
+	must(t, err)
+	return out
 }

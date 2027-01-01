@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// The Chinese text uses the web app's words for the same things, such as 连接已失效 and 同步状态检查.
+// The Chinese text uses the web app's words for the same things, such as 连接已失效 and 获取文章列表.
 var zh = text{
 	placeholder: "输入 / 查看命令",
 	yesNo:       "Enter 确认 · Esc 取消",
@@ -69,7 +69,7 @@ var zh = text{
 	},
 	moreTasks: func(n int) string { return fmt.Sprintf("还有 %d 个任务 · /tasks", n) },
 	types: map[string]string{
-		"status-check": "同步状态检查", "sync": "同步", "update-check": "更新检查", "ingest": "保存文章",
+		"post-list": "获取文章列表", "sync": "同步", "update-fetch": "获取更新", "ingest": "保存文章",
 		"import": "导入文章",
 		"index":  "索引", "export": "导出", "model-download": "下载模型",
 		"gpu-check": "GPU 环境检查", "gpu-install": "下载 GPU 推理依赖", "gpu-remove": "删除 GPU 推理依赖",
@@ -90,10 +90,9 @@ var zh = text{
 	results: map[string]string{
 		"available": "{n} 张显卡可用",
 		"indexed":   "已索引 {n} 项",
-		"saved":     "已保存 {n} 篇", "updated": "更新了 {n} 篇", "skipped": "跳过 {n} 篇", "kept": "{n} 篇因本地修改而保留",
+		"saved":     "已保存 {n} 篇", "skipped": "跳过 {n} 篇", "ready": "{n} 篇等待确认",
 		"failed": "{n} 项失败", "synced": "{n} 篇已同步", "unsynced": "{n} 篇未同步", "unavailable": "{n} 篇无法获取",
-		"status-check.updated": "{n} 篇有更新",
-		"update-check.updated": "{n} 篇有更新", "unchanged": "{n} 篇无变化", "hidden": "{n} 篇平台上已不可见",
+		"updated": "{n} 篇有更新", "ignored": "{n} 篇已忽略", "unchanged": "{n} 篇无变化", "hidden": "{n} 篇平台上已不可见",
 		"missing": "{n} 篇本地不存在", "posts": "{n} 篇文章", "files": "{n} 个文件", "bytes": "{n}",
 		"changes": "{n} 项更改", "snapshots": "{n} 个快照",
 	},

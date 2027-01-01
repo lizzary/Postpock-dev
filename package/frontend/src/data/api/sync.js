@@ -2,7 +2,6 @@ import { toAuthor, toPlatform } from './catalog.js';
 import { connections } from './connections.js';
 import { within } from './databases.js';
 import { emit, events, store } from './events.js';
-import { fileUrl } from './files.js';
 import { request } from './http.js';
 import { readTasks } from './tasks.js';
 
@@ -39,7 +38,7 @@ function ignore(selected, ignored, at = generation) {
       if (at === generation) {
         settled = id;
         // Also revalidate no-ops and lost responses, which may have no SSE.
-        emit('checklists', { authorIds: [...new Set(items.map((i) => i.authorId))] });
+        emit('postLists', { authorIds: [...new Set(items.map((i) => i.authorId))] });
       }
     }
   };
@@ -56,7 +55,7 @@ function acknowledge(lists) {
   if (keep.size !== current.size) pending.set(keep);
 }
 
-// A checklist can change after each saved post. Reuse the much larger account
+// The post lists can change after each saved post. Reuse the much larger account
 // directories across those updates, but never across a login or database switch.
 const directories = new Map();
 events.subscribe((topic, change) => {
@@ -140,54 +139,52 @@ async function addAuthors(authors, databaseId) {
   return added;
 }
 
-const fieldNames = { publishedAt: 'published', coverId: 'cover' };
-
 function toItem(authorId, i) {
   return {
     key: itemKey(authorId, i.remoteId), authorId, remoteId: i.remoteId, postId: i.postId, ignored: !!i.ignored,
     title: i.title || i.localTitle || i.remoteId, publishedAt: i.publishedAt ?? '',
     url: webLink(i.sourceUrl), plan: i.plan, updatedAt: i.updatedAt,
     status: i.status, hidden: i.hidden, reason: i.reason,
-    modified: i.localModified ? {
-      at: i.editedAt, title: i.localTitle, cover: fileUrl(i.localCoverId),
-      parts: i.modifiedFields.map((name) => fieldNames[name] ?? name),
-    } : null,
+    modified: i.localModified ? { at: i.editedAt, parts: i.modifiedFields } : null,
   };
 }
 
-async function checklists(authorIds) {
+/** What the authors have posted, as their platform listed it last, and how each of these posts stands. */
+async function lists(authorIds) {
   if (!authorIds.length) return [];
   const ignoreRevision = settled;
   const query = new URLSearchParams({ authorIds: authorIds.join(',') });
-  const groups = await request('/sync/checklists?' + query);
-  return groups.map(({ authorId, checkedAt, items }) => ({
-    authorId, checkedAt, ignoreRevision, items: items.map((item) => toItem(authorId, item)),
+  const groups = await request('/sync/lists?' + query);
+  return groups.map(({ authorId, fetchedAt, items }) => ({
+    authorId, fetchedAt, ignoreRevision, items: items.map((item) => toItem(authorId, item)),
   }));
 }
 
 async function enqueue(path, body) {
   const result = await request('/sync/' + path, { method: 'POST', body });
-  // Short jobs may already be in history, including disconnected checks.
+  // Short jobs may already be in history, including those of a platform that is not connected.
   readTasks().catch(() => {});
   return result;
 }
 
+// A just-unignored row is immediately selectable. Let its write reach the
+// service first, and never submit a queued action to a new database.
+async function submit(path, items) {
+  const at = generation;
+  await writes;
+  if (generation !== at) throw new DOMException('Reset', 'AbortError');
+  return enqueue(path, { items });
+}
+
 export const sync = {
-  scope, addAuthors, checklists, ignore, pending, acknowledge,
+  scope, addAuthors, lists, ignore, pending, acknowledge,
   refreshAuthors: (platformId) => request(accountPath(platformId, '/refresh'), { method: 'POST' }).catch(() => null),
   // Without a range the service reads an author's whole history. Both days
   // count, and they are days of publication in the database's time zone.
-  checkStatus: (authorIds, { sinceLastSync, from, to } = {}) => enqueue('checks', { authorIds, sinceLastSync, from, to }),
-  async submit(type, selected) {
-    // A just-unignored row is immediately selectable. Let its write reach
-    // the service first, and never submit a queued action to a new database.
-    const at = generation;
-    await writes;
-    if (generation !== at) throw new DOMException('Reset', 'AbortError');
-    const update = type === 'update-check';
-    const items = selected.map(({ authorId, remoteId, overwrite }) => ({
-      authorId, remoteId, ...(!update && overwrite === true && { overwrite: true }),
-    }));
-    return enqueue(update ? 'updates' : 'runs', { items });
-  },
+  fetchLists: (authorIds, { sinceLastSync, from, to } = {}) => enqueue('lists', { authorIds, sinceLastSync, from, to }),
+  /** Save posts that are not in the database yet. */
+  save: (posts) => submit('runs', posts.map(({ authorId, remoteId }) => ({ authorId, remoteId }))),
+  /** Fetch the latest version of saved posts, which changes nothing about them (see updates.js). restore: also of those
+   * that are the same as before on the platform but were modified here, to take that back */
+  fetchUpdates: (posts, { restore } = {}) => submit('updates', posts.map(({ authorId, remoteId }) => ({ authorId, remoteId, ...(restore && { restore }) }))),
 };

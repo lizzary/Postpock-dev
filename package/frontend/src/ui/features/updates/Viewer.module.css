@@ -1,0 +1,21 @@
+.layer { position: fixed; inset: 0; z-index: 110; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 56px 24px 20px; background: rgba(14, 17, 28, 0.965); color: #e9e4d6; transition: opacity 220ms var(--ease-out); }
+.layer:focus-visible { box-shadow: none; }
+.layer:is([data-state='enter'], [data-state='exit']) { opacity: 0; }
+.close { position: absolute; top: calc(12px + var(--safe-t)); right: 14px; }
+.stage { position: relative; aspect-ratio: var(--ratio); width: min(100%, calc((100dvh - 168px) * var(--ratio))); overflow: hidden; border-radius: var(--r-2); user-select: none; transition: transform 320ms var(--ease-out); }
+.layer[data-state='enter'] .stage { transform: scale(0.97); }
+.stage :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.stage img[data-side='current'] { clip-path: inset(0 calc(100% - var(--at)) 0 0); }
+.stage img[data-side='proposed'] { clip-path: inset(0 0 0 var(--at)); }
+/* what divides them: the whole picture can be pressed, and the line comes to the finger */
+.line { position: absolute; top: 0; bottom: 0; left: var(--at); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(14, 17, 28, 0.35); pointer-events: none; }
+.line i { position: absolute; top: 50%; left: 50%; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; margin: -19px; border-radius: 50%; background: #fff; color: #1c2440; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4); }
+.stage input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
+.stage:has(input:focus-visible) .line i { box-shadow: 0 0 0 3px var(--star); }
+.facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 32px; font-size: 13.5px; }
+.facts p { display: flex; gap: 10px; }
+.facts span { opacity: 0.72; }
+.facts b { font-weight: 600; }
+.facts b::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 2px; background: #d98377; }
+.facts b[data-side='proposed']::before { background: #86c49b; }
+@media (max-width: 700px) { .layer { padding: 60px 0 calc(16px + var(--safe-b)); } .stage { border-radius: 0; } .facts { flex-direction: column; align-items: flex-start; } }

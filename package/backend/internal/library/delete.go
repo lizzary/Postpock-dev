@@ -183,7 +183,7 @@ func (s *Service) deleteCatalog(ctx context.Context, kind, id string, emptyOnly 
 	}
 	s.removeMedia(paths)
 	if len(ids) > 0 {
-		s.bus.Publish(events.Change{Topic: events.Checklists, AuthorIDs: ids, Deleted: true})
+		s.bus.Publish(events.Change{Topic: events.PostLists, AuthorIDs: ids, Deleted: true})
 		if revoked {
 			s.bus.Publish(events.Change{Topic: events.MCPKeys, AuthorIDs: ids})
 		}

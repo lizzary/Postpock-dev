@@ -24,20 +24,20 @@ func TestXArticleChoices(t *testing.T) {
 	}
 	now := time.Date(2026, 1, 2, 0, 1, 0, 0, time.Local)
 	for key, want := range map[string]string{"": "2025-12-04", "30": "2025-12-04", "7": "2025-12-27", "all": "", "since": ""} {
-		scope, err := checkScope(key, now)
+		scope, err := listScope(key, now)
 		if err != nil || scope.SinceLastSync != (key == "since") || (scope.From == nil) != (want == "") || scope.From != nil && *scope.From != want {
 			t.Errorf("scope %q: %+v %v", key, scope, err)
 		}
 	}
-	if _, err := checkScope("typo", now); err == nil {
+	if _, err := listScope("typo", now); err == nil {
 		t.Fatal("invalid scope silently accepted")
 	}
 	list := []syncing.Item{
-		{RemoteID: "1", Status: "unsynced"}, {RemoteID: "2", Status: "synced"}, {RemoteID: "3", Status: "updated"},
+		{RemoteID: "1", Status: "unsynced"}, {RemoteID: "2", Status: "synced"}, {RemoteID: "3", Status: "unsynced"},
 		{RemoteID: "4", Status: "unavailable"}, {RemoteID: "5", Status: "updated", LocalModified: true}, {RemoteID: "6", Status: "unsynced", Ignored: true},
 	}
 	selected, err := selections("author", list, []string{"3", "1"})
-	if err != nil || len(selected) != 2 || selected[0].RemoteID != "3" || selected[1].AuthorID != "author" || selected[0].Overwrite {
+	if err != nil || len(selected) != 2 || selected[0].RemoteID != "3" || selected[1].AuthorID != "author" {
 		t.Fatalf("%+v %v", selected, err)
 	}
 	for _, ids := range [][]string{nil, {"1", "1"}, {"2"}, {"1", "4"}, {"5"}, {"6"}, {"7"}} {
@@ -72,7 +72,7 @@ func TestXArticleSessionRejectsChangedLogin(t *testing.T) {
 	if articleDir(dir, "42") == articleDir(dir, "43") {
 		t.Fatal("different accounts sharing library")
 	}
-	if err = (console{store: s, dir: dir}).articles(t.Context(), "check", []string{"1"}); err == nil || !strings.Contains(err.Error(), "名单为空") {
+	if err = (console{store: s, dir: dir}).articles(t.Context(), "list", []string{"1"}); err == nil || !strings.Contains(err.Error(), "名单为空") {
 		t.Fatalf("empty roster: %v", err)
 	}
 }

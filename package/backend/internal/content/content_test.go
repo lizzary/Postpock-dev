@@ -145,3 +145,12 @@ func TestSampleHash(t *testing.T) {
 		big[i]--
 	}
 }
+
+func TestVisible(t *testing.T) {
+	if got := string(Visible("A \u3000b\n\nc…\u200b\ufe0f\u2800 ﬁ\x00")); got != "Abc...fi" {
+		t.Fatalf("got %q", got)
+	}
+	if Visible(" \n\t\u00ad\u2800") != nil {
+		t.Fatal("blank text has visible characters")
+	}
+}

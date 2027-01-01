@@ -64,7 +64,7 @@ func (s *articleSession) Read(ctx context.Context, read func(context.Context, pw
 	// The scheduler exposes only the public error code. Show the connector's
 	// fixed diagnostic before it is reduced to "incomplete".
 	if errors.Is(err, connector.ErrIncomplete) && err != connector.ErrIncomplete {
-		report("检查详情  ·  %v", err)
+		report("错误详情  ·  %v", err)
 	}
 	if err != nil {
 		return err
@@ -97,7 +97,7 @@ func (s *articleSession) RosterID(ctx context.Context, handle string) (string, e
 }
 
 func (s *articleSession) ProfileFor(ctx context.Context, page pw.Page, target connector.Author) (connector.Profile, error) {
-	report("首次检查，正在核对作者资料和时间线归属…")
+	report("首次获取，正在核对作者资料和时间线归属…")
 	profile, err := connector.ReadProfile(ctx, s.Platform, page, target)
 	if err != nil {
 		return connector.Profile{}, err
@@ -124,7 +124,7 @@ func (s *articleSession) Posts(ctx context.Context, page pw.Page, a connector.Au
 		}
 	})
 	if err == nil {
-		report("时间线读取完成，正在处理资料图片和本地清单…")
+		report("时间线读取完成，正在处理资料图片和本地文章列表…")
 	}
 	return posts, err
 }

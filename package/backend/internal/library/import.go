@@ -64,7 +64,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *sql.Tx, d ImportTarget) e
 }
 
 // Preserve the source address for re-export without claiming the platform's
-// remote ID or changing its sync checklist.
+// remote ID or changing the list of its author's posts.
 func (s *Service) PrepareImport(ctx context.Context, id string, d ImportTarget, input NewPost, sourceURL string, files []filestore.File) (*Edit, error) {
 	if !website(sourceURL) {
 		return nil, invalid("sourceUrl")

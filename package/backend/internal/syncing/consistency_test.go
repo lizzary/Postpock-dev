@@ -15,7 +15,7 @@ func TestPartialAuthorFailureAndMissingAsset(t *testing.T) {
 	ctx := t.Context()
 	_, err := f.lib.SaveAuthor(ctx, "bad", true, library.AuthorInput{Handle: new("bad"), PlatformID: new("fanbox"), Name: new("bad")}, nil)
 	must(t, err)
-	accepted, err := f.Checks(ctx, Scope{AuthorIDs: []string{"bad", f.id}})
+	accepted, err := f.FetchLists(ctx, Scope{AuthorIDs: []string{"bad", f.id}})
 	must(t, err)
 	v := f.await(t, accepted.TaskIDs[0])
 	expect(t, v, tasks.Done, "unsynced", 1)
@@ -25,7 +25,7 @@ func TestPartialAuthorFailureAndMissingAsset(t *testing.T) {
 	f.remote.pictures.Store(true)
 	f.remote.document.Store(true)
 	f.remote.failFile.Store(404)
-	v = f.run(t, false, false)
+	v = f.sync(t)
 	expect(t, v, tasks.Failed, "failed", 1)
 	if len(v.Issues) != 1 || v.Issues[0].Reason != "fileUnavailable" {
 		t.Fatalf("missing file lost: %+v", v)
@@ -41,7 +41,7 @@ func TestPartialAuthorFailureAndMissingAsset(t *testing.T) {
 		}
 	}
 	f.remote.failFile.Store(0)
-	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	expect(t, f.sync(t), tasks.Done, "saved", 1)
 	p := f.post(t)
 	if len(p.Files) != 2 {
 		t.Fatal("incomplete article")
@@ -51,8 +51,9 @@ func TestPartialAuthorFailureAndMissingAsset(t *testing.T) {
 	f.remote.document.Store(false)
 	_, err = f.lib.SaveNotes(ctx, p.Files[0].ID, []library.Note{{Text: "obsolete"}})
 	must(t, err)
-	expect(t, f.run(t, false, true), tasks.Done, "updated", 1)
-	expect(t, f.run(t, false, false), tasks.Done, "updated", 1)
+	expect(t, f.update(t), tasks.Done, "ready", 1)
+	f.search(t, "obsolete", "notes", 1)
+	f.apply(t)
 	f.search(t, "obsolete", "notes", 0)
 	f.search(t, "searchable", "file", 0)
 	if len(f.post(t).Files) != 0 {
@@ -60,17 +61,17 @@ func TestPartialAuthorFailureAndMissingAsset(t *testing.T) {
 	}
 }
 
-func TestUpdateCheckComparesFreshContentEveryTime(t *testing.T) {
+func TestUpdateComparesFreshContentEveryTime(t *testing.T) {
 	f := setup(t, 1)
-	expect(t, f.check(t), tasks.Done, "unsynced", 1)
-	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	expect(t, f.list(t), tasks.Done, "unsynced", 1)
+	expect(t, f.sync(t), tasks.Done, "saved", 1)
 	original := f.post(t)
-	check := func(result, status string) {
+	fetch := func(result, status string) {
 		t.Helper()
 		before := f.remote.read.Load()
-		expect(t, f.run(t, false, true), tasks.Done, result, 1)
+		expect(t, f.update(t), tasks.Done, result, 1)
 		if got := f.remote.read.Load() - before; got != 1 {
-			t.Fatalf("update check made %d detail requests, want 1", got)
+			t.Fatalf("the update made %d detail requests, want 1", got)
 		}
 		if item := f.items(t)[0]; item.Status != status {
 			t.Fatalf("got status %s, want %s", item.Status, status)
@@ -79,44 +80,51 @@ func TestUpdateCheckComparesFreshContentEveryTime(t *testing.T) {
 
 	// The first response omitted an image. Only the detail changes, while
 	// the title and platform update time stay the same.
-	check("unchanged", "synced")
+	fetch("unchanged", "synced")
 	f.remote.pictures.Store(true)
-	check("updated", "updated")
-	check("updated", "updated")
-	if p := f.post(t); p.Revision != original.Revision || len(p.Files) != 0 || f.remote.downloads.Load() != 0 {
-		t.Fatal("checking for updates changed the saved post or downloaded the image")
+	fetch("ready", "updated")
+	fetch("ready", "updated")
+	if p := f.post(t); p.Revision != original.Revision || len(p.Files) != 0 || f.remote.downloads.Load() != 1 {
+		t.Fatalf("fetching changed the saved post, or downloaded the image %d times", f.remote.downloads.Load())
 	}
 
-	// A malformed detail response cannot clear a previously detected difference.
+	// A malformed detail response cannot clear an update that was found before.
 	f.remote.failRead.Store(200)
-	v := f.run(t, false, true)
+	v := f.update(t)
 	expect(t, v, tasks.Failed, "failed", 1)
 	if v.Error != "incomplete" || v.Result["unchanged"] != 0 || f.items(t)[0].Status != "updated" {
-		t.Fatalf("failed comparison lost the pending update: %+v", v)
+		t.Fatalf("failed comparison lost the waiting update: %+v", v)
 	}
 	f.remote.failRead.Store(0)
 
-	// The original content matches again despite a newer update time.
+	// The author takes the change back, despite a newer update time.
 	f.remote.pictures.Store(false)
 	f.remote.updated.Store(1)
-	check("unchanged", "synced")
+	fetch("unchanged", "synced")
+	if list, err := f.lib.Updates(t.Context()); err != nil || len(list) != 0 {
+		t.Fatalf("an obsolete update still waits: %+v %v", list, err)
+	}
 }
 
 func TestRemoteCommitGuards(t *testing.T) {
 	ctx := t.Context()
 	f := setup(t, 1)
-	expect(t, f.check(t), tasks.Done, "unsynced", 1)
-	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	expect(t, f.list(t), tasks.Done, "unsynced", 1)
+	expect(t, f.sync(t), tasks.Done, "saved", 1)
 	p := f.post(t)
-	// A concurrent save after PrepareRemote must win even inside the last
-	// few instructions between validation and the write transaction.
+	// Only an update that waits can replace a saved post.
 	src := library.Source{Platform: "fanbox", Post: connector.Post{ID: "1"}}
 	e, err := f.lib.PrepareRemote(ctx, p.ID, "", library.PostPatch{Title: new("Remote")}, nil, src)
 	must(t, err)
-	f.edit(t, p, "New local edit")
 	_, err = f.lib.SavePost(ctx, e, "")
-	if !errors.Is(err, library.ErrKeepLocal) || f.post(t).Title != "New local edit" {
+	if !errors.Is(err, library.ErrConflict) || f.post(t).Title != p.Title {
 		t.Fatalf("commit guard: %v", err)
+	}
+	// The same post cannot be saved a second time either.
+	e, err = f.lib.PrepareRemote(ctx, "post_second", f.id, library.NewPost{Title: "Remote"}.Patch(), nil, src)
+	must(t, err)
+	if _, err = f.lib.SavePost(ctx, e, ""); !errors.Is(err, library.ErrConflict) {
+		t.Fatalf("duplicate post: %v", err)
 	}
 	move := func() {
 		_, err := f.lib.SaveAuthor(ctx, f.id, false, library.AuthorInput{PlatformID: new("x")}, nil)
@@ -130,15 +138,15 @@ func TestRemoteCommitGuards(t *testing.T) {
 	move()
 }
 
-func TestParallelStatusAndSync(t *testing.T) {
+func TestParallelListAndSync(t *testing.T) {
 	f := setup(t, 3)
 	ctx := t.Context()
-	expect(t, f.check(t), tasks.Done, "unsynced", 3)
+	expect(t, f.list(t), tasks.Done, "unsynced", 3)
 	stop := f.remote.pause(2)
-	ids, err := f.Submit(ctx, f.selected(false), false)
+	ids, err := f.Submit(ctx, f.selected(), false)
 	must(t, err)
 	stop.wait(t)
-	v := f.check(t)
+	v := f.list(t)
 	expect(t, v, tasks.Done, "synced", 1)
 	if v.Result["unsynced"] != 2 {
 		t.Fatalf("wrong partial count: %+v", v)
@@ -164,13 +172,16 @@ func TestParallelStatusAndSync(t *testing.T) {
 func TestDeletedMediaIsDownloadedAgain(t *testing.T) {
 	f := setup(t, 1)
 	f.remote.pictures.Store(true)
-	expect(t, f.check(t), tasks.Done, "unsynced", 1)
-	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	expect(t, f.list(t), tasks.Done, "unsynced", 1)
+	expect(t, f.sync(t), tasks.Done, "saved", 1)
 	p := f.post(t)
 	body := p.Body[:1]
 	_, _, err := f.files.Update(t.Context(), p.ID, library.PostPatch{Revision: p.Revision, Body: &body})
 	must(t, err)
-	expect(t, f.run(t, true, false), tasks.Done, "updated", 1)
+	original := f.selected()
+	original[0].Restore = true
+	expect(t, f.submit(t, original, true), tasks.Done, "ready", 1)
+	f.apply(t)
 	after := f.post(t)
 	if len(after.Files) != 1 || p.Files[0].ID == after.Files[0].ID || f.remote.downloads.Load() != 2 {
 		t.Fatal("deleted media was not restored")

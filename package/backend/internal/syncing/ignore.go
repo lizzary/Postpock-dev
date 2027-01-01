@@ -14,13 +14,13 @@ type Target struct {
 	RemoteID string `json:"remoteId"`
 }
 
-// A refresh can temporarily omit a post. Keep preferences independent of the
-// replaceable rows, and preserve the platform's actual status and reason.
-const ignoredJoin = ` LEFT JOIN app_state ig ON ig.key=` + library.IgnoredPostKeySQL + `
- AND i.status IN ('unsynced','unavailable') `
+// A new list can temporarily omit a post. Keep preferences independent of the
+// replaceable rows, and preserve the platform's actual status and reason. Only
+// posts (p) that are not saved can be ignored.
+const ignoredJoin = ` LEFT JOIN app_state ig ON ig.key=` + library.IgnoredPostKeySQL + ` AND p.pk IS NULL `
 
-const eligibleTarget = ` FROM authors a JOIN checklist_items i ON i.author_id=a.pk
- WHERE a.id=? AND i.remote_id=? AND i.status IN ('unsynced','unavailable')
+const eligibleTarget = ` FROM authors a JOIN listed_posts i ON i.author_id=a.pk
+ WHERE a.id=? AND i.remote_id=?
  AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.author_id=a.pk AND p.remote_id=i.remote_id)`
 
 // SetIgnored returns only transitions made by this request. An undo must not
@@ -118,7 +118,7 @@ func (s *Service) setIgnored(ctx context.Context, items []Target, ignored bool) 
 		return nil, err
 	}
 	if len(authors) > 0 {
-		s.bus.Publish(events.Change{Topic: events.Checklists, AuthorIDs: authors})
+		s.bus.Publish(events.Change{Topic: events.PostLists, AuthorIDs: authors})
 	}
 	return changed, nil
 }
@@ -136,7 +136,7 @@ func (j *run) ignored(ctx context.Context, item article) (bool, error) {
 	defer release()
 	var ignored bool
 	err = j.db.Read(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM authors a JOIN checklist_items i ON a.pk=i.author_id
+		return tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM authors a JOIN listed_posts i ON a.pk=i.author_id
 			JOIN app_state ig ON ig.key=`+library.IgnoredPostKeySQL+` WHERE a.id=? AND i.remote_id=?)`,
 			item.AuthorID, item.RemoteID).Scan(&ignored)
 	})

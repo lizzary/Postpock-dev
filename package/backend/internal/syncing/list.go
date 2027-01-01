@@ -19,7 +19,7 @@ import (
 	"postpock/internal/tasks"
 )
 
-func (j *run) check(ctx context.Context) error {
+func (j *run) fetchLists(ctx context.Context) error {
 	var first error
 	successes := 0
 	for _, a := range j.authors {
@@ -27,7 +27,7 @@ func (j *run) check(ctx context.Context) error {
 			return err
 		}
 		j.progress("listing", 0)
-		counts, err := j.checkAuthor(ctx, a)
+		counts, err := j.fetchList(ctx, a)
 		if err != nil {
 			if cause := context.Cause(ctx); cause != nil {
 				return cause
@@ -37,7 +37,7 @@ func (j *run) check(ctx context.Context) error {
 			}
 			j.issues = append(j.issues, tasks.Issue{AuthorID: a.local, Reason: reason(err)})
 			j.counts["failed"]++
-			j.log.Warn("Check author failed", "authorId", a.local, "code", reason(err))
+			j.log.Warn("Fetch post list failed", "authorId", a.local, "code", reason(err))
 		} else {
 			successes++
 			for k, v := range counts {
@@ -58,7 +58,7 @@ func (j *run) check(ctx context.Context) error {
 	return nil
 }
 
-func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
+func (j *run) fetchList(ctx context.Context, a author) (tasks.Result, error) {
 	if j.deleted(a.local, "") {
 		return nil, library.ErrNotFound
 	}
@@ -85,7 +85,7 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 	first := a.through == nil
 	if first {
 		// Only use a roster match to verify an unbound author. FillProfile
-		// commits the verified ID together with the completed checklist.
+		// commits the verified ID together with the complete list.
 		if _, ok := j.Platform.(connector.AuthorProfiler); ok && a.ID == "" {
 			a.ID, err = j.session.RosterID(ctx, a.Handle)
 			if err != nil {
@@ -153,7 +153,7 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 	if err := staged.install(a.local, ""); err != nil {
 		return nil, err
 	}
-	counts := tasks.Result{}
+	counts := tasks.Result{"posts": int64(len(posts))}
 	err = j.db.Write(ctx, func(tx *sql.Tx) error {
 		var pk int64
 		err := tx.QueryRowContext(ctx, `SELECT a.pk FROM authors a JOIN platforms pl ON pl.pk=a.platform_id
@@ -175,19 +175,14 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 		if _, err = tx.ExecContext(ctx, replaceItems, pk, data); err != nil {
 			return err
 		}
-		query := `SELECT iif(ig.key IS NULL,i.status,'ignored'),count(*)
-			FROM checklist_items i` + ignoredJoin + `WHERE i.author_id=?`
-		args := []any{pk}
 		if span == (connector.PostRange{}) {
 			if err := reconcileHistory(ctx, tx, pk, data, j.Info().LimitedHistory); err != nil {
 				return err
 			}
-		} else {
-			// Count the posts inspected by this task. Scope still counts the whole checklist.
-			query += ` AND i.remote_id IN (SELECT value->>'id' FROM json_each(?))`
-			args = append(args, data)
 		}
-		rows, err := tx.QueryContext(ctx, query+" GROUP BY 1", args...)
+		// Count the posts that were read by this task. Scope has the whole list.
+		rows, err := tx.QueryContext(ctx, `SELECT iif(ig.key IS NULL,`+statusSQL+`,'ignored') AS status,count(*)
+			FROM listed_posts i`+savedJoin+`WHERE i.author_id=? AND i.remote_id IN (SELECT value->>'id' FROM json_each(?)) GROUP BY status`, pk, data)
 		if err != nil {
 			return err
 		}
@@ -214,22 +209,22 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 	return counts, nil
 }
 
-// Only a full refresh can replace unseen rows. Even then, a platform with a
+// Only a complete list can replace unseen rows. Even then, a platform with a
 // limited timeline cannot establish that a missing saved article disappeared.
 func reconcileHistory(ctx context.Context, tx *sql.Tx, pk int64, data string, limited bool) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM checklist_items WHERE author_id=? AND remote_id NOT IN
+	_, err := tx.ExecContext(ctx, `DELETE FROM listed_posts WHERE author_id=? AND remote_id NOT IN
 		(SELECT value->>'id' FROM json_each(?))`, pk, data)
 	if err != nil || limited {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO checklist_items(author_id,remote_id,status,reason,title,published_at,source_url)
-		SELECT author_id,remote_id,'synced','gone',title,published_at,source_url
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO listed_posts(author_id,remote_id,reason,title,published_at,source_url)
+		SELECT author_id,remote_id,'gone',title,published_at,source_url
 		FROM posts WHERE author_id=? AND remote_id IS NOT NULL`, pk)
 	return err
 }
 
 func (j *run) changed(id string) {
-	j.bus.Publish(events.Change{Topic: events.Checklists, AuthorIDs: []string{id}})
+	j.bus.Publish(events.Change{Topic: events.PostLists, AuthorIDs: []string{id}})
 }
 
 func millis(at time.Time) *int64 {
@@ -258,18 +253,8 @@ func metadata(posts []connector.Post) (string, error) {
 	return string(data), err
 }
 
-// Evaluate against the live post and previous comparison under the write lock.
-// Merely changing a timestamp is not proof that the source hash changed.
-const replaceItems = `WITH incoming AS (
- SELECT value->>'id' AS id,value->>'Title' AS title,value->>'URL' AS url,nullif(value->>'Plan','') AS plan,
- nullif(value->>'Reason','') AS reason,value->>'Published' AS published,value->>'Updated' AS updated FROM json_each(?2)
-)
-INSERT INTO checklist_items(author_id,remote_id,status,reason,title,published_at,source_url,plan,source_updated_at)
- SELECT ?1,i.id,CASE WHEN p.pk IS NULL THEN iif(i.reason IS NULL,'unsynced','unavailable')
- WHEN i.reason IS NULL AND old.status='updated' THEN 'updated' ELSE 'synced' END,
- i.reason,i.title,i.published,i.url,i.plan,i.updated
- FROM incoming i LEFT JOIN posts p ON p.author_id=?1 AND p.remote_id=i.id
- LEFT JOIN checklist_items old ON old.author_id=?1 AND old.remote_id=i.id
- WHERE true ON CONFLICT(author_id,remote_id) DO UPDATE SET
- status=excluded.status,reason=excluded.reason,title=excluded.title,published_at=excluded.published_at,
+const replaceItems = `INSERT INTO listed_posts(author_id,remote_id,reason,title,published_at,source_url,plan,source_updated_at)
+ SELECT ?1,value->>'id',nullif(value->>'Reason',''),value->>'Title',value->>'Published',value->>'URL',nullif(value->>'Plan',''),value->>'Updated'
+ FROM json_each(?2) WHERE true ON CONFLICT(author_id,remote_id) DO UPDATE SET
+ reason=excluded.reason,title=excluded.title,published_at=excluded.published_at,
  source_url=excluded.source_url,plan=excluded.plan,source_updated_at=excluded.source_updated_at`

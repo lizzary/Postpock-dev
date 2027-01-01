@@ -68,7 +68,7 @@ var en = text{
 	},
 	moreTasks: func(n int) string { return fmt.Sprintf("+ %d more · /tasks", n) },
 	types: map[string]string{
-		"status-check": "Status check", "sync": "Sync", "update-check": "Update check", "ingest": "Save post",
+		"post-list": "Fetch post list", "sync": "Sync", "update-fetch": "Fetch updates", "ingest": "Save post",
 		"import": "Import posts",
 		"index":  "Index", "export": "Export", "model-download": "Model download",
 		"gpu-check": "GPU check", "gpu-install": "GPU runtime", "gpu-remove": "GPU removal",
@@ -89,10 +89,9 @@ var en = text{
 	results: map[string]string{
 		"available": "{n} available GPUs",
 		"indexed":   "{n} indexed",
-		"saved":     "{n} saved", "updated": "{n} updated", "skipped": "{n} skipped", "kept": "{n} kept for local edits",
+		"saved":     "{n} saved", "skipped": "{n} skipped", "ready": "{n} to review",
 		"failed": "{n} failed", "synced": "{n} synced", "unsynced": "{n} not synced", "unavailable": "{n} unavailable",
-		"status-check.updated": "{n} with updates",
-		"update-check.updated": "{n} with updates", "unchanged": "{n} unchanged", "hidden": "{n} no longer visible",
+		"updated": "{n} with updates", "ignored": "{n} ignored", "unchanged": "{n} unchanged", "hidden": "{n} no longer visible",
 		"missing": "{n} not in the database", "posts": "{n} posts", "files": "{n} files", "bytes": "{n}",
 		"changes": "{n} changes", "snapshots": "{n} snapshots",
 	},

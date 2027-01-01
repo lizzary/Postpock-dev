@@ -1,6 +1,6 @@
-// How far back posts are read when their status is checked.
+// How far back the lists of posts are fetched.
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CHECK_RANGES, daysOf } from '../../../bridge/index.js';
+import { LIST_RANGES, daysOf } from '../../../bridge/index.js';
 import { useLang, useT } from '../../../i18n/index.jsx';
 import { dayKey, useFormat } from '../../lib/format.js';
 import { useNarrow } from '../../lib/useNarrow.js';
@@ -15,7 +15,7 @@ const DAY = 86_400_000;
 const NAMES = { last: 'sync.range.last', d7: 'export.presets.d7', d30: 'export.presets.d30', all: 'export.presets.all' };
 /** How far the moon has waxed after so many days: half of it for a week, most of it for a month, and all of it for everything. */
 const waxed = (days) => (days === Infinity ? 1 : days / (days + 7));
-const sinceCheck = ({ checkedAt }) => (checkedAt ? Math.max(0, Date.now() - Date.parse(checkedAt)) / DAY : Infinity);
+const sinceLast = ({ fetchedAt }) => (fetchedAt ? Math.max(0, Date.now() - Date.parse(fetchedAt)) / DAY : Infinity);
 
 /** → (range) => what it is called: "Last 7 days", "Since Mar 3", "Mar 3 – 12, 2025" */
 export function useRangeName() {
@@ -30,7 +30,7 @@ export function useRangeName() {
 /**
  * The ranges to choose from, and a calendar for any other. Each has a moon that waxes with how much there is to read. For
  * "since last sync" that depends on the authors who are chosen.
- * value: see data/domain/checkRange.js · authors: whose posts are going to be read · lists: their checklists, for the days
+ * value: see data/domain/listRange.js · authors: whose posts are going to be read · lists: those of their posts, for the days
  * with posts in the calendar · reading: that is what is happening now
  */
 export function RangePicker({ value, onChange, authors, lists, disabled, reading }) {
@@ -56,8 +56,8 @@ export function RangePicker({ value, onChange, authors, lists, disabled, reading
     return () => ro.disconnect();
   }, [value, lang]);
 
-  const unread = authors.filter((a) => !a.checkedAt).length;
-  const due = authors.reduce((sum, a) => sum + waxed(sinceCheck(a)), 0) / (authors.length || 1);
+  const unread = authors.filter((a) => !a.fetchedAt).length;
+  const due = authors.reduce((sum, a) => sum + waxed(sinceLast(a)), 0) / (authors.length || 1);
   const lit = { last: Math.max(0.1, due), d7: waxed(7), d30: waxed(30), all: 1 };
   const means = (range) => {
     const days = daysOf(range, today);
@@ -70,7 +70,7 @@ export function RangePicker({ value, onChange, authors, lists, disabled, reading
       <div ref={tray} className={s.tray}>
         {slip && <span className={s.slip} style={slip} />}
         <div className={s.presets} role="radiogroup" aria-label={t('export.dates')}>
-          {CHECK_RANGES.map((range) => (
+          {LIST_RANGES.map((range) => (
             <Tooltip key={range} label={means(range)} placement="top">
               <button type="button" role="radio" aria-checked={value === range} data-on={value === range} disabled={disabled} className={s.range} onClick={() => onChange(range)}>
                 <Moon lit={lit[range]} turning={reading && value === range} className={s.moon} /><span>{nameOf(range)}</span>

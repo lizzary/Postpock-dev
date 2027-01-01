@@ -24,7 +24,7 @@ import s from './content.module.css';
 export const headingTag = (level) => `h${level + 1}`;
 
 /** One stretch of text with its formatting. */
-function Run({ run }) {
+export function Run({ run }) {
   let out = run.text;
   if (run.code) out = <code>{out}</code>;
   if (run.strike) out = <s>{out}</s>;

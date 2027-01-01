@@ -72,7 +72,7 @@ const PostCoverSQL = `COALESCE(p.cover_id,
             AND (f.role='video' OR (f.role='attachment' AND f.kind='video'))
             ORDER BY coalesce(f.width>0 AND f.height>0,0) DESC, f.position LIMIT 1))`
 
-const hiddenPostSQL = `EXISTS (SELECT 1 FROM checklist_items i
+const hiddenPostSQL = `EXISTS (SELECT 1 FROM listed_posts i
         WHERE i.author_id=p.author_id AND i.remote_id=p.remote_id AND i.reason IS NOT NULL)`
 
 const summaryColumns = `p.id,a.id,p.title,p.subtitle,p.published_at,p.archived_at,` + PostCoverSQL + `,
@@ -111,12 +111,13 @@ type postRow struct {
 	bodyJSON      string
 	explicitCover string
 	fingerprint   *string
+	sourceHash    string
 }
 
 func readPost(ctx context.Context, tx *sql.Tx, id string) (postRow, error) {
 	var p postRow
-	row := tx.QueryRowContext(ctx, `SELECT `+summaryColumns+`,p.pk,p.remote_id,p.source_url,p.body,COALESCE(p.cover_id,''),p.fingerprint`+postFrom+`WHERE p.id=?`, id)
-	err := p.scan(row, &p.pk, &p.RemoteID, &p.SourceURL, &p.bodyJSON, &p.explicitCover, &p.fingerprint)
+	row := tx.QueryRowContext(ctx, `SELECT `+summaryColumns+`,p.pk,p.remote_id,p.source_url,p.body,COALESCE(p.cover_id,''),p.fingerprint,COALESCE(p.source_hash,'')`+postFrom+`WHERE p.id=?`, id)
+	err := p.scan(row, &p.pk, &p.RemoteID, &p.SourceURL, &p.bodyJSON, &p.explicitCover, &p.fingerprint, &p.sourceHash)
 	if err != nil {
 		return postRow{}, err
 	}

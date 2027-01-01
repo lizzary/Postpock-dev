@@ -23,6 +23,7 @@ var articleTables = []savedTable{
 	{"files", "pk,id,author_id,post_id,role,kind,mime,name,extension,size,width,height,duration_ms,sample_hash,crc32,source_id,position,image_position,alt,note_revision", "post_id=p.pk ORDER BY position,id"},
 	{"notes", "pk,file_id,position,data", "file_id IN (SELECT pk FROM files WHERE post_id=p.pk) ORDER BY (SELECT id FROM files WHERE pk=file_id),position"},
 	{"favorites", "id,post_id,file_id,added_at,batch_order,position", "post_id=p.pk AND removed_at IS NULL ORDER BY id"},
+	{"post_updates", "post_id,id,fetched_at,source_hash,content,files,documents", "post_id=p.pk"},
 }
 
 var indexTables = func() []savedTable {
@@ -70,9 +71,8 @@ var archivePostsSQL = `INSERT INTO deleted_posts(token,post_id,author_id,expires
     SELECT ?1,p.id,p.author_id,?2,json_object(
         'article',` + packTables(articleTables) + `,
         'indexes',` + packTables(indexTables) + `,
-        'authorName',a.name,'status',c.status,'reason',c.reason)
+        'authorName',a.name)
     FROM posts p JOIN authors a ON a.pk=p.author_id
-    LEFT JOIN checklist_items c ON c.author_id=p.author_id AND c.remote_id=p.remote_id
     WHERE p.id IN (SELECT value FROM json_each(?3))`
 
 func restoreTables(ctx context.Context, tx *sql.Tx, token, ids, group string, tables []savedTable) error {
@@ -135,11 +135,6 @@ func (s *Service) DeletePosts(ctx context.Context, ids []string) (Undo, error) {
 		if count != int64(len(ids)) {
 			return ErrNotFound
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE checklist_items SET status='unsynced',reason=NULL
-            WHERE (author_id,remote_id) IN (SELECT author_id,remote_id FROM posts WHERE id IN
-            (SELECT post_id FROM deleted_posts WHERE token=?) AND remote_id IS NOT NULL)`, undo.Token); err != nil {
-			return err
-		}
 		_, err = tx.ExecContext(ctx, "DELETE FROM posts WHERE id IN (SELECT post_id FROM deleted_posts WHERE token=?)", undo.Token)
 		return err
 	})
@@ -147,7 +142,7 @@ func (s *Service) DeletePosts(ctx context.Context, ids []string) (Undo, error) {
 		return Undo{}, err
 	}
 	s.changed(nil, ids)
-	s.bus.Publish(events.Change{Topic: events.Checklists, PostIDs: ids, Deleted: true})
+	s.bus.Publish(events.Change{Topic: events.PostLists, PostIDs: ids, Deleted: true})
 	return undo, nil
 }
 
@@ -197,14 +192,6 @@ func (s *Service) RestorePosts(ctx context.Context, token string) ([]string, err
 				(SELECT `+IgnoredPostKeySQL+` FROM posts i WHERE i.id IN (SELECT value FROM json_each(?)) AND i.remote_id IS NOT NULL)`, string(ids)); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE checklist_items AS c SET
-                status=CASE WHEN c.status='unavailable' THEN 'synced' ELSE coalesce(json_extract(d.data,'$.status'),'synced') END,
-                reason=coalesce(c.reason,json_extract(d.data,'$.reason'))
-                FROM deleted_posts d JOIN posts p ON p.id=d.post_id
-                WHERE d.token=? AND c.author_id=p.author_id AND c.remote_id=p.remote_id AND c.status IN ('unsynced','unavailable')
-                AND d.post_id IN (SELECT value FROM json_each(?))`, token, string(ids)); err != nil {
-				return err
-			}
 		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM deleted_posts WHERE token=?", token); err != nil {
 			return err
@@ -219,7 +206,7 @@ func (s *Service) RestorePosts(ctx context.Context, token string) ([]string, err
 		return nil, ErrConflict
 	}
 	s.changed(nil, restored)
-	s.checklistChanged(nil, restored)
+	s.listsChanged(nil, restored)
 	return restored, nil
 }
 

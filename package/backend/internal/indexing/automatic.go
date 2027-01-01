@@ -11,12 +11,8 @@ import (
 	"postpock/internal/tasks"
 )
 
+// Synced is called inside the library's gate, by a task or by a request.
 func (s *Service) Synced(ctx context.Context, posts []string) error {
-	release, err := s.gate.EnterTask(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
 	settings, err := s.Settings(ctx)
 	if err != nil {
 		return err

@@ -85,22 +85,22 @@ func (l *articleLibrary) authorID(ctx context.Context, target author, create boo
 		return "", err
 	}
 	if !create {
-		return "", errors.New("此作者还没有清单，请先检查文章同步状态")
+		return "", errors.New("还没有此作者的文章列表，请先获取")
 	}
 	a, err := l.lib.SaveAuthor(ctx, "author_"+ulid.Make().String(), true,
 		library.AuthorInput{PlatformID: new("x"), Handle: &target.Handle, Name: &target.Name}, nil)
 	return a.ID, err
 }
 
-func (l *articleLibrary) checklist(ctx context.Context, id string) ([]syncing.Item, error) {
-	lists, err := l.syncer.Checklists(ctx, []string{id})
+func (l *articleLibrary) posts(ctx context.Context, id string) ([]syncing.Item, error) {
+	lists, err := l.syncer.PostLists(ctx, []string{id})
 	if err != nil {
 		return nil, err
 	}
-	if len(lists) != 1 || lists[0].CheckedAt == nil {
-		return nil, errors.New("尚未完成检查，请先检查文章同步状态")
+	if len(lists) != 1 || lists[0].FetchedAt == nil {
+		return nil, errors.New("还没有此作者的文章列表，请先获取")
 	}
-	report("本地清单  ·  %s  ·  共 %d 篇", lists[0].CheckedAt.Local().Format("2006-01-02 15:04:05"), len(lists[0].Items))
+	report("本地文章列表  ·  %s  ·  共 %d 篇", lists[0].FetchedAt.Local().Format("2006-01-02 15:04:05"), len(lists[0].Items))
 	return lists[0].Items, nil
 }
 
@@ -188,13 +188,13 @@ func taskResult(v tasks.View) error {
 	}
 	n := v.Result
 	if v.Type == "sync" {
-		report("拉取结果  ·  新保存 %d  ·  更新 %d  ·  跳过 %d  ·  保留 %d  ·  失败 %d", n["saved"], n["updated"], n["skipped"], n["kept"], n["failed"])
+		report("拉取结果  ·  新保存 %d  ·  跳过 %d  ·  失败 %d", n["saved"], n["skipped"], n["failed"])
 	}
 	if v.State != tasks.Done {
 		return errors.New(reason(v.Error))
 	}
-	if v.Type == "status-check" {
-		report("本次检查  ·  未同步 %d  ·  已同步 %d  ·  有更新 %d  ·  不可用 %d", n["unsynced"], n["synced"], n["updated"], n["unavailable"])
+	if v.Type == "post-list" {
+		report("本次获取  ·  共 %d 篇  ·  未同步 %d  ·  已同步 %d  ·  不可用 %d", n["posts"], n["unsynced"], n["synced"], n["unavailable"])
 	}
 	if n["failed"] > 0 || len(v.Issues) > 0 {
 		return errors.New("部分文章未能处理，请查看上方原因")

@@ -10,11 +10,11 @@ import (
 	"postpock/internal/tasks"
 )
 
-func TestCheckCalendarDays(t *testing.T) {
+func TestListCalendarDays(t *testing.T) {
 	zone, err := time.LoadLocation("America/New_York")
 	must(t, err)
 	for day, hours := range map[string]int{"2024-02-29": 24, "2024-03-10": 23, "2024-11-03": 25} {
-		r, err := (Scope{From: &day, To: &day}).checkRange(zone)
+		r, err := (Scope{From: &day, To: &day}).listRange(zone)
 		must(t, err)
 		start, err := time.ParseInLocation(time.DateOnly, day, zone)
 		must(t, err)
@@ -26,7 +26,7 @@ func TestCheckCalendarDays(t *testing.T) {
 	}
 }
 
-func TestCheckMidnightTransitions(t *testing.T) {
+func TestListMidnightTransitions(t *testing.T) {
 	for _, tc := range []struct {
 		name, day string
 		start     time.Time
@@ -37,7 +37,7 @@ func TestCheckMidnightTransitions(t *testing.T) {
 	} {
 		zone, err := time.LoadLocation(tc.name)
 		must(t, err)
-		r, err := (Scope{From: &tc.day, To: &tc.day}).checkRange(zone)
+		r, err := (Scope{From: &tc.day, To: &tc.day}).listRange(zone)
 		must(t, err)
 		if !r.days.From.Equal(tc.start) || !r.days.Until.Equal(tc.start.Add(time.Duration(tc.hours)*time.Hour)) {
 			t.Errorf("wrong day in %s: %+v", tc.name, r.days)
@@ -45,25 +45,25 @@ func TestCheckMidnightTransitions(t *testing.T) {
 	}
 }
 
-func TestCheckRangeContinuity(t *testing.T) {
+func TestListRangeContinuity(t *testing.T) {
 	last := time.Date(2024, 2, 29, 13, 0, 0, 123000000, time.UTC)
 	now := last.AddDate(0, 0, 10)
 	previous := last.UnixMilli()
-	incremental := checkRange{sinceLastSync: true}
+	incremental := listRange{sinceLastSync: true}
 	span, next := incremental.resolve(nil, now)
 	if span != (connector.PostRange{}) || !next.Equal(now) {
-		t.Fatalf("first check: %+v through %v", span, next)
+		t.Fatalf("first list: %+v through %v", span, next)
 	}
 	span, next = incremental.resolve(&previous, now)
 	if !span.Contains(last.Truncate(time.Second)) || span.Contains(last.Add(-time.Second)) ||
 		span.Contains(now.Add(time.Second)) || !next.Equal(now) {
-		t.Fatalf("incremental check: %+v through %v", span, next)
+		t.Fatalf("incremental list: %+v through %v", span, next)
 	}
 	for _, tc := range []struct {
 		from, to string
 		want     time.Time
 	}{
-		{"2024-02-01", "2024-02-27", last}, // Older than the last check.
+		{"2024-02-01", "2024-02-27", last}, // Older than the last list.
 		{"2024-03-04", "", last},           // Several days would be skipped.
 		{"2024-02-29", "2024-03-01", time.Date(2024, 3, 2, 0, 0, 0, 0, time.UTC)},
 		{"2024-02-20", "", now},
@@ -72,33 +72,33 @@ func TestCheckRangeContinuity(t *testing.T) {
 		if tc.to != "" {
 			s.To = &tc.to
 		}
-		r, err := s.checkRange(time.UTC)
+		r, err := s.listRange(time.UTC)
 		must(t, err)
 		if _, got := r.resolve(&previous, now); !got.Equal(tc.want) {
-			t.Errorf("checking %s to %s: through %v, want %v", tc.from, tc.to, got, tc.want)
+			t.Errorf("listing %s to %s: through %v, want %v", tc.from, tc.to, got, tc.want)
 		}
 	}
 }
 
-func (f *fixture) checkPeriod(t *testing.T, s Scope) tasks.View {
+func (f *fixture) listPeriod(t *testing.T, s Scope) tasks.View {
 	t.Helper()
 	if len(s.PlatformIDs) == 0 {
 		s.AuthorIDs = []string{f.id}
 	}
-	a, err := f.Checks(t.Context(), s)
+	a, err := f.FetchLists(t.Context(), s)
 	must(t, err)
 	return f.await(t, a.TaskIDs[0])
 }
 
-func TestDateCheckMergesOnlyReadItems(t *testing.T) {
+func TestDatedListMergesOnlyReadItems(t *testing.T) {
 	ctx := t.Context()
 	from := time.Date(2024, 2, 29, 0, 0, 0, 0, time.Local)
 	until := from.AddDate(0, 0, 2)
 	f := setupServer(t, &platformServer{count: 4, published: []time.Time{
 		until.UTC(), until.Add(-time.Millisecond).UTC(), from.UTC(), from.Add(-time.Millisecond).UTC(),
 	}})
-	expect(t, f.checkPeriod(t, Scope{SinceLastSync: true}), tasks.Done, "unsynced", 4)
-	a, err := f.Submit(ctx, f.selected(false)[:1], false)
+	expect(t, f.listPeriod(t, Scope{SinceLastSync: true}), tasks.Done, "unsynced", 4)
+	a, err := f.Submit(ctx, f.selected()[:1], false)
 	must(t, err)
 	expect(t, f.await(t, a.TaskIDs[0]), tasks.Done, "saved", 1)
 	_, err = f.SetIgnored(ctx, []Target{{f.id, "4"}}, true)
@@ -106,10 +106,10 @@ func TestDateCheckMergesOnlyReadItems(t *testing.T) {
 	before := f.items(t)
 	f.remote.version.Store(1)
 	f.remote.denied.Store(3)
-	v := f.checkPeriod(t, Scope{From: new("2024-02-29"), To: new("2024-03-01")})
+	v := f.listPeriod(t, Scope{From: new("2024-02-29"), To: new("2024-03-01")})
 	expect(t, v, tasks.Done, "unsynced", 1)
 	if v.Result["unavailable"] != 1 || v.Result["synced"] != 0 || v.Result["ignored"] != 0 {
-		t.Fatalf("counted posts outside the check: %+v", v)
+		t.Fatalf("counted posts outside the dates: %+v", v)
 	}
 	after := f.items(t)
 	if len(after) != 4 || !reflect.DeepEqual(after[0], before[0]) || !reflect.DeepEqual(after[3], before[3]) ||
@@ -117,27 +117,28 @@ func TestDateCheckMergesOnlyReadItems(t *testing.T) {
 		t.Fatalf("incorrect merge: %+v", after)
 	}
 	f.expectCounts(t, Counts{Synced: 1, Unsynced: 1, Unavailable: 1, Ignored: 1})
-	// Even an empty partial result must keep the entire checklist intact.
+	// Even an empty partial result must keep the entire list intact.
 	f.sites["fanbox"].Platform = emptyListing{f.sites["fanbox"].Platform}
-	expect(t, f.checkPeriod(t, Scope{From: new("2024-02-29")}), tasks.Done, "unsynced", 0)
+	expect(t, f.listPeriod(t, Scope{From: new("2024-02-29")}), tasks.Done, "unsynced", 0)
 	if !reflect.DeepEqual(after, f.items(t)) {
-		t.Fatal("empty partial check modified existing items")
+		t.Fatal("an empty partial list modified existing items")
 	}
-	expect(t, f.check(t), tasks.Done, "synced", 1)
+	expect(t, f.list(t), tasks.Done, "posts", 0)
+	f.expectCounts(t, Counts{Synced: 1})
 	if items := f.items(t); len(items) != 1 || !items[0].Hidden || *items[0].Reason != "gone" {
 		t.Fatalf("full refresh did not reconcile missing posts: %+v", items)
 	}
 }
 
-func TestIncrementalCheckCatchesGapAfterReopen(t *testing.T) {
+func TestIncrementalListCatchesGapAfterReopen(t *testing.T) {
 	ctx := t.Context()
 	start := time.Date(2024, 2, 28, 12, 0, 0, 0, time.Local)
 	f := setupServer(t, &platformServer{count: 3, published: []time.Time{
 		start.AddDate(0, 0, 2), start.AddDate(0, 0, 1), start,
 	}})
-	expect(t, f.checkPeriod(t, Scope{From: new("2024-02-28"), To: new("2024-02-28")}), tasks.Done, "unsynced", 1)
-	expect(t, f.checkPeriod(t, Scope{From: new("2024-03-01")}), tasks.Done, "unsynced", 1)
-	before, err := f.Checklists(ctx, []string{f.id})
+	expect(t, f.listPeriod(t, Scope{From: new("2024-02-28"), To: new("2024-02-28")}), tasks.Done, "unsynced", 1)
+	expect(t, f.listPeriod(t, Scope{From: new("2024-03-01")}), tasks.Done, "unsynced", 1)
+	before, err := f.PostLists(ctx, []string{f.id})
 	must(t, err)
 	if len(before[0].Items) != 2 || before[0].Items[0].RemoteID != "1" || before[0].Items[1].RemoteID != "3" {
 		t.Fatalf("expected a gap on leap day: %+v", before)
@@ -146,32 +147,32 @@ func TestIncrementalCheckCatchesGapAfterReopen(t *testing.T) {
 	f.open(t)
 	incremental := Scope{SinceLastSync: true}
 	f.remote.failList.Store(403)
-	expect(t, f.checkPeriod(t, incremental), tasks.Failed, "failed", 1)
-	after, err := f.Checklists(ctx, []string{f.id})
+	expect(t, f.listPeriod(t, incremental), tasks.Failed, "failed", 1)
+	after, err := f.PostLists(ctx, []string{f.id})
 	must(t, err)
 	if !reflect.DeepEqual(before, after) {
-		t.Fatal("failed check advanced the checklist")
+		t.Fatal("a failed fetch advanced the list")
 	}
 	f.remote.failList.Store(0)
-	expect(t, f.checkPeriod(t, incremental), tasks.Done, "unsynced", 2)
+	expect(t, f.listPeriod(t, incremental), tasks.Done, "unsynced", 2)
 	if items := f.items(t); len(items) != 3 || items[1].RemoteID != "2" {
 		t.Fatalf("missing leap day post: %+v", items)
 	}
-	expect(t, f.checkPeriod(t, incremental), tasks.Done, "unsynced", 0)
+	expect(t, f.listPeriod(t, incremental), tasks.Done, "unsynced", 0)
 	f.expectCounts(t, Counts{Unsynced: 3})
 }
 
-func TestIncrementalCheckUsesEachAuthorsCheckpoint(t *testing.T) {
+func TestIncrementalListUsesEachAuthorsCheckpoint(t *testing.T) {
 	f := setup(t, 1)
-	// The existing author was checked after the platform post was published.
+	// The list of the existing author was fetched after the platform post was published.
 	// The new author in the same platform job still needs a complete listing.
 	must(t, f.db.Write(t.Context(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(`INSERT INTO authors(id,platform_id,handle,name)
 			SELECT 'existing',pk,'artist','Existing' FROM platforms WHERE id='fanbox';
-			INSERT INTO checklists SELECT pk,? FROM authors WHERE id='existing'`, time.Now().UnixMilli())
+			INSERT INTO post_lists SELECT pk,? FROM authors WHERE id='existing'`, time.Now().UnixMilli())
 		return err
 	}))
-	v := f.checkPeriod(t, Scope{PlatformIDs: []string{"fanbox"}, SinceLastSync: true})
+	v := f.listPeriod(t, Scope{PlatformIDs: []string{"fanbox"}, SinceLastSync: true})
 	expect(t, v, tasks.Done, "unsynced", 1)
 	if v.Total != 2 || v.Result["failed"] != 0 || len(f.items(t)) != 1 {
 		t.Fatalf("wrong author ranges: %+v", v)
@@ -188,19 +189,19 @@ func (b *observedBatch) OpenBatch(a connector.Author, ids []string, span connect
 	return b.Platform.OpenBatch(a, ids, span)
 }
 
-func TestUpdateCheckBatchesSelectedPostsWithoutListing(t *testing.T) {
+func TestUpdateBatchesSelectedPostsWithoutListing(t *testing.T) {
 	ctx := t.Context()
 	start := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
 	f := setupServer(t, &platformServer{count: 3, published: []time.Time{
 		start.Add(time.Hour), start, start.Add(-time.Hour),
 	}})
-	expect(t, f.check(t), tasks.Done, "unsynced", 3)
-	expect(t, f.run(t, false, false), tasks.Done, "saved", 3)
+	expect(t, f.list(t), tasks.Done, "unsynced", 3)
+	expect(t, f.sync(t), tasks.Done, "saved", 3)
 	batch := &observedBatch{Platform: f.sites["fanbox"].Platform}
 	f.sites["fanbox"].Platform = batch
 	f.remote.failList.Store(403)
 	before := f.remote.read.Load()
-	a, err := f.Submit(ctx, f.selected(false)[:2], true)
+	a, err := f.Submit(ctx, f.selected()[:2], true)
 	must(t, err)
 	expect(t, f.await(t, a.TaskIDs[0]), tasks.Done, "unchanged", 2)
 	if got := f.remote.read.Load() - before; !batch.span.From.Equal(start) || got != 2 {

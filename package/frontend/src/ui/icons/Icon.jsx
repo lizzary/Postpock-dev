@@ -203,6 +203,8 @@ const I = {
   'to-front': '<path d="M5 5.5v13"/><path d="M19.5 12H9.2"/><path d="m13.2 8-4 4 4 4"/>',
   'to-end': '<path d="M19 5.5v13"/><path d="M4.5 12h10.3"/><path d="m10.8 8 4 4-4 4"/>',
   'new-tab': '<rect x="3.5" y="4.8" width="17" height="14.4" rx="2.2"/><path d="M3.5 9.2h17"/><path d="M12 11.7v5"/><path d="M9.5 14.2h5"/>',
+  /* the list of what somebody has posted, brought here */
+  'fetch-list': '<path d="M4.5 6.5h15"/><path d="M4.5 12h7.3"/><path d="M4.5 17.5h5"/><path d="M16.3 10.9v8.2"/><path d="m13 16 3.3 3.3 3.3-3.3"/>',
   /* two ways to search: by what is close, and by a picture */
   fuzzy: '<path d="M4 9.6c2.6-2.7 5.3-2.7 8 0s5.4 2.7 8 0"/><path d="M4 15.4c2.6-2.7 5.3-2.7 8 0s5.4 2.7 8 0"/>',
   'image-search': '<path d="M20.5 10.2V6.7a2.2 2.2 0 0 0-2.2-2.2H5.7a2.2 2.2 0 0 0-2.2 2.2v10.6a2.2 2.2 0 0 0 2.2 2.2h3.8"/><path d="m3.8 16.4 4-4a1.4 1.4 0 0 1 2 0l1.3 1.3"/><circle cx="8.6" cy="8.6" r="1.4"/><circle cx="15.7" cy="15.2" r="3.6"/><path d="m18.4 17.9 2.5 2.5"/>',

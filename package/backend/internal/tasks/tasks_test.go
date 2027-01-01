@@ -33,7 +33,7 @@ func TestLanes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := scheduler()
 		defer s.Shutdown(t.Context())
-		for _, j := range []Job{{Type: "connect"}, {Type: "sync"}, {Type: "status-check"}} {
+		for _, j := range []Job{{Type: "connect"}, {Type: "sync"}, {Type: "post-list"}} {
 			if _, err := s.Submit(j); err == nil {
 				t.Fatalf("accepted %+v", j)
 			}
@@ -46,7 +46,7 @@ func TestLanes(t *testing.T) {
 			{"export", "", 0}, {"export", "", 0}, {"export", "", 1},
 			{"model-download", "", 0}, {"model-download", "", 0}, {"model-download", "", 1},
 			{"index", "", 0}, {"index", "", 1},
-			{"status-check", "x", 0}, {"update-check", "x", 1}, {"status-check", "fanbox", 0},
+			{"post-list", "x", 0}, {"update-fetch", "x", 1}, {"post-list", "fanbox", 0},
 			{"sync", "x", 0}, {"sync", "x", 1}, {"sync", "fanbox", 0}, {"sync", "fanbox", 1},
 			{"gpu-check", "", 0}, {"gpu-install", "", 1}, {"gpu-remove", "", 2},
 			{"snapshot-create", "", 0}, {"snapshot-load", "", 1}, {"snapshot-export", "", 2}, {"snapshot-import", "", 3},
@@ -332,7 +332,7 @@ func TestLibraryIsolation(t *testing.T) {
 		if err := a.Cancel(other); err != ErrNotFound {
 			t.Fatalf("other library accepted cancellation: %v", err)
 		}
-		s.bus.ForDatabase("A").Publish(events.Change{Topic: events.Checklists, Deleted: true, AuthorIDs: []string{"author"}})
+		s.bus.ForDatabase("A").Publish(events.Change{Topic: events.PostLists, Deleted: true, AuthorIDs: []string{"author"}})
 		synctest.Wait()
 		if a.List()[0].State != Canceled || b.List()[0].State != Active || b.List()[1].State != Queued {
 			t.Fatalf("wrong library removed: %+v", s.List())

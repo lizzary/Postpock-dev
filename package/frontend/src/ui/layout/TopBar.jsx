@@ -15,6 +15,7 @@ import { ConnectionsPanel } from '../features/connections/ConnectionsPanel.jsx';
 import { useConnectionNews } from '../features/connections/useConnectionNews.js';
 import { goneText } from '../features/databases/words.js';
 import { useImportNews } from '../features/importing/useImportNews.js';
+import { useUpdateNews } from '../features/updates/updateHooks.js';
 import { ServerPanel } from '../features/server/ServerPanel.jsx';
 import { IndexReminder } from '../features/indexing/IndexReminder.jsx';
 import { useEntries } from './entries.js';
@@ -204,6 +205,7 @@ function TasksButton({ art, onlyActive }) {
   useDataEvent('ingest', () => setOpen(true));
   useDataEvent('import', () => setOpen(true));
   useImportNews();
+  useUpdateNews();
   const running = tasks.filter((x) => x.state === 'running');
   const active = running.length + tasks.filter((x) => x.state === 'queued').length;
   const cur = running[0];

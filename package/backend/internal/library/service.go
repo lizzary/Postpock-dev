@@ -54,8 +54,8 @@ func (s *Service) changed(authorIDs, postIDs []string) {
 	s.bus.Publish(events.Change{Topic: events.Stats})
 }
 
-func (s *Service) checklistChanged(authorIDs, postIDs []string) {
-	s.bus.Publish(events.Change{Topic: events.Checklists, AuthorIDs: authorIDs, PostIDs: postIDs})
+func (s *Service) listsChanged(authorIDs, postIDs []string) {
+	s.bus.Publish(events.Change{Topic: events.PostLists, AuthorIDs: authorIDs, PostIDs: postIDs})
 }
 
 func (s *Service) removeMedia(paths []string) {

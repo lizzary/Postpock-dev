@@ -1,5 +1,5 @@
 // The bridge: React hooks and actions over the data layer. UI components import from here and nowhere else.
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as api from '../data/api/index.js';
 import { useQuery, useSuspenseQuery, useDebounced, useSteady, preloadQuery, preloadSuspense, renewSuspense, replaceSuspense } from './query.js';
 import { loadMedia, saveNotes, useMediaItems } from './media.js';
@@ -32,9 +32,9 @@ export function usePageOrder(version, saved = null) {
 // Page data suspends (see useSuspenseQuery); smaller pieces load in place.
 const PAGE_DATA = {
   home: () => ['home', orderedPage(api.library.home), ['library', 'connectionChange']],
-  author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connectionChange', 'checklists']],
-  posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library', 'checklists']],
-  post: (id) => [`post:${id}`, () => api.library.post(id), ['library', 'checklists']],
+  author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connectionChange', 'postLists']],
+  posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library', 'postLists']],
+  post: (id) => [`post:${id}`, () => api.library.post(id), ['library', 'postLists']],
   stats: () => ['stats', api.stats.overview, ['stats']],
   favorites: () => ['favorites', orderedPage(api.favorites.all), ['favorites', 'library']],
   /** first(found, view): the files that are shown first; they are read along, so that the wall is there as a whole */
@@ -89,7 +89,7 @@ export const preloadPage = async ({ name, id, ...scope }) => {
 export const usePlatforms = () => useQuery(...PLATFORMS);
 export const useAuthorList = () => useQuery(...AUTHORS);
 /** What goes when an author ([{ authorId }]) or a platform ([{ platformId, databaseId }], one for each database that has it) is deleted, see api.library.wouldDelete. */
-export const useWouldDelete = (parts) => useQuery(parts && `would-delete:${JSON.stringify(parts)}`, async () => (await Promise.all(parts.map(api.library.wouldDelete))).filter(Boolean), ['library', 'snapshots', 'connectionChange', 'checklists']);
+export const useWouldDelete = (parts) => useQuery(parts && `would-delete:${JSON.stringify(parts)}`, async () => (await Promise.all(parts.map(api.library.wouldDelete))).filter(Boolean), ['library', 'snapshots', 'connectionChange', 'postLists']);
 /** One post by its id, for showing where a link leads. `data` is null when there is no such post. */
 export const useFoundPost = (id) => useQuery(id ? `found-post:${id}` : null, () => api.library.post(id), ['library']);
 
@@ -295,16 +295,38 @@ export const backupActions = {
 };
 
 // ------------------------------------------------------------------ sync
-export const useSyncScope = (open) => useQuery(open ? 'sync-scope' : null, api.sync.scope, ['library', 'connectionChange', 'checklists'], { retain: false });
-export function useChecklists(authorIds) {
-  const key = authorIds.length ? `checklists:${[...authorIds].sort().join(',')}` : null;
-  const query = useQuery(key, () => api.sync.checklists(authorIds), ['checklists', 'library'], { retain: false });
+export const useSyncScope = (open) => useQuery(open ? 'sync-scope' : null, api.sync.scope, ['library', 'connectionChange', 'postLists'], { retain: false });
+/** What the authors have posted, as far as their lists have been fetched: [{ authorId, fetchedAt, items }] */
+export function usePostLists(authorIds) {
+  const key = authorIds.length ? `post-lists:${[...authorIds].sort().join(',')}` : null;
+  const query = useQuery(key, () => api.sync.lists(authorIds), ['postLists', 'library'], { retain: false });
   useEffect(() => api.sync.acknowledge(query.data), [query.data]);
   return query;
 }
 export const usePendingIgnores = () => useLive(api.sync.pending);
-export const { CHECK_RANGES, daysOf, isWithin } = api;
-export const syncActions = { refreshAuthors: api.sync.refreshAuthors, addAuthors: api.sync.addAuthors, checkStatus: api.sync.checkStatus, submit: api.sync.submit, ignore: api.sync.ignore };
+export const { LIST_RANGES, daysOf, isWithin } = api;
+export const syncActions = {
+  refreshAuthors: api.sync.refreshAuthors, addAuthors: api.sync.addAuthors, fetchLists: api.sync.fetchLists, save: api.sync.save, fetchUpdates: api.sync.fetchUpdates, ignore: api.sync.ignore,
+};
+
+// ------------------------------------------------------------------ new versions of saved posts, which wait to be confirmed
+/** All that wait: [{ id, postId, title, difference, … }], without those that have just been decided against. */
+export function useUpdates(open = true) {
+  const query = useQuery(open ? 'updates' : null, api.updates.list, ['postLists', 'library'], { retain: false });
+  const declined = useLive(api.updates.declined);
+  const data = useMemo(() => query.data?.filter((u) => !declined.has(u.id)), [query.data, declined]);
+  return { ...query, data };
+}
+/** One of them, with both versions of the post and what differs between them: { …, before, after, keys, title, subtitle, spacing, rows }, see diffPosts. */
+export function useUpdate(update) {
+  const query = useQuery(update ? `update:${update.id}:${update.revision}` : null, () => api.updates.detail(update.postId));
+  const kept = useRef(null);                       // fetched once more, it is there until the new one is
+  if (query.settled) kept.current = query.data;
+  const detail = kept.current;
+  const diff = useMemo(() => detail && api.diffPosts(detail.before, detail.after), [detail]);
+  return { ...query, data: detail && { ...detail, ...diff } };
+}
+export const updateActions = { apply: api.updates.apply, decline: api.updates.decline };
 
 // ------------------------------------------------------------------ export
 function useExportOptions(scope, authorIds) {

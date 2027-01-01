@@ -167,7 +167,7 @@ func (c console) execute(ctx context.Context, op string, site platform) error {
 
 func (c console) menu(ctx context.Context) error {
 	for ctx.Err() == nil {
-		fmt.Println("\n  PostPock    连接与同步演示  ·  X 首检 v3\n  ──────────────────────────────────────────────────────")
+		fmt.Println("\n  PostPock    连接与同步演示  ·  X 首次获取 v3\n  ──────────────────────────────────────────────────────")
 		report("当前浏览器模式  %s    [h] 切换模式", modeName(c.headed))
 		for _, site := range platforms {
 			if err := c.status(site); err != nil {
@@ -181,7 +181,7 @@ func (c console) menu(ctx context.Context) error {
   本地名单          5          6
   断开连接          7          8
 
-  [9] X 检查文章同步状态并选择拉取    [0] X 本地清单与正文
+  [9] X 获取文章列表并选择拉取    [0] X 本地文章列表与正文
 
 `)
 		answer, err := c.ask(ctx, "  输入编号，按 q 退出    > ")
@@ -228,7 +228,7 @@ func run() error {
 	var c console
 	var dir string
 	flag.StringVar(&c.browser, "browser", "auto", "auto、chrome 或 msedge")
-	flag.BoolVar(&c.headed, "headed", false, "显示校验、刷新、检查和拉取窗口，默认使用无头模式")
+	flag.BoolVar(&c.headed, "headed", false, "显示校验、刷新、获取列表和拉取的窗口，默认使用无头模式")
 	flag.StringVar(&c.proxy, "proxy", "", "可选浏览器代理，例如 http://127.0.0.1:7890")
 	flag.StringVar(&dir, "data-dir", "data", "演示连接和文章库目录")
 	flag.Usage = func() {
@@ -239,9 +239,9 @@ func run() error {
   postpock-demo [选项] authors fanbox|x        查看本地名单
   postpock-demo [选项] status [fanbox|x]       查看本地状态
   postpock-demo [选项] disconnect fanbox|x     删除该平台本地连接与名单
-  postpock-demo [选项] check x 作者 [范围]    检查，范围为 7、30（默认）、all 或 since
-  postpock-demo [选项] posts x 作者 [文章ID]  查看本地清单或已拉取的正文
-  postpock-demo [选项] pull x 作者 文章ID...  从清单拉取选中文章
+  postpock-demo [选项] list x 作者 [范围]     获取文章列表，范围为 7、30（默认）、all 或 since
+  postpock-demo [选项] posts x 作者 [文章ID]  查看本地文章列表或已拉取的正文
+  postpock-demo [选项] pull x 作者 文章ID...  从列表拉取选中文章
   作者可填关注名单中的编号或 @用户名
   postpock-demo setup                          预装 Playwright 驱动`)
 		flag.PrintDefaults()
@@ -279,7 +279,7 @@ func run() error {
 	}
 	if flag.NArg() >= 3 && strings.EqualFold(flag.Arg(1), "x") {
 		switch op := flag.Arg(0); op {
-		case "check", "posts", "pull":
+		case "list", "posts", "pull":
 			return c.articles(ctx, op, flag.Args()[2:])
 		}
 	}

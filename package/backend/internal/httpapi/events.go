@@ -150,7 +150,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 					if !emit(c.Topic, a.Models.GPU.Snapshot()) {
 						return
 					}
-				case events.Library, events.Favorites, events.MCPKeys, events.Checklists, events.Index, events.Snapshots, events.Stats:
+				case events.Library, events.Favorites, events.MCPKeys, events.PostLists, events.Index, events.Snapshots, events.Stats:
 					affected := struct {
 						DatabaseID string   `json:"databaseId,omitempty"`
 						AuthorIDs  []string `json:"authorIds,omitempty"`

@@ -9,34 +9,34 @@ import (
 	"postpock/internal/library"
 )
 
-type checkRange struct {
+type listRange struct {
 	sinceLastSync bool
 	days          connector.PostRange
 }
 
-func (s Scope) checkRange(zone *time.Location) (checkRange, error) {
+func (s Scope) listRange(zone *time.Location) (listRange, error) {
 	if s.SinceLastSync && (s.From != nil || s.To != nil) {
-		return checkRange{}, library.InvalidField("sinceLastSync")
+		return listRange{}, library.InvalidField("sinceLastSync")
 	}
 	if s.From == nil && s.To == nil {
-		return checkRange{sinceLastSync: s.SinceLastSync}, nil
+		return listRange{sinceLastSync: s.SinceLastSync}, nil
 	}
 	if s.From == nil {
-		return checkRange{}, library.InvalidField("from")
+		return listRange{}, library.InvalidField("from")
 	}
 	from, err := time.Parse(time.DateOnly, *s.From)
 	if err != nil || from.Year() < 1 {
-		return checkRange{}, library.InvalidField("from")
+		return listRange{}, library.InvalidField("from")
 	}
 	days := connector.PostRange{From: dayStart(from, zone)}
 	if s.To != nil {
 		to, err := time.Parse(time.DateOnly, *s.To)
 		if err != nil || to.Before(from) {
-			return checkRange{}, library.InvalidField("to")
+			return listRange{}, library.InvalidField("to")
 		}
 		days.Until = dayStart(to.AddDate(0, 0, 1), zone)
 	}
-	return checkRange{days: days}, nil
+	return listRange{days: days}, nil
 }
 
 // Resolve each calendar boundary separately. A clock change can skip
@@ -59,8 +59,8 @@ func dayStart(day time.Time, zone *time.Location) time.Time {
 }
 
 // Resolve after the platform queue, immediately before reading this author.
-// Posts published during pagination must still be eligible on the next check.
-func (r checkRange) resolve(previous *int64, started time.Time) (connector.PostRange, time.Time) {
+// Posts published during pagination must still be eligible the next time.
+func (r listRange) resolve(previous *int64, started time.Time) (connector.PostRange, time.Time) {
 	span := r.days
 	if r.sinceLastSync && previous != nil {
 		// X reports whole seconds. Reread the boundary second, deduplicating by ID.
@@ -72,7 +72,7 @@ func (r checkRange) resolve(previous *int64, started time.Time) (connector.PostR
 	if span.Until.IsZero() || span.Until.After(started) {
 		span.Until = started
 	}
-	// The first chosen period establishes a baseline. Later checks can extend
+	// The first chosen period establishes a baseline. Later ones can extend
 	// it only if they cover the gap from the previous baseline.
 	if previous != nil {
 		last := time.UnixMilli(*previous)
@@ -83,18 +83,18 @@ func (r checkRange) resolve(previous *int64, started time.Time) (connector.PostR
 	return span, span.Until
 }
 
-// checked_at describes the latest successful check for the UI. Only store an
+// fetched_at is when the list was last fetched, for the UI. Only store an
 // earlier resume point while the reader has an outstanding gap to catch up on.
 func saveCheckpoint(ctx context.Context, tx *sql.Tx, pk int64, started, through time.Time) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO checklists(author_id,checked_at) VALUES(?,?)
-		ON CONFLICT(author_id) DO UPDATE SET checked_at=excluded.checked_at`, pk, started.UnixMilli()); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO post_lists(author_id,fetched_at) VALUES(?,?)
+		ON CONFLICT(author_id) DO UPDATE SET fetched_at=excluded.fetched_at`, pk, started.UnixMilli()); err != nil {
 		return err
 	}
 	if through.Equal(started) {
-		_, err := tx.ExecContext(ctx, `DELETE FROM app_state WHERE key='checkGap:'||?`, pk)
+		_, err := tx.ExecContext(ctx, `DELETE FROM app_state WHERE key='listGap:'||?`, pk)
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO app_state(key,value) VALUES('checkGap:'||?,?)
+	_, err := tx.ExecContext(ctx, `INSERT INTO app_state(key,value) VALUES('listGap:'||?,?)
 		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, pk, through.UnixMilli())
 	return err
 }

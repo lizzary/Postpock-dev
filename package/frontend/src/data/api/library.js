@@ -188,7 +188,7 @@ export const library = {
     if (!author?.platform.connectable || !author.handle) return author;
     const platforms = await request('/sync/scope');
     const row = platforms.find((p) => p.id === author.platformId)?.authors.find((a) => a.id === id);
-    if (row) Object.assign(author.stats, { checkedAt: row.checkedAt, unsynced: row.counts.unsynced });
+    if (row) Object.assign(author.stats, { fetchedAt: row.fetchedAt, unsynced: row.counts.unsynced });
     return author;
   },
   posts, post, createPost, updatePost,

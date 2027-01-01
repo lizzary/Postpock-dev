@@ -23,27 +23,27 @@ import (
 
 // Use the production connection manager and sync scheduler with an isolated
 // fixture account. Only the responses to the browser's requests are simulated.
-type xCheckDriver struct {
+type xListDriver struct {
 	*browser.Manager
 	blocked     atomic.Int32
 	headedReads atomic.Int32
 }
 
-func (d *xCheckDriver) Launch(ctx context.Context, choice, profile string, state []byte, headed bool) (browser.Session, error) {
+func (d *xListDriver) Launch(ctx context.Context, choice, profile string, state []byte, headed bool) (browser.Session, error) {
 	session, err := d.Manager.Launch(ctx, choice, profile, state, headed)
 	if err != nil {
 		return nil, err
 	}
-	return &xCheckBrowser{session, d, headed}, nil
+	return &xListBrowser{session, d, headed}, nil
 }
 
-type xCheckBrowser struct {
+type xListBrowser struct {
 	browser.Session
-	driver *xCheckDriver
+	driver *xListDriver
 	headed bool
 }
 
-func (s *xCheckBrowser) NewPage() (pw.Page, error) {
+func (s *xListBrowser) NewPage() (pw.Page, error) {
 	page, err := s.Session.NewPage()
 	if err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ func (s *xCheckBrowser) NewPage() (pw.Page, error) {
 	return page, nil
 }
 
-func (s *xCheckBrowser) serve(route pw.Route) {
+func (s *xListBrowser) serve(route pw.Route) {
 	u, err := url.Parse(route.Request().URL())
 	if err != nil || u.Hostname() != "x.com" {
 		_ = route.Abort()
@@ -93,7 +93,7 @@ func (s *xCheckBrowser) serve(route pw.Route) {
 	_ = route.Fulfill(opts)
 }
 
-func TestXProductionCheckAndSync(t *testing.T) {
+func TestXProductionListAndSync(t *testing.T) {
 	dir := os.Getenv("POSTPOCK_TEST_PROGRAM_DIR")
 	if dir == "" {
 		t.Skip("set POSTPOCK_TEST_PROGRAM_DIR to a prepared program directory")
@@ -120,12 +120,12 @@ func TestXProductionCheckAndSync(t *testing.T) {
 	}))
 	var cfg config.Config
 	cfg.Browser.Choice = cmp.Or(os.Getenv("POSTPOCK_TEST_BROWSER"), "chrome")
-	driver := &xCheckDriver{Manager: browser.New(dir, cfg)}
+	driver := &xListDriver{Manager: browser.New(dir, cfg)}
 	conns, err := connect.New(ctx, f.db, f.root, f.gate, f.bus, driver, f.log)
 	must(t, err)
 	t.Cleanup(conns.Close)
 	f.Platforms = NewPlatforms(f.prefs, conns)
-	expect(t, f.check(t), tasks.Done, "unsynced", 1)
+	expect(t, f.list(t), tasks.Done, "unsynced", 1)
 	if driver.blocked.Load() != 4 || driver.headedReads.Load() != 2 {
 		t.Fatalf("expected four failed headless reads and headed profile + list, got %d and %d", driver.blocked.Load(), driver.headedReads.Load())
 	}
@@ -139,7 +139,7 @@ func TestXProductionCheckAndSync(t *testing.T) {
 	v, err := f.Submit(ctx, []Selection{{AuthorID: f.id, RemoteID: "101"}}, false)
 	must(t, err)
 	expect(t, f.await(t, v.TaskIDs[0]), tasks.Done, "saved", 1)
-	expect(t, f.check(t), tasks.Done, "synced", 1)
+	expect(t, f.list(t), tasks.Done, "synced", 1)
 	if post := f.post(t); post.Body.Text() != "Fixture post" || post.AuthorID != f.id {
 		t.Fatal("saved the wrong article")
 	}

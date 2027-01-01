@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { emit } from '../src/data/api/events.js';
 import { sync } from '../src/data/api/sync.js';
-import { daysOf } from '../src/data/domain/checkRange.js';
+import { daysOf } from '../src/data/domain/listRange.js';
 
 test('a directory is reread after refresh even when the account count stayed the same', async (t) => {
   t.after(() => emit('reset'));
@@ -38,7 +38,7 @@ test('a directory is reread after refresh even when the account count stayed the
   assert.deepEqual((await sync.scope()).authors, []);
 });
 
-test('a check asks for everything unless it is given a range, and never sends an open end', async (t) => {
+test('fetching lists asks for everything unless it is given a range, and never sends an open end', async (t) => {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, { body }) => {
     if (url === '/api/tasks') return Response.json([]);
@@ -46,19 +46,19 @@ test('a check asks for everything unless it is given a range, and never sends an
     return Response.json({ taskIds: ['a'] }, { status: 202 });
   });
   const authorIds = ['one', 'two'];
-  await sync.checkStatus(authorIds);
-  await sync.checkStatus(authorIds, { sinceLastSync: true });
-  await sync.checkStatus(authorIds, daysOf('d7', '2026-12-28'));
-  await sync.checkStatus(authorIds, { from: '2025-03-03', to: '2025-03-12' });
+  await sync.fetchLists(authorIds);
+  await sync.fetchLists(authorIds, { sinceLastSync: true });
+  await sync.fetchLists(authorIds, daysOf('d7', '2026-12-28'));
+  await sync.fetchLists(authorIds, { from: '2025-03-03', to: '2025-03-12' });
   assert.deepEqual(calls, [
-    ['/api/sync/checks', { authorIds }],
-    ['/api/sync/checks', { authorIds, sinceLastSync: true }],
-    ['/api/sync/checks', { authorIds, from: '2026-12-22' }],
-    ['/api/sync/checks', { authorIds, from: '2025-03-03', to: '2025-03-12' }],
+    ['/api/sync/lists', { authorIds }],
+    ['/api/sync/lists', { authorIds, sinceLastSync: true }],
+    ['/api/sync/lists', { authorIds, from: '2026-12-22' }],
+    ['/api/sync/lists', { authorIds, from: '2025-03-03', to: '2025-03-12' }],
   ]);
 });
 
-test('the two submission endpoints share identities, but only confirmed sync can send overwrite', async (t) => {
+test('saving and updating share identities, and only updating can ask for the original again', async (t) => {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, { method, body }) => {
     if (url === '/api/tasks') return Response.json([]);
@@ -66,13 +66,15 @@ test('the two submission endpoints share identities, but only confirmed sync can
     return Response.json({ taskIds: ['a', 'b'] }, { status: 202 });
   });
   const first = { authorId: 'one', remoteId: '42' }, second = { authorId: 'two', remoteId: '42' };
-  const selected = [{ ...first, overwrite: true, title: 'Local' }, { ...second, overwrite: false }];
-  const { taskIds } = await sync.submit('sync', selected);
+  const selected = [{ ...first, modified: {}, title: 'Local' }, second];
+  const { taskIds } = await sync.save(selected);
   assert.deepEqual(taskIds, ['a', 'b']);
-  await sync.submit('update-check', selected);
+  await sync.fetchUpdates(selected);
+  await sync.fetchUpdates([selected[0]], { restore: true });
   assert.deepEqual(calls, [
-    ['/api/sync/runs', 'POST', { items: [{ ...first, overwrite: true }, second] }],
+    ['/api/sync/runs', 'POST', { items: [first, second] }],
     ['/api/sync/updates', 'POST', { items: [first, second] }],
+    ['/api/sync/updates', 'POST', { items: [{ ...first, restore: true }] }],
   ]);
 });
 
@@ -106,7 +108,7 @@ test('rapid ignore, unignore and sync use click order, including stale reads and
   const start = Promise.withResolvers(), reply = Promise.withResolvers();
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (path, { body }) => {
-    if (path.startsWith('/api/sync/checklists?')) return Response.json([
+    if (path.startsWith('/api/sync/lists?')) return Response.json([
       { authorId: 'one', items: [{ remoteId: '42', ignored: false, status: 'unsynced' }] },
     ]);
     if (path === '/api/tasks') return Response.json([]);
@@ -121,8 +123,8 @@ test('rapid ignore, unignore and sync use click order, including stale reads and
   const failed = sync.ignore([first, second], true);
   await start.promise;
   const next = sync.ignore([first], false);
-  const sent = sync.submit('sync', [first]);
-  const stale = await sync.checklists(['one']);
+  const sent = sync.save([first]);
+  const stale = await sync.lists(['one']);
   assert.deepEqual(calls, [true]);
   assert.equal(intent('one:42'), false);
   reply.resolve(Response.json({ code: 'busy' }, { status: 409 }));
@@ -132,7 +134,7 @@ test('rapid ignore, unignore and sync use click order, including stale reads and
   assert.equal(intent('two:42'), undefined);
   sync.acknowledge(stale);
   assert.equal(intent('one:42'), false);
-  sync.acknowledge(await sync.checklists(['one']));
+  sync.acknowledge(await sync.lists(['one']));
   assert.equal(sync.pending.getSnapshot().size, 0);
 });
 

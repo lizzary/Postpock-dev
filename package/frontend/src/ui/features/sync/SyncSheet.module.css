@@ -1,8 +1,11 @@
-.sheet { display: grid; grid-template-rows: auto minmax(0, 1fr); flex: 1; min-height: 0; }
+.sheet { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .head { display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 22px; border-bottom: 1px solid var(--line); }
 .mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-3); background: var(--star-soft); color: var(--star-ink); }
 .title { flex: 1; font-size: 17px; font-weight: 620; letter-spacing: -0.01em; }
-.main { display: grid; grid-template-columns: 300px minmax(0, 1fr); flex: 1; min-height: 0; }
+.main { display: grid; grid-template: minmax(0, 1fr) / 300px minmax(0, 1fr); flex: 1; min-height: 0; }
+.waiting { display: flex; align-items: center; gap: 11px; padding: 7px 14px 7px 24px; border-bottom: 1px solid var(--line); background: var(--accent-soft); font-size: 13.5px; font-weight: 540; }
+.waiting > svg { flex-shrink: 0; color: var(--accent); }
+.waiting > span { flex: 1; }
 
 .paneTitle { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .step { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 700; }
@@ -19,18 +22,18 @@
 .badge { padding: 0 6px; border-radius: 8px; background: var(--star-soft); color: var(--star-ink); font-size: 11px; font-weight: 650; line-height: 17px; }
 
 .scopeFoot { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-top: 1px solid var(--line); }
-.scopeFoot .checkBtn { padding: 0 12px; }
-.checking { display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--ink-2); }
-.checkingHead { display: flex; justify-content: space-between; }
+.scopeFoot .fetchBtn { padding: 0 12px; }
+.fetching { display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.fetchingHead { display: flex; justify-content: space-between; }
 .failed { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--warn); }
-.checkBtn { width: 100%; }
+.fetchBtn { width: 100%; }
 /* where new authors are saved, while several databases are open */
 .destination { display: flex; align-items: center; gap: 12px; padding-left: 2px; font-size: 13.5px; color: var(--ink-2); }
 .destination > button { flex: 1; min-width: 0; }
 .btnCount { margin-left: 4px; padding: 1px 8px; border-radius: 9px; background: color-mix(in srgb, var(--on-primary) 18%, transparent); font-size: 12.5px; }
 .connPop { width: min(400px, calc(100vw - 20px)); }
 
-/* ------------------------------------------------------------------ checklist */
+/* ------------------------------------------------------------------ the list of posts */
 .listPane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .center { flex: 1; display: grid; place-items: center; }
 /* nobody to sync yet: the way to them, in the middle */
@@ -140,9 +143,9 @@
 .modified { position: relative; display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; height: 21px; padding: 0 7px 0 11px; overflow: hidden; border-radius: var(--r-1); background: color-mix(in srgb, var(--of) 13%, transparent); color: color-mix(in srgb, var(--of) 72%, var(--ink)); font-size: 11.5px; font-weight: 560; }
 .modified::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--hatched); }
 /* over the end of the title, so that nothing moves when the row is pointed at */
-.ignore { position: absolute; top: 50%; right: 0; height: 24px; margin-top: -12px; padding: 0 9px; border-radius: var(--r-1); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-2) inset; font-size: 12.5px; font-weight: 540; color: var(--ink-2); opacity: 0; transition: opacity var(--dur-1), box-shadow var(--dur-1), color var(--dur-1); }
-.row:hover .ignore, .ignore:focus-visible { opacity: 1; }
-.ignore:hover { box-shadow: 0 0 0 1px var(--ink-4) inset; color: var(--ink); }
+.inline { position: absolute; top: 50%; right: 0; height: 24px; margin-top: -12px; padding: 0 9px; border-radius: var(--r-1); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-2) inset; font-size: 12.5px; font-weight: 540; color: var(--ink-2); opacity: 0; transition: opacity var(--dur-1), box-shadow var(--dur-1), color var(--dur-1); }
+.row:hover .inline, .inline:is(:focus-visible, [data-stays]) { opacity: 1; }
+.inline:hover { box-shadow: 0 0 0 1px var(--ink-4) inset; color: var(--ink); }
 .row[data-status='ignored'] .rowTitle { color: var(--ink-3); }
 .row[data-status='expired'] .rowTitle { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
 .plan { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 1px 7px; border-radius: var(--r-1); background: var(--field); font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
@@ -178,7 +181,7 @@
   .actions { position: sticky; bottom: 0; z-index: 3; padding: 10px 16px; }
   .first { padding: 28px 16px 40px; }
 }
-@media (hover: none), (pointer: coarse) { .ignore { display: none; } }
+@media (hover: none), (pointer: coarse) { .inline:not([data-stays]) { display: none; } }
 @media (pointer: coarse) {
   .connect { min-height: 40px; padding: 0 10px; font-size: 13.5px; }
   .focusBtn, .textBtn { height: 40px; padding-inline: 12px; font-size: 14px; }
@@ -195,7 +198,6 @@
 }
 /* on a phone one step after the other, each with the whole screen; a post has two lines: its title, and under that how it stands */
 @media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
-  .sheet { grid-template-rows: auto auto minmax(0, 1fr); }
   .head { padding: 6px 6px 6px var(--gutter); }
   .steps { display: grid; grid-template-columns: 1.3fr 1fr; border-bottom: 1px solid var(--line); }
   .steps > button { position: relative; display: flex; align-items: center; justify-content: center; gap: 9px; height: 50px; font-size: 14.5px; font-weight: 540; color: var(--ink-3); transition: color var(--dur-2); }
@@ -204,13 +206,14 @@
   .steps > button[data-on='true']::after { transform: none; }
   .steps > button:not([data-on='true']) .step { background: var(--field); color: var(--ink-3); }
 
+  .waiting { padding-inline: var(--gutter); }
   .main { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
   .main[data-step='scope'] > .listPane, .main[data-step='list'] > .scope { display: none; }
   .scope { height: auto; border: 0; background: none; }
   .scope > .paneTitle { display: none; }
   .scopeList { padding-top: 12px; }
   .scopeFoot { padding: 10px var(--gutter) calc(10px + var(--safe-b)); background: var(--bg-raised); }
-  .scopeFoot .checkBtn { height: 48px; }
+  .scopeFoot .fetchBtn { height: 48px; }
 
   .listPane { display: flex; flex-direction: column; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   .listPane > * { flex-shrink: 0; }
@@ -252,4 +255,4 @@
 }
 @media (max-width: 379px) { .steps > button { gap: 7px; font-size: 13.5px; line-height: 1.3; } .steps > button > :last-child { flex: 0 1 auto; } }
 /* on its side there is little height to share */
-@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) { .head { padding-block: 0; } .steps > button { height: 38px; } .scopeList { padding-top: 6px; } .scopeFoot { gap: 6px; padding-block: 6px; } .scopeFoot .checkBtn { height: 42px; } }
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) { .head { padding-block: 0; } .steps > button { height: 38px; } .scopeList { padding-top: 6px; } .scopeFoot { gap: 6px; padding-block: 6px; } .scopeFoot .fetchBtn { height: 42px; } }

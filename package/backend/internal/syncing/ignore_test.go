@@ -34,7 +34,7 @@ func TestIgnoreBatchAndUndo(t *testing.T) {
 	ctx := t.Context()
 	f := setup(t, 3)
 	f.remote.denied.Store(2)
-	expect(t, f.check(t), tasks.Done, "unavailable", 1)
+	expect(t, f.list(t), tasks.Done, "unavailable", 1)
 	one, two, three := Target{f.id, "1"}, Target{f.id, "2"}, Target{f.id, "3"}
 	for _, invalid := range [][]Target{nil, {three, {"", "2"}}, {three, {f.id, ""}}, {three, three}} {
 		if _, err := f.SetIgnored(ctx, invalid, true); !errors.Is(err, library.InvalidField("items")) {
@@ -55,7 +55,7 @@ func TestIgnoreBatchAndUndo(t *testing.T) {
 	_, err = f.SetIgnored(ctx, added, false)
 	must(t, err)
 	f.expectCounts(t, Counts{Ignored: 1, Unsynced: 2})
-	v := f.check(t)
+	v := f.list(t)
 	expect(t, v, tasks.Done, "ignored", 1)
 	expect(t, v, tasks.Done, "unavailable", 0)
 	expect(t, v, tasks.Done, "unsynced", 2)
@@ -68,11 +68,11 @@ func (emptyListing) Posts(context.Context, pw.Page, connector.Author, connector.
 	return nil, nil
 }
 
-func TestIgnoreSurvivesReopenAndChecklistReplacement(t *testing.T) {
+func TestIgnoreSurvivesReopenAndListReplacement(t *testing.T) {
 	ctx := t.Context()
 	f := setup(t, 2)
 	f.remote.denied.Store(1)
-	expect(t, f.check(t), tasks.Done, "unavailable", 1)
+	expect(t, f.list(t), tasks.Done, "unavailable", 1)
 	_, err := f.SetIgnored(ctx, []Target{{f.id, "1"}}, true)
 	must(t, err)
 	f.close()
@@ -82,11 +82,11 @@ func TestIgnoreSurvivesReopenAndChecklistReplacement(t *testing.T) {
 	site := f.sites["fanbox"]
 	original := site.Platform
 	site.Platform = emptyListing{original}
-	expect(t, f.check(t), tasks.Done, "ignored", 0)
+	expect(t, f.list(t), tasks.Done, "ignored", 0)
 	f.expectCounts(t, Counts{})
 	site.Platform = original
 	f.remote.denied.Store(0)
-	v := f.check(t)
+	v := f.list(t)
 	expect(t, v, tasks.Done, "ignored", 1)
 	expect(t, v, tasks.Done, "unsynced", 1)
 	f.expectCounts(t, Counts{Ignored: 1, Unsynced: 1})
@@ -96,12 +96,12 @@ func TestIgnoreSurvivesReopenAndChecklistReplacement(t *testing.T) {
 		}
 	}
 	// A stale tab cannot override an ignore by submitting the old selection.
-	empty, err := f.Submit(ctx, f.selected(true)[:1], false)
+	empty, err := f.Submit(ctx, f.selected()[:1], false)
 	must(t, err)
 	if len(empty.TaskIDs) != 0 {
 		t.Fatalf("queued an ignored post: %+v", empty)
 	}
-	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	expect(t, f.sync(t), tasks.Done, "saved", 1)
 	f.expectCounts(t, Counts{Ignored: 1, Synced: 1})
 	if n := f.remote.read.Load(); n != 1 {
 		t.Fatalf("read %d articles, want only the unignored article", n)
@@ -112,11 +112,11 @@ func TestIgnoreDuringSyncAndInQueue(t *testing.T) {
 	ctx := t.Context()
 	f := setup(t, 3)
 	f.remote.pictures.Store(true)
-	expect(t, f.check(t), tasks.Done, "unsynced", 3)
+	expect(t, f.list(t), tasks.Done, "unsynced", 3)
 	// The first post is being read, the second has been selected by the
 	// active job, and the third waits in the next job on the same lane.
 	barrier := f.remote.pause(1)
-	selection := f.selected(false)
+	selection := f.selected()
 	first, err := f.Submit(ctx, selection[:2], false)
 	must(t, err)
 	barrier.wait(t)
@@ -145,7 +145,7 @@ func TestIgnoreDuringSyncAndInQueue(t *testing.T) {
 func TestIgnoreAfterPreparationPreventsCommit(t *testing.T) {
 	ctx := t.Context()
 	f := setup(t, 1)
-	expect(t, f.check(t), tasks.Done, "unsynced", 1)
+	expect(t, f.list(t), tasks.Done, "unsynced", 1)
 	source := library.Source{Platform: "fanbox", Post: connector.Post{ID: "1"}}
 	patch := library.NewPost{Title: "Remote"}.Patch()
 	edit, err := f.lib.PrepareRemote(ctx, "post_race", f.id, patch, nil, source)
@@ -162,7 +162,7 @@ func TestIgnoreAfterPreparationPreventsCommit(t *testing.T) {
 func TestIgnoreIsClearedOnPlatformChange(t *testing.T) {
 	ctx := t.Context()
 	f := setup(t, 1)
-	expect(t, f.check(t), tasks.Done, "unsynced", 1)
+	expect(t, f.list(t), tasks.Done, "unsynced", 1)
 	_, err := f.SetIgnored(ctx, []Target{{f.id, "1"}}, true)
 	must(t, err)
 	f.expectCounts(t, Counts{Ignored: 1})
@@ -170,6 +170,6 @@ func TestIgnoreIsClearedOnPlatformChange(t *testing.T) {
 		_, err = f.lib.SaveAuthor(ctx, f.id, false, library.AuthorInput{PlatformID: &platform}, nil)
 		must(t, err)
 	}
-	expect(t, f.check(t), tasks.Done, "unsynced", 1)
+	expect(t, f.list(t), tasks.Done, "unsynced", 1)
 	f.expectCounts(t, Counts{Unsynced: 1})
 }

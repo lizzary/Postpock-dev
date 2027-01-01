@@ -44,16 +44,17 @@ func (in NewPost) Patch() PostPatch {
 }
 
 type Edit struct {
-	post        postRow
-	previous    map[string]File
-	removed     []filestore.File
-	bodyFiles   map[string]bool
-	textChanged bool
-	Documents   map[string]*filestore.Document
+	before, post postRow
+	previous     map[string]File
+	removed      []filestore.File
+	bodyFiles    map[string]bool
+	textChanged  bool
+	Documents    map[string]*filestore.Document
 	// WriteIndex publishes results prepared from staged files inside SavePost.
 	WriteIndex     func(context.Context, *sql.Tx) error
 	RetryTextIndex bool
 	source         *Source
+	update         string // the waiting update this edit puts into effect
 	importTarget   *ImportTarget
 }
 
@@ -98,11 +99,8 @@ func (s *Service) preparePost(ctx context.Context, id, author string, in PostPat
 		if err != nil {
 			return nil, err
 		}
-		if source != nil {
-			if p.LocalModified && !source.Overwrite {
-				return nil, ErrKeepLocal
-			}
-		} else {
+		e.before = *p
+		if source == nil {
 			if p.Revision != in.Revision {
 				return nil, ErrConflict
 			}
@@ -117,11 +115,10 @@ func (s *Service) preparePost(ctx context.Context, id, author string, in PostPat
 	for _, f := range added {
 		e.bodyFiles[f.ID] = true
 	}
-	oldTitle, oldSubtitle, oldBody := p.Title, p.Subtitle, p.bodyJSON
 	if err := p.apply(in, e.bodyFiles); err != nil {
 		return nil, err
 	}
-	e.textChanged = oldTitle != p.Title || oldSubtitle != p.Subtitle || oldBody != p.bodyJSON
+	e.textChanged = e.before.Title != p.Title || e.before.Subtitle != p.Subtitle || e.before.bodyJSON != p.bodyJSON
 	if in.Body != nil || in.CoverID != nil {
 		if err := e.arrange(added); err != nil {
 			return nil, err
@@ -169,10 +166,13 @@ func (p *postRow) apply(in PostPatch, files map[string]bool) error {
 	}
 	p.ExplicitCoverID = optionalText(p.explicitCover)
 	if p.fingerprint != nil {
-		original := content.Original{Title: p.Title, Subtitle: p.Subtitle, PublishedAt: p.PublishedAt.UnixMilli(), CoverID: p.explicitCover, Body: p.bodyJSON}
-		p.LocalModified = original.Fingerprint() != *p.fingerprint
+		p.LocalModified = p.original().Fingerprint() != *p.fingerprint
 	}
 	return nil
+}
+
+func (p *postRow) original() content.Original {
+	return content.Original{Title: p.Title, Subtitle: p.Subtitle, PublishedAt: p.PublishedAt.UnixMilli(), CoverID: p.explicitCover, Body: p.bodyJSON}
 }
 
 func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, error) {
@@ -242,6 +242,8 @@ func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, 
 			if err := e.writeSource(ctx, tx); err != nil {
 				return err
 			}
+		} else if err := e.dropOutdated(ctx, tx); err != nil {
+			return err
 		}
 		if receipt != "" {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO app_state(key,value) VALUES(?,?)", "ingest:"+receipt, p.ID); err != nil {
@@ -267,7 +269,7 @@ func (s *Service) SavePost(ctx context.Context, e *Edit, receipt string) (Post, 
 	}
 	s.changed([]string{p.AuthorID}, []string{p.ID})
 	if p.RemoteID != nil || e.source != nil {
-		s.checklistChanged([]string{p.AuthorID}, []string{p.ID})
+		s.listsChanged([]string{p.AuthorID}, []string{p.ID})
 	}
 	s.removeFiles(p.AuthorID, p.ID, e.removed)
 	return p.Post, nil
