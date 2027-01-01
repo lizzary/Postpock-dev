@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useUpdate } from '../../../bridge/index.js';
 import { useLang, useT } from '../../../i18n/index.jsx';
 import { errorText } from '../../../i18n/errors.js';
@@ -13,34 +13,13 @@ import { Empty, Spinner } from '../../components/feedback.jsx';
 import { Picture } from '../../components/media.jsx';
 import { useChanged } from '../sync/syncHooks.js';
 import { Viewer } from './Viewer.jsx';
+import { divide, fold } from './stretches.js';
 import { useFacts } from './updateHooks.js';
 import s from './Comparison.module.css';
 
-const AROUND = 2;                // lines that stay beside a change, so that one can see where it is
-const FOLDED = 4;                // fewer than these in a row are not worth folding away
-/** What a change is, for its colour: what is moved or only laid out in another way is neither more nor less. */
-const TONE = { changed: 'changed', removed: 'removed', added: 'added', away: 'moved', here: 'moved', format: 'format' };
+const AIR = 28;                  // px above what was gone to, for the line before it
+const NEAR = 14;                 // px beside a block on the bar that still count as a press on it
 const SIGN = { removed: '−', added: '+', away: '↗', here: '↘', format: '≈' };
-
-/**
- * The rows as they are shown: stretches of unchanged ones are folded, each until somebody unfolds it. Neighbours that
- * changed are one place to go to. → [{ row, i, hunk: at the first row of such a place its number } | { fold: [from, to] }]
- */
-function fold(rows, opened) {
-  const near = new Uint8Array(rows.length);
-  rows.forEach((row, i) => { if (row.kind !== 'same') near.fill(1, Math.max(0, i - AROUND), i + AROUND + 1); });
-  const out = [];
-  let hunk = 0;
-  for (let i = 0, end; i < rows.length; i = end) {
-    end = i + 1;
-    while (end < rows.length && near[end] === near[i]) end++;
-    if (!near[i] && end - i >= FOLDED && !opened.has(i)) { out.push({ fold: [i, end] }); continue; }
-    for (let k = i; k < end; k++) out.push({ row: rows[k], i: k, hunk: rows[k].kind !== 'same' && (!k || rows[k - 1].kind === 'same') ? hunk++ : undefined });
-  }
-  return out;
-}
-
-const sizeOf = (line) => (!line ? 0 : line.type === 'media' ? 90 : Math.max(14, Math.min(900, line.text?.length ?? 14)));
 
 /**
  * What an update does to a post: what has to be known about it first, and then the post from top to bottom, with every line
@@ -54,31 +33,48 @@ export function Comparison({ update, split, onSplit, fetching, onAgain, deciding
   const { facts } = useFacts();
   const small = useSmall();
   const { data: u, error, refetch } = useUpdate(update);
-  const scroller = useRef(null), ribbon = useRef(null);
-  const [opened, setOpened] = useState(() => new Set());
+  const scroller = useRef(null), bar = useRef(null), names = useRef(null), ring = useRef(null);
+  const way = useRef({ goal: 0, until: 0 });             // where the page is being scrolled to, and until when it may be on its way there
+  const [current, setCurrent] = useState(null);          // the change that was gone to last, by its number
   const [viewing, setViewing] = useState(null);          // { before, after }: files that are looked at large
-  useEffect(() => { setOpened(new Set()); }, [u?.id]);
-  const parts = useMemo(() => u && fold(u.rows, opened), [u, opened]);
+  useEffect(() => { setCurrent(null); }, [u?.id]);
+  const stretches = useMemo(() => divide(u?.rows ?? []), [u?.rows]);
+  const view = useCallback((before, after) => setViewing({ before, after }), []);
   if (!u) return <section className={s.pane}>{error ? <div className={s.center}><Empty title={errorText(t, error)} action={<Button icon="refresh" onClick={refetch}>{t('common.retry')}</Button>} /></div> : <div className={s.center} role="status" aria-label={t('common.loading')}><Spinner size={22} /></div>}</section>;
 
-  const show = (el) => {
-    if (!el) return;
-    const top = el.getBoundingClientRect().top - scroller.current.getBoundingClientRect().top - ribbon.current.offsetHeight - 28;
-    scroller.current.scrollBy({ top, behavior: calm() ? 'auto' : 'smooth' });
-    pointOut(el);
+  const changes = stretches.filter((x) => x.tone).length;
+  const pieces = () => [...scroller.current.querySelectorAll('[data-piece]')];
+  /** What can be read at the moment: between what sticks to the upper edge and the lower one. */
+  const readable = () => ({ from: Math.max(...[bar, names].map((x) => x.current?.getBoundingClientRect().bottom ?? 0)), to: scroller.current.getBoundingClientRect().bottom });
+  const show = (n) => {
+    const box = scroller.current, piece = pieces()[n], { top, bottom } = piece.getBoundingClientRect(), { from, to } = readable(), now = performance.now();
+    // what can be seen as a whole stays where it is, unless the page is just moving to another place
+    if (now < way.current.until || top < from || bottom > to) {
+      const sticks = bar.current.offsetHeight + (names.current?.offsetHeight ?? 0), goal = box.scrollTop + top - box.getBoundingClientRect().top - sticks - AIR;
+      way.current = { goal: Math.max(0, Math.min(goal, box.scrollHeight - box.clientHeight)), until: now + 3000 };
+      box.scrollTo({ top: way.current.goal, behavior: calm() ? 'auto' : 'smooth' });
+    }
+    ring.current?.cancel();                              // one at a time
+    ring.current = pointOut(piece, small ? -3 : 3);
+    setCurrent(n);
   };
-  /** To the next change that is not in view yet, or back to the one before. */
-  const go = (way) => {
-    const edge = ribbon.current.getBoundingClientRect().bottom + 30, all = [...scroller.current.querySelectorAll('[data-hunk]')];
-    const at = all.map((el) => el.getBoundingClientRect().top - edge);
-    show(way > 0 ? all.find((_, i) => at[i] > 6) ?? all.at(-1) : all.findLast((_, i) => at[i] < -6) ?? all[0]);
+  /** The page has come to rest. The time of the ring begins when its place is reached; anywhere else it was only the end of an earlier way. */
+  const arrive = () => {
+    if (performance.now() >= way.current.until || Math.abs(scroller.current.scrollTop - way.current.goal) > 2) return;
+    ring.current.currentTime = 0;
+    way.current.until = 0;
   };
-  const hunks = parts.filter((p) => p.hunk !== undefined).length;
-  const view = (before, after) => setViewing({ before, after });
+  /** To the next change or the one before: seen from the one that was gone to last, be it in view or still on its way there, and otherwise from where somebody reads. */
+  const go = (step) => {
+    const at = pieces().map((piece) => piece.getBoundingClientRect()), last = at.length - 1, { from, to } = readable();
+    const there = current !== null && (performance.now() < way.current.until || (at[current].bottom > from && at[current].top < to));
+    const next = there ? current + step : step > 0 ? at.findIndex((r) => r.top >= from) : at.findLastIndex((r) => r.top < from);
+    show(next >= 0 ? Math.min(next, last) : step > 0 ? last : 0);
+  };
   const lines = { split: split && !small, view };
   return (
-    <section className={s.pane} onKeyDown={(e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'n' || e.key === 'p') && hunks) { e.preventDefault(); go(e.key === 'n' ? 1 : -1); } }}>
-      <div ref={scroller} className={s.scroll} tabIndex={-1} data-autofocus="">
+    <section className={s.pane} onKeyDown={(e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'n' || e.key === 'p') && changes) { e.preventDefault(); go(e.key === 'n' ? 1 : -1); } }}>
+      <div ref={scroller} className={s.scroll} tabIndex={-1} data-autofocus="" onScrollEnd={arrive}>
         <header className={s.head}>
           <div className={s.headText}>
             <h3>{u.before.title}</h3>
@@ -87,11 +83,11 @@ export function Comparison({ update, split, onSplit, fetching, onAgain, deciding
           {deciding && <div className={s.deciding}>{deciding}</div>}
         </header>
         <Notices update={u} fetching={fetching} onAgain={onAgain} onView={view} />
-        <div ref={ribbon} className={s.tools}>
-          <Ribbon rows={u.rows} onGo={(i) => show(scroller.current.querySelector(`[data-hunk="${i}"]`))} />
-          {hunks > 1 && (
+        <div ref={bar} className={s.tools}>
+          <Ribbon stretches={stretches} current={current} onGo={show} />
+          {changes > 1 && (
             <span className={s.nav}>
-              <span className="num">{t('updates.changes', { n: hunks })}</span>
+              <span className="num">{t('updates.changes', { n: changes })}</span>
               <IconButton icon="chevron-up" size="sm" label={`${t('updates.previous')} (P)`} onClick={() => go(-1)} />
               <IconButton icon="chevron-down" size="sm" label={`${t('updates.next')} (N)`} onClick={() => go(1)} />
             </span>
@@ -99,14 +95,10 @@ export function Comparison({ update, split, onSplit, fetching, onAgain, deciding
           {onSplit && <Segmented size="sm" label={t('updates.layout')} value={split ? 'split' : 'one'} onChange={(v) => onSplit(v === 'split')} options={[{ value: 'one', label: t('updates.unified') }, { value: 'split', label: t('updates.split') }]} />}
         </div>
         <div className={s.post} lang={u.after.lang || undefined} data-split={lines.split}>
-          {lines.split && <div className={s.sides}><span>{t('updates.current')}</span><span>{t('updates.proposed')}</span></div>}
+          {lines.split && <div ref={names} className={s.sides}><span>{t('updates.current')}</span><span>{t('updates.proposed')}</span></div>}
           <Fields update={u} {...lines} />
-          <div>
-            {parts.map((part) => (part.fold
-              ? <Fold key={`fold ${part.fold[0]}`} rows={u.rows.slice(...part.fold)} onOpen={() => setOpened((cur) => new Set([...cur, part.fold[0]]))} />
-              : <Change key={part.i} row={part.row} hunk={part.hunk} {...lines} />))}
-            {u.spacing && <p className={s.note}>{t(hunks ? 'updates.spacing' : 'updates.onlySpacing')}</p>}
-          </div>
+          {/* of another version nothing is unfolded yet */}
+          <Text key={u.id} stretches={stretches} spacing={u.spacing} {...lines} />
         </div>
       </div>
       <Viewer files={viewing} onClose={() => setViewing(null)} />
@@ -161,30 +153,49 @@ function Notices({ update: u, fetching, onAgain, onView }) {
   );
 }
 
-/** The whole post from its beginning to its end as a strip, with what changes in it. A press goes there. */
-function Ribbon({ rows, onGo }) {
+/**
+ * The whole post from its beginning to its end as a thread, and on it what changes: each block is one piece of the text, and a
+ * press goes there. current: the one that was gone to last
+ */
+function Ribbon({ stretches, current, onGo }) {
   const t = useT();
-  const parts = useMemo(() => {
-    const out = [];
-    let hunk = -1, before = 'same';
-    for (const row of rows) {
-      const tone = TONE[row.kind] ?? 'same', size = Math.max(sizeOf(row.before), sizeOf(row.after));
-      if (row.kind !== 'same' && before === 'same') hunk++;
-      before = row.kind;
-      if (out.at(-1)?.tone === tone) out.at(-1).size += size;
-      else out.push({ tone, size, hunk });
-    }
-    return out;
-  }, [rows]);
+  const press = (e) => {
+    const blocks = [...e.currentTarget.querySelectorAll('button')], own = blocks.indexOf(e.target.closest('button'));
+    if (own >= 0) { onGo(own); return; }
+    // where there are many they are narrow, and a press beside one is meant for it
+    const away = blocks.map((el) => { const r = el.getBoundingClientRect(); return Math.max(r.left - e.clientX, e.clientX - r.right); }), least = Math.min(...away);
+    if (least <= NEAR) onGo(away.indexOf(least));
+  };
+  let n = -1;
   return (
-    <div className={s.ribbon} role="group" aria-label={t('updates.where')}>
-      {parts.map(({ tone, size, hunk }, i) => (tone === 'same' ? <i key={i} style={{ flexGrow: size }} />
-        : <button key={i} type="button" data-tone={tone} style={{ flexGrow: size }} aria-label={t(`updates.tones.${tone}`)} onClick={() => onGo(hunk)} />))}
+    <div className={s.ribbon} role="group" aria-label={t('updates.where')} style={{ '--parts': stretches.length }} onClick={press}>
+      {stretches.map(({ tone, size }, i) => (tone ? <button key={i} type="button" data-tone={tone} aria-current={++n === current || undefined} aria-label={t(`updates.tones.${tone}`)} style={{ flexGrow: size }} /> : <i key={i} style={{ flexGrow: size }} />))}
     </div>
   );
 }
 
-/** Lines that are the same on both sides, like pages between two that are sewn together. */
+/** The text, piece by piece. It can be very long, and is not drawn anew for every step that is made on the bar. */
+const Text = memo(function Text({ stretches, spacing, ...lines }) {
+  const t = useT();
+  return (
+    <div>
+      {stretches.map(({ tone, rows }, i) => (tone
+        ? <div key={i} className={s.piece} data-piece="" data-tone={tone}>{rows.map((row, k) => <Change key={k} row={row} {...lines} />)}</div>
+        : <Unchanged key={i} rows={rows} first={!i} last={i === stretches.length - 1} {...lines} />))}
+      {spacing && <p className={s.note}>{t(stretches.some((x) => x.tone) ? 'updates.spacing' : 'updates.onlySpacing')}</p>}
+    </div>
+  );
+});
+
+/** Lines that are the same on both sides. Those with no change beside them are folded away, until somebody wants to see them. */
+function Unchanged({ rows, first, last, ...lines }) {
+  const [open, setOpen] = useState(false);
+  const [before, folded, after] = open ? [rows, [], []] : fold(rows, first, last);
+  const row = (x, i) => <Change key={i} row={x} {...lines} />;
+  return <>{before.map(row)}{folded.length > 0 && <Fold rows={folded} onOpen={() => setOpen(true)} />}{after.map(row)}</>;
+}
+
+/** The seam where they are, like that of pages which are sewn together. */
 function Fold({ rows, onOpen }) {
   const t = useT();
   const fmt = useFormat();
@@ -216,7 +227,7 @@ function Fields({ update: u, ...lines }) {
 }
 
 // ------------------------------------------------------------------ one row
-function Change({ row, hunk, split, view }) {
+function Change({ row, split, view }) {
   const t = useT();
   const { kind, before, after, marks } = row;
   const line = (side, tone, content) => (
@@ -243,7 +254,7 @@ function Change({ row, hunk, split, view }) {
   else if (kind === 'format') content = split ? <>{line('before', null, old)}{line('after', 'format', now)}</> : line('after', 'format', now);
   else content = before ? <>{line('before', kind, old)}{split && none}</> : <>{split && none}{line('after', kind, now)}</>;
   return (
-    <div className={s.change} data-hunk={hunk} data-kind={kind}>
+    <div className={s.change} data-kind={kind}>
       {content}
       {kind === 'format' && <span className={s.hint}>{t('updates.kinds.format')}</span>}
       {(kind === 'away' || kind === 'here') && <span className={s.hint}>{t(`updates.kinds.${kind}`)}</span>}

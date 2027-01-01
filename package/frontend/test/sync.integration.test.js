@@ -15,11 +15,12 @@ const body = (...lines) => lines.map((text) => ({ type: 'paragraph', runs: [{ te
 // What is saved of post 42, and what was fetched of it since: for one author there is more now, for the other less.
 const SAVED = ['The first line', 'A second line with a few words', 'The last line'];
 const FETCHED = { author_x: ['The first line', 'The last line'], author_fanbox: [...SAVED, 'One more line'] };
+const lines = (n, line) => Array.from({ length: n }, (_, i) => line(i + 1));
 
 // The service creates both databases. Seed the closed, disposable one with
 // lists and updates that were fetched before, and an expired account. No
 // browser profile or platform login.
-async function fetchedBefore(dir, { large = false } = {}) {
+async function fetchedBefore(dir, { large = false, saved = SAVED, fetched = FETCHED } = {}) {
   const { DatabaseSync } = await import('node:sqlite');
   await request('/setup', { method: 'POST', body: {} });
   const original = join(dir, 'data'), other = join(dir, 'other');
@@ -43,15 +44,15 @@ async function fetchedBefore(dir, { large = false } = {}) {
       INSERT INTO posts(id,author_id,remote_id,title,title_key,published_at,archived_at,body,language,
                         fingerprint,source_hash,local_modified,edited_at)
         SELECT 'post_'||a.id||'_'||i.remote_id,a.pk,i.remote_id,'Edited '||a.id,'edited',1000,2000,
-               '${JSON.stringify(body(...SAVED))}','en','{}','hash',i.remote_id='42',5000
+               '${JSON.stringify(body(...saved))}','en','{}','hash',i.remote_id='42',5000
         FROM listed_posts i JOIN authors a ON a.pk=i.author_id WHERE i.remote_id IN ('42','43');
     `);
     const wait = db.prepare(`INSERT INTO post_updates(post_id,id,fetched_at,source_hash,content,files,documents)
       SELECT pk,?,6000,'newer',?,'[]','{}' FROM posts WHERE id=?`);
-    for (const [author, lines] of Object.entries(FETCHED)) {
+    for (const [author, text] of Object.entries(fetched)) {
       const publishedAt = '2026-01-02T03:04:05Z', title = 'New ' + author;
       wait.run('update_' + author, JSON.stringify({
-        Post: { title, subtitle: '', publishedAt, coverId: '', body: body(...lines) },
+        Post: { title, subtitle: '', publishedAt, coverId: '', body: body(...text) },
         Source: { Platform: author.slice(7), Hash: 'newer', Post: { ID: '42', URL: 'https://example.test/posts/42', Title: title, PublishedAt: publishedAt }, Files: {} },
       }), `post_${author}_42`);
     }
@@ -339,6 +340,71 @@ test('browser: an update is compared first, and one that loses content is warned
     assert.equal((await library.post('post_author_x_42')).title, 'Edited author_x');
     assert.equal((await library.post('post_author_fanbox_42')).title, 'New author_fanbox');
     assert.deepEqual(await updates.list(), []);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+}));
+
+test('browser: each block on the bar leads to its own piece of the text, in both layouts and with many of them', {
+  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 60_000,
+}, (t) => withBackend(t, async ({ base, dir }) => {
+  // Changes that lie directly beside each other, pieces that are longer than the window, and a log with every other line changed.
+  const stays = lines(3, (i) => `Line ${i} of the preface stays`), log = (word) => lines(40, (i) => `Entry ${i} was written down in the ${i % 2 ? word : 'night'} of that day`);
+  await fetchedBefore(dir, {
+    saved: ['An old beginning', ...stays, ...lines(40, (i) => `Old chapter, sentence ${i}`), 'The set has twelve pictures in all', ...log('evening'), 'A  line  with  odd  spaces', 'Gone from the end'],
+    fetched: { author_x: ['Quite another opening', ...stays, 'The set has fourteen pictures in all', 'Something new after it', ...log('morning'), 'A line with odd spaces', ...lines(40, (i) => `About entirely different things, ${i}`)] },
+  });
+  await cp('dist', join(dir, 'frontend'), { recursive: true });
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1320, height: 900 } });
+    page.setDefaultTimeout(7000);
+    const errors = [];
+    watchPage(page, base, errors);
+    await page.goto(base);
+    await page.getByRole('button', { name: '同步', exact: true }).click();
+    await page.getByRole('dialog', { name: '同步', exact: true }).getByRole('button', { name: '查看差异', exact: true }).first().click();
+    const review = page.getByRole('dialog', { name: '确认更新' }), bar = review.getByRole('group', { name: '文章中有改动的位置' });
+    await bar.waitFor();
+    /** What the ring is around, which blocks are marked, and whether the beginning of the piece can be read. */
+    const pointed = () => review.evaluate((el) => {
+      const pieces = [...el.querySelectorAll('[data-piece]')], blocks = [...el.querySelectorAll('[role=group] button')];
+      const rings = document.getAnimations().filter((a) => a.playState === 'running' && a.effect.getKeyframes().some((k) => 'outline' in k || 'outlineWidth' in k)).map((a) => pieces.indexOf(a.effect.target));
+      const covered = Math.max(...[blocks[0].parentElement.parentElement, el.querySelector('[data-split=true] > :first-child')].map((x) => x?.getBoundingClientRect().bottom ?? 0));
+      const top = pieces[rings[0]]?.getBoundingClientRect().top, end = blocks[0].parentElement.parentElement.parentElement.getBoundingClientRect().bottom;
+      return { rings, marked: blocks.flatMap((b, i) => (b.hasAttribute('aria-current') ? [i] : [])), readable: top >= covered && top < end - 20 };
+    });
+    const check = async (i) => assert.deepEqual(await pointed(), { rings: [i], marked: [i], readable: true }, `change ${i}`);
+    const all = async () => {
+      const tones = (of) => review.locator(of).evaluateAll((els) => els.map((e) => e.dataset.tone));
+      const blocks = await tones('[role=group] button');
+      assert.deepEqual(blocks, await tones('[data-piece]'));
+      assert.deepEqual([blocks.slice(0, 5), blocks.length, blocks.slice(-3)], [['removed', 'added', 'removed', 'changed', 'added'], 28, ['format', 'removed', 'added']]);
+      for (let i = 0; i < blocks.length; i++) {
+        const { x, y, width, height } = await bar.getByRole('button', { includeHidden: true }).nth(i).boundingBox();
+        await page.mouse.click(x + width / 2, y + height / 2);
+        await check(i);
+      }
+    };
+    await all();
+    await review.getByRole('radio', { name: '左右对照' }).click();
+    await all();
+    // from the last one back, and from the first one on
+    await page.keyboard.press('p');
+    await check(26);
+    await bar.getByRole('button').first().click();
+    for (const i of [1, 2, 3]) { await review.getByRole('button', { name: /^下一处改动/ }).click(); await check(i); }
+    // Faster than the page can follow, over a piece that is longer than the window: each step still counts from the one before it.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.keyboard.type('pppn');
+    for (let i = 0; i < 40 && !(await pointed()).readable; i++) await page.waitForTimeout(100);
+    await check(1);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await bar.evaluate((el) => [...el.children].every((x) => x.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1)), 'the bar is cut off');
+    await all();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

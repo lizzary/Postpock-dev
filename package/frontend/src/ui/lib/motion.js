@@ -40,5 +40,5 @@ export function fadeAway(el, into) {
   ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.9)' }], { duration: 260, easing: 'ease-out', fill: 'forwards' }).finished.finally(() => ghost.remove());
 }
 
-/** "This one": a ring around something that was looked for, which stays for a moment. */
-export const pointOut = (el) => el.animate([{ outline: '3px solid var(--star)' }, { outline: '3px solid var(--star)', offset: 0.6 }, { outline: '3px solid transparent' }].map((k) => ({ ...k, outlineOffset: '3px' })), { duration: 2600, easing: 'ease-in' });
+/** "This one": a ring around something that was looked for, which stays for a moment. offset: px between the two, less than 0 for a ring inside of it */
+export const pointOut = (el, offset = 3) => el.animate([{ outline: '3px solid var(--star)' }, { outline: '3px solid var(--star)', offset: 0.6 }, { outline: '3px solid transparent' }].map((k) => ({ ...k, outlineOffset: `${offset}px` })), { duration: 2600, easing: 'ease-in' });

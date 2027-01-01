@@ -29,11 +29,15 @@
 
 /* ------------------------------------------------------------------ the way through it */
 .tools { position: sticky; top: -1px; z-index: 2; display: flex; align-items: center; gap: 18px; min-height: 48px; padding: 7px var(--side); border-block: 1px solid var(--line); background: var(--bg); }
-/* the post as a thread, and on it what changes */
-.ribbon { display: flex; flex: 1; align-items: center; gap: 2px; min-width: 60px; height: 30px; overflow: hidden; }
-.ribbon i { flex: 1 1 0; min-width: 2px; height: 2px; border-radius: 1px; background: var(--line-2); }
-.ribbon button { flex: 1 1 0; min-width: 5px; height: 100%; padding: 9px 0; }
-.ribbon button::before { content: ''; display: block; height: 100%; border-radius: 3px; background: var(--tone); transition: transform var(--dur-2) var(--ease-out); }
+/* the post as a thread, and on it what changes. All of it has its place there: the more there is, the narrower the smallest
+   parts get, so that together they are never wider than the bar */
+.ribbon { container-type: inline-size; display: flex; flex: 1; align-items: center; min-width: 60px; height: 30px; }
+.ribbon > * { --least: 5px; --each: calc(100cqw / var(--parts)); flex: 1 1 0; margin-inline: min(1px, var(--each) * 0.15); }
+.ribbon i { min-width: min(2px, var(--each) * 0.3); height: 2px; border-radius: 1px; background: var(--line-2); }
+.ribbon button { position: relative; min-width: min(var(--least), var(--each) * 0.7); height: 100%; padding: 9px 0; }
+.ribbon button::before { content: ''; display: block; height: 100%; border-radius: min(3px, var(--each) * 0.3); background: var(--tone); transition: transform var(--dur-2) var(--ease-out); }
+/* the one that was gone to last */
+.ribbon button[aria-current]::after { content: ''; position: absolute; right: 0; bottom: 2px; left: 0; height: 3px; border-radius: 1.5px; background: var(--star); }
 .ribbon button:hover::before { transform: scaleY(1.5); }
 :is(.ribbon button, .line) { --tone: var(--ink-4); }
 :is(.ribbon button, .line)[data-tone='removed'] { --tone: var(--danger); }
@@ -58,16 +62,16 @@
 .line:has(> :is(.file, .card)) .sign { top: 8px; }
 .line mark { padding: 2px 1px; border-radius: 2px; background: color-mix(in srgb, var(--tone) 30%, transparent); color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .line a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 3px; }
-/* stretches that change lie apart from what stays */
-.change:not([data-kind='same']) { margin: 3px 0; }
+/* what one block on the bar stands for. Apart from its neighbours, so that the ring around it lies on none of them */
+.piece { margin: 7px 0; }
+.piece > .change + .change { margin-top: 3px; }
 [data-split='false'] .change > .line:first-child { border-radius: var(--r-2) var(--r-2) 0 0; }
 [data-split='false'] .change > .line:is(:last-child, :has(+ .hint)) { border-radius: 0 0 var(--r-2) var(--r-2); }
 [data-split='false'] .change > .line:is(:only-child, :first-child:has(+ .hint)) { border-radius: var(--r-2); }
-/* and what goes or comes together is one piece */
-:is(.change[data-kind='removed'] + .change[data-kind='removed'], .change[data-kind='added'] + .change[data-kind='added']) { margin-top: 0; }
-:is(.change[data-kind='removed']:has(+ .change[data-kind='removed']), .change[data-kind='added']:has(+ .change[data-kind='added'])) { margin-bottom: 0; }
-[data-split] :is(.change[data-kind='removed'] + .change[data-kind='removed'], .change[data-kind='added'] + .change[data-kind='added']) > .line { border-top-left-radius: 0; border-top-right-radius: 0; }
-[data-split] :is(.change[data-kind='removed']:has(+ .change[data-kind='removed']), .change[data-kind='added']:has(+ .change[data-kind='added'])) > .line { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* lines that go or come together have no gaps between them */
+.piece:is([data-tone='removed'], [data-tone='added']) > .change + .change { margin-top: 0; }
+.piece:is([data-tone='removed'], [data-tone='added']) > .change + .change > .line { border-top-left-radius: 0; border-top-right-radius: 0; }
+.piece:is([data-tone='removed'], [data-tone='added']) > .change:not(:last-child) > .line { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .hint { display: block; padding: 1px 14px 4px 36px; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
 
 .text { display: block; position: relative; margin-left: calc(var(--quote) * 14px + var(--indent) * 22px); white-space: pre-wrap; }
@@ -133,7 +137,8 @@ button.shot:hover { box-shadow: 0 0 0 2px var(--tone); }
 @media (pointer: coarse) {
   .tools { min-height: 54px; }
   .ribbon { height: 42px; }
-  .ribbon button { min-width: 12px; padding-block: 14px; }
+  .ribbon button { --least: 12px; padding-block: 14px; }
+  .ribbon button[aria-current]::after { bottom: 7px; }
   .fold { height: 48px; }
   .fold::before { inset-block: 20px; }
   .sides { top: 54px; }
