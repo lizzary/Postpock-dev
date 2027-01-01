@@ -2,13 +2,14 @@ package httpapi
 
 import (
 	"context"
+	"net/url"
 	"slices"
 
 	"postpock/internal/snapshots"
 )
 
-func flag(o operation, key string) (bool, error) {
-	switch o.q.Get(key) {
+func flag(q url.Values, key string) (bool, error) {
+	switch q.Get(key) {
 	case "true":
 		return true, nil
 	case "", "false":
@@ -19,7 +20,7 @@ func flag(o operation, key string) (bool, error) {
 }
 
 func deleteCatalog(o operation, kind string) (any, error) {
-	save, err := flag(o, "snapshot")
+	save, err := flag(o.q, "snapshot")
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +52,7 @@ func (a *API) snapshotRoutes() {
 	route(a, "POST /api/snapshots", createSnapshot)
 	route(a, "POST /api/snapshots/{id}/load", func(o operation, in loadSnapshot) (any, error) { return o.Snapshots.Load(o, o.id, in.SaveBefore) })
 	noBody(a, "DELETE /api/snapshots/{id}", func(o operation) (any, error) {
-		confirm, err := flag(o, "confirm")
+		confirm, err := flag(o.q, "confirm")
 		if err != nil {
 			return nil, err
 		}

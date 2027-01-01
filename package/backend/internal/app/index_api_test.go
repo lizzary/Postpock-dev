@@ -25,10 +25,10 @@ import (
 
 func TestIndexAPI(t *testing.T) {
 	c := client(t)
-	var catalog []models.View
+	var state models.State
 	data := c.call(t, "GET models", "", 200, "fgclip2_base", "fgclip2_large", "fgclip2_so400m")
-	if err := json.Unmarshal([]byte(data), &catalog); err != nil || len(catalog) != 10 {
-		t.Fatal(err, catalog)
+	if err := json.Unmarshal([]byte(data), &state); err != nil || len(state.Models) != 10 || state.Models[9].Memory != 9728<<20 {
+		t.Fatal(err, state)
 	}
 	c.call(t, "GET index", "", 200, `"unindexed":0`, `"every":10`, `"every":168`, `"reminder":null`)
 	for _, route := range []string{"PUT models/bad/use", "DELETE models/bad", "POST models/bad/download"} {
@@ -188,7 +188,7 @@ func TestIndexDuringSearchCPU(t *testing.T) {
 	waitTask(t, c, taskID, tasks.Done)
 	waitTask(t, c, download("siglip2_224"), tasks.Done)
 	if c.Models.Current("text").ID != "qwen3_06b_int8" || c.Models.Current("image").ID != "siglip2_224" {
-		t.Fatal(c.Models.List())
+		t.Fatal(c.Models.Snapshot())
 	}
 	author := field(t, c.call(t, "POST authors", `{"name":"Guide","platformId":"x"}`, 200), "id")
 	c.call(t, "PATCH index/settings", `{"onCreate":{"text":true,"image":true,"files":true}}`, 200)

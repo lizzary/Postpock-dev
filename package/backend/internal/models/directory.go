@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gofrs/flock"
@@ -25,6 +26,41 @@ func (m *Manager) Directory() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.dir
+}
+
+// Only the first download creates the directory. Until then the nearest
+// folder that exists tells how much space there is.
+func freeSpace(dir string) *uint64 {
+	for {
+		free, err := host.FreeSpace(dir)
+		if err == nil {
+			return new(free)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return nil
+		}
+		dir = parent
+	}
+}
+
+// Installed counts the models that a directory has ready for use, so that
+// one can be recognized before switching to it.
+func (m *Manager) Installed(dir string) int {
+	m.mu.Lock()
+	entries := slices.Clone(m.entries)
+	m.mu.Unlock()
+	count := 0
+	for _, e := range entries {
+		// Most folders on a drive have no models. Leave after a single lookup.
+		if _, err := os.Stat(filepath.Join(dir, e.ID, marker)); err != nil {
+			continue
+		}
+		if e.inspect(dir); e.State == "installed" {
+			count++
+		}
+	}
+	return count
 }
 
 // SetDirectory switches the existing manager so every open library follows
@@ -50,7 +86,7 @@ func (m *Manager) SetDirectory(ctx context.Context, path string) error {
 	same := strings.EqualFold(m.dir, dir)
 	for _, e := range m.entries {
 		if !same && e.State == "downloading" {
-			return ErrBusy
+			return Downloading
 		}
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -125,18 +161,18 @@ func (m *Manager) lockForRead(id string) (*flock.Flock, error) {
 
 func (m *Manager) lockForWrite(e *installation) (*flock.Flock, error) {
 	if e.State == "downloading" {
-		return nil, ErrBusy
+		return nil, Downloading
 	}
 	if err := os.MkdirAll(m.dir, 0700); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrDirectory, err)
 	}
 	lock := m.fileLock(e.ID)
 	ok, err := lock.TryLock()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrDirectory, err)
 	}
 	if !ok {
-		return nil, ErrBusy
+		return nil, InUse
 	}
 	if err := e.checkFiles(m.dir); err != nil {
 		lock.Close()
@@ -170,7 +206,7 @@ func (e *installation) checkFiles(dir string) error {
 			}
 			want, ok := allowed[rel]
 			if !ok || d.Type() != want {
-				return fmt.Errorf("%w: unexpected entry %q", ErrBusy, name)
+				return fmt.Errorf("%w: unexpected entry %q", OtherFiles, name)
 			}
 			return nil
 		})

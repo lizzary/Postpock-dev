@@ -256,6 +256,9 @@ var minimumMiB = map[string]uint64{
 	"fgclip2_base": 3584, "fgclip2_large": 7680, "fgclip2_so400m": 9728,
 }
 
+// MinimumMemory is how many bytes must be free to load a model on the CPU.
+func MinimumMemory(id string) uint64 { return minimumMiB[id] << 20 }
+
 func (e *Engine) load(ctx context.Context, m *model) error {
 	if e.gpu != nil {
 		device, ok := e.gpu[m.Kind]

@@ -24,12 +24,24 @@ import (
 
 var (
 	ErrUnknown = errors.New("unknown model")
-	ErrBusy    = errors.New("model busy or already installed")
+	ErrBusy    = errors.New("model already installed or its selection changed")
 	ErrGone    = errors.New("selected model no longer available")
 	ErrMemory  = engine.ErrMemory
 	ErrRuntime = engine.ErrRuntime
 	ErrGPU     = engine.ErrGPU
 )
+
+// Busy is a reason why model files or their directory cannot change right now.
+// The web app has an explanation for each.
+type Busy string
+
+const (
+	Downloading Busy = "modelDownloading" // by this instance
+	InUse       Busy = "modelInUse"       // by another instance
+	OtherFiles  Busy = "modelFiles"       // in the folder of the model
+)
+
+func (b Busy) Error() string { return "model files unavailable: " + string(b) }
 
 type Input = engine.Input
 
@@ -48,11 +60,20 @@ type Spec struct {
 type View struct {
 	Spec
 	Size    int64    `json:"size"`
+	Memory  uint64   `json:"memory"` // free bytes needed to load it on the CPU
 	State   string   `json:"state"`
 	InUse   bool     `json:"inUse"`
 	Done    int64    `json:"done"`
 	TaskID  string   `json:"taskId,omitempty"`
 	Devices []string `json:"devices"`
+}
+
+// State is everything the web app shows about the models. FreeBytes is null
+// while the drive with the directory cannot be read.
+type State struct {
+	Directory string  `json:"directory"`
+	FreeBytes *uint64 `json:"freeBytes"`
+	Models    []View  `json:"models"`
 }
 
 type file struct {
@@ -93,7 +114,7 @@ func catalog() []installation {
 	}
 	var entries []installation
 	for _, s := range specs {
-		v := View{Spec: s, Devices: []string{"cpu", "gpu"}}
+		v := View{Spec: s, Memory: engine.MinimumMemory(s.ID), Devices: []string{"cpu", "gpu"}}
 		src := sources[s.ID]
 		for _, f := range src.Files {
 			v.Size += f.Size
@@ -152,15 +173,17 @@ func (m *Manager) Current(kind string) Spec {
 	return Spec{}
 }
 
-func (m *Manager) List() []View {
+func (m *Manager) Snapshot() State {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make([]View, len(m.entries))
+	s := State{Directory: m.dir, Models: make([]View, len(m.entries))}
 	for i, e := range m.entries {
-		out[i] = e.View
-		out[i].InUse = m.Current(e.Kind).ID == e.ID
+		s.Models[i] = e.View
+		s.Models[i].InUse = m.Current(e.Kind).ID == e.ID
 	}
-	return out
+	m.mu.Unlock()
+	// A drive that has to spin up first must not hold up anything else.
+	s.FreeBytes = freeSpace(s.Directory)
+	return s
 }
 
 func (m *Manager) find(id string) *installation {

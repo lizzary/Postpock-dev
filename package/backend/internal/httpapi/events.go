@@ -103,7 +103,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	initial := func() bool {
 		return pushDatabases() && pushLibraryValue(events.Settings) && pushLibraryValue(events.Connections) && emit(events.Tasks, a.Tasks.List()) &&
-			(a.Models == nil || emit(events.Models, a.Models.List()) &&
+			(a.Models == nil || emit(events.Models, a.Models.Snapshot()) &&
 				(a.Models.GPU == nil || emit(events.GPU, a.Models.GPU.Snapshot())) && pushLibraryValue(events.Index))
 	}
 	if !initial() {
@@ -143,7 +143,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 				case events.Models:
-					if !emit(c.Topic, a.Models.List()) {
+					if !emit(c.Topic, a.Models.Snapshot()) {
 						return
 					}
 				case events.GPU:

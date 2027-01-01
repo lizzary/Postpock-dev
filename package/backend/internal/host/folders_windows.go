@@ -139,6 +139,7 @@ type Entry struct {
 	Name     string `json:"name"`
 	Path     string `json:"path"`
 	Database bool   `json:"database"`
+	Models   int    `json:"models,omitempty"` // installed ones, only counted by the API when asked
 }
 
 type FileEntry struct {
@@ -151,6 +152,7 @@ type Listing struct {
 	Path     string      `json:"path"`
 	Parent   *string     `json:"parent"`
 	Database bool        `json:"database"`
+	Models   int         `json:"models,omitempty"`
 	Folders  []Entry     `json:"folders"`
 	Files    []FileEntry `json:"files"`
 }
@@ -188,7 +190,7 @@ func ListFolders(path string, extensions []string) (Listing, error) {
 	for _, e := range entries {
 		full := filepath.Join(dir, e.Name())
 		if e.IsDir() {
-			out.Folders = append(out.Folders, Entry{e.Name(), full, IsDatabase(full)})
+			out.Folders = append(out.Folders, Entry{Name: e.Name(), Path: full, Database: IsDatabase(full)})
 		} else if e.Type().IsRegular() && wanted[strings.ToLower(filepath.Ext(e.Name()))] {
 			if info, err := e.Info(); err == nil {
 				out.Files = append(out.Files, FileEntry{Place{e.Name(), full}, info.Size(), info.ModTime().Local()})

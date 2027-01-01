@@ -26,6 +26,10 @@ type receipt struct {
 	Modified map[string]int64 `json:"modified"`
 }
 
+// Models can be moved to another drive by hand, which may round their times.
+// FAT keeps them to two seconds.
+const timeTolerance = 2 * time.Second
+
 // Do not rehash all weights during startup. The installation record is published
 // only after full verification. Missing or changed files require repair.
 func (e *installation) inspect(dir string) {
@@ -40,7 +44,7 @@ func (e *installation) inspect(dir string) {
 		}
 		for _, f := range e.Files {
 			info, err := os.Stat(filepath.Join(dest, f.Path))
-			if err != nil || !info.Mode().IsRegular() || info.Size() != f.Size || info.ModTime().UnixNano() != r.Modified[f.Path] {
+			if err != nil || !info.Mode().IsRegular() || info.Size() != f.Size || info.ModTime().Sub(time.Unix(0, r.Modified[f.Path])).Abs() > timeTolerance {
 				return
 			}
 		}

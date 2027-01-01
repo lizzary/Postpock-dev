@@ -5,7 +5,7 @@ import { tasks, waitTask } from './tasks.js';
 import { fileUrl, previewUrl } from './files.js';
 
 const state = store(null);
-let overview, models, gpu, reminderArt;
+let overview, catalog, gpu, reminderArt;           // catalog: the models, and the folder they are kept in
 let queue = Promise.resolve(), generation = 0;
 let gpuQueue = Promise.resolve();
 const rule = ({ enabled, every, remind, background }) => ({ on: enabled, x: every, remind, background });
@@ -76,9 +76,9 @@ function reminderView(reminder, settings) {
 }
 
 function show() {
-  if (!overview || !models || !gpu) return;
+  if (!overview || !catalog || !gpu) return;
   const { total, indexed, unindexed, waiting, pending, lastIndexedAt, reminder, settings: s } = overview;
-  const available = models.map(modelView);
+  const available = catalog.models.map(modelView);
   const selected = (kind) => available.find((m) => m.kind === kind && m.inUse && m.state === 'ready')?.name ?? null;
   state.set({
     // unindexed: posts that never were · waiting: those, and posts that need an update, which is what the rules count · pending: every part of a post
@@ -87,6 +87,8 @@ function show() {
     each: (overview.databases ?? []).map((d) => ({ databaseId: d.databaseId, waiting: d.waiting, lastIndexedAt: d.lastIndexedAt, schedule: d.schedule })),
     coverage: { posts: { total, indexed, none: unindexed } },
     ready: { text: selected('text'), image: selected('image') }, models: available, gpu: gpuSettings(),
+    // free: the room that is left on its drive, or null when that cannot be read
+    modelFolder: { path: catalog.directory, free: catalog.freeBytes },
     settings: {
       onCreate: arrival(s.onCreate), onSync: arrival(s.onSync), remindersOff: !s.reminders,
       auto: { enabled: s.automatic, rules: { count: rule(s.count), age: rule(s.time) } },
@@ -98,7 +100,7 @@ export async function readIndexSettings() {
   const at = generation;
   const result = await Promise.all([request('/index'), request('/models'), request('/gpu')]);
   if (generation !== at) return;
-  [overview, models, gpu] = result;
+  [overview, catalog, gpu] = result;
   show();
 }
 // The GPU probe and runtime installation only publish their final checklist.
@@ -108,12 +110,12 @@ events.subscribe((topic, data) => {
   if (topic === 'reset') {
     generation++;
     queue = gpuQueue = Promise.resolve();
-    overview = models = gpu = reminderArt = null;
+    overview = catalog = gpu = reminderArt = null;
     state.set(null);
     return;
   }
   if (topic === 'index') overview = data;
-  else if (topic === 'models') models = data;
+  else if (topic === 'models') catalog = data;
   else if (topic === 'gpu') gpu = data;
   else return;
   show();
@@ -139,20 +141,21 @@ function options(patch) {
   }
   return body;
 }
-async function command(path, method = 'POST', body, apply) {
+async function command(path, method = 'POST', body, apply, quiet) {
   const at = generation;
   try {
-    const result = await request(path, { method, body });
+    const result = await request(path, { method, body, quiet });
     if (at !== generation) return { ok: false };
     if (apply) { apply(result); show(); }
     return { ok: true, taskId: result?.taskId };
-  } catch { return { ok: false }; }
+  } catch (error) { return { ok: false, error }; }
 }
 const dismiss = (never) => command('/index/reminder/dismiss', 'POST', { never }, () => {
   overview.reminder = null;
   if (never) overview.settings.reminders = false;
 });
 const modelPath = (id) => '/models/' + encodeURIComponent(id);
+const takeModels = (next) => { catalog = next; };
 export const indexSettings = {
   ...state,
   updateSettings(patch) {
@@ -171,10 +174,18 @@ export const indexSettings = {
   downloadModel: (id) => command(modelPath(id) + '/download'),
   redownloadModel: (id) => command(modelPath(id) + '/download', 'POST', { reset: true }),
   cancelDownload(id) {
-    const taskId = models?.find((m) => m.id === id)?.taskId;
+    const taskId = catalog?.models.find((m) => m.id === id)?.taskId;
     if (taskId) return tasks.cancel(taskId);
   },
-  chooseModel: (id) => command(modelPath(id) + '/use', 'PUT', undefined, (list) => { models = list; }),
+  chooseModel: (id) => command(modelPath(id) + '/use', 'PUT', undefined, takeModels),
+  /**
+   * Look for the models in another folder, and download them there from now on. None is moved. → { ok, error, models }, models: as they are there
+   * Why a folder cannot be used is said where it was chosen.
+   */
+  async changeModelFolder(path) {
+    const done = await command('/models/directory', 'PUT', { path }, takeModels, true);
+    return { ...done, models: state.getSnapshot()?.models };
+  },
   /** How much has to be indexed with the models that are in use now. Another model changes that, without the service saying so. */
   async leftToDo() {
     const at = generation, now = await request('/index', { quiet: true }).catch(() => null);

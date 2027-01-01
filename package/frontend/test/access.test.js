@@ -48,6 +48,7 @@ test('a locked page reads only public access, then uses the session cookie for p
   assert.equal(access.getSnapshot().server.addresses[0].kind, 'wifi');
   assert.equal(access.getSnapshot().mcp.endpoint, 'http://127.0.0.1:3131/mcp');
   assert.equal(settings.getSnapshot().defaultDbPath, 'E:\\PostPock\\data');
+  assert.equal(settings.getSnapshot().defaultModelFolder, 'E:\\PostPock\\model');
   assert.equal(settings.getSnapshot().version, info.version);
   assert.equal(databases.getSnapshot().primary.name, 'Library');
   assert.equal((await access.lock()).ok, true);

@@ -33,6 +33,10 @@ export default {
     invalidPath: 'Choose a valid local folder',
     access: 'Cannot access this folder',
     unavailable: 'This folder is unavailable',
+    nested: 'Folders inside a database can’t be used',
+    modelDownloading: 'A model is being downloaded. Try again once that’s done or canceled.',
+    modelInUse: 'Another PostPock is using this model. Try again later.',
+    modelFiles: 'There are other files in the folder of this model. Move them somewhere else first.',
   },
   common: {
     cancel: 'Cancel', save: 'Save', create: 'Create', edit: 'Edit', close: 'Close', confirm: 'OK', back: 'Back', done: 'Done',
@@ -271,11 +275,17 @@ export default {
     models: {
       text: { title: 'Text index models', desc: 'For fuzzy search: titles, author names, text, notes and documents.', offWhile: 'Fuzzy search won’t be available until it’s done.', offUntil: 'Fuzzy search won’t be available until another text index model is in use.' },
       image: { title: 'Image index models', desc: 'For searching by image, and for images by words: images, videos, and the frames your video notes were made at.', offWhile: 'Searching by image won’t be available until it’s done.', offUntil: 'Searching by image won’t be available until another image index model is in use.' },
-      inUse: 'In use', downloaded: 'Downloaded', download: 'Download', use: 'Use', again: 'Download again', progress: '{done} of {total}', gpu: 'GPU recommended', pace: { light: 'Light', balanced: 'Balanced', precise: 'Accurate' },
-      already: { one: '{n} item here is already indexed with it', other: '{n} items here are already indexed with it' },
+      inUse: 'In use', downloaded: 'Downloaded', download: 'Download', use: 'Use', again: 'Download again', progress: '{done} of {total}', cpu: 'CPU ({memory} RAM)',
       nowUsed: '{name} is now in use', nowUsedOld: { one: '{name} is now in use. {n} item needs its index updated', other: '{name} is now in use. {n} items need their index updated' }, arrived: '{name} is downloaded',
       againTitle: 'Download again', againBody: 'The files of {name} are deleted first, then downloaded again ({size}).', againConfirm: 'Delete and download',
       deleteTitle: 'Delete model', deleteBody: '{name} ({size}) will be deleted from this computer. What is already indexed is kept.',
+      folder: {
+        title: 'Model folder', count: { one: '{n} model', other: '{n} models' }, none: 'No models yet', lost: 'This folder can’t be found. The drive may not be connected.', change: 'Change folder', reset: 'Use the default folder',
+        downloading: 'A model is downloading. You can change the folder once that’s done or canceled.', indexing: 'Indexing is running. You can change the folder once that’s done or canceled.',
+        left: { one: 'The model from before stayed in {path}.', other: 'The {n} models from before stayed in {path}.' },
+        leftEmpty: { one: 'The model from before stayed in {path}. Move it here, or download it again.', other: 'The {n} models from before stayed in {path}. Move them here, or download them again.' }, back: 'Change back',
+        others: { one: 'Other models are in use now. {n} item needs its index updated', other: 'Other models are in use now. {n} items need their index updated' },
+      },
     },
     gpu: {
       desc: 'With an NVIDIA graphics card, indexing is many times faster. Without one everything still works, only slower.', enable: 'Use the graphics card', check: 'Check this computer', checkAgain: 'Check again', checking: 'Checking',
@@ -463,10 +473,11 @@ export default {
   },
   picker: { search: 'Search authors, IDs or platforms', platforms: 'Platforms', all: 'All platforms', none: 'No matching authors', selected: { one: '{n} selected', other: '{n} selected' }, authors: 'Authors', allAuthors: 'All authors', allPlatforms: 'All platforms', platformsCount: { one: '{n} platform', other: '{n} platforms' }, authorsCount: { one: '{n} author', other: '{n} authors' } },
   folders: {
-    title: { mount: 'Choose a database to add', database: 'Choose a database to open', export: 'Choose an export folder', archive: 'Choose a snapshot file' }, places: 'Places', thisPc: 'This PC', hostPc: 'PostPock’s computer', drive: 'Local disk ({name})',
+    title: { mount: 'Choose a database to add', database: 'Choose a database to open', export: 'Choose an export folder', archive: 'Choose a snapshot file', models: 'Choose a model folder' }, places: 'Places', thisPc: 'This PC', hostPc: 'PostPock’s computer', drive: 'Local disk ({name})',
     place: { home: 'Home', music: 'Music', videos: 'Videos', desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads', pictures: 'Pictures' },
     up: 'Up one level', newFolder: 'New folder', newFolderName: 'New folder', choose: 'Select folder', empty: 'This folder is empty',
     database: 'PostPock database', newDatabase: 'Starts a new database', opened: 'Already open', pickEmpty: 'Choose a database or an empty folder', notFound: 'That folder could not be found', chooseFile: 'Select file',
+    notDatabase: 'Models can’t go into a database',
   },
   databases: {
     title: 'Databases', all: 'All databases', count: { one: '{n} database', other: '{n} databases' }, primary: 'Primary database', attached: 'Attached databases', missing: '“{name}” can’t be opened right now', needsUpdate: '“{name}” needs a newer PostPock',

@@ -172,13 +172,26 @@ func places(_ http.ResponseWriter, r *http.Request) (any, error) {
 	return host.ListPlaces()
 }
 
-func folders(_ http.ResponseWriter, r *http.Request) (any, error) {
-	q, err := query(r, "path", "ext")
+func (a *API) folders(_ http.ResponseWriter, r *http.Request) (any, error) {
+	q, err := query(r, "path", "ext", "models")
+	if err != nil {
+		return nil, err
+	}
+	count, err := flag(q, "models")
 	if err != nil {
 		return nil, err
 	}
 	list, err := host.ListFolders(q.Get("path"), q["ext"])
-	return list, folderError(err)
+	if err != nil {
+		return nil, folderError(err)
+	}
+	if count {
+		list.Models = a.Models.Installed(list.Path)
+		for i := range list.Folders {
+			list.Folders[i].Models = a.Models.Installed(list.Folders[i].Path)
+		}
+	}
+	return list, nil
 }
 
 func createFolder(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -203,16 +216,17 @@ func createFolder(w http.ResponseWriter, r *http.Request) (any, error) {
 }
 
 func folderError(err error) error {
+	reason := map[string]any{"reason": DatabaseReason(err)}
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, os.ErrNotExist):
-		return notFound
+		return &problem{status: 404, Code: "notFound", Message: "Folder not found.", Data: reason}
 	case errors.Is(err, os.ErrExist):
 		return &problem{status: 409, Code: "conflict", Message: "Folder already exists."}
 	case errors.Is(err, os.ErrPermission):
-		return &problem{status: 403, Code: "forbidden", Message: "Folder access denied."}
+		return &problem{status: 403, Code: "forbidden", Message: "Folder access denied.", Data: reason}
 	default:
-		return &problem{status: 400, Code: "invalid", Message: "Invalid local folder or file extension.", Fields: []string{"path"}, Data: map[string]any{"reason": DatabaseReason(err)}}
+		return &problem{status: 400, Code: "invalid", Message: "Invalid local folder or file extension.", Fields: []string{"path"}, Data: reason}
 	}
 }

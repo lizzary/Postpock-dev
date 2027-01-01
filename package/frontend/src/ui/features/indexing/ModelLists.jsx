@@ -8,17 +8,19 @@ import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
 import { Dialog } from '../../components/overlay.jsx';
 import { ProgressBar, ProgressRing, toast } from '../../components/feedback.jsx';
+import { ModelFolder } from './ModelFolder.jsx';
 import s from './ModelLists.module.css';
 
 export const KINDS = [['text', 'fuzzy'], ['image', 'image-search']];
 
-export const aboutModel = (fmt, m) => [fmt.bytes(m.size), ...m.devices.map((d) => d.toUpperCase())].join(' · ');
+/** How large a model is, and what it can run on. Memory of the computer is only needed without a graphics card. */
+export const aboutModel = (t, fmt, m) => [fmt.bytes(m.size), ...m.devices.map((d) => (d === 'cpu' ? t('indexing.models.cpu', { memory: fmt.bytes(m.memory) }) : d.toUpperCase()))].join(' · ');
 
-/** Changing to a model, and asking before one is cleared: { use(m), ask('again' | 'delete', m), dialog }. Says when one has arrived. */
+/** Asking before a model is cleared: { ask('again' | 'delete', m), dialog }. Says when one has arrived, and when another one is in use. */
 export function useModelActions() {
   const t = useT();
   const fmt = useFormat();
-  const { models } = useIndexing();
+  const { models, modelFolder } = useIndexing();
   const [asked, setAsked] = useState({ open: false });      // { open, what, model }
   const { open } = useOverlays();
   // with another model everything that was indexed has to be indexed again, and with the first one for images so do the videos
@@ -28,16 +30,16 @@ export function useModelActions() {
       tone: 'ok', icon: 'chip', ...(n && { duration: 7000, action: { label: t('search.goIndex'), onClick: () => open('index', { pick: true }) } }),
     });
   };
-  const use = async (m) => { if ((await indexActions.chooseModel(m.id)).ok) nowUsed(m); };
-
-  // say so when a model that was on its way has arrived
-  const before = useRef(new Map());
+  // One is in use because it was chosen, or because it is the first of its kind that arrived. What comes of looking for them in another folder is said there
+  const before = useRef(null);
   useEffect(() => {
-    for (const m of models) {
-      // the first one of its kind is used at once
-      if (before.current.get(m.id) === 'downloading' && m.state === 'ready') { if (m.inUse) nowUsed(m); else toast(t('indexing.models.arrived', { name: m.name }), { tone: 'ok', icon: 'chip', action: { label: t('indexing.models.use'), onClick: () => use(m) } }); }
-      before.current.set(m.id, m.state);
+    const known = before.current?.path === modelFolder.path && before.current.models;
+    if (known) for (const m of models) {
+      const was = known.get(m.id);
+      if (m.inUse && !was.inUse) nowUsed(m);
+      else if (was.state === 'downloading' && m.state === 'ready' && !m.inUse) toast(t('indexing.models.arrived', { name: m.name }), { tone: 'ok', icon: 'chip', action: { label: t('indexing.models.use'), onClick: () => indexActions.chooseModel(m.id) } });
     }
+    before.current = { path: modelFolder.path, models: new Map(models.map((m) => [m.id, m])) };
   }, [models]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { model } = asked, again = asked.what === 'again';
@@ -57,16 +59,17 @@ export function useModelActions() {
       )}
     </Dialog>
   );
-  return { use, ask: (what, m) => setAsked({ open: true, what, model: m }), dialog };
+  return { ask: (what, m) => setAsked({ open: true, what, model: m }), dialog };
 }
 
-/** The index models, one list per kind: getting them, choosing one, starting one over. */
+/** The index models: where they are kept, and one list per kind to get them, choose one or start one over. */
 export function ModelLists() {
   const t = useT();
   const { models } = useIndexing();
-  const { use, ask, dialog } = useModelActions();
+  const { ask, dialog } = useModelActions();
   return (
     <div className={s.frame}>
+      <ModelFolder />
       <div className={s.lists}>
         {KINDS.map(([kind, icon]) => (
           <section key={kind} className={s.kind}>
@@ -78,7 +81,7 @@ export function ModelLists() {
               </div>
             </header>
             <ul className={s.list}>
-              {models.filter((m) => m.kind === kind).map((m) => <Model key={m.id} m={m} onUse={() => use(m)} onAsk={(what) => ask(what, m)} />)}
+              {models.filter((m) => m.kind === kind).map((m) => <Model key={m.id} m={m} onUse={() => indexActions.chooseModel(m.id)} onAsk={(what) => ask(what, m)} />)}
             </ul>
           </section>
         ))}
@@ -111,9 +114,8 @@ export function Model({ m, pick, onUse, onAsk }) {
         ) : m.state === 'failed' ? (
           <div className={s.meta} data-tone="danger">{errorText(t, { code: m.error })}</div>
         ) : (
-          <div className={`${s.meta} num`}>{aboutModel(fmt, m)}</div>
+          <div className={`${s.meta} num`}>{aboutModel(t, fmt, m)}</div>
         )}
-        {!m.inUse && !p && m.indexed > 0 && <div className={`${s.meta} num`} data-tone="accent">{t('indexing.models.already', { n: fmt.number(m.indexed) })}</div>}
       </div>
       <div className={s.actions}>
         {p && <Button variant="ghost" size="sm" disabled={!p.cancelable} onClick={() => indexActions.cancelDownload(m.id)}>{t('common.cancel')}</Button>}

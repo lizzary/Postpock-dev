@@ -1,12 +1,9 @@
 package httpapi
 
 import (
-	"errors"
 	"net/http"
 
-	"postpock/internal/host"
 	"postpock/internal/indexing"
-	"postpock/internal/models"
 	"postpock/internal/workspace"
 )
 
@@ -58,19 +55,16 @@ func (a *API) changeModelDirectory(w http.ResponseWriter, r *http.Request) (any,
 		return nil, err
 	}
 	if err := a.Models.SetDirectory(r.Context(), in.Path); err != nil {
-		if errors.Is(err, models.ErrDirectory) && !host.DiskFull(err) {
-			return nil, folderError(err)
-		}
 		return nil, err
 	}
-	return a.info(w, r)
+	return a.Models.Snapshot(), nil
 }
 
 func (a *API) indexRoutes() {
 	a.mux.HandleFunc("PUT /api/models/directory", a.endpoint(a.changeModelDirectory))
 	modelRoute(a, "GET /api/models", func(_ *http.Request, _ struct{}) (any, error) {
 		a.Models.Refresh()
-		return a.Models.List(), nil
+		return a.Models.Snapshot(), nil
 	})
 	modelRoute(a, "POST /api/models/{id}/download", func(r *http.Request, in downloadModel) (any, error) {
 		return a.Models.Download(r.Context(), r.PathValue("id"), in.Reset)
@@ -79,14 +73,14 @@ func (a *API) indexRoutes() {
 		if err := a.Models.Use(r.Context(), r.PathValue("id")); err != nil {
 			return nil, err
 		}
-		return a.Models.List(), nil
+		return a.Models.Snapshot(), nil
 	})
 	modelRoute(a, "DELETE /api/models/{id}", func(r *http.Request, _ struct{}) (any, error) {
 		return nil, a.Models.Delete(r.Context(), r.PathValue("id"))
 	})
 	noBody(a, "GET /api/index", func(o operation) (any, error) { return o.indexes().Overview(o) })
 	noBody(a, "GET /api/index/posts", func(o operation) (any, error) {
-		parts, err := flag(o, "parts")
+		parts, err := flag(o.q, "parts")
 		if err != nil {
 			return nil, err
 		}

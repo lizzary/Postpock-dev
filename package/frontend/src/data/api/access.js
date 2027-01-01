@@ -42,7 +42,7 @@ function reset() {
 function showPreferences() {
   const dir = info.programDir.replace(/\\$/, '');
   preferences.set(Object.assign({
-    version: info.version, defaultDbPath: `${dir}\\data`,
+    version: info.version, defaultDbPath: `${dir}\\data`, defaultModelFolder: `${dir}\\model`,
   }, saved, ...pending));
 }
 
@@ -187,14 +187,15 @@ export const folders = {
     const { drives, folders } = await request('/host/places');
     return { drives, places: folders.map(({ name, path }) => ({ id: name, path })) };
   },
-  async list(path, { accept = [] } = {}) {
-    const query = new URLSearchParams({ path });
+  /** accept: the extensions of files to list as well · models: count the index models that each folder has ready for use */
+  async list(path, { accept = [], models } = {}) {
+    const query = new URLSearchParams({ path, ...(models && { models }) });
     for (const ext of accept) query.append('ext', ext);
     try {
       const data = await request(`/host/folders?${query}`, { quiet: ['notFound'] });
       return {
-        ok: true, path: data.path, parent: data.parent, database: data.database, files: data.files,
-        entries: data.folders.map((f) => ({ name: f.name, path: f.path, database: f.database })),
+        ok: true, path: data.path, parent: data.parent, database: data.database, models: data.models, files: data.files,
+        entries: data.folders.map((f) => ({ name: f.name, path: f.path, database: f.database, models: f.models })),
       };
     } catch {
       return { ok: false };

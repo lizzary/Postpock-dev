@@ -56,7 +56,7 @@ func (a *API) statsRoutes() {
 		return c.Day(o, o.id, page)
 	}, "page", "pageSize")
 	noBody(a, "GET /api/stats/space", func(o operation) (any, error) {
-		details, err := flag(o, "details")
+		details, err := flag(o.q, "details")
 		if err != nil {
 			return nil, err
 		}

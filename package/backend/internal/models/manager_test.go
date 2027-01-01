@@ -32,7 +32,7 @@ func TestPinnedFilesAndTables(t *testing.T) {
 		if e.Kind == "image" {
 			tables = store.ImageVectorTables[:]
 		}
-		if !slices.Contains(tables, "vec_"+e.ID) || len(e.Revision) != 40 || len(e.Files) == 0 {
+		if !slices.Contains(tables, "vec_"+e.ID) || len(e.Revision) != 40 || len(e.Files) == 0 || e.Memory < 1<<30 {
 			t.Fatal(e.ID)
 		}
 		names := map[string]bool{}
@@ -144,17 +144,17 @@ func TestInterruptedDownloadAndSelection(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("download did not start")
 	}
-	if _, err := first.Download(ctx, id, true); !errors.Is(err, ErrBusy) {
+	if _, err := first.Download(ctx, id, true); !errors.Is(err, Downloading) {
 		t.Fatal(err)
 	}
-	if err := first.SetDirectory(ctx, t.TempDir()); !errors.Is(err, ErrBusy) || first.Directory() != dir || first.config.Snapshot().Models.Directory != dir {
+	if err := first.SetDirectory(ctx, t.TempDir()); !errors.Is(err, Downloading) || first.Directory() != dir || first.config.Snapshot().Models.Directory != dir {
 		t.Fatal("switched away from an active download", err)
 	}
 	peer := testManager(t, dir, server.URL)
-	if _, err := peer.Download(ctx, id, true); !errors.Is(err, ErrBusy) {
+	if _, err := peer.Download(ctx, id, true); !errors.Is(err, InUse) {
 		t.Fatal("another instance reset an active download", err)
 	}
-	if err := peer.Delete(ctx, id); !errors.Is(err, ErrBusy) {
+	if err := peer.Delete(ctx, id); !errors.Is(err, InUse) {
 		t.Fatal("another instance deleted an active download", err)
 	}
 	path := filepath.Join(dir, id+".partial", "onnx", "test.bin")
@@ -172,7 +172,7 @@ func TestInterruptedDownloadAndSelection(t *testing.T) {
 	if err := m.Bind(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if v := m.List()[0]; v.Done != 6 || v.State != "incomplete" || v.InUse {
+	if v := m.Snapshot().Models[0]; v.Done != 6 || v.State != "incomplete" || v.InUse {
 		t.Fatal(v)
 	}
 	install := func(id string, reset bool) {
@@ -186,7 +186,7 @@ func TestInterruptedDownloadAndSelection(t *testing.T) {
 	before := m.Current("text")
 	install(other, false)
 	if before.ID != id || m.Current("text") != before {
-		t.Fatal(m.List())
+		t.Fatal(m.Snapshot())
 	}
 	if err := m.Use(ctx, other); err != nil {
 		t.Fatal(err)
@@ -195,7 +195,7 @@ func TestInterruptedDownloadAndSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := m.Bind(ctx, db); err != nil || m.Current("text").ID != other {
-		t.Fatal(err, m.List())
+		t.Fatal(err, m.Snapshot())
 	}
 	if err := m.Use(ctx, id); err != nil {
 		t.Fatal(err)
@@ -205,16 +205,16 @@ func TestInterruptedDownloadAndSelection(t *testing.T) {
 	}
 	install(id, true)
 	if hits.Load() != 4 || m.Current("text").ID != id {
-		t.Fatal(hits.Load(), m.List())
+		t.Fatal(hits.Load(), m.Snapshot())
 	}
-	if err := m.Delete(ctx, id); err != nil || m.Current("text").ID != "" || m.List()[0].State != "missing" {
-		t.Fatal(err, m.List())
+	if err := m.Delete(ctx, id); err != nil || m.Current("text").ID != "" || m.Snapshot().Models[0].State != "missing" {
+		t.Fatal(err, m.Snapshot())
 	}
 	path = filepath.Join(dir, other, "onnx", "test.bin")
 	if err := os.WriteFile(path, []byte("damaged"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if v := testManager(t, dir, server.URL).List()[1]; v.State != "incomplete" {
+	if v := testManager(t, dir, server.URL).Snapshot().Models[1]; v.State != "incomplete" {
 		t.Fatal(v)
 	}
 }
@@ -251,13 +251,16 @@ func TestSharedModelDirectory(t *testing.T) {
 	id, other := a.entries[0].ID, a.entries[1].ID
 	install(a, id)
 	install(b, id)
+	if a.Installed(shared) != 1 || a.Installed(filepath.Dir(shared)) != 0 || a.Installed(filepath.Join(shared, id)) != 0 {
+		t.Fatal("installed models counted in the wrong folder")
+	}
 	old := b.Current("text")
 	if err := b.SetDirectory(ctx, shared); err != nil {
 		t.Fatal(err)
 	}
 	current := b.Current("text")
-	if current.ID != id || b.native(current).Dir != filepath.Join(shared, id) || !b.List()[0].InUse {
-		t.Fatal(b.List())
+	if current.ID != id || b.native(current).Dir != filepath.Join(shared, id) || !b.Snapshot().Models[0].InUse {
+		t.Fatal(b.Snapshot())
 	}
 	if err := b.WithCurrent([]Spec{old}, func() error { t.Fatal("stale write"); return nil }); !errors.Is(err, ErrGone) {
 		t.Fatal(err)
@@ -266,7 +269,7 @@ func TestSharedModelDirectory(t *testing.T) {
 		if err := b.WithCurrent([]Spec{current}, func() error { return nil }); err != nil {
 			t.Fatal("concurrent read", err)
 		}
-		if err := b.Delete(ctx, id); !errors.Is(err, ErrBusy) {
+		if err := b.Delete(ctx, id); !errors.Is(err, InUse) {
 			t.Fatal("deleted during another instance's inference", err)
 		}
 		return nil
@@ -275,17 +278,17 @@ func TestSharedModelDirectory(t *testing.T) {
 	}
 	install(a, other)
 	b.Refresh()
-	if b.List()[1].State != "installed" || b.Current("text") != current {
-		t.Fatal("peer install interrupted the selected model", b.List())
+	if b.Snapshot().Models[1].State != "installed" || b.Current("text") != current {
+		t.Fatal("peer install interrupted the selected model", b.Snapshot())
 	}
 	if err := b.Use(ctx, other); err != nil || a.Current("text").ID != id {
 		t.Fatal("choices must remain independent", err)
 	}
 	if err := b.SetDirectory(ctx, private); err != nil || b.Current("text").ID != id {
-		t.Fatal("fallback", err, b.List())
+		t.Fatal("fallback", err, b.Snapshot())
 	}
 	if err := b.SetDirectory(ctx, shared); err != nil || b.Current("text").ID != other {
-		t.Fatal("preferred choice lost", err, b.List())
+		t.Fatal("preferred choice lost", err, b.Snapshot())
 	}
 	if err := a.Delete(ctx, other); err != nil {
 		t.Fatal(err)
@@ -294,15 +297,15 @@ func TestSharedModelDirectory(t *testing.T) {
 		t.Fatal("selected a deleted model", err)
 	}
 	b.Refresh()
-	if b.Current("text").ID != id || b.List()[1].State != "missing" {
-		t.Fatal("stale selection after external removal", b.List())
+	if b.Current("text").ID != id || b.Snapshot().Models[1].State != "missing" {
+		t.Fatal("stale selection after external removal", b.Snapshot())
 	}
 	if err := a.Delete(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	b.Refresh()
 	if b.Current("text").ID != "" {
-		t.Fatal(b.List())
+		t.Fatal(b.Snapshot())
 	}
 	install(a, id)
 	if _, err := b.Download(ctx, id, false); !errors.Is(err, ErrBusy) {
@@ -310,7 +313,70 @@ func TestSharedModelDirectory(t *testing.T) {
 	}
 	b.Refresh()
 	if b.Current("text").ID != id {
-		t.Fatal("missed peer installation", b.List())
+		t.Fatal("missed peer installation", b.Snapshot())
+	}
+}
+
+// Models moved by hand stay usable, even on a drive with coarser times.
+func TestMovedModels(t *testing.T) {
+	ctx := t.Context()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, sample)
+	}))
+	t.Cleanup(server.Close)
+	from, to := t.TempDir(), t.TempDir()
+	m := testManager(t, from, server.URL)
+	id := m.entries[0].ID
+	a, err := m.Download(ctx, id, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, m, a.TaskID, tasks.Done)
+	if err := os.Rename(filepath.Join(from, id), filepath.Join(to, id)); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(to, id, "onnx", "test.bin")
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		shift time.Duration
+		state string
+		count int
+	}{{1900 * time.Millisecond, "installed", 1}, {time.Minute, "incomplete", 0}} {
+		moved := info.ModTime().Add(tc.shift)
+		if err := os.Chtimes(file, moved, moved); err != nil {
+			t.Fatal(err)
+		}
+		if n := m.Installed(to); n != tc.count {
+			t.Fatal("before switching", tc.state, n)
+		}
+		if err := m.SetDirectory(ctx, to); err != nil || m.Snapshot().Models[0].State != tc.state {
+			t.Fatal(err, m.Snapshot())
+		}
+	}
+}
+
+func TestLostModelDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "not", "created")
+	m := testManager(t, dir, "http://127.0.0.1")
+	if s := m.Snapshot(); s.Directory != dir || s.FreeBytes == nil || *s.FreeBytes == 0 || len(s.Models) != 2 {
+		t.Fatal(s)
+	}
+	// A file in its place is as unusable as a missing drive.
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(filepath.Dir(parent), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(parent, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Download(t.Context(), m.entries[0].ID, false); !errors.Is(err, ErrDirectory) {
+		t.Fatal(err)
+	}
+	if err := m.SetDirectory(t.Context(), dir); !errors.Is(err, ErrDirectory) {
+		t.Fatal(err)
 	}
 }
 
@@ -327,10 +393,10 @@ func TestUnrelatedModelFiles(t *testing.T) {
 		if err := os.WriteFile(file, []byte(sample), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := m.Download(t.Context(), id, true); !errors.Is(err, ErrBusy) {
+		if _, err := m.Download(t.Context(), id, true); !errors.Is(err, OtherFiles) {
 			t.Fatal("reset", err)
 		}
-		if err := m.Delete(t.Context(), id); !errors.Is(err, ErrBusy) {
+		if err := m.Delete(t.Context(), id); !errors.Is(err, OtherFiles) {
 			t.Fatal("delete", err)
 		}
 		if data, err := os.ReadFile(file); err != nil || string(data) != sample {
@@ -372,8 +438,8 @@ func TestModelFailureCodes(t *testing.T) {
 				t.Fatal(err)
 			}
 			v := wait(t, m, a.TaskID, tasks.Failed)
-			if v.Error != tc.code || m.List()[0].InUse || m.List()[0].State != "incomplete" {
-				t.Fatalf("%+v %+v", v, m.List())
+			if v.Error != tc.code || m.Snapshot().Models[0].InUse || m.Snapshot().Models[0].State != "incomplete" {
+				t.Fatalf("%+v %+v", v, m.Snapshot())
 			}
 		})
 	}

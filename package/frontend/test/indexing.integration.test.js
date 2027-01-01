@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp } from 'node:fs/promises';
+import { cp, mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,6 +8,7 @@ import { watchPage, withBackend } from '../test-support/backend.js';
 import { request } from '../src/data/api/http.js';
 import { indexing } from '../src/data/api/indexing.js';
 import { readIndexSettings } from '../src/data/api/indexSettings.js';
+import { folders } from '../src/data/api/access.js';
 import { readTasks, tasks } from '../src/data/api/tasks.js';
 
 const post = (path, body) => request(path, { method: 'POST', body });
@@ -35,16 +36,29 @@ async function prepare() {
   return request('/posts/' + postId);
 }
 
-test('Go service: index map, exact file selection, model catalog, GPU probe and persistent rules', {
+test('Go service: index map, exact file selection, models and their folder, GPU probe and persistent rules', {
   skip: !process.env.POSTPOCK_TEST_EXE, timeout: 60_000,
 }, (t) => withBackend(t, async () => {
   const article = await prepare();
   const [pic, doc] = article.files;
   await request('/files/' + pic.id + '/notes', { method: 'PUT', body: { notes: [{ text: 'Blue', x: 0.5, y: 0.5 }] } });
   await readIndexSettings();
-  const { models, ready } = indexing.getSnapshot();
-  assert.equal(models.length, 7);
+  const { models, ready, modelFolder } = indexing.getSnapshot();
+  assert.deepEqual(models.filter((m) => m.kind === 'image').map((m) => m.name), ['SigLIP 2 Base/16-224', 'SigLIP 2 Base', 'SigLIP 2 Large', 'FG-CLIP 2 Base', 'FG-CLIP 2 Large', 'FG-CLIP 2 So400M']);
+  assert.equal(models.length, 10);
+  assert.ok(models.every((m) => m.size > 0 && m.memory > 0));
   assert.deepEqual(ready, { text: null, image: null });
+  // the models are kept beside the program, which need not have a folder for them yet, or somewhere else on this computer
+  const { programDir } = await request('/info'), other = await folders.create(programDir, 'Weights');
+  assert.match(modelFolder.path, /model$/);
+  assert.ok(modelFolder.free > 0);
+  assert.equal((await indexing.changeModelFolder(other.path)).ok, true);
+  assert.equal(indexing.getSnapshot().modelFolder.path, other.path);
+  const { entries } = await folders.list(programDir, { models: true });
+  assert.deepEqual(entries.map((e) => [e.name, e.database, e.models]).filter(([name]) => ['data', 'Weights'].includes(name)).sort(), [['Weights', false, undefined], ['data', true, undefined]]);
+  const refused = await indexing.changeModelFolder(entries.find((e) => e.database).path);
+  assert.deepEqual([refused.ok, refused.error.details.reason], [false, 'nested']);
+  assert.equal((await indexing.changeModelFolder(modelFolder.path)).ok, true);
   const [author] = await indexing.map();
   assert.equal(author.name, 'Writer');
   assert.equal(author.platform, 'X');
@@ -93,10 +107,11 @@ test('Go service: index map, exact file selection, model catalog, GPU probe and 
   assert.equal(gpu.ready, false);
 }));
 
-test('Chrome: article index controls, file tray, model list and automatic rules use the Go service', {
+test('Chrome: article index controls, file tray, models and their folder, and automatic rules use the Go service', {
   skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 60_000,
 }, (t) => withBackend(t, async ({ base, dir }) => {
   await cp('dist', join(dir, 'frontend'), { recursive: true });
+  await mkdir(join(dir, 'Weights'));
   const article = await prepare();
   const { chromium } = createRequire(import.meta.url)('playwright');
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -116,7 +131,22 @@ test('Chrome: article index controls, file tray, model list and automatic rules 
     await pic.click();
     await sheet.getByText('已选 1 篇文章、1 个文件').waitFor();
     await sheet.getByRole('button', { name: /索引模型/ }).click();
-    for (const model of await request('/models')) await sheet.getByText(model.name, { exact: true }).waitFor();
+    const { models, directory } = await request('/models');
+    for (const model of models) await sheet.getByText(model.name, { exact: true }).waitFor();
+    // the folder they are in. Others are looked for from there, beside the program
+    await sheet.getByText(directory, { exact: true }).waitFor();
+    await sheet.getByRole('button', { name: '更换文件夹', exact: true }).click();
+    const picker = page.getByRole('dialog', { name: '选择模型文件夹', exact: true });
+    await picker.getByText('data', { exact: true }).click();
+    await picker.getByText('不能把模型放进数据库', { exact: true }).waitFor();
+    assert.equal(await picker.getByRole('button', { name: '选择此文件夹', exact: true }).isDisabled(), true);
+    await picker.getByText('Weights', { exact: true }).click();
+    await picker.getByRole('button', { name: '选择此文件夹', exact: true }).click();
+    await sheet.getByText(/Weights$/).waitFor();
+    assert.match((await request('/models')).directory, /Weights$/);
+    await sheet.getByRole('button', { name: '恢复默认位置', exact: true }).click();
+    await sheet.getByText(directory, { exact: true }).waitFor();
+    assert.equal((await request('/models')).directory, directory);
     await sheet.getByRole('button', { name: /自动索引/ }).click();
     const changed = page.waitForResponse('**/api/index/settings');
     await sheet.getByRole('switch', { name: '新建文章时' }).click();

@@ -75,7 +75,7 @@ func New(opts Options) *API {
 	a.mux.HandleFunc("GET /api/info", a.endpoint(a.info))
 	a.mux.HandleFunc("GET /api/events", a.stream)
 	a.mux.HandleFunc("GET /api/host/places", a.endpoint(places))
-	a.mux.HandleFunc("GET /api/host/folders", a.endpoint(folders))
+	a.mux.HandleFunc("GET /api/host/folders", a.endpoint(a.folders))
 	a.mux.HandleFunc("POST /api/host/folders", a.endpoint(createFolder))
 	a.databaseRoutes()
 	a.storageRoutes()

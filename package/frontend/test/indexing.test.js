@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { emit } from '../src/data/api/events.js';
+import { emit, events } from '../src/data/api/events.js';
 import { indexing } from '../src/data/api/indexing.js';
 import { countUp, idsOf, isLacking, partsOf } from '../src/ui/features/indexing/parts.js';
 
@@ -14,9 +14,11 @@ const overview = {
   total: 6, indexed: 1, unindexed: 3, waiting: 5, lastIndexedAt: '2026-12-30T10:00:00Z', schedule: { nextCount: 10, timeDueAt: '2027-01-06T10:00:00Z' },
   settings: { onCreate: {}, onSync: {}, count: { every: 10 }, time: { every: 168 }, reminders: true },
 };
+/** What the service says about the models. */
+const kept = (models, directory = 'C:\\PostPock\\model', freeBytes = 900) => ({ directory, freeBytes, models });
 function initial() {
   emit('index', structuredClone(overview));
-  emit('models', []);
+  emit('models', kept([]));
   emit('gpu', structuredClone(gpu));
 }
 afterEach(() => emit('reset'));
@@ -78,27 +80,58 @@ test('frames and notes of one file are counted apart, but chosen together', asyn
 
 test('choosing a model tells how much has to be indexed with it', async (t) => {
   initial();
-  t.mock.method(globalThis, 'fetch', async (path) => Response.json(path === '/api/index' ? { ...overview, pending: 24 } : [{ id: 'm', name: 'Images', kind: 'image', state: 'installed', inUse: true }]));
+  t.mock.method(globalThis, 'fetch', async (path) => Response.json(path === '/api/index' ? { ...overview, pending: 24 } : kept([{ id: 'm', name: 'Images', kind: 'image', state: 'installed', inUse: true }])));
   assert.equal((await indexing.chooseModel('m')).ok, true);
   assert.equal(await indexing.leftToDo(), 24);
   assert.equal(indexing.getSnapshot().pending, 24);
   assert.equal(indexing.getSnapshot().ready.image, 'Images');
 });
 
+test('models are looked for in another folder at once, and a refusal is left to whoever chose it', async (t) => {
+  initial();
+  const model = { id: 'm', name: 'Images', kind: 'image', state: 'installed', inUse: true }, announced = [];
+  const stop = events.subscribe((topic) => { if (topic === 'error') announced.push(topic); });
+  t.after(stop);
+  emit('models', kept([model]));
+  assert.deepEqual(indexing.getSnapshot().modelFolder, { path: 'C:\\PostPock\\model', free: 900 });
+  t.mock.method(globalThis, 'fetch', async (path, { method, body }) => {
+    assert.deepEqual([method, path], ['PUT', '/api/models/directory']);
+    const to = JSON.parse(body).path;
+    if (to === 'D:\\Library\\media') return Response.json({ code: 'invalid', data: { reason: 'nested' } }, { status: 400 });
+    if (to === 'D:\\Busy') return Response.json({ code: 'conflict', data: { reason: 'modelDownloading' } }, { status: 409 });
+    return Response.json(kept([{ ...model, state: 'missing', inUse: false }, { ...model, id: 'n', name: 'Others' }], to));
+  });
+  const done = await indexing.changeModelFolder('D:\\Models');
+  assert.equal(done.ok, true);
+  assert.deepEqual(done.models.map((m) => [m.id, m.state, m.inUse]), [['m', 'none', false], ['n', 'ready', true]]);
+  assert.equal(indexing.getSnapshot().modelFolder.path, 'D:\\Models');
+  assert.equal(indexing.getSnapshot().ready.image, 'Others');
+  for (const [path, reason] of [['D:\\Library\\media', 'nested'], ['D:\\Busy', 'modelDownloading']]) {
+    const { ok, error } = await indexing.changeModelFolder(path);
+    assert.deepEqual([ok, error.details.reason], [false, reason]);
+  }
+  assert.equal(indexing.getSnapshot().modelFolder.path, 'D:\\Models');
+  assert.deepEqual(announced, []);
+  // the drive is pulled out: nothing can be said about the room on it
+  emit('models', kept([{ ...model, state: 'missing', inUse: false }], 'D:\\Models', null));
+  assert.equal(indexing.getSnapshot().modelFolder.free, null);
+  assert.equal(indexing.getSnapshot().ready.image, null);
+});
+
 test('model progress, verification and failure follow the matching download task', () => {
   initial();
   const model = { id: 'm', name: 'Text', kind: 'text', size: 120, state: 'downloading', taskId: 'job', done: 5 };
-  emit('models', [model]);
+  emit('models', kept([model]));
   const job = { id: 'job', type: 'model-download', subject: 'Text', state: 'active', total: 120 };
   emit('tasks', [{ ...job, stage: 'verifying', done: 120 }]);
   const current = () => indexing.getSnapshot().models[0];
   assert.equal(current().progress.stage, 'verifying');
   assert.equal(current().progress.done, 120);
-  emit('models', [{ ...model, state: 'incomplete', taskId: undefined }]);
+  emit('models', kept([{ ...model, state: 'incomplete', taskId: undefined }]));
   emit('tasks', [{ ...job, state: 'failed', error: 'checksum' }]);
   assert.equal(current().error, 'checksum');
   assert.equal(current().state, 'failed');
-  emit('models', [{ ...model, state: 'installed', taskId: undefined, inUse: true }]);
+  emit('models', kept([{ ...model, state: 'installed', taskId: undefined, inUse: true }]));
   assert.equal(current().state, 'ready');
   assert.equal(indexing.getSnapshot().ready.text, 'Text');
 });

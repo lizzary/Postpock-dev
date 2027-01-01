@@ -53,6 +53,7 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 	var field library.InvalidField
 	var setting settings.InvalidField
 	var issues exporting.Problems
+	var busy models.Busy
 	switch {
 	case errors.As(err, &p):
 	case errors.As(err, &limit):
@@ -82,6 +83,10 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 409, Code: "notConnected", Message: "Connect this platform first."}
 	case errors.Is(err, connect.ErrExpired):
 		p = &problem{status: 409, Code: "connectionExpired", Message: "Sign in to this platform again."}
+	case errors.Is(err, models.ErrDirectory):
+		errors.As(folderError(err), &p)
+	case errors.As(err, &busy):
+		p = &problem{status: 409, Code: "conflict", Message: "The model files cannot be changed right now.", Data: map[string]any{"reason": busy}}
 	case errors.Is(err, models.ErrGone):
 		p = &problem{status: 409, Code: "modelMissing", Message: "The selected model is unavailable."}
 	case errors.Is(err, models.ErrMemory):

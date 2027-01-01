@@ -33,6 +33,10 @@ export default {
     invalidPath: '请选择有效的本地文件夹',
     access: '无法访问该文件夹',
     unavailable: '此文件夹不可用',
+    nested: '不能使用数据库里面的文件夹',
+    modelDownloading: '正在下载模型，请在完成或取消后重试',
+    modelInUse: '另一个 PostPock 正在使用这个模型，请稍后重试',
+    modelFiles: '这个模型的文件夹里有其他文件，请先把它们移到别处',
   },
   common: {
     cancel: '取消', save: '保存', create: '创建', edit: '编辑', close: '关闭', confirm: '确定', back: '返回', done: '完成',
@@ -271,11 +275,16 @@ export default {
     models: {
       text: { title: '文本索引模型', desc: '用于模糊搜索：标题、作者名、正文、备注和文档。', offWhile: '下载完成之前无法使用模糊搜索。', offUntil: '在使用其他文本索引模型之前，无法使用模糊搜索。' },
       image: { title: '图索引模型', desc: '用于以图搜图和以文搜图：图片、视频，以及视频备注所在的画面。', offWhile: '下载完成之前无法以图搜图。', offUntil: '在使用其他图索引模型之前，无法以图搜图。' },
-      inUse: '使用中', downloaded: '已下载', download: '下载', use: '使用', again: '重新下载', progress: '{done} / {total}', gpu: '建议使用 GPU', pace: { light: '轻量', balanced: '均衡', precise: '准确' },
-      already: '数据库中已有 {n} 项使用它索引',
+      inUse: '使用中', downloaded: '已下载', download: '下载', use: '使用', again: '重新下载', progress: '{done} / {total}', cpu: 'CPU 需 {memory} 内存',
       nowUsed: '正在使用 {name}', nowUsedOld: '正在使用 {name}，有 {n} 项需要更新索引', arrived: '{name} 已下载',
       againTitle: '重新下载', againBody: '将先清理 {name} 的文件，再重新下载（{size}）。', againConfirm: '清理并下载',
       deleteTitle: '删除模型', deleteBody: '将从这台电脑上删除 {name}（{size}），已有的索引会保留。',
+      folder: {
+        title: '模型文件夹', count: '{n} 个模型', none: '还没有模型', lost: '找不到这个文件夹，磁盘可能没有接上', change: '更换文件夹', reset: '恢复默认位置',
+        downloading: '正在下载模型，完成或取消后才能更换', indexing: '正在建立索引，完成或取消后才能更换',
+        left: '原来的 {n} 个模型留在 {path}，没有移动。', leftEmpty: '原来的 {n} 个模型留在 {path}，没有移动。可以把它们移动过来，或者重新下载。', back: '换回去',
+        others: '使用中的模型有变化，{n} 项需要更新索引',
+      },
     },
     gpu: {
       desc: '使用 NVIDIA 显卡可以让索引快很多。没有显卡也能使用全部功能，只是速度较慢。', enable: '使用显卡加速', check: '检查环境', checkAgain: '重新检查', checking: '正在检查',
@@ -463,10 +472,11 @@ export default {
   },
   picker: { search: '搜索作者、ID 或平台', platforms: '平台', all: '全部平台', none: '没有匹配的作者', selected: '已选 {n} 位', authors: '作者', allAuthors: '全部作者', allPlatforms: '全部平台', platformsCount: '{n} 个平台', authorsCount: '{n} 位作者' },
   folders: {
-    title: { mount: '选择要添加的数据库', database: '选择要打开的数据库', export: '选择导出文件夹', archive: '选择快照文件' }, places: '常用位置', thisPc: '此电脑', hostPc: '运行 PostPock 的电脑', drive: '本地磁盘 ({name})',
+    title: { mount: '选择要添加的数据库', database: '选择要打开的数据库', export: '选择导出文件夹', archive: '选择快照文件', models: '选择模型文件夹' }, places: '常用位置', thisPc: '此电脑', hostPc: '运行 PostPock 的电脑', drive: '本地磁盘 ({name})',
     place: { home: '用户目录', music: '音乐', videos: '视频', desktop: '桌面', documents: '文档', downloads: '下载', pictures: '图片' },
     up: '上一级', newFolder: '新建文件夹', newFolderName: '新建文件夹', choose: '选择此文件夹', empty: '这个文件夹是空的',
     database: 'PostPock 数据库', newDatabase: '将新建数据库', opened: '已打开', pickEmpty: '请选择数据库或空文件夹', notFound: '找不到这个文件夹', chooseFile: '选择此文件',
+    notDatabase: '不能把模型放进数据库',
   },
   databases: {
     title: '数据库', all: '全部数据库', count: '{n} 个数据库', primary: '主数据库', attached: '附加数据库', missing: '「{name}」现在打不开', needsUpdate: '「{name}」需要更新 PostPock 才能打开',

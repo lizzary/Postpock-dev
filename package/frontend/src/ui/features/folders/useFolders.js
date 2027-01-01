@@ -3,11 +3,11 @@ import { folderActions } from '../../../bridge/index.js';
 
 /**
  * Going through the folders of the computer PostPock runs on, from the start again each time it is opened.
- * accept: the extensions of files that are listed as well · start(places): paths to begin at; the first one that is there is opened
- * → places: { places, drives } · dir: { path, parent, entries, files } · busy · missing: there is no such folder; dismiss() stops saying so
+ * accept: the extensions of files that are listed as well · models: say how many index models are in each folder · start(places): paths to begin at; the first one that is there is opened
+ * → places: { places, drives } · dir: { path, parent, entries, files, models } · busy · missing: there is no such folder; dismiss() stops saying so
  *   visit(path) → the folder, null if there is none, undefined if somewhere else was gone to meanwhile · create(name) → the path of a new folder in this one, or null
  */
-export function useFolders(open, { accept, start }) {
+export function useFolders(open, { accept, models, start }) {
   const [places, setPlaces] = useState(null);
   const [dir, setDir] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -17,7 +17,7 @@ export function useFolders(open, { accept, start }) {
   const visit = async (path) => {
     const own = ++turn.current;
     setBusy(true);
-    const found = await folderActions.list(path, { accept });
+    const found = await folderActions.list(path, { accept, models });
     if (own !== turn.current) return undefined;
     setBusy(false);
     setMissing(!found.ok);

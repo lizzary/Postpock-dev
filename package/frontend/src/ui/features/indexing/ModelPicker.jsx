@@ -6,25 +6,51 @@ import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button } from '../../components/controls.jsx';
 import { Popover } from '../../components/overlay.jsx';
-import { ProgressBar } from '../../components/feedback.jsx';
+import { ProgressBar, Spinner } from '../../components/feedback.jsx';
+import { useModelFolder } from './ModelFolder.jsx';
 import { KINDS, Model, aboutModel, useModelActions } from './ModelLists.jsx';
 import s from './ModelPicker.module.css';
 
 /**
  * The index models where there is little room: a field per kind with the model in use, which opens the list to choose
- * from. However many models there are, it stays two lines. Downloads go on below the field when the list is closed.
+ * from, and one with the folder they are in. However many models there are, it stays three lines. Downloads go on below
+ * the field when the list is closed.
  * open: the kind whose list is open, or null
  */
 export function ModelPicker({ open, onOpen }) {
   const { models } = useIndexing();
-  const { use, ask, dialog } = useModelActions();
+  const { ask, dialog } = useModelActions();
   return (
     <div className={s.form}>
       {KINDS.map(([kind, icon]) => (
         <Field key={kind} kind={kind} icon={icon} models={models.filter((m) => m.kind === kind)} open={open === kind} onOpen={(on) => onOpen(on ? kind : null)}
-          onUse={(m) => { onOpen(null); use(m); }} onAsk={(what, m) => { onOpen(null); ask(what, m); }} />
+          onUse={(m) => { onOpen(null); indexActions.chooseModel(m.id); }} onAsk={(what, m) => { onOpen(null); ask(what, m); }} />
       ))}
+      <Folder />
       {dialog}
+    </div>
+  );
+}
+
+/** Where the models are kept. A press looks for another folder. */
+function Folder() {
+  const t = useT();
+  const { path, count, room, lost, waits, busy, button, choose, reset, below } = useModelFolder(), title = t('indexing.models.folder.title');
+  const last = Math.max(0, path.lastIndexOf('\\', path.length - 2));     // of a long path the last folder tells the most
+  return (
+    <div className={s.row}>
+      <div className={s.label}><Icon name="folder" size={18} /><span>{title}<small className="num">{!lost && count}</small></span></div>
+      <div className={s.side}>
+        <button ref={button} type="button" className={s.field} aria-haspopup="dialog" aria-label={`${title}: ${path}`} aria-busy={busy} disabled={!!waits} onClick={choose}>
+          <span className={s.value}>
+            <b className={s.path} title={path}><span>{path.slice(0, last)}</span><span>{path.slice(last)}</span></b>
+            <small className="num" data-tone={lost && 'warn'}>{lost || waits || room}</small>
+          </span>
+          {busy ? <Spinner size={15} /> : <Icon name="folder-open" size={16} />}
+        </button>
+        {reset && <Button variant="quiet" size="sm" icon="undo" disabled={!!waits} className={s.reset} onClick={reset}>{t('indexing.models.folder.reset')}</Button>}
+        {below}
+      </div>
     </div>
   );
 }
@@ -42,7 +68,7 @@ function Field({ kind, icon, models, open, onOpen, onUse, onAsk }) {
         <button ref={field} type="button" className={s.field} data-empty={!used} aria-haspopup="dialog" aria-expanded={open} aria-label={`${label}: ${used?.name ?? t('indexing.noModel')}`} onClick={() => onOpen(!open)}>
           <span className={s.value}>
             <b>{used?.name ?? t('indexing.chooseModel')}</b>
-            <small className="num">{used ? aboutModel(fmt, used) : t('indexing.noModel')}</small>
+            <small className="num">{used ? aboutModel(t, fmt, used) : t('indexing.noModel')}</small>
           </span>
           <Icon name="chevron-down" size={15} />
         </button>
