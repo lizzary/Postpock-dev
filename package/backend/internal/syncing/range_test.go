@@ -1,13 +1,10 @@
 package syncing
 
 import (
-	"context"
 	"database/sql"
 	"reflect"
 	"testing"
 	"time"
-
-	pw "github.com/mxschmitt/playwright-go"
 
 	"postpock/internal/connector"
 	"postpock/internal/tasks"
@@ -181,22 +178,17 @@ func TestIncrementalCheckUsesEachAuthorsCheckpoint(t *testing.T) {
 	}
 }
 
-type observedListing struct {
+type observedBatch struct {
 	connector.Platform
-	span, batch connector.PostRange
+	span connector.PostRange
 }
 
-func (l *observedListing) OpenBatch(a connector.Author, ids []string, span connector.PostRange) connector.Batch {
-	l.batch = span
-	return l.Platform.OpenBatch(a, ids, span)
+func (b *observedBatch) OpenBatch(a connector.Author, ids []string, span connector.PostRange) connector.Batch {
+	b.span = span
+	return b.Platform.OpenBatch(a, ids, span)
 }
 
-func (l *observedListing) Posts(ctx context.Context, page pw.Page, a connector.Author, span connector.PostRange, limit *connector.Limiter, progress func(int)) ([]connector.Post, error) {
-	l.span = span
-	return l.Platform.Posts(ctx, page, a, span, limit, progress)
-}
-
-func TestUpdateCheckStopsAtOldestSelection(t *testing.T) {
+func TestUpdateCheckBatchesSelectedPostsWithoutListing(t *testing.T) {
 	ctx := t.Context()
 	start := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
 	f := setupServer(t, &platformServer{count: 3, published: []time.Time{
@@ -204,24 +196,14 @@ func TestUpdateCheckStopsAtOldestSelection(t *testing.T) {
 	}})
 	expect(t, f.check(t), tasks.Done, "unsynced", 3)
 	expect(t, f.run(t, false, false), tasks.Done, "saved", 3)
-	listing := &observedListing{Platform: f.sites["fanbox"].Platform}
-	f.sites["fanbox"].Platform = listing
+	batch := &observedBatch{Platform: f.sites["fanbox"].Platform}
+	f.sites["fanbox"].Platform = batch
+	f.remote.failList.Store(403)
+	before := f.remote.read.Load()
 	a, err := f.Submit(ctx, f.selected(false)[:2], true)
 	must(t, err)
 	expect(t, f.await(t, a.TaskIDs[0]), tasks.Done, "unchanged", 2)
-	if !listing.span.From.Equal(start) || listing.batch != listing.span || f.remote.read.Load() != 3 {
-		t.Fatalf("selected updates used %+v and %+v, total detail requests %d", listing.span, listing.batch, f.remote.read.Load())
-	}
-	// A changed publication date can move a post outside the fast listing.
-	// The worker must then check its detail instead of assuming it disappeared.
-	must(t, f.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.Exec("UPDATE checklist_items SET published_at=published_at+1000 WHERE remote_id='1'")
-		return err
-	}))
-	a, err = f.Submit(ctx, f.selected(false)[:1], true)
-	must(t, err)
-	expect(t, f.await(t, a.TaskIDs[0]), tasks.Done, "unchanged", 1)
-	if f.remote.read.Load() != 4 {
-		t.Fatal("missing post was not checked individually")
+	if got := f.remote.read.Load() - before; !batch.span.From.Equal(start) || got != 2 {
+		t.Fatalf("selected updates used batch range %+v and %d detail requests", batch.span, got)
 	}
 }

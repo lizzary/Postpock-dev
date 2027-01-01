@@ -62,7 +62,6 @@ type article struct {
 	work
 	author author
 	batch  connector.Batch
-	fresh  *connector.Post
 }
 
 // Resolve pending targets a second time once this platform's lane is free.
@@ -121,9 +120,8 @@ func (j *run) pending(ctx context.Context) ([]article, error) {
 	return pending, err
 }
 
-// Never compare against an old checklist timestamp. Fetch fresh metadata once
-// per author when the platform supplied a usable timestamp at the last save.
-func (j *run) batches(ctx context.Context, items []article) error {
+// Each run reads fresh drafts. Publication dates only bound timeline paging.
+func (j *run) openBatches(items []article) {
 	groups := map[string][]int{}
 	for i, item := range items {
 		groups[item.AuthorID] = append(groups[item.AuthorID], i)
@@ -135,11 +133,9 @@ func (j *run) batches(ctx context.Context, items []article) error {
 		}
 		ids := make([]string, 0, len(indexes))
 		var span connector.PostRange
-		fast := false
 		for _, i := range indexes {
 			item := &items[i]
 			ids = append(ids, item.RemoteID)
-			fast = fast || (item.updated != 0 && item.version >= j.Info().ParserVersion)
 			if item.published != nil {
 				at := time.UnixMilli(*item.published)
 				if span.From.IsZero() || at.Before(span.From) {
@@ -148,26 +144,10 @@ func (j *run) batches(ctx context.Context, items []article) error {
 			}
 		}
 		batch := j.OpenBatch(a.Author, ids, span)
-		fresh := map[string]*connector.Post{}
-		if j.kind == "update-check" && fast {
-			// A date-limited selection should not trigger a second full scan.
-			// A missing or rescheduled post still takes the single-post path.
-			posts, err := j.list(ctx, a, span, nil)
-			if fatal(err) || ctx.Err() != nil {
-				return err
-			}
-			if err == nil {
-				for i := range posts {
-					fresh[posts[i].ID] = &posts[i]
-				}
-			}
-		}
 		for _, i := range indexes {
 			items[i].batch = batch
-			items[i].fresh = fresh[items[i].RemoteID]
 		}
 	}
-	return nil
 }
 
 func (j *run) process(ctx context.Context) error {
@@ -176,9 +156,7 @@ func (j *run) process(ctx context.Context) error {
 		return err
 	}
 	j.progress("trial", 0)
-	if err := j.batches(ctx, items); err != nil {
-		return err
-	}
+	j.openBatches(items)
 	n := min(5, len(items))
 	for _, item := range items[:n] {
 		if err := j.one(ctx, item, true); err != nil {
@@ -277,14 +255,6 @@ func (j *run) handle(ctx context.Context, item article) (string, error) {
 		return "", err
 	} else if ignored {
 		return "skipped", nil
-	}
-	if p := item.fresh; p != nil {
-		if p.Reason != "" {
-			return j.unavailable(ctx, item, p.Reason)
-		}
-		if item.version >= j.Info().ParserVersion && !p.UpdatedAt.IsZero() && item.updated == p.UpdatedAt.UnixMilli() {
-			return j.mark(ctx, item, item.hash, "")
-		}
 	}
 	var d connector.Draft
 	err := j.read(ctx, func(ctx context.Context, page pw.Page) error {

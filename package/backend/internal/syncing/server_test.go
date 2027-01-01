@@ -46,6 +46,7 @@ type platformServer struct {
 	published                                         []time.Time
 	pictures, document, profile                       atomic.Bool
 	version, asset, denied, read, downloads, attempts atomic.Int32
+	updated                                           atomic.Int32
 	failList, failRead, failFile                      atomic.Int32
 	delay                                             atomic.Int64
 	paused                                            atomic.Pointer[pause]
@@ -147,7 +148,7 @@ func (s *platformServer) record(i int, detail bool) map[string]any {
 	v := s.version.Load()
 	m := map[string]any{"id": strconv.Itoa(i), "creatorId": "artist", "user": map[string]any{"userId": "81"},
 		"title": fmt.Sprintf("Original %d v%d", i, v), "type": "article", "feeRequired": 300, "isRestricted": int32(i) == s.denied.Load(),
-		"publishedDatetime": "2026-01-02T03:04:05Z", "updatedDatetime": time.Unix(1700000000+int64(v), 0).UTC()}
+		"publishedDatetime": "2026-01-02T03:04:05Z", "updatedDatetime": time.Unix(1700000000+int64(s.updated.Load()), 0).UTC()}
 	if len(s.published) > 0 {
 		m["publishedDatetime"] = s.published[i-1]
 	}

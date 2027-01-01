@@ -115,8 +115,8 @@ func TestCheckSyncUpdateOverwrite(t *testing.T) {
 	f.search(t, "persistent", "notes", 1)
 	p = f.edit(t, p, "Local title")
 	expect(t, f.run(t, false, true), tasks.Done, "unchanged", 1)
-	if s.read.Load() != 1 {
-		t.Fatal("unchanged timestamp should avoid a full article read")
+	if s.read.Load() != 2 {
+		t.Fatal("update check did not re-read the locally edited article")
 	}
 	item := f.items(t)[0]
 	if !item.LocalModified || !slices.Equal(item.ModifiedFields, []string{"title"}) || item.Status != "synced" || item.EditedAt == nil {

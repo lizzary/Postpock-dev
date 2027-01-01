@@ -35,8 +35,8 @@ func syncClient(t *testing.T) *libraryClient {
             INSERT INTO checklist_items(author_id,remote_id,status,reason,title,published_at,source_url,plan,source_updated_at)
             SELECT a.pk,remote,status,reason,'Remote '||remote,stamp,'https://example.test/posts/'||remote,'300',4500
             FROM entries JOIN authors a ON a.id='author_'||author;
-            INSERT INTO posts(id,author_id,remote_id,title,title_key,published_at,archived_at,body,language,fingerprint,source_hash,parser_version)
-            SELECT 'post_'||a.id||'_'||i.remote_id,a.pk,i.remote_id,'Archived','archived',1000,2000,'[]','en',?,?,1
+            INSERT INTO posts(id,author_id,remote_id,title,title_key,published_at,archived_at,body,language,fingerprint,source_hash)
+            SELECT 'post_'||a.id||'_'||i.remote_id,a.pk,i.remote_id,'Archived','archived',1000,2000,'[]','en',?,?
             FROM checklist_items i JOIN authors a ON a.pk=i.author_id WHERE i.status IN ('synced','updated')`,
 			original.Fingerprint(), original.SourceHash(nil, nil, nil))
 		return err

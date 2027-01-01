@@ -96,10 +96,10 @@ INSERT INTO authors(id,platform_id,position,handle,remote_id,name,bio,url,avatar
 DELETE FROM platforms WHERE id NOT IN (SELECT id FROM snap.platforms);
 
 INSERT INTO posts(id,author_id,remote_id,source_url,title,subtitle,title_key,published_at,archived_at,
-        cover_id,body,language,source_hash,fingerprint,source_updated_at,parser_version,local_modified,
+        cover_id,body,language,source_hash,fingerprint,local_modified,
         edited_at,revision,text_revision,last_viewed_at)
     SELECT s.id,a.pk,s.remote_id,s.source_url,s.title,s.subtitle,r.title_key,s.published_at,s.archived_at,
-        s.cover_id,s.body,s.language,s.source_hash,s.fingerprint,s.source_updated_at,s.parser_version,
+        s.cover_id,s.body,s.language,s.source_hash,s.fingerprint,
         s.local_modified,s.edited_at,s.revision,s.text_revision,r.last_viewed_at
     FROM snap.posts s JOIN temp.restoring r ON r.id=s.id JOIN authors a ON a.id=s.author_id;
 

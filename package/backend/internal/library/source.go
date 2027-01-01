@@ -29,7 +29,6 @@ func pruneSyncState(ctx context.Context, tx *sql.Tx) error {
 
 type Source struct {
 	Platform, Hash string
-	ParserVersion  int
 	Post           connector.Post
 	Keys           []connector.Key
 	Files          map[string]connector.File // indexed by local ID
@@ -100,12 +99,8 @@ func (e *Edit) checkSource(ctx context.Context, tx *sql.Tx) error {
 func (e *Edit) writeSource(ctx context.Context, tx *sql.Tx) error {
 	s, p := e.source, &e.post
 	m := s.Post
-	var updated *int64
-	if !m.UpdatedAt.IsZero() {
-		updated = new(m.UpdatedAt.UnixMilli())
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE posts SET remote_id=?,source_url=?,source_hash=?,fingerprint=?,source_updated_at=?,parser_version=? WHERE pk=?`,
-		m.ID, m.URL, s.Hash, s.fingerprint, updated, s.ParserVersion, p.pk)
+	_, err := tx.ExecContext(ctx, `UPDATE posts SET remote_id=?,source_url=?,source_hash=?,fingerprint=? WHERE pk=?`,
+		m.ID, m.URL, s.Hash, s.fingerprint, p.pk)
 	if err != nil {
 		return err
 	}
@@ -140,6 +135,10 @@ func (e *Edit) writeSource(ctx context.Context, tx *sql.Tx) error {
 				return err
 			}
 		}
+	}
+	var updated *int64
+	if !m.UpdatedAt.IsZero() {
+		updated = new(m.UpdatedAt.UnixMilli())
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE checklist_items SET status='synced',reason=NULL,title=?,published_at=?,source_url=?,plan=NULLIF(?,''),source_updated_at=?
  WHERE author_id=(SELECT author_id FROM posts WHERE pk=?) AND remote_id=?`, p.Title, p.PublishedAt.UnixMilli(), m.URL, m.Plan, updated, p.pk, m.ID)

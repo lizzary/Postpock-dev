@@ -34,7 +34,7 @@ func incomplete(stage string) error {
 func (Platform) Info() site.Info {
 	return site.Info{ID: "x", Name: "X", URL: home, LoginURL: home + "i/flow/login", AuthorURL: home + "{id}",
 		Domains: []string{"x.com", "www.x.com", "api.x.com"}, HeadedFallback: true,
-		FileDomains: []string{"pbs.twimg.com", "video.twimg.com", "abs.twimg.com"}, ParserVersion: 3, LimitedHistory: true}
+		FileDomains: []string{"pbs.twimg.com", "video.twimg.com", "abs.twimg.com"}, LimitedHistory: true}
 }
 
 var postPath = regexp.MustCompile(`^/(?:[A-Za-z0-9_]{1,15}/status(?:es)?|i/web/status)/([0-9]+)(?:/(?:photo|video)/[0-9]+)?/?$`)

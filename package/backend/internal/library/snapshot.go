@@ -48,9 +48,9 @@ var snapshotTables = []snapshotTable{
 		`SELECT a.id,p.id,row_number() OVER (ORDER BY coalesce(a.position,a.pk),a.pk),
   a.handle,a.remote_id,a.name,a.bio,a.url,a.avatar,a.header,a.cover,a.crop,a.edited,a.revision
   FROM live.authors a JOIN live.platforms p ON p.pk=a.platform_id`, "position", "id"},
-	{"posts", "id,author_id,remote_id,source_url,title,subtitle,published_at,archived_at,cover_id,body,language,source_hash,fingerprint,source_updated_at,parser_version,local_modified,edited_at,revision,text_revision",
+	{"posts", "id,author_id,remote_id,source_url,title,subtitle,published_at,archived_at,cover_id,body,language,source_hash,fingerprint,local_modified,edited_at,revision,text_revision",
 		`SELECT p.id,a.id,p.remote_id,p.source_url,p.title,p.subtitle,p.published_at,p.archived_at,p.cover_id,p.body,
-  p.language,p.source_hash,p.fingerprint,p.source_updated_at,p.parser_version,p.local_modified,p.edited_at,p.revision,p.text_revision
+  p.language,p.source_hash,p.fingerprint,p.local_modified,p.edited_at,p.revision,p.text_revision
   FROM live.posts p JOIN live.authors a ON a.pk=p.author_id`, "id", "author_id"},
 	{"post_keys", "post_id,kind,key,value,labels",
 		`SELECT p.id,k.kind,k.key,k.value,k.labels FROM live.post_keys k JOIN live.posts p ON p.pk=k.post_id`, "post_id,key", ""},

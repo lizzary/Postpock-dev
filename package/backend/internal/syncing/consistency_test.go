@@ -1,7 +1,6 @@
 package syncing
 
 import (
-	"database/sql"
 	"errors"
 	"io/fs"
 	"testing"
@@ -61,21 +60,54 @@ func TestPartialAuthorFailureAndMissingAsset(t *testing.T) {
 	}
 }
 
-func TestVersionReparseAndCommitGuards(t *testing.T) {
+func TestUpdateCheckComparesFreshContentEveryTime(t *testing.T) {
+	f := setup(t, 1)
+	expect(t, f.check(t), tasks.Done, "unsynced", 1)
+	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
+	original := f.post(t)
+	check := func(result, status string) {
+		t.Helper()
+		before := f.remote.read.Load()
+		expect(t, f.run(t, false, true), tasks.Done, result, 1)
+		if got := f.remote.read.Load() - before; got != 1 {
+			t.Fatalf("update check made %d detail requests, want 1", got)
+		}
+		if item := f.items(t)[0]; item.Status != status {
+			t.Fatalf("got status %s, want %s", item.Status, status)
+		}
+	}
+
+	// The first response omitted an image. Only the detail changes, while
+	// the title and platform update time stay the same.
+	check("unchanged", "synced")
+	f.remote.pictures.Store(true)
+	check("updated", "updated")
+	check("updated", "updated")
+	if p := f.post(t); p.Revision != original.Revision || len(p.Files) != 0 || f.remote.downloads.Load() != 0 {
+		t.Fatal("checking for updates changed the saved post or downloaded the image")
+	}
+
+	// A malformed detail response cannot clear a previously detected difference.
+	f.remote.failRead.Store(200)
+	v := f.run(t, false, true)
+	expect(t, v, tasks.Failed, "failed", 1)
+	if v.Error != "incomplete" || v.Result["unchanged"] != 0 || f.items(t)[0].Status != "updated" {
+		t.Fatalf("failed comparison lost the pending update: %+v", v)
+	}
+	f.remote.failRead.Store(0)
+
+	// The original content matches again despite a newer update time.
+	f.remote.pictures.Store(false)
+	f.remote.updated.Store(1)
+	check("unchanged", "synced")
+}
+
+func TestRemoteCommitGuards(t *testing.T) {
 	ctx := t.Context()
 	f := setup(t, 1)
 	expect(t, f.check(t), tasks.Done, "unsynced", 1)
 	expect(t, f.run(t, false, false), tasks.Done, "saved", 1)
 	p := f.post(t)
-	must(t, f.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.Exec("UPDATE posts SET parser_version=0,source_hash='old-parser'")
-		return err
-	}))
-	before := f.remote.read.Load()
-	expect(t, f.run(t, false, true), tasks.Done, "updated", 1)
-	if f.remote.read.Load() != before+1 {
-		t.Fatal("older parser was skipped")
-	}
 	// A concurrent save after PrepareRemote must win even inside the last
 	// few instructions between validation and the write transaction.
 	src := library.Source{Platform: "fanbox", Post: connector.Post{ID: "1"}}

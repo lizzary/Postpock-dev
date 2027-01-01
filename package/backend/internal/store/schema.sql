@@ -61,8 +61,6 @@ CREATE TABLE posts (
     language TEXT NOT NULL,
     source_hash TEXT,
     fingerprint TEXT,
-    source_updated_at INTEGER,
-    parser_version INTEGER,
     local_modified INTEGER NOT NULL DEFAULT 0,
     edited_at INTEGER,
     revision INTEGER NOT NULL DEFAULT 1,

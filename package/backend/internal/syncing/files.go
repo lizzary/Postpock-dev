@@ -318,7 +318,7 @@ func (j *run) save(ctx context.Context, item article, d connector.Draft, hash st
 		b := &body[i]
 		b.FileID, b.PosterID = ids[b.FileID], ids[b.PosterID]
 	}
-	src := library.Source{Platform: item.author.platform, Hash: hash, ParserVersion: j.Info().ParserVersion, Post: d.Post, Keys: d.Keys, Files: map[string]connector.File{}, Overwrite: item.Overwrite}
+	src := library.Source{Platform: item.author.platform, Hash: hash, Post: d.Post, Keys: d.Keys, Files: map[string]connector.File{}, Overwrite: item.Overwrite}
 	for _, f := range d.Files {
 		src.Files[ids[f.SourceID]] = f
 	}

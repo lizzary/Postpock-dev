@@ -28,7 +28,7 @@ type Platform struct{}
 
 func (Platform) Info() site.Info {
 	return site.Info{ID: "fanbox", Name: "Fanbox", URL: home, LoginURL: home, AuthorURL: home + "@{id}",
-		Domains: []string{"fanbox.cc", "www.fanbox.cc", "api.fanbox.cc"}, ParserVersion: 1,
+		Domains:     []string{"fanbox.cc", "www.fanbox.cc", "api.fanbox.cc"},
 		FileDomains: []string{"downloads.fanbox.cc", "fanbox.pixiv.net", "i.pximg.net", "s.pximg.net", "pixiv.pximg.net"}}
 }
 

@@ -58,16 +58,6 @@ func (j *run) check(ctx context.Context) error {
 	return nil
 }
 
-func (j *run) list(ctx context.Context, a author, span connector.PostRange, progress func(int)) ([]connector.Post, error) {
-	var list []connector.Post
-	err := j.read(ctx, func(ctx context.Context, page pw.Page) error {
-		var err error
-		list, err = j.Posts(ctx, page, a.Author, span, &j.limit, progress)
-		return err
-	})
-	return list, err
-}
-
 func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 	if j.deleted(a.local, "") {
 		return nil, library.ErrNotFound
@@ -117,7 +107,12 @@ func (j *run) checkAuthor(ctx context.Context, a author) (tasks.Result, error) {
 	}
 	started := time.Now()
 	span, through := j.period.resolve(a.through, started)
-	posts, err := j.list(ctx, a, span, func(n int) { j.progress("listing", n) })
+	var posts []connector.Post
+	err = j.read(ctx, func(ctx context.Context, page pw.Page) error {
+		var err error
+		posts, err = j.Posts(ctx, page, a.Author, span, &j.limit, func(n int) { j.progress("listing", n) })
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -227,8 +222,8 @@ func reconcileHistory(ctx context.Context, tx *sql.Tx, pk int64, data string, li
 	if err != nil || limited {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO checklist_items(author_id,remote_id,status,reason,title,published_at,source_url,source_updated_at)
-		SELECT author_id,remote_id,'synced','gone',title,published_at,source_url,source_updated_at
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO checklist_items(author_id,remote_id,status,reason,title,published_at,source_url)
+		SELECT author_id,remote_id,'synced','gone',title,published_at,source_url
 		FROM posts WHERE author_id=? AND remote_id IS NOT NULL`, pk)
 	return err
 }

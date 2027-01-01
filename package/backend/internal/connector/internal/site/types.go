@@ -10,7 +10,6 @@ type Info struct {
 	ID, Name, URL, LoginURL, AuthorURL string
 	Domains                            []string
 	FileDomains                        []string
-	ParserVersion                      int
 	LimitedHistory                     bool
 	HeadedFallback                     bool
 }

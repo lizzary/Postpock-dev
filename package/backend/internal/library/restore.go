@@ -18,7 +18,7 @@ type savedTable struct {
 }
 
 var articleTables = []savedTable{
-	{"posts", "pk,id,author_id,remote_id,source_url,title,subtitle,title_key,published_at,archived_at,cover_id,body,language,source_hash,fingerprint,source_updated_at,parser_version,local_modified,edited_at,revision,text_revision,last_viewed_at", "pk=p.pk"},
+	{"posts", "pk,id,author_id,remote_id,source_url,title,subtitle,title_key,published_at,archived_at,cover_id,body,language,source_hash,fingerprint,local_modified,edited_at,revision,text_revision,last_viewed_at", "pk=p.pk"},
 	{"post_keys", "post_id,kind,key,value,labels", "post_id=p.pk ORDER BY key"},
 	{"files", "pk,id,author_id,post_id,role,kind,mime,name,extension,size,width,height,duration_ms,sample_hash,crc32,source_id,position,image_position,alt,note_revision", "post_id=p.pk ORDER BY position,id"},
 	{"notes", "pk,file_id,position,data", "file_id IN (SELECT pk FROM files WHERE post_id=p.pk) ORDER BY (SELECT id FROM files WHERE pk=file_id),position"},
