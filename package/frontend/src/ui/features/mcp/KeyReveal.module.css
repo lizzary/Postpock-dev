@@ -1,0 +1,28 @@
+.dialog { max-width: 610px; overflow: auto; padding: 24px 26px 20px; }
+.head { display: flex; gap: 13px; }
+.mark { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: var(--r-3); background: var(--ok); color: #fffaf0; animation: turnKey 700ms var(--ease-back) 120ms both; }
+@keyframes turnKey { from { transform: rotate(-70deg) scale(0.6); opacity: 0; } }
+.title { font-size: 16px; font-weight: 600; }
+.body { margin-top: 2px; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+.secret { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 7px 7px 7px 14px; border-radius: var(--r-2); background: var(--ok-soft); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ok) 34%, transparent) inset; }
+.code { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 560 13.5px/1.5 var(--font-sans); letter-spacing: 0.02em; color: var(--ink); user-select: all; }
+.config { margin-top: 18px; }
+.configHead { display: flex; align-items: center; justify-content: space-between; margin-right: -8px; font-size: 13px; font-weight: 560; color: var(--ink-2); }
+.config pre { margin: 5px 0 0; padding: 11px 13px; overflow: auto; border-radius: var(--r-2); background: var(--field); box-shadow: 0 0 0 1px var(--line) inset; font: 500 12px/1.65 var(--font-sans); color: var(--ink-2); }
+.off { display: flex; align-items: flex-start; gap: 9px; margin-top: 16px; padding: 10px 12px; border-radius: var(--r-2); background: var(--warn-soft); font-size: 13px; line-height: 1.55; color: color-mix(in srgb, var(--warn) 78%, var(--ink)); }
+.off svg { flex-shrink: 0; margin-top: 2px; }
+.off span { flex: 1; }
+.off button { flex-shrink: 0; font-weight: 600; color: var(--accent); }
+.off button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.foot { display: flex; justify-content: flex-end; margin-top: 20px; }
+
+@media (pointer: coarse) { .off button { min-height: 40px; margin-block: -9px; } }
+@media (max-width: 700px) {
+  .dialog { padding: 22px 20px calc(16px + var(--safe-b)); }
+  .secret { flex-wrap: wrap; padding: 12px; }
+  .code { flex: 1 0 100%; }
+  .secret > button { flex: 1; height: 44px; }
+  .off { flex-wrap: wrap; }
+  .off button { flex: 1 0 100%; margin: 0; padding-left: 24px; text-align: left; }
+  .foot > button { flex: 1; height: 48px; }
+}

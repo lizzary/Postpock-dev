@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"postpock/internal/events"
@@ -67,17 +68,11 @@ func (scope queryScope) current(ctx context.Context, tx *sql.Tx) (queryScope, er
 // Release each reader before acquiring another library's reader. Export jobs
 // need the same pools in the opposite order.
 func (s *Keys) resolve(ctx context.Context, k *Key, in KeyInput) error {
+	members := append([]*store.DB{s.db}, s.attached...)
 	saved := k.scopes
-	k.scopes = make(map[string]queryScope)
-	k.PlatformIDs, k.AuthorIDs = []string{}, []string{}
-	// Replacing authors must leave the platform selection intact, including
-	// libraries that are temporarily offline.
-	if in.AuthorIDs != nil && in.PlatformIDs == nil {
-		for db, scope := range saved {
-			k.scopes[db] = queryScope{Platforms: scope.Platforms}
-		}
-	}
-	for _, db := range append([]*store.DB{s.db}, s.attached...) {
+	k.scopes = absent(saved, members, in)
+	k.PlatformIDs, k.AuthorIDs, k.Sources = []string{}, []string{}, nil
+	for _, db := range members {
 		scope := saved[db.ID]
 		if in.PlatformIDs != nil {
 			scope.Platforms = *in.PlatformIDs
@@ -101,6 +96,11 @@ func (s *Keys) resolve(ctx context.Context, k *Key, in KeyInput) error {
 			k.PlatformIDs = append(k.PlatformIDs, scope.Platforms...)
 			k.AuthorIDs = append(k.AuthorIDs, scope.Authors...)
 		}
+		if len(members) > 1 {
+			for _, id := range scope.Platforms {
+				k.Sources = append(k.Sources, library.PlatformSource{DatabaseID: db.ID, ID: id})
+			}
+		}
 	}
 	slices.Sort(k.PlatformIDs)
 	k.PlatformIDs = slices.Compact(k.PlatformIDs)
@@ -112,6 +112,35 @@ func (s *Keys) resolve(ctx context.Context, k *Key, in KeyInput) error {
 		return library.InvalidField("authorIds")
 	}
 	return nil
+}
+
+// What was selected in libraries that are not open. Nobody can see it while
+// editing the key, so a replacement leaves it alone. Two things still reach
+// it, because a revoked right must not come back with a drive: an empty list,
+// and a built-in platform that is taken out, since its ID is the same everywhere.
+func absent(saved map[string]queryScope, members []*store.DB, in KeyInput) map[string]queryScope {
+	rest := maps.Clone(saved)
+	var shown []string
+	for _, db := range members {
+		shown = append(shown, saved[db.ID].Platforms...)
+		delete(rest, db.ID)
+	}
+	for db, scope := range rest {
+		if in.PlatformIDs != nil {
+			kept := *in.PlatformIDs
+			scope.Platforms = slices.DeleteFunc(scope.Platforms, func(id string) bool {
+				return len(kept) == 0 || slices.Contains(shown, id) && !slices.Contains(kept, id)
+			})
+		}
+		if in.AuthorIDs != nil && len(*in.AuthorIDs) == 0 {
+			scope.Authors = []string{}
+		}
+		rest[db] = scope
+		if len(scope.Platforms) == 0 {
+			delete(rest, db)
+		}
+	}
+	return rest
 }
 
 // Missing, out-of-scope, ambiguous and duplicate IDs all invalidate a replacement.

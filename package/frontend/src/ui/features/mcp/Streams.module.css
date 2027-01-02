@@ -1,0 +1,25 @@
+/* the same night in both themes */
+.streams { position: absolute; inset: 0; isolation: isolate; overflow: hidden; background: #16234f; }
+.plain, .veil, .canvas { position: absolute; inset: 0; }
+.plain { background: linear-gradient(#13204e, #1d3470); }
+.sky { position: absolute !important; top: 0; left: 0; }
+.canvas { width: 100%; height: 100%; }
+/* behind the words */
+.veil { background: linear-gradient(rgba(9, 14, 38, 0.62), rgba(9, 14, 38, 0.36) 40%, transparent 58%); }
+
+/* what rides on a stream glides to its new place while the stream moves there (see RUN_MS in streamStage.js) */
+.rider { position: absolute; top: 0; left: 0; width: 0; height: 0; transition: transform 1000ms var(--ease-in-out); }
+/* …and comes when the stream does */
+.rider > * { position: absolute; translate: -50% -50%; animation: come 620ms var(--ease-back) 200ms backwards; transition: opacity var(--dur-3), filter var(--dur-3); }
+@keyframes come { from { opacity: 0; transform: translateX(-26px) scale(0.5); } }
+.mark { display: grid; border-radius: 6px; box-shadow: 0 0 0 1.5px #f6f0de, 0 3px 9px rgba(6, 10, 30, 0.55); }
+.rider[data-off='true'] .mark { opacity: 0.6; filter: saturate(0.55); }
+.face { display: grid; border-radius: 50%; box-shadow: 0 0 0 2px #f6f0de, 0 4px 11px rgba(6, 10, 30, 0.6); }
+.face { animation-delay: 460ms; }
+.print { animation-delay: 760ms; width: 44px; height: 50px; padding: 2.5px; background: #fbf7ec; box-shadow: 0 5px 13px rgba(6, 10, 30, 0.55); rotate: -6deg; }
+.print > * { width: 100%; height: 100%; }
+.print[data-k='1'] { rotate: 5deg; margin-top: 4px; }
+.print[data-k='2'] { rotate: -3deg; margin-top: -5px; }
+.print[data-k='3'] { rotate: 7deg; margin-top: 2px; }
+
+.streams[data-small='true'] .print { width: 30px; height: 34px; padding: 2px; }

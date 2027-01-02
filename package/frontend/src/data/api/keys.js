@@ -1,31 +1,33 @@
 import { request } from './http.js';
 import { emit } from './events.js';
+import { PERMISSIONS, idAt } from '../domain/mcpKey.js';
 
-// The permission matrix labels differ slightly from the server's flat grant IDs.
-const groups = {
-  platform: ['query', 'create', 'edit', 'delete'],
-  author: ['query', 'create', 'edit', 'delete'],
-  post: ['view', 'create', 'editMeta', 'editContent', 'delete'],
-};
-const grant = (area, action) => `${area}.${({ query: 'read', view: 'read', editMeta: 'editInfo' })[action] ?? action}`;
+// The page names a few permissions differently from the service, which has one flat list of them.
+const grantOf = (level, action) => `${level}.${({ query: 'read', view: 'read', editMeta: 'editInfo' })[action] ?? action}`;
 
+/** scope: { platforms (places, see domain/mcpKey.js), authors }. It is one thing: a list of authors alone is refused when one of them is in a database that was opened later. */
 function input({ name, scope, permissions }) {
-  const body = { name, authorIds: scope?.authorIds, includeFutureAuthors: scope?.future };
+  const body = { name };
+  if (scope) {
+    body.platformIds = [...new Set([...scope.platforms].map(idAt))];
+    body.authorIds = [...scope.authors];
+  }
   if (permissions) {
-    body.permissions = Object.entries(groups).flatMap(([area, actions]) =>
-      actions.filter((p) => permissions[area][p]).map((p) => grant(area, p)));
+    body.permissions = Object.entries(PERMISSIONS).flatMap(([level, actions]) => actions.filter((p) => permissions[level]?.[p]).map((p) => grantOf(level, p)));
     if (permissions.export) body.permissions.push('export');
   }
   return body;
 }
 
-function key({ id, name, suffix, createdAt, lastUsedAt, authorIds, includeFutureAuthors, permissions }) {
-  const scopes = Object.entries(groups).map(([area, actions]) =>
-    [area, Object.fromEntries(actions.map((p) => [p, permissions.includes(grant(area, p))]))]);
+/** sources: only while several databases are open, the same as for a platform */
+function key({ id, name, suffix, createdAt, lastUsedAt, platformIds, sources, authorIds, permissions }) {
   return {
     id, name, last4: suffix, createdAt, lastUsedAt,
-    scope: { authorIds, future: includeFutureAuthors },
-    permissions: { ...Object.fromEntries(scopes), export: permissions.includes('export') },
+    scope: { platforms: new Set(sources?.map((s) => `${s.databaseId}/${s.id}`) ?? platformIds), authors: new Set(authorIds), along: new Set() },
+    permissions: {
+      ...Object.fromEntries(Object.entries(PERMISSIONS).map(([level, actions]) => [level, Object.fromEntries(actions.map((p) => [p, permissions.includes(grantOf(level, p))]))])),
+      export: permissions.includes('export'),
+    },
   };
 }
 
@@ -40,15 +42,10 @@ async function write(path, method, body) {
 }
 
 export const keyActions = {
-  PERMISSIONS: groups,
   keys: async () => (await request('/mcp/keys')).map(key),
   create: (draft) => write('', 'POST', input(draft)),
-  /** before: the key as it was. Authors of a database that is not open right now are not in it, so an unchanged list is not sent: that would take them from the key. */
-  update(id, draft, before) {
-    const { authorIds, ...body } = input(draft), had = new Set(before?.scope.authorIds);
-    const same = before && authorIds?.length === had.size && authorIds.every((x) => had.has(x));
-    return write(`/${id}`, 'PATCH', same ? body : { authorIds, ...body });
-  },
+  /** edit: only what has changed: { name, permissions, scope } */
+  update: (id, edit) => write(`/${id}`, 'PATCH', input(edit)),
   remove: (id) => write(`/${id}`, 'DELETE'),
   regenerate: (id) => write(`/${id}/regenerate`, 'POST'),
   clientConfig: (endpoint, secret) => JSON.stringify({

@@ -106,6 +106,7 @@
 .keyHead span { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.55; color: var(--ink-3); }
 .keyRow { display: flex; flex-direction: column; gap: 10px; }
 .keyName { max-width: 300px; }
+.presets { align-self: flex-start; }
 .keyActions { display: flex; justify-content: flex-end; gap: 6px; }
 .inlineLink { margin-left: 8px; font-weight: 600; color: var(--accent); }
 .inlineLink:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -169,6 +170,8 @@
   .notice > span { flex: 1; }
   .notice button { flex: 1 0 100%; margin: 0; padding-left: 24px; text-align: left; }
   .keyName { max-width: none; }
+  .presets { align-self: stretch; }
+  .presets button { flex: 1; padding: 0 6px; }
   .keyActions > button { flex: 1; height: 44px; }
   .sumLabel { font-size: 15.5px; }
   .progress { display: none; }

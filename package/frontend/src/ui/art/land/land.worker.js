@@ -1,8 +1,9 @@
-// Paints the pictures of the statistics, the multimedia page, the favorites, the databases and the snapshots away from the pages themselves: one job in, one picture out.
+// Paints the pictures of the statistics, the multimedia page, the favorites, the databases, the snapshots and the MCP keys away from the pages themselves: one job in, one picture out.
 import { Painter, litCanvas } from '../starry/engine.js';
 import { paintBookcase } from './bookcase.js';
 import { SHELF, paintBooks, paintShelf } from './books.js';
 import { paintField } from './crops.js';
+import { paintDabs } from './dabs.js';
 import { HOUSE, STAR, paintHome, paintLand, paintSky, paintStar, paintWind } from './night.js';
 import { FRAME_ROOM, paintFrame, paintRoom } from './room.js';
 import { STACK_RATIO, paintStack } from './stacks.js';
@@ -30,6 +31,7 @@ const JOBS = {
     }
     return sheet;
   },
+  dabs: ({ S, colours }) => paintDabs(S, colours),
   houses: ({ S }) => {
     const sheet = new OffscreenCanvas(HOUSE.kinds * HOUSE.w * S, HOUSE.h * S), c = sheet.getContext('2d');
     for (let k = 0; k < HOUSE.kinds; k++) c.drawImage(paintHome(S, k), k * HOUSE.w * S, 0);

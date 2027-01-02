@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,4 +97,71 @@ func TestMCPFederatedAuthorsAndPrimary(t *testing.T) {
 	c.call(t, "PUT access/mcp", `{"enabled":true}`, 200)
 	live.rpc(t, "tools/list", "{}", 401)
 	check(dormant.tool(t, "list_authors", "{}", false), []string{`"total":0`}, nil)
+}
+
+// The management API shows the libraries that are open. What was selected in
+// another one must neither be lost by an edit nor survive being revoked.
+func TestMCPScopeOfAbsentLibraries(t *testing.T) {
+	c := client(t)
+	a, b := c.dbs.active.dir.Path, filepath.Join(c.ProgramDir, "other")
+	c.call(t, "PUT access/mcp", `{"enabled":true}`, 200)
+	aid := c.dbs.active.db.ID
+	here := field(t, c.call(t, "POST authors", `{"platformId":"x","name":"Here"}`, 200), "id")
+	m := issueKey(t, c, fmt.Sprintf(`{"name":"both","permissions":["author.read"],"platformIds":["x"],"authorIds":[%q]}`, here))
+	patch := func(body string, want ...string) {
+		t.Helper()
+		c.call(t, "PATCH mcp/keys/"+m.keyID, body, 200, want...)
+	}
+	source := func(db, id string) string { return fmt.Sprintf(`{"databaseId":%q,"id":%q}`, db, id) }
+	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, b), 200)
+	bid := c.dbs.active.db.ID
+	own := field(t, c.call(t, "POST platforms", `{"name":"Own"}`, 200), "id")
+	there := field(t, c.call(t, "POST authors", `{"platformId":"x","name":"There"}`, 200), "id")
+	custom := field(t, c.call(t, "POST authors", fmt.Sprintf(`{"platformId":%q,"name":"Custom"}`, own), 200), "id")
+	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, a), 200)
+	if got := c.call(t, "GET mcp/keys", "", 200); strings.Contains(got, "sources") {
+		t.Fatal("a single library needs no sources", got)
+	}
+	mount := func() { t.Helper(); c.call(t, "POST database/mount", fmt.Sprintf(`{"path":%q}`, b), 200) }
+	leave := func() { t.Helper(); c.call(t, "DELETE database/mount/"+bid, "", 200) }
+	names := func(want ...string) {
+		t.Helper()
+		got := m.tool(t, "list_authors", "{}", false)
+		for _, name := range []string{"Here", "There", "Custom"} {
+			if strings.Contains(got, `"name":"`+name+`"`) != slices.Contains(want, name) {
+				t.Fatalf("want %v: %.400s", want, got)
+			}
+		}
+	}
+	// A platform with the same ID in the new library was never selected.
+	mount()
+	c.call(t, "GET mcp/keys", "", 200, `"sources":[`+source(aid, "x")+`]`)
+	all := fmt.Sprintf(`{"platformIds":["x",%q],"authorIds":[%q,%q,%q]}`, own, here, there, custom)
+	patch(all, source(aid, "x"), source(bid, "x"), source(bid, own))
+	names("Here", "There", "Custom")
+
+	// Replacing what is open leaves the library on the other drive alone.
+	leave()
+	names("Here")
+	patch(fmt.Sprintf(`{"platformIds":["x","fanbox"],"authorIds":[%q]}`, here))
+	patch(`{"name":"renamed"}`)
+	mount()
+	names("Here", "There", "Custom")
+	// A built-in platform is taken out everywhere.
+	leave()
+	patch(`{"platformIds":["fanbox"]}`, `"authorIds":[]`)
+	mount()
+	names("Custom")
+	// An empty list leaves nothing behind, on either level.
+	patch(all)
+	leave()
+	patch(`{"authorIds":[]}`)
+	mount()
+	names()
+	patch(all)
+	leave()
+	patch(`{"platformIds":[]}`)
+	mount()
+	names()
+	c.call(t, "GET mcp/keys", "", 200, `"platformIds":[]`)
 }

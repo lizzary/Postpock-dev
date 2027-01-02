@@ -92,6 +92,8 @@ export const usePlatforms = () => useQuery(...PLATFORMS);
 export const useAuthorList = () => useQuery(...AUTHORS);
 /** What goes when an author ([{ authorId }]) or a platform ([{ platformId, databaseId }], one for each database that has it) is deleted, see api.library.wouldDelete. */
 export const useWouldDelete = (parts) => useQuery(parts && `would-delete:${JSON.stringify(parts)}`, async () => (await Promise.all(parts.map(api.library.wouldDelete))).filter(Boolean), ['library', 'snapshots', 'connectionChange', 'postLists']);
+/** Some covers from the posts of a few authors: [{ id, url }] */
+export const useCoversOf = (authorIds, limit) => useQuery(authorIds.length ? `covers-of:${limit}:${authorIds.join(',')}` : null, () => api.library.coversOf(authorIds, limit), ['library']);
 /** One post by its id, for showing where a link leads. `data` is null when there is no such post. */
 export const useFoundPost = (id) => useQuery(id ? `found-post:${id}` : null, () => api.library.post(id), ['library']);
 
@@ -279,7 +281,8 @@ export const accessActions = {
 };
 
 // ------------------------------------------------------------------ MCP keys
-export const MCP_PERMISSIONS = api.mcp.PERMISSIONS;
+/** What a key may do and what it reaches, see data/domain/mcpKey.js. */
+export const { mcpKey } = api;
 export const useMcpKeys = (open = true) => useQuery(open ? 'mcp-keys' : null, api.mcp.keys, ['mcpKeys', 'library'], { retain: false });
 export const useAuthorDirectory = (open) => useQuery(open ? 'author-directory' : null, api.mcp.directory, ['library'], { retain: false });
 export const mcpActions = { create: api.mcp.create, update: api.mcp.update, remove: api.mcp.remove, regenerate: api.mcp.regenerate };

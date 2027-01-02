@@ -122,17 +122,18 @@ test('folder requests preserve special characters, extension lists and database 
   assert.deepEqual(calls[2], ['POST', '/api/host/folders', { parent: path, name: '库' }]);
 });
 
-test('the setup key carries the selected grants and author scope, without retaining the secret in key metadata', async (t) => {
-  const issued = { id: 'key_1', name: 'Demo', authorIds: ['a'], includeFutureAuthors: true, permissions: ['platform.read', 'post.editInfo'], secret: 'demo' };
+test('the setup key carries the chosen permissions and scope, without retaining the secret in key metadata', async (t) => {
+  const issued = { id: 'key_1', name: 'Demo', platformIds: ['x'], authorIds: ['a'], permissions: ['platform.read', 'post.editInfo'], secret: 'demo' };
   const calls = responses(t, issued);
   const result = await keyActions.create({
-    name: 'Demo', scope: { authorIds: ['a'], future: true },
+    name: 'Demo', scope: { platforms: new Set(['x']), authors: new Set(['a']) },
     permissions: { platform: { query: true }, author: {}, post: { editMeta: true } },
   });
   const { id, secret, ...body } = issued;
   assert.deepEqual(calls[0], ['POST', '/api/mcp/keys', body]);
   assert.equal(result.key.id, id);
   assert.equal(result.key.permissions.post.editMeta, true);
+  assert.deepEqual([...result.key.scope.platforms, ...result.key.scope.authors], ['x', 'a']);
   assert.equal(result.secret, secret);
   assert.equal('secret' in result.key, false);
 });

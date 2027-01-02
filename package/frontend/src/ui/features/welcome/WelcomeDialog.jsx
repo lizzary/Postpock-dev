@@ -1,7 +1,7 @@
 // First launch: what PostPock is, then three choices — password login, server mode, MCP (with a first key if wanted).
 // Nothing is applied until the end, except the key, which is created when asked for so it can be copied right away.
 import { useEffect, useRef, useState } from 'react';
-import { accessActions, mcpActions, settingsActions, useAccess, useAuthorDirectory, useSettings } from '../../../bridge/index.js';
+import { accessActions, mcpActions, mcpKey, settingsActions, useAccess, useAuthorDirectory, useSettings } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { isTouch } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -10,9 +10,8 @@ import { Dialog } from '../../components/overlay.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { PasswordInput } from '../../components/password.jsx';
 import { ServerAddresses } from '../server/ServerAddresses.jsx';
-import { PermissionMatrix } from '../mcp/PermissionMatrix.jsx';
 import { KeyReveal } from '../mcp/KeyReveal.jsx';
-import { PRESETS } from '../mcp/permissions.js';
+import { Presets } from '../mcp/Presets.jsx';
 import { WelcomeArt } from './WelcomeArt.jsx';
 import s from './Welcome.module.css';
 
@@ -28,7 +27,7 @@ export default function WelcomeDialog({ open, onClose }) {
   const [choice, setChoice] = useState({ password: access.password.enabled, server: access.server.enabled, mcp: access.mcp.enabled });
   const [pw, setPw] = useState({ next: '', confirm: '' });
   const [tried, setTried] = useState(false);
-  const [key, setKey] = useState({ state: 'ask', name: null, permissions: PRESETS.read(), secret: null, busy: false });
+  const [key, setKey] = useState({ state: 'ask', name: null, permissions: mcpKey.PRESETS.read(), secret: null, busy: false });
   const [finishing, setFinishing] = useState(false);
   const pwRef = useRef(null);
 
@@ -68,7 +67,7 @@ export default function WelcomeDialog({ open, onClose }) {
   const createKey = async () => {
     if (!directory || key.busy) return;
     setKey((k) => ({ ...k, busy: true }));
-    const res = await mcpActions.create({ name: key.name?.trim() || t('welcome.keyName'), scope: { authorIds: directory.authors.map((a) => a.id), future: true }, permissions: key.permissions });
+    const res = await mcpActions.create({ name: key.name?.trim() || t('welcome.keyName'), scope: mcpKey.choosePlatforms(mcpKey.noScope(), directory.platforms, true, directory), permissions: key.permissions });
     setKey((k) => ({ ...k, busy: false, ...(res.ok ? { state: 'made', secret: res.secret } : {}) }));
   };
 
@@ -155,7 +154,7 @@ export default function WelcomeDialog({ open, onClose }) {
                         </div>
                         <div className={s.keyRow}>
                           <TextInput value={key.name ?? t('welcome.keyName')} onChange={(e) => setKey((k) => ({ ...k, name: e.target.value }))} aria-label={t('mcp.name')} className={s.keyName} />
-                          <PermissionMatrix compact value={key.permissions} onChange={(permissions) => setKey((k) => ({ ...k, permissions }))} />
+                          <Presets className={s.presets} value={key.permissions} onChange={(permissions) => setKey((k) => ({ ...k, permissions }))} />
                         </div>
                         <div className={s.keyActions}>
                           <Button variant="ghost" size="sm" onClick={() => setKey((k) => ({ ...k, state: 'skipped' }))}>{t('welcome.skipKey')}</Button>
@@ -163,7 +162,7 @@ export default function WelcomeDialog({ open, onClose }) {
                         </div>
                       </div>
                     )}
-                    {key.state === 'made' && <KeyReveal secret={key.secret} endpoint={access.mcp.endpoint} compact />}
+                    {key.state === 'made' && <KeyReveal secret={key.secret} endpoint={access.mcp.endpoint} />}
                     {key.state === 'skipped' && (
                       <p className={s.small}>
                         {t('welcome.keySkipped')}

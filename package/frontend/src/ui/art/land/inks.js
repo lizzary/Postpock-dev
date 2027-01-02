@@ -31,3 +31,10 @@ export function inksOf(hex, earth, dusk = 0) {
     dark: [tone(-0.13, 0.86, -0.08), toRgb(toLch(earth).map((x, i) => (i ? x : x - dusk)))],
   };
 }
+
+/** The same for something that shines in the night, where a dark colour would be lost: { dark, base, light }. What has no colour becomes silver. */
+export function lightsOf(hex) {
+  const [L0, C0, h0] = toLch(hex), grey = C0 < 0.04, L = grey ? 0.8 : Math.min(0.8, Math.max(0.68, L0)), C = grey ? 0.028 : Math.min(C0, 0.17), h = grey ? 4.5 : h0;
+  const tone = (dL, kC = 1, dh = 0) => toRgb([L + dL, C * kC, h + dh]);
+  return { dark: [tone(-0.16, 0.95, -0.06), tone(-0.2, 0.9, 0.05)], base: [tone(0), tone(-0.05, 1.05, 0.05), tone(0.04, 0.95, -0.05)], light: [tone(0.12, 0.75), tone(0.17, 0.55, 0.05)] };
+}

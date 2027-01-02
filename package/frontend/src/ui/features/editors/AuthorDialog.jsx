@@ -80,10 +80,8 @@ export default function AuthorDialog({ open, onClose, author, platformId, databa
       else toast(t('editor.authorCreated', { name: saved.name }), { tone: 'ok', icon: 'user-plus' });
       onClose();
       if (!editing) navigate(paths.author(saved.id));
-    } catch (error) {
-      // The request reports the error. Keep the form and uploads for retry, unless that would save the author twice.
-      if (error.code === 'mcpGrantFailed') onClose();
-    } finally { setSaving(false); }
+    } catch { /* The request reports the error. Keep the form and uploads for retry. */ }
+    finally { setSaving(false); }
   };
 
   return (

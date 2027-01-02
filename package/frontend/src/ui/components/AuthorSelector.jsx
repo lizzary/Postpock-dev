@@ -32,10 +32,10 @@ function useGroups(authors, platforms, query, isDisabled, apart, showEmpty) {
 /**
  * For the stacked layout: showEmpty: platforms without anybody are there as well · apart: { is(author), label }: those come after the others of
  * their platform, under a line that unfolds, and the tick of the platform is not about them. Where there is nobody else they are simply listed ·
- * reveal: { ids: of platforms, others: unfold those that are set apart too, n }: opened whenever n is another
+ * reveal: { ids: of platforms, others: unfold those that are set apart too, n }: opened whenever n is another · foot: what stands under the list, in place of how many are chosen
  * authorMark(author): what stands after a name · authorProps(author), platformProps(platform): for a row, or the head of a section
  */
-export function AuthorSelector({ authors, platforms, value, onChange, layout = 'split', isDisabled, platformAside, platformProps, authorMeta, authorMark, authorProps, apart, showEmpty, reveal, autoFocus, className }) {
+export function AuthorSelector({ authors, platforms, value, onChange, layout = 'split', isDisabled, platformAside, platformProps, authorMeta, authorMark, authorProps, apart, showEmpty, reveal, foot, autoFocus, className }) {
   const t = useT();
   const narrow = useNarrow();
   const [query, setQuery] = useState('');
@@ -97,7 +97,7 @@ export function AuthorSelector({ authors, platforms, value, onChange, layout = '
     );
   };
 
-  if (layout === 'stacked' || narrow) return <Stacked {...{ t, groups, chosen, query, search, row, groupTick, platformAside, platformProps, apart, reveal, className, alone: layout !== 'stacked', onClear: () => onChange([]) }} />;
+  if (layout === 'stacked' || narrow) return <Stacked {...{ t, groups, chosen, query, search, row, groupTick, platformAside, platformProps, apart, reveal, foot, className, alone: layout !== 'stacked', onClear: () => onChange([]) }} />;
   return <Split {...{ t, groups, chosen, query, search, row, groupTick, platformAside, className, authors, onChange, setMany, isDisabled }} />;
 }
 
@@ -184,7 +184,7 @@ function Split({ t, groups, chosen, query, search, row, groupTick, platformAside
 const othersOf = (id) => `${id}+`;
 
 /** alone: it is not in a pane that gives it its height */
-function Stacked({ t, groups, chosen, query, search, row, groupTick, platformAside, platformProps, apart, reveal, className, alone, onClear }) {
+function Stacked({ t, groups, chosen, query, search, row, groupTick, platformAside, platformProps, apart, reveal, foot, className, alone, onClear }) {
   // sections open where something is chosen; searching opens every match
   const withChosen = () => {
     const has = (part) => !!part?.all.some((a) => chosen.has(a.id));
@@ -235,7 +235,7 @@ function Stacked({ t, groups, chosen, query, search, row, groupTick, platformAsi
         })}
         {!groups.length && <div className={s.none}>{t('picker.none')}</div>}
       </div>
-      {chosen.size > 0 && (
+      {foot !== undefined ? foot : chosen.size > 0 && (
         <div className={s.stackFoot}>
           <span className="num">{t('picker.selected', { n: chosen.size })}</span>
           <button type="button" className={s.clear} onClick={onClear}>{t('common.clear')}</button>

@@ -26,6 +26,7 @@ export { LIST_RANGES, daysOf, isWithin } from '../domain/listRange.js';
 export { diffPosts } from '../domain/postDiff.js';
 export { FILE_KINDS, kindOfExt } from '../domain/fileKinds.js';
 export { NOTE_LIMITS } from '../domain/media.js';
+export * as mcpKey from '../domain/mcpKey.js';
 export { snapshotTrouble } from '../domain/snapshots.js';
 export { FAVORITE_KINDS, favoriteKind, nameOf } from '../domain/favorites.js';
 

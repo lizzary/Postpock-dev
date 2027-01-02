@@ -225,14 +225,16 @@ test('a picture chosen before the database is sent to the one it is saved in, an
   releaseImage(image.url, true);
 });
 
-test('a key keeps authors that are not listed right now, unless its authors are changed', async (t) => {
-  const key = { id: 'k', name: 'Demo', suffix: 'abcd', authorIds: ['one', 'two'], includeFutureAuthors: false, permissions: [] };
+test('a key says in which databases its platforms are chosen, and its scope is sent as a whole or not at all', async (t) => {
+  const key = { id: 'k', name: 'Demo', suffix: 'abcd', platformIds: ['p1', 'x'], sources: [{ databaseId: 'db_a', id: 'x' }, { databaseId: 'db_b', id: 'p1' }], authorIds: ['one'], permissions: [] };
   const { calls } = service(t, [key], key, key);
-  const [before] = await keyActions.keys();
-  await keyActions.update('k', { scope: { authorIds: ['two', 'one'], future: true } }, before);
-  assert.deepEqual(calls.at(-1), ['PATCH', '/mcp/keys/k', { includeFutureAuthors: true }]);
-  await keyActions.update('k', { scope: { authorIds: ['one'], future: true } }, before);
-  assert.deepEqual(calls.at(-1), ['PATCH', '/mcp/keys/k', { authorIds: ['one'], includeFutureAuthors: true }]);
+  const [{ scope }] = await keyActions.keys();
+  assert.deepEqual([[...scope.platforms], [...scope.authors]], [['db_a/x', 'db_b/p1'], ['one']]);
+  await keyActions.update('k', { name: 'Other' });
+  assert.deepEqual(calls.at(-1), ['PATCH', '/mcp/keys/k', { name: 'Other' }]);
+  // a platform of the service has the same ID in both databases
+  await keyActions.update('k', { scope: { platforms: new Set(['db_a/x', 'db_b/x', 'db_b/p1']), authors: new Set(['one', 'two']) } });
+  assert.deepEqual(calls.at(-1), ['PATCH', '/mcp/keys/k', { platformIds: ['x', 'p1'], authorIds: ['one', 'two'] }]);
 });
 
 test('a database from another version says which one it takes, and only a newer one can be opened by an update', async (t) => {

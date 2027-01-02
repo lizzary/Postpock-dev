@@ -32,7 +32,7 @@ test('Go service: first launch, locking, key issuance, preferences and switching
   assert.equal(access.getSnapshot().server.running, false);
   assert.equal((await access.setServer(false)).ok, true);
 
-  const draft = { name: 'Read', scope: { authorIds: [], future: true }, permissions: { platform: {}, author: {}, post: { view: true } } };
+  const draft = { name: 'Read', scope: { platforms: ['x'], authors: [] }, permissions: { platform: {}, author: {}, post: { view: true } } };
   const issued = await keyActions.create(draft);
   assert.ok(issued.secret);
   assert.deepEqual((await keyActions.keys())[0], issued.key);

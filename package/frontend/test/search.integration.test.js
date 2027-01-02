@@ -7,8 +7,6 @@ import { watchPage, withBackend } from '../test-support/backend.js';
 import { request } from '../src/data/api/http.js';
 import { readTasks, waitTask } from '../src/data/api/tasks.js';
 import { favoriteSearch, search } from '../src/data/api/search.js';
-import { access, initializeAccess } from '../src/data/api/access.js';
-import { keyActions } from '../src/data/api/keys.js';
 
 const post = (path, body) => request(path, { method: 'POST', body });
 async function populate() {
@@ -62,52 +60,8 @@ test('Go search streams author, article, document and favorite hits in the selec
   assert.deepEqual((await run(favoriteSearch, { text: 'snow', fields })).hits.map((h) => h.id), [postId]);
 }));
 
-test('issued MCP client configuration authenticates only while the key and service are active', {
-  skip: !process.env.POSTPOCK_TEST_EXE, timeout: 30_000,
-}, (t) => withBackend(t, async ({ base }) => {
-  await initializeAccess();
-  await access.completeSetup({ mcp: true, server: false });
-  const { endpoint } = access.getSnapshot().mcp;
-  assert.equal(endpoint, base + '/mcp');
-  const draft = {
-    name: 'Access', scope: { authorIds: [], future: true },
-    permissions: { platform: { query: true }, author: {}, post: {} },
-  };
-  const issued = await keyActions.create(draft);
-  const rpc = async (secret, status) => {
-    const { postpock: config } = JSON.parse(keyActions.clientConfig(endpoint, secret)).mcpServers;
-    const res = await fetch(new URL(config.url).pathname, {
-      method: 'POST', headers: { ...config.headers, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json', 'MCP-Protocol-Version': '2025-11-25' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
-    });
-    assert.equal(res.status, status);
-    return status === 200 ? (await res.json()).result.tools.map((tool) => tool.name) : [];
-  };
-  assert.deepEqual((await rpc(issued.secret, 200)).sort(), ['list_platforms', 'search']);
-  const author = await post('/authors', { name: 'New', platformId: 'x' });
-  const [key] = await keyActions.keys();
-  assert.ok(key.lastUsedAt);
-  assert.deepEqual(key.scope.authorIds, [author.id]);
-  assert.ok(!('secret' in key));
-  const edited = await keyActions.update(key.id, {
-    ...draft, scope: { authorIds: [author.id], future: false },
-    permissions: { platform: {}, author: { query: true }, post: { view: true, editMeta: true } },
-  });
-  assert.ok(edited.ok && !edited.secret);
-  const tools = await rpc(issued.secret, 200);
-  assert.ok(tools.includes('list_authors') && tools.includes('list_posts') && !tools.includes('list_platforms'));
-  const rotated = await keyActions.regenerate(key.id);
-  await rpc(issued.secret, 401);
-  await rpc(rotated.secret, 200);
-  await access.setMcp(false);
-  await rpc(rotated.secret, 404);
-  await access.setMcp(true);
-  await keyActions.remove(key.id);
-  await rpc(rotated.secret, 401);
-}));
-
-test('Chrome production build: global and favorite search, MCP key creation, editing, rotation and deletion', {
-  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 70_000,
+test('Chrome production build: global and favorite search', {
+  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 60_000,
 }, (t) => withBackend(t, async ({ dir, base }) => {
   await cp('dist', join(dir, 'frontend'), { recursive: true });
   const { authorId, postId, fileId } = await populate();
@@ -146,36 +100,6 @@ test('Chrome production build: global and favorite search, MCP key creation, edi
     const { fields, authorIds } = (await asked).postDataJSON();
     assert.deepEqual([fields, authorIds], [['title', 'body', 'image', 'file', 'notes'], [authorId]]);
     await input.press('Escape');
-    await click('设置');
-    await click('MCP');
-    await page.getByRole('button', { name: /管理密钥/ }).click();
-    const sheet = page.getByRole('dialog', { name: 'MCP 密钥' });
-    await click('开启 MCP 服务', sheet);
-    await click('新建密钥', sheet);
-    const name = sheet.getByRole('textbox', { name: '名称' });
-    await name.fill('Local reader');
-    await click('全部作者', sheet);
-    await sheet.getByRole('radio', { name: '只读' }).click();
-    await click('创建密钥', sheet);
-    await sheet.getByText('密钥已创建', { exact: true }).waitFor();
-    const secret = sheet.locator('code').filter({ hasText: /^ppk_/ });
-    const first = await secret.textContent();
-    assert.ok(first.length > 32);
-    await click('我已保存', sheet);
-    await secret.waitFor({ state: 'hidden' });
-    await name.fill('Updated');
-    const update = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/api/mcp/keys/'));
-    await click('保存', sheet);
-    assert.deepEqual((await update).postDataJSON(), { name: 'Updated' });
-    await sheet.getByText('Updated', { exact: true }).first().waitFor();
-    await click('重新生成', sheet);
-    await click('重新生成', page.getByRole('dialog', { name: '重新生成密钥' }));
-    await sheet.getByText('已生成新密钥').waitFor();
-    assert.ok(first !== await secret.textContent());
-    await click('删除密钥', sheet);
-    await click('删除', page.getByRole('dialog', { name: '删除密钥' }));
-    await sheet.getByText('还没有密钥').waitFor();
-    assert.deepEqual(await keyActions.keys(), []);
     await page.goto(base + '/#/favorites');
     await page.reload();
     const searchBox = page.getByPlaceholder('在收藏夹中搜索');

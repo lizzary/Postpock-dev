@@ -1,4 +1,4 @@
-// Where the statistics, the multimedia page, the favorites and the databases have their pictures painted. Jobs wait in line for one of two workers; finished pictures are
+// Where the statistics, the multimedia page, the favorites, the databases and the MCP keys have their pictures painted. Jobs wait in line for one of two workers; finished pictures are
 // kept for a while, so that a view that comes back is there at once.
 
 const HANDS = Math.min(2, Math.max(1, (navigator.hardwareConcurrency ?? 2) - 1));

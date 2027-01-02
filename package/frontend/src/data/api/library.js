@@ -209,6 +209,11 @@ export const library = {
     const covers = await request('/posts/covers?limit=' + limit);
     return covers.map((p) => previewUrl(fileUrl(p.coverId), 400));
   },
+  /** Covers from the posts of a few authors, one of each first: [{ id, url }] */
+  async coversOf(authorIds, limit) {
+    const lists = await Promise.all(authorIds.map((authorId) => request('/posts/covers?' + new URLSearchParams({ authorId, limit }))));
+    return Array.from({ length: limit }, (_, i) => lists.map((posts) => posts[i])).flat().filter(Boolean).slice(0, limit).map((p) => ({ id: p.id, url: fileUrl(p.coverId) }));
+  },
   createAuthor: (form) => saveAuthor(null, form),
   updateAuthor: saveAuthor,
   createPlatform, updatePlatform,

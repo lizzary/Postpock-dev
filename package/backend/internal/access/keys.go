@@ -53,6 +53,9 @@ type Key struct {
 	AuthorIDs   []string   `json:"authorIds"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	LastUsedAt  *time.Time `json:"lastUsedAt"`
+	// Where the platforms are selected, in the form of Platform.Sources. Built-in
+	// ones share their ID, which alone cannot tell several open libraries apart.
+	Sources []library.PlatformSource `json:"sources,omitempty"`
 }
 
 type Issued struct {
