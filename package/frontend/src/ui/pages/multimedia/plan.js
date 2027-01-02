@@ -1,5 +1,6 @@
 // What the multimedia page is set to, what it asks the library for, and which files are on a page of it.
 import { fuzzyHabit } from '../../lib/habit.js';
+import { pageWidth } from '../../lib/stick.js';
 
 const FILES = 120;               // on a page: whole rows, whether there are 2, 3, 4, 5, 6, 8, 10 or 12 files in each
 const AUTHORS = 12;              // on a page, when every author has a wall of their own
@@ -44,8 +45,6 @@ export function waysOf(asked, found, { done, failed }) {
 export const isNarrowed = (s) => !!(s.text.trim() || s.like || s.kind || s.noted || s.unindexed);
 
 // ------------------------------------------------------------------ columns
-/** How wide the wall is, before it is there to be measured: the page without its margins (see --gutter and --maxw). */
-export const likelyWidth = () => { const w = document.documentElement.clientWidth; return Math.min(1520, w - 2 * Math.min(64, Math.max(20, w * 0.042))); };
 export const mostColumns = (width) => Math.min(12, Math.max(2, Math.floor(width / 58)));
 /** chosen: how many were asked for; null for as many as suit the width */
 export const columnsFor = (width, chosen) => Math.min(mostColumns(width), chosen ?? Math.min(6, Math.max(2, Math.round(width / 262))));
@@ -88,7 +87,7 @@ export function placeOf({ groups }, i, { unfolded, columns }) {
 /** The files that are on a page. */
 export const filesOn = (found, place) => layPage(found, place).sections.flatMap(({ from, to }) => found.ids.slice(from, to));
 /** …on the one the multimedia page opens with, so that they can be read before it is shown. */
-export const firstFiles = (state) => (found, view) => filesOn(found, { ...state, columns: columnsFor(likelyWidth(), view.columns) });
+export const firstFiles = (state) => (found, view) => filesOn(found, { ...state, columns: columnsFor(pageWidth(), view.columns) });
 
 /** Which post the i-th file belongs to: { k, from, count }, by where the posts begin. */
 export function postAt({ ids, starts }, i) {

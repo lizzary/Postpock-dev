@@ -154,6 +154,19 @@
 .stepper input { padding: 0; border: 0; background: none; text-align: center; font-size: 14px; font-weight: 620; color: var(--ink); }
 .stepper input:focus-visible { box-shadow: none; }
 
+/* ------------------------------------------------------------------ slider
+   A finger moves the handle sideways. Left to the browser that is also its gesture for going back to the page before */
+.slider { --track: 3px; appearance: none; touch-action: pan-y; width: 104px; height: 22px; margin: 0; background: none; cursor: pointer; }
+.slider::-webkit-slider-runnable-track { height: var(--track); border-radius: 2px; background: linear-gradient(90deg, var(--ink-3) calc(var(--p) * 100%), var(--line-2) 0); }
+.slider::-moz-range-track { height: var(--track); border-radius: 2px; background: linear-gradient(90deg, var(--ink-3) calc(var(--p) * 100%), var(--line-2) 0); }
+.slider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: calc((var(--track) - 14px) / 2); border-radius: 4px; background: var(--primary); box-shadow: 0 0 0 2.5px var(--bg), var(--shadow-1); transition: transform var(--dur-2) var(--ease-back); }
+.slider::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 4px; background: var(--primary); box-shadow: 0 0 0 2.5px var(--bg), var(--shadow-1); transition: transform var(--dur-2) var(--ease-back); }
+.slider:hover::-webkit-slider-thumb { transform: scale(1.12); }
+.slider:active::-webkit-slider-thumb { transform: scale(1.22) rotate(8deg); }
+.slider:hover::-moz-range-thumb { transform: scale(1.12); }
+.slider:focus-visible { border-radius: var(--r-1); }
+.slider:disabled { opacity: 0.4; pointer-events: none; }
+
 /* ------------------------------------------------------------------ segmented */
 .seg {
   position: relative;
@@ -302,6 +315,10 @@
   .stepper { height: 42px; }
   .stepper button { width: 40px; height: 38px; }
   .stepper input { min-width: 3ch; font-size: 16px; }
+
+  .slider { --track: 4px; width: 140px; height: 40px; }
+  .slider::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: calc((var(--track) - 22px) / 2); border-radius: 6px; }
+  .slider::-moz-range-thumb { width: 22px; height: 22px; border-radius: 6px; }
 
   .seg_md .segOpt { height: 38px; font-size: 14.5px; }
   .seg_sm .segOpt { height: 36px; padding: 0 12px; font-size: 14px; }

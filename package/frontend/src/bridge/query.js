@@ -162,11 +162,23 @@ export function clearFailedPages() {
   for (const [key, entry] of suspended) if (entry.status === 'error') suspended.delete(key);
 }
 
-/** Start a page's data early; resolves once it is in the cache (a later useSuspenseQuery then renders at once). */
+/** Ask for something that is going to be needed once what comes before it is there, so that one does not wait for the other. */
+export const startSuspense = (key, fetcher, topics = []) => { suspenseEntry(`${topics.join(',')}|${key}`, fetcher); };
+
+/**
+ * Start a page's data early; resolves to it once it is in the cache (a later useSuspenseQuery then renders at once), or to
+ * undefined if it could not be read. It is kept up to date until somebody uses it, or it is released.
+ */
 export function preloadSuspense(key, fetcher, topics = []) {
   const e = suspenseEntry(`${topics.join(',')}|${key}`, fetcher);
   e.ahead = true;
-  return e.promise.then(() => undefined, () => undefined);
+  return e.promise.then((data) => data, () => undefined);
+}
+
+/** What was read ahead is not needed after all, or could not be read and has to be asked for again. */
+export function releaseSuspense(key, topics = []) {
+  const full = `${topics.join(',')}|${key}`, e = suspended.get(full);
+  if (e?.status === 'error') suspended.delete(full); else if (e) e.ahead = false;
 }
 
 /** Show `data` in place of what a page has now (the answer to a save), instead of the old data until the next refresh. */
@@ -205,7 +217,7 @@ export function useSuspenseQuery(key, fetcher, topics = []) {
       entry.listeners.delete(rerender);
       // View changes do not emit library events. Reload their saved state on
       // return and avoid retaining the entire ID list for every media filter.
-      if ((key === 'home' || key === 'favorites' || key.startsWith('multimedia:')) && !entry.listeners.size && suspended.get(full) === entry) suspended.delete(full);
+      if ((key === 'home' || key === 'favorites' || /^(multimedia|view):/.test(key)) && !entry.listeners.size && suspended.get(full) === entry) suspended.delete(full);
     };
   }, [full, e]);
   use(e.promise);

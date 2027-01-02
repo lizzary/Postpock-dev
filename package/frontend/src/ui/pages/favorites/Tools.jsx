@@ -4,7 +4,7 @@ import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { useNarrow, useSlim } from '../../lib/useNarrow.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { Checkbox, IconButton, Segmented, Select } from '../../components/controls.jsx';
+import { Checkbox, IconButton, Segmented, Select, Slider } from '../../components/controls.jsx';
 import { Popover } from '../../components/overlay.jsx';
 import { SearchField } from '../../features/search/SearchField.jsx';
 import { FIELDS, SIZES, SORTS } from './plan.js';
@@ -28,7 +28,7 @@ export function Tools({ ref, state, set, setScope, counts, scope, view, setView,
   const sizes = (
     <label className={s.perRow}>
       <Icon name="tiles" size={14} />
-      <input type="range" min={1} max={SIZES} value={size} aria-label={t('favorites.size')} style={{ '--p': (size - 1) / (SIZES - 1) }} onChange={(e) => setView({ size: Number(e.target.value) })} />
+      <Slider min={1} max={SIZES} value={size} label={t('favorites.size')} onChange={(next) => setView({ size: next })} />
       <Icon name="image" size={19} />
     </label>
   );

@@ -11,15 +11,6 @@
 .options hr { width: calc(100% - 20px); height: 1px; margin: 6px 10px; border: 0; background: var(--line); }
 
 .perRow { display: inline-flex; align-items: center; gap: 10px; font-size: 12.5px; white-space: nowrap; color: var(--ink-3); }
-.perRow input { --track: 3px; appearance: none; width: 104px; height: 22px; margin: 0; background: none; cursor: pointer; }
-.perRow input::-webkit-slider-runnable-track { height: var(--track); border-radius: 2px; background: linear-gradient(90deg, var(--ink-3) calc(var(--p) * 100%), var(--line-2) 0); }
-.perRow input::-moz-range-track { height: var(--track); border-radius: 2px; background: linear-gradient(90deg, var(--ink-3) calc(var(--p) * 100%), var(--line-2) 0); }
-.perRow input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: calc((var(--track) - 14px) / 2); border-radius: 4px; background: var(--primary); box-shadow: 0 0 0 2.5px var(--bg), var(--shadow-1); transition: transform var(--dur-2) var(--ease-back); }
-.perRow input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 4px; background: var(--primary); box-shadow: 0 0 0 2.5px var(--bg), var(--shadow-1); transition: transform var(--dur-2) var(--ease-back); }
-.perRow input:hover::-webkit-slider-thumb { transform: scale(1.12); }
-.perRow input:active::-webkit-slider-thumb { transform: scale(1.22) rotate(8deg); }
-.perRow input:hover::-moz-range-thumb { transform: scale(1.12); }
-.perRow input:focus-visible { border-radius: var(--r-1); }
 
 @media (max-width: 1240px) {
   .tools { flex-wrap: wrap; }
@@ -32,9 +23,6 @@
   .options { min-width: 240px; font-size: 15.5px; }
   .options > label { min-height: 48px; }
   .perRow { font-size: 14px; }
-  .perRow input { --track: 4px; width: 140px; height: 40px; }
-  .perRow input::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: calc((var(--track) - 22px) / 2); border-radius: 6px; }
-  .perRow input::-moz-range-thumb { width: 22px; height: 22px; border-radius: 6px; }
 }
 /* what is searched for goes with the page, what is shown of it stays (SEARCH in MultimediaPage.jsx) */
 @media (max-width: 700px) {

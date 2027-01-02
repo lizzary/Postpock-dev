@@ -1,7 +1,7 @@
 // The bridge: React hooks and actions over the data layer. UI components import from here and nowhere else.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as api from '../data/api/index.js';
-import { useQuery, useSuspenseQuery, useDebounced, useSteady, preloadQuery, preloadSuspense, renewSuspense, replaceSuspense } from './query.js';
+import { useQuery, useSuspenseQuery, useDebounced, useSteady, preloadQuery, preloadSuspense, releaseSuspense, renewSuspense, replaceSuspense, startSuspense } from './query.js';
 import { loadMedia, saveNotes, useMediaItems } from './media.js';
 
 export { useMediaItems };
@@ -33,7 +33,8 @@ export function usePageOrder(version, saved = null) {
 const PAGE_DATA = {
   home: () => ['home', orderedPage(api.library.home), ['library', 'connectionChange']],
   author: (id) => [`author:${id}`, () => api.library.author(id), ['library', 'connectionChange', 'postLists']],
-  posts: (authorId, q) => [`posts:${authorId}:${q.page}:${q.pageSize}:${q.sort}`, () => api.library.posts(authorId, q), ['library', 'postLists']],
+  view: (authorId) => [`view:${authorId}`, () => api.views.get(authorId), []],
+  posts: (authorId, { page, pageSize, sort, whole }) => [`posts:${authorId}:${page}:${pageSize}:${sort}:${whole}`, () => api.library.posts(authorId, { page, pageSize, sort, whole }), ['library', 'postLists']],
   post: (id) => [`post:${id}`, () => api.library.post(id), ['library', 'postLists']],
   stats: () => ['stats', api.stats.overview, ['stats']],
   favorites: () => ['favorites', orderedPage(api.favorites.all), ['favorites', 'library']],
@@ -45,10 +46,11 @@ const PAGE_DATA = {
   }, query.unindexed || query.like ? ['library', 'index'] : ['library']],
 };
 const PLATFORMS = ['platforms', api.library.platforms, ['library', 'connectionChange']], AUTHORS = ['authors', api.library.authors, ['library']];
-/** How an author's posts are listed until the reader turns a page or picks another order. */
-export const POSTS_QUERY = { page: 1, pageSize: 12, sort: 'published-desc' };
+export const PAGE_SIZES = api.PAGE_SIZES;
+/** What there is to read for a page of an author's posts, the way they are shown (see useAuthorView): the query for usePosts. */
+export const postsOn = (page, { pageSize, sort, crop }) => ({ page, pageSize, sort, whole: !crop });
 export const useHome = () => useSuspenseQuery(...PAGE_DATA.home());
-export const useAuthor = (id) => useSuspenseQuery(...PAGE_DATA.author(id));
+export const useAuthor = (id) => { startSuspense(...PAGE_DATA.view(id)); return useSuspenseQuery(...PAGE_DATA.author(id)); };
 export const usePosts = (authorId, query) => useSuspenseQuery(...PAGE_DATA.posts(authorId, query));
 export const usePost = (id) => useSuspenseQuery(...PAGE_DATA.post(id));
 export const useStats = () => useSuspenseQuery(...PAGE_DATA.stats());
@@ -82,7 +84,7 @@ export const preloadPage = async ({ name, id, ...scope }) => {
   }
   return Promise.all([
     preloadSuspense(...PAGE_DATA[name](id)),
-    name === 'author' && preloadSuspense(...PAGE_DATA.posts(id, POSTS_QUERY)),
+    name === 'author' && preloadSuspense(...PAGE_DATA.view(id)).then((view) => view && preloadSuspense(...PAGE_DATA.posts(id, postsOn(1, view)))),
     name === 'stats' && prepareSpace(scope),
   ]);
 };
@@ -113,6 +115,13 @@ export const libraryActions = {
   },
   setPlatformOrder: api.library.setPlatformOrder,
   postIds: api.library.postIds,
+  /** Have a page of posts at hand before it is shown. → whether it could be read. What is then not shown after all has to be released. */
+  readPosts: async (authorId, query) => {
+    const [key, load, topics] = PAGE_DATA.posts(authorId, query), found = await preloadSuspense(key, load, topics);
+    if (!found) releaseSuspense(key, topics);
+    return !!found;
+  },
+  releasePosts: (authorId, query) => { const [key, , topics] = PAGE_DATA.posts(authorId, query); releaseSuspense(key, topics); },
   deletePosts: api.library.deletePosts,
   /** Their pages still say that there is no such post. That is put right first, so that one can go back to them at once. */
   restorePosts: async (tokens) => {
@@ -129,20 +138,19 @@ export const libraryActions = {
 };
 
 /**
- * Page settings of one author, updated optimistically: the UI changes at once, the save is fire-and-forget,
- * and the stored value is only read again the next time the page loads.
+ * How the posts of one author are shown (see data/domain/authorView.js), updated optimistically: the UI changes at once, the
+ * save is fire-and-forget, and the stored value is only read again the next time the page loads.
  */
 export function useAuthorView(authorId) {
-  const { data } = useQuery(authorId ? `view:${authorId}` : null, () => api.views.get(authorId), []);
-  const [local, setLocal] = useState(null);
-  useEffect(() => { setLocal(null); }, [authorId]);
-  const view = local ?? data ?? null;
+  const saved = useSuspenseQuery(...PAGE_DATA.view(authorId));
+  const [own, setOwn] = useState(null);
+  const view = own ?? saved;
   const current = useRef(view);
   current.current = view;
   const update = useCallback((patch) => {
-    const next = { ...(current.current ?? {}), ...patch };
+    const next = { ...current.current, ...patch };
     current.current = next;
-    setLocal(next);
+    setOwn(next);
     api.views.save(authorId, next);
   }, [authorId]);
   return [view, update];

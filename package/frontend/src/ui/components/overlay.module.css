@@ -1,6 +1,7 @@
+/* over the messages, as menus are (see .toasts) */
 .popover {
   position: fixed;
-  z-index: 120;
+  z-index: 128;
   top: 0;
   left: 0;
   background: var(--bg-raised);

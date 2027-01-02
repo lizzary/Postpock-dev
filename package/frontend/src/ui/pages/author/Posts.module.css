@@ -1,0 +1,111 @@
+.posts { max-width: calc(var(--maxw) + 2 * var(--gutter)); margin: 56px auto 0; padding: 0 var(--gutter); }
+.hung { touch-action: pan-y; }              /* two fingers are for the size of the cards (see usePinch) */
+.grid { overflow-anchor: none; transition: opacity 260ms var(--ease-out); }
+.grid[data-pending='true'] { opacity: 0.45; pointer-events: none; transition-delay: 100ms; }
+
+/* ------------------------------------------------------------------ a card
+   --ratio: proportions of its cover, --share: how much of its row it takes up */
+.item { position: relative; min-width: 0; border-radius: var(--r-2); animation: rise 640ms var(--ease-out) both; animation-delay: calc(var(--i) * 30ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+.card { display: flex; flex-direction: column; color: inherit; }
+.cover { position: relative; flex-shrink: 0; aspect-ratio: var(--ratio); overflow: hidden; border-radius: var(--r-2); box-shadow: 0 0 0 1px var(--line), var(--shadow-1); transition: transform 520ms var(--ease-out), box-shadow 520ms var(--ease-out); }
+.grid[data-whole='true'] .cover { max-height: max(300px, 74vh); }
+.picture { position: absolute !important; inset: 0; }
+.picture img { transition: opacity 520ms var(--ease-out), transform 1200ms var(--ease-out) !important; }
+.item:hover .cover { transform: translateY(-4px); box-shadow: 0 0 0 1px var(--line), var(--shadow-2); }
+.item:hover .picture img { transform: scale(1.03); }
+/* a post without a picture begins with its words, on lined paper */
+.words { --line-h: 25px; position: absolute; inset: 0; overflow: hidden; padding: 10px 16px 0; background: repeating-linear-gradient(transparent 0 calc(var(--line-h) - 1px), var(--line) 0 var(--line-h)) 0 8px, var(--bg-raised); font-size: 15px; line-height: var(--line-h); color: var(--ink-3); overflow-wrap: anywhere; }
+.words:has(> svg) { display: grid; place-items: center; padding: 0; color: var(--ink-4); }
+.badges { position: absolute; right: 10px; bottom: 10px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: calc(100% - 20px); }
+.badges > span { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: var(--r-1); background: rgba(14, 18, 30, 0.52); color: #f4efe2; font-size: 11.5px; font-weight: 560; backdrop-filter: blur(6px); }
+.text { display: flex; flex-direction: column; min-width: 0; padding: 14px 2px 0; }
+.dates { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 12.5px; }
+.dates time { color: var(--ink-3); letter-spacing: 0.03em; }
+/* gone from the platform: what is here is all there is of it */
+.only { display: inline-flex; align-items: center; gap: 5px; font-weight: 560; color: color-mix(in srgb, var(--only) 74%, var(--ink)); }
+.title, .subtitle { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.title { margin-top: 5px; font-size: 18px; font-weight: 540; line-height: 1.38; letter-spacing: -0.005em; -webkit-line-clamp: var(--lines, 3); }
+.subtitle { margin-top: 5px; font-size: 13.5px; line-height: 1.7; color: var(--ink-2); -webkit-line-clamp: 2; }
+
+/* ------------------------------------------------------------------ side by side
+   data-text: how much is written under the covers, and how large (see textFor) */
+.grid[data-layout='grid'] { --beside: 24px; --below: 34px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--below) var(--beside); }
+.grid[data-layout='grid']:is([data-n='7'], [data-n='8']) { --beside: 16px; --below: 28px; }
+.grid[data-layout='grid'][data-n='6'] { --beside: 20px; --below: 30px; }
+.grid[data-layout='grid']:is([data-n='3'], [data-n='4']) { --beside: 28px; --below: 38px; }
+.grid[data-layout='grid'][data-n='2'] { --beside: 40px; --below: 44px; }
+.grid[data-layout='grid'] > .item { width: calc((100% - (var(--n) - 1) * var(--beside)) * var(--share, 1 / var(--n))); }
+.grid[data-layout='grid']:is([data-text='m'], [data-text='s'], [data-text='xs']) { --lines: 2; }
+.grid[data-layout='grid'][data-text='m'] .text { padding-top: 12px; }
+.grid[data-layout='grid'][data-text='m'] .title { font-size: 16px; line-height: 1.4; }
+.grid[data-layout='grid'][data-text='m'] .subtitle { font-size: 13px; line-height: 1.62; }
+.grid[data-layout='grid']:is([data-text='s'], [data-text='xs']) {
+  .text { padding: 10px 1px 0; }
+  .dates { font-size: 12px; }
+  .title { margin-top: 3px; font-size: 15px; line-height: 1.42; }
+  .subtitle { display: none; }
+  .badges { right: 7px; bottom: 7px; gap: 4px; }
+  .badges > span { padding: 2px 6px; font-size: 11px; }
+}
+.grid[data-layout='grid'][data-text='xs'] {
+  .text { padding-top: 8px; }
+  .title { font-size: 14px; }
+  .only > span { display: none; }
+  .words { --line-h: 21px; padding: 8px 11px 0; font-size: 13px; }
+}
+
+/* ------------------------------------------------------------------ one under the other */
+.grid[data-layout='single'] { --edge: 26px; --picture: min(40%, 520px); --ratio: 1.78; }
+.grid[data-layout='single'] .item { padding: var(--edge) 0; border-bottom: 1px solid var(--line); }
+.grid[data-layout='single'] .item:first-child { padding-top: 0; }
+.grid[data-layout='single'] .card { flex-direction: row; align-items: center; gap: 36px; }
+.grid[data-layout='single'] .cover { width: var(--picture); }
+.grid[data-layout='single'][data-whole='true'] .cover { aspect-ratio: max(1.5, var(--ratio)); }
+.grid[data-layout='single'] .text { flex: 1; padding: 0; }
+.grid[data-layout='single'] .title { margin-top: 7px; font-size: 23px; line-height: 1.3; }
+.grid[data-layout='single'] .subtitle { margin-top: 7px; font-size: 14.5px; -webkit-line-clamp: 3; }
+.read { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; color: var(--ink-3); font-size: 13.5px; transition: gap 300ms var(--ease-out), color var(--dur-2); }
+.item:hover .read { gap: 10px; color: var(--ink); }
+
+/* ------------------------------------------------------------------ choosing posts
+   The tick is in the corner of the cover when that is pointed at; once there is one, the whole card is chosen. Its star is in the other corner */
+.tick { --at: 0px; position: absolute; top: var(--at); left: 0; display: grid; place-items: center; width: 44px; height: 44px; opacity: 0; transition: opacity var(--dur-2), transform 520ms var(--ease-out); }
+.tick > span { border-radius: 5px; box-shadow: 0 0 0 1.5px rgba(255, 250, 240, 0.85), 0 1px 6px rgba(12, 18, 38, 0.4); }
+.item:hover .tick, .grid[data-selecting='true'] .tick { opacity: 1; }
+.item > .star { --at: 0px; top: calc(var(--at) + 10px); right: 10px; width: 32px; height: 32px; transition: opacity var(--dur-2), transform 520ms var(--ease-out); }
+.item:hover > :is(.tick, .star) { transform: translateY(-4px); }
+.grid[data-layout='single'] .item:not(:first-child) > :is(.tick, .star) { --at: var(--edge); }
+.grid[data-layout='single'] .item > .star { right: auto; left: calc(var(--picture) - 42px); }
+.grid[data-selecting='true'] { user-select: none; }
+.grid[data-selecting='true'] .card { cursor: pointer; touch-action: manipulation; }
+.item[data-picked='true'] .cover { box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 5px var(--star); }
+.card[role='checkbox']:focus-visible { box-shadow: none; }
+.card[role='checkbox']:focus-visible .cover { box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 5px var(--accent); }
+@media (hover: none) { .tick { display: none; } .grid[data-selecting='true'] .tick { display: grid; } }
+.deleteChosen:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+/* deleted: the card goes, then the others take its place */
+.item[data-going='true'] { animation: go 260ms var(--ease-in-out) both; }
+@keyframes go { to { opacity: 0; transform: scale(0.94); } }
+.grid[data-quiet='true'] .item:not([data-going='true']) { animation: none; }
+/* without motion base.css lets everything change within 1 ms. Here it has to have its size at once: by that the post that is looked at
+   is put back in its place (see useRearrange.js) */
+@media (prefers-reduced-motion: reduce) { .item, .item * { transition: none !important; } }
+
+@media (pointer: coarse) { .card { -webkit-touch-callout: none; user-select: none; } }
+@media (max-width: 700px) {
+  .posts { margin-top: 26px; }
+  .grid[data-layout='grid'][data-n] { --beside: 12px; --below: 22px; }
+  .grid[data-layout='grid'][data-n='3'] { --beside: 9px; --below: 18px; }
+  .item > .star { top: calc(var(--at) + 4px); right: 4px; }
+
+  .grid[data-layout='single'] { --edge: 22px; }
+  .grid[data-layout='single'] .item { padding: 0 0 var(--edge); }
+  .grid[data-layout='single'] .item + .item { padding-top: var(--edge); }
+  .grid[data-layout='single'] .card { flex-direction: column; align-items: stretch; gap: 12px; }
+  .grid[data-layout='single'] .cover { width: 100%; }
+  .grid[data-layout='single'][data-whole='true'] .cover { aspect-ratio: var(--ratio); }
+  .grid[data-layout='single'] .item > .star { left: auto; right: 10px; }
+  .grid[data-layout='single'] .title { margin-top: 4px; font-size: 19px; }
+  .read { display: none; }
+}

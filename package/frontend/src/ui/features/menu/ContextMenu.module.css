@@ -1,4 +1,4 @@
-/* over everything but the hover labels and the messages: it can be opened in a window as well */
+/* over everything but the hover labels: it can be opened in a window as well */
 .layer { position: fixed; inset: 0; z-index: 130; }
 .layer[data-state='exit'], .layer[data-state='exit'] * { pointer-events: none; }
 .curtain { position: absolute; inset: 0; }

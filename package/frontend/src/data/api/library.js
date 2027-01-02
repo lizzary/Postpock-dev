@@ -1,4 +1,5 @@
 import { request } from './http.js';
+import { proportionsOf } from './covers.js';
 import { events } from './events.js';
 import { fileUrl, previewUrl } from './files.js';
 import { databases, within } from './databases.js';
@@ -6,6 +7,7 @@ import { moveUploads } from './uploads.js';
 import { authorInput, fetchAuthor, optional, platformInput, toAuthor, toPlatform, toPostSummary } from './catalog.js';
 import { post, createPost, updatePost } from './posts.js';
 import { waitTask } from './tasks.js';
+import { authorView } from '../domain/authorView.js';
 import { snapshotTrouble } from '../domain/snapshots.js';
 
 const authorPath = (id) => '/authors/' + encodeURIComponent(id);
@@ -46,7 +48,8 @@ const orders = {
   title: { sort: 'title', order: 'asc' },
 };
 
-async function posts(authorId, { page, pageSize, sort }) {
+/** whole: the covers are going to be shown as they are, so each has its `ratio` */
+async function posts(authorId, { page, pageSize, sort, whole }) {
   const query = new URLSearchParams({ page, pageSize, ...orders[sort] });
   const read = () => optional(authorPath(authorId) + '/posts?' + query);
   let result = await read();
@@ -56,8 +59,13 @@ async function posts(authorId, { page, pageSize, sort }) {
     query.set('page', pageCount);
     result = await read();
   }
+  const items = (result?.posts ?? []).map(toPostSummary);
+  if (whole) {
+    const covers = items.map((p) => p.cover).filter(Boolean), ratioOf = await proportionsOf(covers.map((c) => c.url));
+    for (const cover of covers) cover.ratio = ratioOf(cover.url);
+  }
   return {
-    items: (result?.posts ?? []).map(toPostSummary), total: result?.total ?? 0,
+    items, total: result?.total ?? 0,
     page: Math.min(page, pageCount), pageSize, pageCount,
   };
 }
@@ -168,14 +176,13 @@ export function saveOrder(path, body) {
 /** Resolves once every page setting changed so far has been saved. */
 export const viewsSaved = () => Promise.all(pending.values());
 
+/** How the posts of an author are shown, see domain/authorView.js. The order is kept as the service names it: the multimedia page goes by it too. */
 export const views = {
   async get(id) {
-    const view = await readView(viewPath(id), optional);
-    if (!view) return null;
-    const sort = Object.keys(orders).find((k) => orders[k].sort === view.sort && orders[k].order === view.order);
-    return { columns: view.columns === 1 ? 1 : 2, sort: sort ?? 'published-desc' };
+    const saved = await readView(viewPath(id), optional);
+    return authorView({ ...saved, sort: Object.keys(orders).find((k) => orders[k].sort === saved?.sort && orders[k].order === saved.order) });
   },
-  save: (id, view) => saveOrder(viewPath(id), { columns: view.columns, ...orders[view.sort] }),
+  save: (id, { sort, ...view }) => saveOrder(viewPath(id), { ...view, ...orders[sort] }),
 };
 export const homeView = { save: (view) => saveOrder('/views/home', view) };
 

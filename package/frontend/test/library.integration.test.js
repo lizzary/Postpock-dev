@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { watchPage, withBackend } from '../test-support/backend.js';
+import { blank } from '../test-support/pictures.js';
 import { homeView, library, views } from '../src/data/api/library.js';
 import { request } from '../src/data/api/http.js';
 import { readTasks, waitTask } from '../src/data/api/tasks.js';
@@ -53,10 +54,12 @@ test('Go service: catalog, preferences, browsing, deletion, undo and snapshot be
   assert.equal((await library.author(a.id)).platform.id, platform.id);
   const b = await library.createAuthor({ ...form, name: 'Other', avatar: null, handle: '' });
   await homeView.save({ sort: 'custom', authorOrder: [b.id, a.id] });
-  await Promise.all(['title', 'published-asc', 'archived-desc'].map((sort) => views.save(a.id, { columns: 1, sort })));
-  assert.deepEqual(await views.get(a.id), { columns: 1, sort: 'archived-desc' });
-  assert.deepEqual(await request('/views/author:' + a.id), { columns: 1, sort: 'archivedAt', order: 'desc' });
-  assert.equal(await views.get(b.id), null);
+  const view = await views.get(a.id);
+  await Promise.all(['title', 'published-asc', 'archived-desc'].map((sort) => views.save(a.id, { ...view, perRow: 3, sort })));
+  assert.deepEqual(await views.get(a.id), { ...view, perRow: 3, sort: 'archived-desc' });
+  const { sort, order } = await request('/views/author:' + a.id);
+  assert.deepEqual([sort, order], ['archivedAt', 'desc']);
+  assert.deepEqual(await views.get(b.id), view);
   const older = await addPost(a, 'Chapter 10', '2026-01-01T00:00:00Z');
   const newer = await addPost(a, 'Chapter 2', '2026-02-01T00:00:00Z');
   assert.deepEqual(await library.postIds(a.id), [newer, older]);
@@ -223,5 +226,183 @@ test('Chrome: a deleted article can be undone for ten seconds, and the notificat
     await lines.first().waitFor({ state: 'detached' });
     assert.deepEqual(await left(), []);
     assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+}));
+
+/** An author with posts that are called after the day they were published on, newest first, with covers of these sizes in turn. */
+async function authorWith(count, sizes) {
+  const author = await library.createAuthor({ platformId: 'fanbox', name: 'Author' }), saved = [];
+  for (let day = count; day > 0; day--) {
+    const { id } = await (await fetch('/api/uploads?name=cover.png', { method: 'POST', body: blank(...sizes[(count - day) % sizes.length]) })).json();
+    const { taskId } = await request(`/authors/${author.id}/posts`, { method: 'POST', body: { title: 'Day ' + day, publishedAt: new Date(Date.UTC(2026, 0, day)).toISOString(), body: [{ type: 'image', fileId: id }] } });
+    saved.push(waitTask(taskId));              // all at once: to wait for each of them takes two seconds
+  }
+  await Promise.all(saved);
+  return author;
+}
+
+/** In the page: how many of these elements stand in the first row. */
+const firstRow = (all) => all.filter((el) => el.offsetTop === all[0].offsetTop).length;
+
+test('Chrome: the posts of an author are turned over from both ends, and shown in any size, with their covers cropped or whole', {
+  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 60_000,
+}, (t) => withBackend(t, async ({ dir, base }) => {
+  await cp('dist', join(dir, 'frontend'), { recursive: true });
+  await request('/setup', { method: 'POST', body: {} });
+  const author = await authorWith(26, [[300, 400], [640, 360], [400, 400]]);
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true }), errors = [];
+  try {
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(6000);
+    watchPage(page, base, errors);
+    await page.goto(base + '/#/author/' + author.id);
+    const button = (name, at = page) => at.getByRole('button', { name, exact: true }), cards = page.locator('[data-post]');
+    const shows = (first, count) => page.waitForFunction(([title, n]) => { const all = [...document.querySelectorAll('[data-post]')]; return all.length === n && all[0].querySelector('h3').textContent === title; }, [first, count]);
+    const perRow = () => cards.evaluateAll(firstRow);
+    await shows('Day 26', 26);
+    assert.equal(await perRow(), 5);
+
+    // How many there are to a page is chosen under the posts here. The page that follows has the post that was looked at.
+    const top = page.locator('main header'), foot = page.locator('main footer');
+    await button('每页篇数', foot).click();
+    await page.getByRole('option', { name: '每页 12 篇' }).click();
+    await top.getByRole('button', { name: /^第 \d 页，共 3 页$/ }).click();
+    await button('第 1 页', page.getByRole('dialog', { name: '分页' })).click();
+    await shows('Day 26', 12);
+    await button('下一页', top).click();
+    await shows('Day 14', 12);
+    await button('3', foot).click();
+    await shows('Day 2', 2);
+    await button('上一页', top).click();
+    await shows('Day 14', 12);
+
+    // The handle is dragged from one end to the other.
+    await top.getByRole('button', { name: /^排列方式/ }).click();
+    const handle = page.getByRole('slider', { name: '每行篇数' });
+    await handle.click({ trial: true });       // it has come to rest
+    const line = await handle.boundingBox(), y = line.y + line.height / 2;
+    await page.mouse.move(line.x + line.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(line.x + 2, y, { steps: 6 });
+    assert.equal(await perRow(), 2);
+    await page.mouse.move(line.x + line.width - 2, y, { steps: 6 });
+    await page.mouse.up();
+    assert.equal(await perRow(), 8);
+    await handle.press('ArrowLeft');
+    assert.equal(await perRow(), 7);
+
+    // Whole covers have their own proportions, and the row still has one height.
+    const shapes = () => page.locator('[data-post] img').evaluateAll((all) => all.slice(0, 7).map((img) => { const { width, height } = img.getBoundingClientRect(); return [width / height, height, img.naturalWidth / img.naturalHeight]; }));
+    assert.ok((await shapes()).every(([ratio]) => Math.abs(ratio - 1.5) < 0.02));
+    await page.getByRole('radio', { name: '原比例' }).click();
+    await page.locator('[data-whole="true"]').waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-post] img')].slice(0, 7).every((img) => img.naturalWidth)
+      && [...document.querySelectorAll('[data-post]')].every((card) => card.getAnimations().every((a) => a.playState === 'finished')));
+    const whole = await shapes();
+    assert.ok(whole.every(([ratio, height, own]) => Math.abs(ratio / own - 1) < 0.02 && Math.abs(height - whole[0][1]) < 1), JSON.stringify(whole));
+    assert.equal(await perRow(), 7);
+    await page.keyboard.press('Escape');
+
+    // All of it is still there on the next visit, which begins with the first page.
+    await page.reload();
+    await shows('Day 26', 12);
+    assert.equal(await perRow(), 7);
+    await page.locator('[data-whole="true"]').waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+}));
+
+test('phone: a finger sets how many posts are in a row without leaving the page, and Back puts the drawer away', {
+  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 40_000,
+}, (t) => withBackend(t, async ({ dir, base }) => {
+  await cp('dist', join(dir, 'frontend'), { recursive: true });
+  await request('/setup', { method: 'POST', body: {} });
+  const author = await authorWith(6, [[640, 360]]);
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true }), errors = [];
+  try {
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    page.setDefaultTimeout(6000);
+    watchPage(page, base, errors);
+    await page.goto(base + '/#/author/' + author.id);
+    const cdp = await page.context().newCDPSession(page), cards = page.locator('[data-post]');
+    const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await cards.first().waitFor();
+    assert.equal(await cards.evaluateAll(firstRow), 2);
+    await page.getByRole('button', { name: '排列方式' }).tap();
+    const handle = page.getByRole('slider', { name: '每行篇数' });
+    await handle.tap({ trial: true });         // the drawer has come to rest
+    const line = await handle.boundingBox(), at = (part) => ({ x: line.x + 12 + part * (line.width - 24), y: line.y + line.height / 2 });
+    // Drawn to the right it would be the browser's gesture for going back. Playwright's Chrome knows no such gesture, so what keeps it off is looked at.
+    assert.equal(await handle.evaluate((el) => getComputedStyle(el).touchAction), 'pan-y');
+    await touch('touchStart', at(0));
+    for (let i = 1; i <= 8; i++) { await touch('touchMove', at(i / 8)); await page.waitForTimeout(16); }
+    await touch('touchEnd');
+    await page.waitForFunction(() => document.querySelector('input[type="range"]').value === '3');
+    assert.equal(await cards.evaluateAll(firstRow), 3);
+    await page.evaluate(() => history.back());
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    assert.equal(new URL(page.url()).hash, '#/author/' + author.id);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+}));
+
+// The page that comes in is a live picture, which Chrome scaled wrongly whenever something in it began or ceased to move.
+test('Chrome: a page comes in undistorted while things in it start and stop moving', {
+  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 40_000,
+}, (t) => withBackend(t, async ({ dir, base }) => {
+  await cp('dist', join(dir, 'frontend'), { recursive: true });
+  await request('/setup', { method: 'POST', body: {} });
+  const author = await authorWith(1, [[300, 400]]);
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1200, height: 800 } });
+    page.setDefaultTimeout(6000);
+    // The transition is held just before its end, where the page is seen as it is supposed to be.
+    await page.addInitScript(() => {
+      const start = document.startViewTransition.bind(document);
+      document.startViewTransition = (update) => {
+        const transition = start(update);
+        transition.ready.then(() => {
+          for (const a of document.documentElement.getAnimations({ subtree: true })) {
+            if (!a.effect.pseudoElement?.startsWith('::view-transition')) continue;
+            a.pause();
+            a.currentTime = a.effect.getComputedTiming().endTime - 1;
+          }
+          document.documentElement.dataset.held = '';
+        });
+        return transition;
+      };
+    });
+    await page.goto(base + '/#/author/' + author.id);
+    await page.locator('main').getByRole('link', { name: /多媒体/ }).click();
+    await page.locator('html[data-held]').waitFor({ state: 'attached' });
+    // As high as a page with a few hundred pictures, with a mark that is 60 px high and 600 px from the top of the window.
+    await page.evaluate(() => {
+      const tall = Object.assign(document.createElement('div'), { style: 'position: relative; height: 6500px' });
+      document.querySelector('main').append(tall);
+      const top = tall.getBoundingClientRect().top;
+      const put = (y, style) => { const el = Object.assign(document.createElement('div'), { style: `position: absolute; top: ${y}px; ${style}` }); tall.append(el); return el; };
+      put(600 - top, 'z-index: 99; left: 30px; width: 60px; height: 60px; background: #f0f');
+      const moving = Array.from({ length: 20 }, (_, i) => put(300 * (i + 1), 'left: 300px; width: 80px; height: 80px; background: #0af'));
+      let n = 0;
+      setInterval(() => moving[(n += 7) % 20].animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(4deg)' }], 60), 20);
+    });
+    const marks = [];
+    for (let i = 0; i < 10; i++) {
+      const picture = (await page.screenshot()).toString('base64');
+      marks.push(await page.evaluate(async (data) => {
+        const img = Object.assign(new Image(), { src: 'data:image/png;base64,' + data });
+        await img.decode();
+        const ctx = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const { data: px } = ctx.getImageData(60, 0, 1, img.height), rows = [];
+        for (let y = 0; y < img.height; y++) if (px[y * 4] > 240 && px[y * 4 + 1] < 20 && px[y * 4 + 2] > 240) rows.push(y);
+        return `${rows.length} px high at ${rows[0]}`;
+      }, picture));
+    }
+    assert.deepEqual([...new Set(marks)], ['60 px high at 600']);
   } finally { await browser.close(); }
 }));

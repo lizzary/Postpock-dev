@@ -58,28 +58,38 @@ export function Picture({ src, alt = '', ratio, fit = 'cover', focus, className,
   const fallback = failed && failed.preferred === preferred;
   const url = fallback && hasPreview(src) ? previewUrl(src, 400) : preferred;
   const broken = fallback && failed.url === url;
-  const [loadedUrl, setLoadedUrl] = useState(() => (shown.has(url) ? url : null));
+  const [there, setThere] = useState(() => (shown.has(url) ? { src, url } : null));         // what has been loaded
+  // in a frame of another size the picture is fetched anew. Until that is there, the one from before is not taken away
+  const before = there && there.src === src && there.url !== url ? there.url : null;
   const img = useRef(null);
   useLayoutEffect(() => {
     const el = img.current;
-    if (shown.has(url) || (el?.complete && el.naturalWidth > 0)) { remember(url); setLoadedUrl(url); }
-  }, [url]);
+    if (shown.has(url) || (el?.complete && el.naturalWidth > 0)) { remember(url); setThere({ src, url }); }
+  }, [src, url]);
+  const look = { objectFit: fit, objectPosition: focus ? `${(focus.x * 100).toFixed(1)}% ${(focus.y * 100).toFixed(1)}%` : undefined };
   return (
-    <div ref={frame} className={cx(s.pic, loadedUrl === url && s.loaded, className)} style={{ aspectRatio: ratio, ...style }}
+    <div ref={frame} className={cx(s.pic, there?.url === url && s.loaded, className)} style={{ aspectRatio: ratio, ...style }}
       title={broken ? t('lightbox.broken') : undefined}>
+      {before && !broken && <img key={before} src={before} alt="" className={cx(s.over, imgClassName)} draggable={false} style={look} />}
       {url && !broken && (
         <img
           key={url}
           ref={img}
           src={url}
           alt={alt}
-          className={imgClassName}
+          className={cx(before && s.over, imgClassName)}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
           draggable={false}
-          onLoad={(e) => { remember(url); setLoadedUrl(url); onLoad?.(e); }}
+          onLoad={async (e) => {
+            const el = e.currentTarget;
+            remember(url);
+            onLoad?.(e);
+            if (before) await el.decode().catch(() => { /* then it is drawn a moment later */ });
+            if (img.current === el) setThere({ src, url });
+          }}
           onError={() => { shown.delete(url); setFailed({ preferred, url }); }}
-          style={{ objectFit: fit, objectPosition: focus ? `${(focus.x * 100).toFixed(1)}% ${(focus.y * 100).toFixed(1)}%` : undefined }}
+          style={look}
         />
       )}
       {children}

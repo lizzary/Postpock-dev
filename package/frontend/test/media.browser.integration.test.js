@@ -4,13 +4,12 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import { crc32, deflateSync } from 'node:zlib';
 import { watchPage, withBackend } from '../test-support/backend.js';
+import { blank, png } from '../test-support/pictures.js';
 import { request } from '../src/data/api/http.js';
 import { media, multimediaView } from '../src/data/api/media.js';
 import { readTasks, waitTask } from '../src/data/api/tasks.js';
 
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 const post = (path, body) => request(path, { method: 'POST', body });
 
 test('Long author names and titles fit touch screens, and failed large previews use a small thumbnail', {
@@ -52,22 +51,6 @@ test('Long author names and titles fit touch screens, and failed large previews 
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }));
-
-/** A black picture of this size. */
-function blank(width, height) {
-  const chunk = (type, data) => {
-    const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8);
-    out.writeUInt32BE(data.length);
-    body.copy(out, 4);
-    out.writeUInt32BE(crc32(body), body.length + 4);
-    return out;
-  };
-  const head = Buffer.alloc(13);
-  head.writeUInt32BE(width);
-  head.writeUInt32BE(height, 4);
-  head[8] = 8;                                             // bits for each pixel, all of them grey
-  return Buffer.concat([png.subarray(0, 8), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.alloc((width + 1) * height))), chunk('IEND', Buffer.alloc(0))]);
-}
 
 async function createArticle(platformId, title, names, bytes = png) {
   const { id } = await post('/authors', { platformId, name: title + ' author' });

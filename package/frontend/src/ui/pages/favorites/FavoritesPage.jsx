@@ -7,7 +7,7 @@ import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { scrollsUnlessHeld } from '../../lib/hold.js';
 import { fadeAway } from '../../lib/motion.js';
-import { stickTop } from '../../lib/stick.js';
+import { pageWidth, stickTop } from '../../lib/stick.js';
 import { isTouch, useNarrow } from '../../lib/useNarrow.js';
 import { usePinch } from '../../lib/usePinch.js';
 import { inOrder, moveAmong } from '../../lib/useReorder.js';
@@ -21,7 +21,6 @@ import { DropHere } from '../../features/search/DropHere.jsx';
 import { MissingModel } from '../../features/search/MissingModel.jsx';
 import { isOver } from '../../features/search/SearchProgress.jsx';
 import { usePictureIntake } from '../../features/search/usePicture.js';
-import { likelyWidth } from '../multimedia/plan.js';
 import { Bookcase } from './Bookcase.jsx';
 import { ChosenFavorites } from './ChosenFavorites.jsx';
 import { SIZES, arrive, isNarrowed, keep, sizeFor } from './plan.js';
@@ -198,7 +197,7 @@ const Mouse = () => <svg width="30" height="30" viewBox="0 0 24 24" fill="none" 
 /** → [ref, width] of an element, kept up to date. */
 function useWidth() {
   const ref = useRef(null);
-  const [width, setWidth] = useState(likelyWidth);
+  const [width, setWidth] = useState(pageWidth);
   useLayoutEffect(() => {
     const measure = () => setWidth(Math.floor(ref.current.clientWidth));
     measure();

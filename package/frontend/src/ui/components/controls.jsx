@@ -67,6 +67,14 @@ export function Stepper({ value, onChange, min = 1, max = 9999, label, className
   );
 }
 
+/** A handle on a line, for how much there is of something. says: the value in words */
+export function Slider({ value, min, max, onChange, label, says, disabled, className }) {
+  return (
+    <input type="range" className={cx(s.slider, className)} min={min} max={max} value={value} disabled={disabled} aria-label={label} aria-valuetext={says}
+      style={{ '--p': (value - min) / Math.max(1, max - min) }} onChange={(e) => onChange(Number(e.target.value))} />
+  );
+}
+
 /** The look of a checkbox without its input, for rows that handle selection themselves. */
 export function Tick({ state = 'off', size = 17 }) {
   return (
@@ -141,6 +149,17 @@ export function TextArea({ className, invalid, autoGrow = true, ref, ...rest }) 
   return <textarea ref={el} className={cx(s.input, s.textarea, invalid && s.invalid, className)} {...rest} />;
 }
 
+/** What a select looks like while it is closed: a button that says what something is set to (children), and opens what there is to choose from. mark: an element in place of the icon */
+export function Opener({ open, icon, mark, size = 'md', className, children, ref, ...rest }) {
+  return (
+    <button ref={ref} type="button" className={cx(s.select, s[`sel_${size}`], open && s.selOpen, className)} aria-haspopup="dialog" aria-expanded={open} {...rest}>
+      {mark ?? (icon && <Icon name={icon} size={15} className={s.selIcon} />)}
+      <span className={s.selValue}>{children}</span>
+      <Icon name="chevron-down" size={15} className={s.selChevron} />
+    </button>
+  );
+}
+
 /** A select built on a popover listbox. options: [{ value, label, icon, mark }]; mark: an element in place of the icon */
 export function Select({ value, onChange, options, label, className, placeholder, size = 'md', icon }) {
   const [open, setOpen] = useState(false);
@@ -159,12 +178,8 @@ export function Select({ value, onChange, options, label, className, placeholder
   };
   return (
     <>
-      <button ref={anchor} type="button" className={cx(s.select, s[`sel_${size}`], open && s.selOpen, className)} aria-haspopup="listbox" aria-expanded={open} aria-controls={listId} aria-label={label}
-        onClick={() => setOpen((o) => !o)} onKeyDown={onKey}>
-        {cur?.mark ?? ((icon || cur?.icon) && <Icon name={icon || cur.icon} size={15} className={s.selIcon} />)}
-        <span className={s.selValue}>{cur?.label ?? placeholder}</span>
-        <Icon name="chevron-down" size={15} className={s.selChevron} />
-      </button>
+      <Opener ref={anchor} open={open} icon={icon || cur?.icon} mark={cur?.mark} size={size} className={className} aria-haspopup="listbox" aria-controls={listId} aria-label={label}
+        onClick={() => setOpen((o) => !o)} onKeyDown={onKey}>{cur?.label ?? placeholder}</Opener>
       <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} placement="bottom-start" offset={6} matchWidth trapFocus={false} label={label}>
         <ul id={listId} role="listbox" className={s.listbox} onKeyDown={onKey}>
           {options.map((o, i) => (

@@ -76,7 +76,8 @@ export default {
   author: {
     statPosts: 'Posts', statFiles: 'Files', statSize: 'On disk', posts: 'Posts', postCount: { one: '{n} post', other: '{n} posts' }, files: '{n} files · {size}', fetchedAt: 'Post list fetched {date}', unsynced: '{n} not synced', unindexed: '{n} not indexed',
     sort: { label: 'Sort', 'published-desc': 'Newest first', 'published-asc': 'Oldest first', 'archived-desc': 'Recently saved', title: 'Title' },
-    layout: { label: 'Layout', single: 'Single column', double: 'Two columns' },
+    layout: { label: 'Layout', grid: 'Side by side', single: 'Single column', perRow: 'Posts per row', nPerRow: '{n} per row', covers: 'Covers', crop: 'Cropped', whole: 'Original ratio' },
+    pages: { at: 'Page {page} of {count}', go: 'Page {page}', per: 'Posts per page', nPer: '{n} per page', range: '{from}–{to} of {total} posts' },
     addPost: 'Add post', select: 'Select posts', selectAll: 'Select all {n}', editProfile: 'Edit profile', openOn: 'Open on {platform}', running: 'Syncing', notFound: 'This author could not be found',
     emptyTitle: 'No posts yet', emptyBody: 'Sync this author’s posts, or add one by hand.',
     edit: { banner: 'Change banner', avatar: 'Change avatar', saved: 'Profile saved' },

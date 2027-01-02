@@ -61,6 +61,11 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
 ::view-transition-group(*) { animation-duration: 460ms; animation-timing-function: var(--ease-out); }
 ::view-transition-old(.page-out) { animation: 260ms var(--ease-in-out) both pp-page-out; }
 ::view-transition-new(.page-in) { animation: 520ms var(--ease-out) 60ms both pp-page-in; }
+/* The page that comes in is shown as a live picture. Chrome scales it by how far it reaches, and overestimates that by far while
+   anything in it is turned, moved or scaled by an animation: the whole page is pressed together for some frames, and again and
+   again as such animations start and end. Cut off at its own edges, it reaches no further than it is. Chrome only relies on that
+   when nothing in the page is placed by something around it, hence the position (.sr-only is such a thing); nothing in it may be fixed. */
+:root:active-view-transition main { position: relative; overflow: clip; }
 ::view-transition-group(.morph) { animation-duration: 560ms; animation-timing-function: var(--ease-out); }
 ::view-transition-old(.morph), ::view-transition-new(.morph) { height: 100%; object-fit: cover; }
 /* What stays in front while pages change: the bars, then windows, menus and toasts. Left to itself the browser

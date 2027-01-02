@@ -1,8 +1,7 @@
 import { useRef, useState } from 'react';
 import { useAuthorList, usePlatforms } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
-import { Icon } from '../../icons/Icon.jsx';
-import { Button, Checkbox, IconButton, Segmented, Select } from '../../components/controls.jsx';
+import { Button, Checkbox, IconButton, Segmented, Select, Slider } from '../../components/controls.jsx';
 import { Popover } from '../../components/overlay.jsx';
 import { useNarrow } from '../../lib/useNarrow.js';
 import { SearchField } from '../../features/search/SearchField.jsx';
@@ -68,7 +67,7 @@ function PerRow({ value, most, onChange }) {
   return (
     <label className={s.perRow}>
       <span className="num">{says}</span>
-      <input type="range" min={2} max={most} value={value} aria-label={t('multimedia.perRow')} aria-valuetext={says} style={{ '--p': (value - 2) / Math.max(1, most - 2) }} onChange={(e) => onChange(Number(e.target.value))} />
+      <Slider min={2} max={most} value={value} label={t('multimedia.perRow')} says={says} onChange={onChange} />
     </label>
   );
 }

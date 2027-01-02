@@ -14,7 +14,7 @@
   transform: scale(1.015);
   transition: opacity 520ms var(--ease-out), transform 900ms var(--ease-out);
 }
-.loaded > img { opacity: 1; transform: none; }
+.loaded > img, .pic > .over { opacity: 1; transform: none; }      /* over: it takes the place of the same picture in another size */
 
 .avatar {
   position: relative;

@@ -7,7 +7,7 @@ import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { scrollsUnlessHeld } from '../../lib/hold.js';
 import { pointOut } from '../../lib/motion.js';
-import { stickTop } from '../../lib/stick.js';
+import { pageWidth, stickTop } from '../../lib/stick.js';
 import { useNarrow } from '../../lib/useNarrow.js';
 import { usePinch } from '../../lib/usePinch.js';
 import { useRowPicking } from '../../lib/useRowPicking.js';
@@ -20,7 +20,7 @@ import { NotFound } from '../../layout/PageStates.jsx';
 import { DropHere } from '../../features/search/DropHere.jsx';
 import { MissingModel } from '../../features/search/MissingModel.jsx';
 import { usePictureIntake } from '../../features/search/usePicture.js';
-import { columnsFor, filesOn, firstFiles, isNarrowed, layPage, likelyWidth, mostColumns, opened, partFor, placeOf, queryOf, scopeOf, unfoldTo, waysOf } from './plan.js';
+import { columnsFor, filesOn, firstFiles, isNarrowed, layPage, mostColumns, opened, partFor, placeOf, queryOf, scopeOf, unfoldTo, waysOf } from './plan.js';
 import { useInMidst, useStill } from './useStill.js';
 import { arrive, arrived, keep } from './ways.js';
 import { Arrivals } from './Arrivals.jsx';
@@ -279,7 +279,7 @@ function Nothing({ narrowed, state, searched, onClear }) {
 /** → [ref, width] of an element, kept up to date. */
 function useWidth() {
   const ref = useRef(null);
-  const [width, setWidth] = useState(likelyWidth);
+  const [width, setWidth] = useState(pageWidth);
   useLayoutEffect(() => {
     const measure = () => setWidth(Math.floor(ref.current.clientWidth));
     measure();

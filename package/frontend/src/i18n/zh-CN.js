@@ -76,7 +76,8 @@ export default {
   author: {
     statPosts: '文章', statFiles: '文件', statSize: '占用空间', posts: '文章', postCount: '{n} 篇文章', files: '{n} 个文件 · {size}', fetchedAt: '{date}获取过文章列表', unsynced: '{n} 篇未同步', unindexed: '{n} 篇未索引',
     sort: { label: '排序', 'published-desc': '最新发布', 'published-asc': '最早发布', 'archived-desc': '最近存档', title: '按标题' },
-    layout: { label: '排列', single: '单列', double: '双列' },
+    layout: { label: '排列方式', grid: '并排', single: '单列', perRow: '每行篇数', nPerRow: '每行 {n} 篇', covers: '封面', crop: '裁切', whole: '原比例' },
+    pages: { at: '第 {page} 页，共 {count} 页', go: '第 {page} 页', per: '每页篇数', nPer: '每页 {n} 篇', range: '第 {from}–{to} 篇，共 {total} 篇' },
     addPost: '添加文章', select: '选择文章', selectAll: '全选 {n} 篇', editProfile: '编辑资料', openOn: '在 {platform} 打开', running: '正在同步', notFound: '没有找到这位作者',
     emptyTitle: '还没有文章', emptyBody: '同步这位作者的文章，或者手动添加一篇。',
     edit: { banner: '更换头图', avatar: '更换头像', saved: '资料已保存' },

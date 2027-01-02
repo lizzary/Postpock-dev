@@ -21,6 +21,7 @@ export { indexing } from './indexing.js';
 export { backup } from './backup.js';
 export { stats } from './stats.js';
 export { search } from './search.js';
+export { PAGE_SIZES } from '../domain/authorView.js';
 export { LIST_RANGES, daysOf, isWithin } from '../domain/listRange.js';
 export { diffPosts } from '../domain/postDiff.js';
 export { FILE_KINDS, kindOfExt } from '../domain/fileKinds.js';
