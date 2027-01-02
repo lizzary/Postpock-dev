@@ -61,14 +61,12 @@ func TestPrimaryRosterAndAttachedMembership(t *testing.T) {
 	}
 	seed(primary, `INSERT INTO connections(platform_id,account,invalid) VALUES(2,'{"id":"main"}',1);
  INSERT INTO account_authors VALUES (2,'101','artist','Writer','{}'),(2,'102','another','Second','{}');
- INSERT INTO authors(id,platform_id,name,handle,remote_id) VALUES ('main_writer',2,'Primary Writer','artist','101');
- INSERT INTO mcp_keys(id,name,digest,suffix,permissions,created_at,all_authors) VALUES('main_key','A',x'01','0001','[]',1,1)`)
+ INSERT INTO authors(id,platform_id,name,handle,remote_id) VALUES ('main_writer',2,'Primary Writer','artist','101')`)
 	// Deliberately use a different platform PK and an overlapping remote ID.
 	seed(attached, `UPDATE platforms SET pk=99 WHERE id='x';
  INSERT INTO connections(platform_id,account,invalid) VALUES(99,'{"id":"dormant"}',1);
  INSERT INTO account_authors VALUES(99,'101','old','Old roster','{}'),(99,'103','archive','Archive only','{}');
- INSERT INTO authors(id,platform_id,name,handle) VALUES('manual',99,'Already here','ANOTHER');
- INSERT INTO mcp_keys(id,name,digest,suffix,permissions,created_at,all_authors) VALUES('secondary_key','B',x'02','0002','[]',2,1)`)
+ INSERT INTO authors(id,platform_id,name,handle) VALUES('manual',99,'Already here','ANOTHER')`)
 	local, err := s.AuthorsIn(ctx, "x", nil)
 	if err != nil || len(local) != 2 || !local[0].InLibrary || *local[0].AuthorID != "main_writer" || local[1].InLibrary {
 		t.Fatalf("primary membership %+v: %v", local, err)
@@ -105,13 +103,12 @@ func TestPrimaryRosterAndAttachedMembership(t *testing.T) {
 	if err != nil || !list[0].InLibrary || *list[0].AuthorID != ids[1] {
 		t.Fatalf("new membership %+v: %v", list, err)
 	}
-	var grants, untouched bool
+	var count int
 	err = primary.db.Read(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRow(`SELECT (SELECT count(*) FROM authors)=1 AND EXISTS(
-   SELECT 1 FROM library_refs WHERE kind='mcp' AND scope='main_key' AND database_id=? AND object_id=?)`, attached.db.ID, ids[1]).Scan(&grants)
+		return tx.QueryRow("SELECT count(*) FROM authors").Scan(&count)
 	})
-	if err != nil || !grants {
-		t.Fatalf("incorrect destination or primary grant: %v", err)
+	if err != nil || count != 1 {
+		t.Fatalf("primary has %d authors after import into attachment: %v", count, err)
 	}
 	if err := primary.disconnect(ctx, "x"); err != nil {
 		t.Fatal(err)
@@ -122,12 +119,12 @@ func TestPrimaryRosterAndAttachedMembership(t *testing.T) {
 	if _, err := add("103"); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("imported from attached account: %v", err)
 	}
+	var untouched bool
 	err = attached.db.Read(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRow(`SELECT NOT EXISTS(SELECT 1 FROM mcp_key_authors)
-   AND EXISTS(SELECT 1 FROM account_authors WHERE remote_id='101' AND name='Old roster')
+		return tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM account_authors WHERE remote_id='101' AND name='Old roster')
    AND EXISTS(SELECT 1 FROM authors WHERE id=? AND name='Writer' AND platform_id=99)`, ids[1]).Scan(&untouched)
 	})
 	if err != nil || !untouched {
-		t.Fatalf("changed attached account or grants: %v", err)
+		t.Fatalf("attached account or imported author is incorrect: %v", err)
 	}
 }

@@ -153,11 +153,11 @@ func (q Words) Run(ctx context.Context, lib *library.Service) (WordResult, error
 
 // The authorization boundary applies in addition to the chosen platforms
 // and authors, before anything is counted.
-func (q Words) RunForKey(ctx context.Context, lib *library.Service, keyID string, authors, posts bool) (WordResult, error) {
-	if keyID == "" {
+func (q Words) RunForKey(ctx context.Context, lib *library.Service, keyScope string, authors, posts bool) (WordResult, error) {
+	if keyScope == "" {
 		return WordResult{}, library.ErrNotFound
 	}
-	return q.run(ctx, lib, keyID, authors, posts)
+	return q.run(ctx, lib, keyScope, authors, posts)
 }
 
 func (q Words) matchesName(name string) bool {
@@ -170,7 +170,7 @@ func (q Words) MatchesPlatform(p library.Platform) bool {
 	return (len(q.authors)+len(q.platforms) == 0 || q.platforms[p.ID]) && q.matchesName(p.Name)
 }
 
-func (q Words) run(ctx context.Context, lib *library.Service, keyID string, authors, posts bool) (WordResult, error) {
+func (q Words) run(ctx context.Context, lib *library.Service, keyScope string, authors, posts bool) (WordResult, error) {
 	result := WordResult{Posts: []PostHit{}, Authors: []AuthorHit{}}
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
 		scope, err := q.scope(ctx, tx)
@@ -178,14 +178,14 @@ func (q Words) run(ctx context.Context, lib *library.Service, keyID string, auth
 			return err
 		}
 		if authors {
-			if err := q.matchAuthors(ctx, tx, scope, &result, keyID); err != nil {
+			if err := q.matchAuthors(ctx, tx, scope, &result, keyScope); err != nil {
 				return err
 			}
 		}
 		if !posts {
 			return nil
 		}
-		hits, err := q.matchPosts(ctx, tx, scope, keyID)
+		hits, err := q.matchPosts(ctx, tx, scope, keyScope)
 		if err != nil {
 			return err
 		}
@@ -212,13 +212,13 @@ func (q Words) run(ctx context.Context, lib *library.Service, keyID string, auth
 	return result, err
 }
 
-func (q Words) matchAuthors(ctx context.Context, tx *sql.Tx, scope authorScope, result *WordResult, keyID string) error {
+func (q Words) matchAuthors(ctx context.Context, tx *sql.Tx, scope authorScope, result *WordResult, keyScope string) error {
 	query := `SELECT a.pk,a.id,p.id,a.name,nullif(a.avatar,'')
         FROM authors a JOIN platforms p ON p.pk=a.platform_id`
 	var args []any
-	if keyID != "" {
-		query += " WHERE a.pk IN (" + library.KeyScopeSQL(keyID) + ")"
-		args = append(args, keyID)
+	if keyScope != "" {
+		query += " WHERE a.pk IN (" + library.ScopeAuthorsSQL + ")"
+		args = append(args, keyScope)
 	}
 	rows, err := tx.QueryContext(ctx, query+" ORDER BY a.name,a.id", args...)
 	if err != nil {
@@ -302,14 +302,14 @@ func (m *postMatch) check(terms []string, field fieldMask, value string) {
 	}
 }
 
-func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope authorScope, keyID string) ([]postMatch, error) {
+func (q Words) matchPosts(ctx context.Context, tx *sql.Tx, scope authorScope, keyScope string) ([]postMatch, error) {
 	posts, files := q.fields&postFields != 0, q.fields&fileFields != 0
 	filter, args := q.candidates(posts, files)
 	within, ids := scope.posts()
 	filter, args = filter+within, append(args, ids...)
-	if keyID != "" {
-		filter += " AND p.author_id IN (" + library.KeyScopeSQL(keyID) + ")"
-		args = append(args, keyID)
+	if keyScope != "" {
+		filter += " AND p.author_id IN (" + library.ScopeAuthorsSQL + ")"
+		args = append(args, keyScope)
 	}
 	all := uint8(1<<len(q.terms) - 1)
 	var hits []postMatch

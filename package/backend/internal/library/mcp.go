@@ -7,21 +7,48 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 )
 
-// For an attached library, the filter is a JSON array of author IDs from
-// the authenticated primary key. The empty scope is [] (never unrestricted).
-func KeyScopeSQL(filter string) string {
-	if strings.HasPrefix(filter, "[") {
-		return "SELECT pk FROM authors WHERE id IN (SELECT value FROM json_each(?))"
-	}
-	return KeyAuthorsSQL
-}
+// Evaluate the parent relationship in the same snapshot as the content.
+// The single parameter is the selected platforms and authors for this DB.
+const ScopeAuthorsSQL = `WITH scope(data) AS (VALUES (?))
+	SELECT a.pk FROM authors a JOIN platforms p ON p.pk=a.platform_id
+	WHERE a.id IN (SELECT j.value FROM scope,json_each(data,'$.authorIds') j)
+	AND p.id IN (SELECT j.value FROM scope,json_each(data,'$.platformIds') j)`
 
+// Jobs may run long after submission. Load the current primary's permissions
+// and check the authors in the transaction used for the import or export.
 func (s *Service) CheckMCP(ctx context.Context, tx *sql.Tx, keyID string, authors []string, permissions ...string) error {
-	err := s.db.CheckMCP(ctx, tx, keyID, authors, permissions...)
+	rights, err := json.Marshal(permissions)
+	if err != nil {
+		return err
+	}
+	var scope string
+	read := func(auth *sql.Tx) error {
+		return auth.QueryRowContext(ctx, `SELECT db.value FROM mcp_keys k,json_each(k.scope) db
+			WHERE k.id=? AND db.key=? AND NOT EXISTS (
+			SELECT value FROM json_each(?) EXCEPT SELECT value FROM json_each(k.permissions))`,
+			keyID, s.DatabaseID(), string(rights)).Scan(&scope)
+	}
+	if primary := s.db.Primary.Load(); primary != nil {
+		err = primary.Read(ctx, read)
+	} else {
+		err = read(tx)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	ids, err := json.Marshal(authors)
+	if err != nil {
+		return err
+	}
+	var count int
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM authors WHERE id IN (SELECT value FROM json_each(?))
+		AND pk IN (`+ScopeAuthorsSQL+`)`, string(ids), scope).Scan(&count)
+	if err == nil && count != len(authors) {
 		return ErrNotFound
 	}
 	return err
@@ -58,7 +85,7 @@ func (c Collection) PostsForKey(ctx context.Context, filter func(string) string,
 		scope := filter(s.DatabaseID())
 		err := s.db.Read(ctx, func(tx *sql.Tx) error {
 			rows, err := tx.QueryContext(ctx, `SELECT id,title_key,published_at,archived_at FROM posts
-         WHERE author_id IN (`+KeyScopeSQL(scope)+")", scope)
+         WHERE author_id IN (`+ScopeAuthorsSQL+")", scope)
 			if err != nil {
 				return err
 			}
@@ -114,7 +141,7 @@ func (c Collection) PostsForKey(ctx context.Context, filter func(string) string,
 		}
 		scope := filter(s.DatabaseID())
 		err = s.db.Read(ctx, func(tx *sql.Tx) error {
-			posts, err := postSummaries(ctx, tx, `WHERE p.id IN (SELECT value FROM json_each(?)) AND p.author_id IN (`+KeyScopeSQL(scope)+")", string(raw), scope)
+			posts, err := postSummaries(ctx, tx, `WHERE p.id IN (SELECT value FROM json_each(?)) AND p.author_id IN (`+ScopeAuthorsSQL+")", string(raw), scope)
 			if err != nil {
 				return err
 			}

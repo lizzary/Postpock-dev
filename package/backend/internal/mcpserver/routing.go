@@ -52,9 +52,6 @@ func (o *Scope) route(ctx context.Context, permission string, in any) error {
 		return nil
 	}
 	if kind != "" {
-		if kind == "author" && !o.Key.Allows(id) {
-			return library.ErrNotFound
-		}
 		var err error
 		target, err = o.Owner(ctx, kind, id)
 		if errors.Is(err, library.ErrConflict) {
@@ -63,7 +60,8 @@ func (o *Scope) route(ctx context.Context, permission string, in any) error {
 		if err != nil {
 			return err
 		}
-		if kind == "author" && !o.Key.AllowsIn(target, id) {
+		if kind == "platform" && !o.Key.AllowsPlatform(target, id) ||
+			kind == "author" && !o.Key.AllowsAuthor(target, id) {
 			return library.ErrNotFound
 		}
 	}
@@ -79,20 +77,30 @@ func (o *Scope) route(ctx context.Context, permission string, in any) error {
 	return library.ErrNotFound
 }
 
+func (o Scope) platforms(ctx context.Context) (*library.PlatformMap, error) {
+	return o.libraries().PlatformsInScope(ctx, o.Key.AllowsPlatform)
+}
+
 func (o Scope) localPlatform(ctx context.Context, id *string) error {
-	if id == nil || len(o.Members) == 1 {
+	if id == nil || o.Key.AllowsPlatform(o.Library.DatabaseID(), *id) {
 		return nil
 	}
-	platforms, err := o.libraries().VisiblePlatforms(ctx)
+	if len(o.Members) == 1 {
+		return library.ErrNotFound
+	}
+	platforms, err := o.platforms(ctx)
 	if err != nil {
 		return err
 	}
 	*id, err = platforms.LocalPlatform(o.Library.DatabaseID(), *id)
-	return err
+	if err != nil {
+		return library.ErrNotFound
+	}
+	return nil
 }
 
 func (o Scope) authors(ctx context.Context) ([]library.Author, error) {
-	platforms, err := o.libraries().VisiblePlatforms(ctx)
+	platforms, err := o.platforms(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -1,8 +1,6 @@
 package app
 
 import (
-	"database/sql"
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -15,15 +13,15 @@ func TestMCPFederatedAuthorsAndPrimary(t *testing.T) {
 	c := client(t)
 	a, b := c.dbs.active.dir.Path, filepath.Join(c.ProgramDir, "other")
 	c.call(t, "PUT access/mcp", `{"enabled":true}`, 200)
-	live := issueKey(t, c, `{"name":"live","permissions":["author.read","author.create","post.read","post.create","post.editContent","export"],"includeFutureAuthors":true}`)
 	author := field(t, c.call(t, "POST authors", `{"platformId":"x","name":"Writer"}`, 200), "id")
+	live := issueKey(t, c, fmt.Sprintf(`{"name":"live","permissions":["author.read","author.create","post.read","post.create","post.editContent","export"],"platformIds":["x"],"authorIds":[%q]}`, author))
 	post := field(t, c.saved(t, "POST authors/"+author+"/posts", `{"title":"Topic 10"}`), "id")
 	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, b), 200)
 	bid := c.dbs.active.db.ID
-	// This author is newer than the primary key. Mounting must still skip it.
+	// Mounting a library must leave its existing authors unselected.
 	existing := field(t, c.call(t, "POST authors", `{"platformId":"x","name":"Already here"}`, 200), "id")
 	hidden := field(t, c.saved(t, "POST authors/"+existing+"/posts", `{"title":"Topic secret"}`), "id")
-	dormant := issueKey(t, c, `{"name":"dormant","permissions":["author.read"],"includeFutureAuthors":true}`)
+	dormant := issueKey(t, c, `{"name":"dormant","permissions":["author.read"],"platformIds":["x"]}`)
 	c.call(t, "PUT access/mcp", `{"enabled":false}`, 200)
 	mount := fmt.Sprintf(`{"path":%q}`, b)
 	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, a), 200)
@@ -47,6 +45,8 @@ func TestMCPFederatedAuthorsAndPrimary(t *testing.T) {
 	check(live.tool(t, "list_authors", "{}", false), []string{author}, []string{existing})
 	live.tool(t, "get_post", fmt.Sprintf(`{"id":%q}`, hidden), true)
 	second := field(t, c.call(t, "POST authors?databaseId="+bid, `{"platformId":"x","name":"Writer"}`, 200), "id")
+	check(live.tool(t, "list_authors", "{}", false), []string{author}, []string{existing, second})
+	c.call(t, "PATCH mcp/keys/"+live.keyID, fmt.Sprintf(`{"platformIds":["x"],"authorIds":[%q,%q]}`, author, second), 200)
 	check(live.tool(t, "list_authors", "{}", false), []string{author, second, `"total":2`}, []string{existing})
 	job := live.tool(t, "create_post", fmt.Sprintf(`{"authorId":%q,"title":"Topic 2","body":[{"type":"linkCard","link":{"postId":%q}}]}`, second, post), false)
 	waitTask(t, c, field(t, job, "taskId"), tasks.Done)
@@ -69,10 +69,18 @@ func TestMCPFederatedAuthorsAndPrimary(t *testing.T) {
 	c.call(t, "GET posts/"+task.Imports[0].PostID+"?databaseId="+bid, "", 200)
 	importStatus := fmt.Sprintf(`{"taskId":%q}`, importID)
 	live.tool(t, "get_import", importStatus, false)
-	creator := issueKey(t, c, `{"name":"creator","permissions":["author.create","author.read"]}`)
-	added := field(t, creator.tool(t, "create_author", fmt.Sprintf(`{"databaseId":%q,"platformId":"x","name":"Another"}`, bid), false), "id")
+	// Same-name platforms outside the scope cannot supply display metadata.
+	other := field(t, c.call(t, "POST platforms", `{"name":"Attached","color":"#123456"}`, 200), "id")
+	creator := issueKey(t, c, `{"name":"creator","permissions":["platform.create","platform.read","author.create","author.read"]}`)
+	creator.tool(t, "create_author", fmt.Sprintf(`{"databaseId":%q,"platformId":"x","name":"blocked"}`, bid), true)
+	platform := field(t, creator.tool(t, "create_platform", fmt.Sprintf(`{"databaseId":%q,"name":"Attached"}`, bid), false), "id")
+	check(creator.tool(t, "list_platforms", "{}", false), []string{platform, bid, `"total":1`}, []string{other, "#123456"})
+	check(creator.tool(t, "search", `{"text":"Attached"}`, false), []string{platform, bid}, []string{other, "#123456"})
+	creator.tool(t, "create_author", fmt.Sprintf(`{"platformId":%q,"name":"blocked"}`, other), true)
+	added := field(t, creator.tool(t, "create_author", fmt.Sprintf(`{"databaseId":%q,"platformId":%q,"name":"Another"}`, bid, platform), false), "id")
 	check(creator.tool(t, "list_authors", "{}", false), []string{added}, []string{second, author, existing})
-	check(live.tool(t, "list_authors", "{}", false), []string{added}, nil)
+	c.call(t, "PATCH mcp/keys/"+creator.keyID, fmt.Sprintf(`{"platformIds":[%q],"authorIds":[%q]}`, other, added), 400)
+	check(live.tool(t, "list_authors", "{}", false), []string{author, second}, []string{added})
 	c.call(t, "PATCH mcp/keys/"+live.keyID, fmt.Sprintf(`{"authorIds":[%q,%q]}`, author, existing), 200)
 	check(live.tool(t, "list_authors", "{}", false), []string{existing, author}, []string{second, added})
 	live.tool(t, "get_import", importStatus, true)
@@ -84,40 +92,8 @@ func TestMCPFederatedAuthorsAndPrimary(t *testing.T) {
 	c.call(t, "PUT database/primary", fmt.Sprintf(`{"id":%q}`, bid), 200)
 	c.call(t, "GET access", "", 200, `"mcpEnabled":false`)
 	live.rpc(t, "tools/list", "{}", 404)
-	check(c.call(t, "GET mcp/keys", "", 200), []string{dormant.keyID, `"authorIds":[]`}, []string{added, second, live.keyID})
+	check(c.call(t, "GET mcp/keys", "", 200), []string{dormant.keyID, `"authorIds":[]`}, []string{platform, added, second, live.keyID})
 	c.call(t, "PUT access/mcp", `{"enabled":true}`, 200)
 	live.rpc(t, "tools/list", "{}", 401)
 	check(dormant.tool(t, "list_authors", "{}", false), []string{`"total":0`}, nil)
-}
-
-// The only second write is an optional authorization in the primary. Simulate
-// its failure after an attached library has accepted the article owner's files.
-func TestMCPGrantFailurePreservesAuthorMedia(t *testing.T) {
-	c := client(t)
-	a, b := c.dbs.active.dir.Path, filepath.Join(c.ProgramDir, "other")
-	issueKey(t, c, `{"name":"observer","includeFutureAuthors":true}`)
-	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q}`, b), 200)
-	id := c.dbs.active.db.ID
-	c.call(t, "PUT database", fmt.Sprintf(`{"path":%q,"attachments":[%q]}`, a, b), 200)
-	if err := c.dbs.active.db.Write(t.Context(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`CREATE TRIGGER refuse_grants BEFORE INSERT ON library_refs WHEN NEW.kind='mcp'
-          BEGIN SELECT RAISE(ABORT,'grant unavailable'); END`)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	pic := uploadPNG(t)
-	upload := field(t, c.call(t, "POST uploads?name=avatar.png&databaseId="+id, pic, 200), "id")
-	c.call(t, "POST authors?databaseId="+id, fmt.Sprintf(`{"platformId":"x","name":"Saved","avatar":%q}`, upload), 503, "mcpGrantFailed")
-	var list []struct{ ID, Avatar string }
-	raw := c.call(t, "GET authors?databaseId="+id, "", 200, "Saved")
-	if err := json.Unmarshal([]byte(raw), &list); err != nil || len(list) != 1 {
-		t.Fatal(err, raw)
-	}
-	if c.fetch(t, "/media/"+list[0].Avatar, "", 200).Body.String() != pic {
-		t.Fatal("lost committed avatar")
-	}
-	if strings.Contains(c.call(t, "GET mcp/keys", "", 200), list[0].ID) {
-		t.Fatal("unexpected grant")
-	}
 }

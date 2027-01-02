@@ -44,17 +44,15 @@ var permissions = []string{
 }
 
 type Key struct {
-	// Group by library for internal authorization even if IDs were copied
-	// via a snapshot. Only the union is presented in the management API.
-	scopes               map[string][]string
-	ID                   string     `json:"id"`
-	Name                 string     `json:"name"`
-	Suffix               string     `json:"suffix"`
-	Permissions          []string   `json:"permissions"`
-	AuthorIDs            []string   `json:"authorIds"`
-	IncludeFutureAuthors bool       `json:"includeFutureAuthors"`
-	CreatedAt            time.Time  `json:"createdAt"`
-	LastUsedAt           *time.Time `json:"lastUsedAt"`
+	scopes      map[string]queryScope
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Suffix      string     `json:"suffix"`
+	Permissions []string   `json:"permissions"`
+	PlatformIDs []string   `json:"platformIds"`
+	AuthorIDs   []string   `json:"authorIds"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	LastUsedAt  *time.Time `json:"lastUsedAt"`
 }
 
 type Issued struct {
@@ -63,19 +61,14 @@ type Issued struct {
 }
 
 type KeyInput struct {
-	Name                 *string   `json:"name"`
-	Permissions          *[]string `json:"permissions"`
-	AuthorIDs            *[]string `json:"authorIds"`
-	IncludeFutureAuthors *bool     `json:"includeFutureAuthors"`
+	Name        *string   `json:"name"`
+	Permissions *[]string `json:"permissions"`
+	PlatformIDs *[]string `json:"platformIds"`
+	AuthorIDs   *[]string `json:"authorIds"`
 }
 
 func (k Key) Can(permission string) bool {
 	return slices.Contains(k.Permissions, permission)
-}
-
-func (k Key) Allows(authorID string) bool {
-	_, ok := slices.BinarySearch(k.AuthorIDs, authorID)
-	return ok
 }
 
 type Keys struct {
@@ -88,25 +81,23 @@ func NewKeys(db *store.DB, bus *events.Bus) *Keys {
 	return &Keys{db: db, bus: bus}
 }
 
-const keyQuery = `SELECT k.id,k.name,k.suffix,k.permissions,k.all_authors,k.created_at,k.last_used_at,
-	(SELECT json_group_array(a.id ORDER BY a.id) FROM mcp_key_authors m JOIN authors a ON a.pk=m.author_id WHERE m.key_id=k.pk)
-	FROM mcp_keys k`
+const keyQuery = `SELECT id,name,suffix,permissions,scope,created_at,last_used_at FROM mcp_keys`
 
 func scanKey(row interface{ Scan(...any) error }) (Key, error) {
 	var key Key
-	var grants, authors []byte
+	var permissions, scope []byte
 	var created int64
 	var used sql.NullInt64
-	if err := row.Scan(&key.ID, &key.Name, &key.Suffix, &grants, &key.IncludeFutureAuthors, &created, &used, &authors); err != nil {
+	if err := row.Scan(&key.ID, &key.Name, &key.Suffix, &permissions, &scope, &created, &used); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Key{}, library.ErrNotFound
 		}
 		return Key{}, err
 	}
-	if err := json.Unmarshal(grants, &key.Permissions); err != nil {
+	if err := json.Unmarshal(permissions, &key.Permissions); err != nil {
 		return Key{}, err
 	}
-	if err := json.Unmarshal(authors, &key.AuthorIDs); err != nil {
+	if err := json.Unmarshal(scope, &key.scopes); err != nil {
 		return Key{}, err
 	}
 	key.CreatedAt = time.UnixMilli(created)
@@ -119,7 +110,7 @@ func scanKey(row interface{ Scan(...any) error }) (Key, error) {
 func (s *Keys) List(ctx context.Context) ([]Key, error) {
 	list := []Key{}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, keyQuery+" ORDER BY k.pk")
+		rows, err := tx.QueryContext(ctx, keyQuery+" ORDER BY pk")
 		if err != nil {
 			return err
 		}
@@ -131,21 +122,13 @@ func (s *Keys) List(ctx context.Context) ([]Key, error) {
 			}
 			list = append(list, k)
 		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		for i := range list {
-			if err := s.readGrants(ctx, tx, &list[i]); err != nil {
-				return err
-			}
-		}
-		return nil
+		return rows.Err()
 	})
 	if err != nil {
 		return nil, err
 	}
 	for i := range list {
-		if err := s.resolve(ctx, &list[i]); err != nil {
+		if err := s.resolve(ctx, &list[i], KeyInput{}); err != nil {
 			return nil, err
 		}
 	}
@@ -174,7 +157,7 @@ func (in KeyInput) validate() error {
 	return nil
 }
 
-// Create, edit and rotate the credential and its grants in a single commit.
+// Create, edit and rotate the credential and its scope in a single commit.
 // The plaintext is kept out of Key, even for the code path that lists keys.
 func (s *Keys) Save(ctx context.Context, id string, in KeyInput, rotate bool) (Issued, error) {
 	create := id == ""
@@ -200,25 +183,25 @@ func (s *Keys) Save(ctx context.Context, id string, in KeyInput, rotate bool) (I
 		id = "key_" + ulid.Make().String()
 	}
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		var grants *string
+		var permissions *string
 		if in.Permissions != nil {
 			data, err := json.Marshal(*in.Permissions)
 			if err != nil {
 				return err
 			}
-			grants = new(string(data))
+			permissions = new(string(data))
 		}
 		var pk int64
 		var err error
 		switch {
 		case create:
-			err = tx.QueryRowContext(ctx, `INSERT INTO mcp_keys(id,name,digest,suffix,permissions,all_authors,created_at)
-				VALUES(?,?,?,?,coalesce(?,'[]'),coalesce(?,0),?) RETURNING pk`, id, in.Name, digest, out.Suffix, grants, in.IncludeFutureAuthors, time.Now().UnixMilli()).Scan(&pk)
+			err = tx.QueryRowContext(ctx, `INSERT INTO mcp_keys(id,name,digest,suffix,permissions,created_at)
+				VALUES(?,?,?,?,coalesce(?,'[]'),?) RETURNING pk`, id, in.Name, digest, out.Suffix, permissions, time.Now().UnixMilli()).Scan(&pk)
 		case rotate:
 			err = tx.QueryRowContext(ctx, "UPDATE mcp_keys SET digest=?,suffix=?,last_used_at=NULL WHERE id=? RETURNING pk", digest, out.Suffix, id).Scan(&pk)
 		default:
-			err = tx.QueryRowContext(ctx, `UPDATE mcp_keys SET name=coalesce(?,name),permissions=coalesce(?,permissions),
-				all_authors=coalesce(?,all_authors) WHERE id=? RETURNING pk`, in.Name, grants, in.IncludeFutureAuthors, id).Scan(&pk)
+			err = tx.QueryRowContext(ctx, `UPDATE mcp_keys SET name=coalesce(?,name),permissions=coalesce(?,permissions)
+				WHERE id=? RETURNING pk`, in.Name, permissions, id).Scan(&pk)
 		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return library.ErrNotFound
@@ -226,39 +209,17 @@ func (s *Keys) Save(ctx context.Context, id string, in KeyInput, rotate bool) (I
 		if err != nil {
 			return err
 		}
-		if in.AuthorIDs != nil {
-			if _, err = tx.ExecContext(ctx, "DELETE FROM mcp_key_authors WHERE key_id=?", pk); err != nil {
-				return err
-			}
-			local, err := s.replaceGrants(ctx, tx, id, *in.AuthorIDs)
-			if err != nil {
-				return err
-			}
-			authors, err := json.Marshal(local)
-			if err != nil {
-				return err
-			}
-			result, err := tx.ExecContext(ctx, `INSERT INTO mcp_key_authors(key_id,author_id)
-				SELECT ?,pk FROM authors WHERE id IN (SELECT value FROM json_each(?))`, pk, string(authors))
-			if err != nil {
-				return err
-			}
-			count, err := result.RowsAffected()
-			if err != nil {
-				return err
-			}
-			if int(count) != len(local) {
-				return library.InvalidField("authorIds")
-			}
-		}
-		out.Key, err = scanKey(tx.QueryRowContext(ctx, keyQuery+" WHERE k.pk=?", pk))
+		out.Key, err = scanKey(tx.QueryRowContext(ctx, keyQuery+" WHERE pk=?", pk))
 		if err != nil {
 			return err
 		}
-		if err := s.readGrants(ctx, tx, &out.Key); err != nil {
+		if err := s.resolve(ctx, &out.Key, in); err != nil {
 			return err
 		}
-		return s.resolve(ctx, &out.Key)
+		if in.PlatformIDs != nil || in.AuthorIDs != nil {
+			return out.saveScope(ctx, tx)
+		}
+		return nil
 	})
 	if err != nil {
 		return Issued{}, err
@@ -274,10 +235,6 @@ func (s *Keys) Delete(ctx context.Context, id string) error {
 		if errors.Is(err, sql.ErrNoRows) {
 			return library.ErrNotFound
 		}
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM library_refs WHERE kind='mcp' AND scope=?", id)
 		return err
 	})
 	if err == nil {
@@ -293,11 +250,8 @@ func (s *Keys) Authenticate(ctx context.Context, secret string) (Key, error) {
 	var key Key
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		key, err = scanKey(tx.QueryRowContext(ctx, keyQuery+" WHERE k.digest=?", sum[:]))
-		if err != nil {
-			return err
-		}
-		return s.readGrants(ctx, tx, &key)
+		key, err = scanKey(tx.QueryRowContext(ctx, keyQuery+" WHERE digest=?", sum[:]))
+		return err
 	})
 	if errors.Is(err, library.ErrNotFound) {
 		return Key{}, ErrUnauthorized
@@ -305,7 +259,7 @@ func (s *Keys) Authenticate(ctx context.Context, secret string) (Key, error) {
 	if err != nil {
 		return Key{}, err
 	}
-	if err := s.resolve(ctx, &key); err != nil {
+	if err := s.resolve(ctx, &key, KeyInput{}); err != nil {
 		return Key{}, err
 	}
 	now := time.Now()

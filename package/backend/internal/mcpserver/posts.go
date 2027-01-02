@@ -105,9 +105,9 @@ func (s *server) posts() {
 	})
 }
 
-func checkPost(ctx context.Context, tx *sql.Tx, keyID, id string) error {
+func checkPost(ctx context.Context, tx *sql.Tx, keyScope, id string) error {
 	var allowed bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM posts WHERE id=? AND author_id IN (`+library.KeyScopeSQL(keyID)+"))", id, keyID).Scan(&allowed)
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM posts WHERE id=? AND author_id IN (`+library.ScopeAuthorsSQL+"))", id, keyScope).Scan(&allowed)
 	if err == nil && !allowed {
 		return library.ErrNotFound
 	}
@@ -177,7 +177,7 @@ func (o Scope) linkTargets(ctx context.Context, body content.Body) (map[string]b
 	for _, m := range o.Members {
 		filter := o.Key.Filter(m.Library.DatabaseID())
 		err := m.Library.Read(ctx, func(tx *sql.Tx) error {
-			rows, err := tx.QueryContext(ctx, `SELECT id,author_id IN (`+library.KeyScopeSQL(filter)+`)
+			rows, err := tx.QueryContext(ctx, `SELECT id,author_id IN (`+library.ScopeAuthorsSQL+`)
                FROM posts WHERE id IN (SELECT value FROM json_each(?))`, filter, string(data))
 			if err != nil {
 				return err

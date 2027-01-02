@@ -229,7 +229,7 @@ func (s *storage) addSelected(ctx context.Context, platform string, ids []string
 		return nil, ErrInvalidIDs
 	}
 	var local, added []string
-	granted, err := s.db.WriteAuthors(ctx, &added, "", func(tx *sql.Tx) error {
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		// Same-library calls read the roster and check membership atomically.
 		if list == nil {
 			var err error
@@ -269,15 +269,12 @@ func (s *storage) addSelected(ctx context.Context, platform string, ids []string
 		}
 		return nil
 	})
-	if err != nil && !errors.Is(err, store.ErrAuthorGrant) {
+	if err != nil {
 		return nil, err
 	}
 	if len(added) != 0 {
 		s.bus.Publish(events.Change{Topic: events.Library, AuthorIDs: added})
-		if granted {
-			s.bus.Publish(events.Change{Topic: events.MCPKeys, AuthorIDs: added})
-		}
 		s.bus.Publish(events.Change{Topic: events.Stats, AuthorIDs: added})
 	}
-	return local, err
+	return local, nil
 }

@@ -302,21 +302,10 @@ CREATE TABLE mcp_keys (
     digest BLOB NOT NULL UNIQUE,
     suffix TEXT NOT NULL,
     permissions TEXT NOT NULL,
-    all_authors INTEGER NOT NULL DEFAULT 0,
+    scope TEXT NOT NULL DEFAULT '{}',
     created_at INTEGER NOT NULL,
     last_used_at INTEGER
 );
-CREATE TABLE mcp_key_authors (
-    key_id INTEGER NOT NULL REFERENCES mcp_keys(pk) ON DELETE CASCADE,
-    author_id INTEGER NOT NULL REFERENCES authors(pk) ON DELETE CASCADE,
-    PRIMARY KEY(key_id, author_id)
-);
-CREATE INDEX mcp_by_author ON mcp_key_authors(author_id);
--- Cover manual additions, platform imports and newly restored authors alike.
-CREATE TRIGGER grant_new_author AFTER INSERT ON authors BEGIN
-    INSERT INTO mcp_key_authors(key_id,author_id)
-        SELECT pk,new.pk FROM mcp_keys WHERE all_authors=1;
-END;
 
 -- Virtual tables cannot declare foreign keys. These triggers also fire for
 -- cascades from a parent author or platform.

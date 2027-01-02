@@ -307,7 +307,7 @@ func TestMCPImport(t *testing.T) {
 	dir := t.TempDir()
 	importFixtureFile(t, dir, "attachment.bin", "file")
 	md := importFixtureFile(t, dir, "draft.md", "# Draft\n\n[link](attachment.bin)")
-	input := fmt.Sprintf(`{"name":"writer","permissions":["post.create"],"authorIds":[%q]}`, author)
+	input := fmt.Sprintf(`{"name":"writer","permissions":["post.create"],"platformIds":["x"],"authorIds":[%q]}`, author)
 	m := issueKey(t, c, input)
 	reader := issueKey(t, c, strings.Replace(input, "post.create", "post.read", 1))
 	req := fmt.Sprintf(`{"platformId":"x","authorId":%q,"paths":[%q]}`, author, md)
@@ -323,7 +323,7 @@ func TestMCPImport(t *testing.T) {
 	}
 	issueKey(t, c, input).tool(t, "get_import", args, true)
 
-	// Keep a second submission queued until the key loses access to the author.
+	// Keep a second submission queued until the platform is removed from the scope.
 	hold, release := context.WithCancel(t.Context())
 	defer release()
 	for range 2 {
@@ -340,7 +340,7 @@ func TestMCPImport(t *testing.T) {
 		}
 	}
 	queued := field(t, m.tool(t, "import_posts", req, false), "taskId")
-	c.call(t, "PATCH mcp/keys/"+m.keyID, `{"authorIds":[]}`, 200)
+	c.call(t, "PATCH mcp/keys/"+m.keyID, `{"platformIds":[]}`, 200, `"authorIds":[]`)
 	m.tool(t, "get_import", args, true)
 	release()
 	waitTask(t, c, queued, tasks.Failed)

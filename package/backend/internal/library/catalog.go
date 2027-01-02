@@ -123,14 +123,22 @@ func (s *Service) Platforms(ctx context.Context) (list []Platform, err error) {
 }
 
 func (s *Service) CreatePlatform(ctx context.Context, in PlatformInput) (Platform, error) {
+	return s.CreatePlatformWith(ctx, in, nil)
+}
+
+func (s *Service) CreatePlatformWith(ctx context.Context, in PlatformInput, onCreate func(*sql.Tx, string) error) (Platform, error) {
 	p := Platform{ID: newID("platform"), Color: "#64748B"}
 	if err := p.apply(in); err != nil {
 		return Platform{}, err
 	}
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `INSERT INTO platforms(id,name,color,icon,url,author_url,position,builtin)
+		err := tx.QueryRowContext(ctx, `INSERT INTO platforms(id,name,color,icon,url,author_url,position,builtin)
             SELECT ?,?,?,coalesce(?,''),coalesce(?,''),coalesce(?,''),coalesce(max(position),-1)+1,0 FROM platforms
             RETURNING position`, p.ID, p.Name, p.Color, p.Icon, p.URL, p.AuthorURL).Scan(&p.Position)
+		if err == nil && onCreate != nil {
+			return onCreate(tx, p.ID)
+		}
+		return err
 	})
 	if err == nil {
 		s.changed(nil, nil)

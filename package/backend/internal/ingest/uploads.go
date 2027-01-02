@@ -18,7 +18,6 @@ import (
 	"postpock/internal/indexing"
 	"postpock/internal/library"
 	"postpock/internal/media"
-	"postpock/internal/store"
 	"postpock/internal/tasks"
 	"postpock/internal/workspace"
 )
@@ -284,7 +283,7 @@ func (s *Service) Author(ctx context.Context, id string, in library.AuthorInput)
 		installed[dst] = f.Temporary()
 	}
 	a, err := s.lib.SaveAuthor(ctx, id, create, in, pictures)
-	saved = err == nil || errors.Is(err, store.ErrAuthorGrant)
+	saved = err == nil
 	return a, err
 }
 

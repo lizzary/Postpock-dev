@@ -4,15 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
 
-	"postpock/internal/events"
 	"postpock/internal/filestore"
-	"postpock/internal/store"
 )
 
 type Author struct {
@@ -58,7 +55,7 @@ const (
 	AuthorPositionSQL  = "coalesce(a.position,a.pk)"
 )
 
-func authors(ctx context.Context, tx *sql.Tx, id, keyID string) ([]Author, error) {
+func authors(ctx context.Context, tx *sql.Tx, id, keyScope string) ([]Author, error) {
 	q := `SELECT a.id,p.id,NULLIF(a.handle,''),a.name,NULLIF(a.bio,''),NULLIF(a.url,''),p.author_url,
         NULLIF(a.avatar,''),NULLIF(a.header,''),NULLIF(a.cover,''),a.crop,
         ` + AuthorPostCountSQL + `,` + AuthorLatestSQL + `,
@@ -70,9 +67,9 @@ func authors(ctx context.Context, tx *sql.Tx, id, keyID string) ([]Author, error
 	if id != "" {
 		q += " WHERE a.id=?"
 		args = append(args, id)
-	} else if keyID != "" {
-		q += " WHERE a.pk IN (" + KeyScopeSQL(keyID) + ")"
-		args = append(args, keyID)
+	} else if keyScope != "" {
+		q += " WHERE a.pk IN (" + ScopeAuthorsSQL + ")"
+		args = append(args, keyScope)
 	}
 	rows, err := tx.QueryContext(ctx, q+" ORDER BY p.position,"+AuthorPositionSQL, args...)
 	if err != nil {
@@ -106,13 +103,10 @@ func (s *Service) Authors(ctx context.Context) (list []Author, err error) {
 	return s.AuthorsForKey(ctx, "")
 }
 
-const KeyAuthorsSQL = `SELECT m.author_id FROM mcp_key_authors m
-	JOIN mcp_keys k ON k.pk=m.key_id WHERE k.id=?`
-
-func (s *Service) AuthorsForKey(ctx context.Context, keyID string) (list []Author, err error) {
+func (s *Service) AuthorsForKey(ctx context.Context, keyScope string) (list []Author, err error) {
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		var e error
-		list, e = authors(ctx, tx, "", keyID)
+		list, e = authors(ctx, tx, "", keyScope)
 		return e
 	})
 	return list, err
@@ -187,15 +181,15 @@ func (in AuthorInput) edited(previous string) (string, error) {
 	return string(data), err
 }
 
+func (s *Service) CreateAuthorWith(ctx context.Context, in AuthorInput, onCreate func(*sql.Tx, string) error) (Author, error) {
+	return s.saveAuthor(ctx, newID("author"), true, in, nil, onCreate)
+}
+
 func (s *Service) SaveAuthor(ctx context.Context, id string, create bool, in AuthorInput, pictures map[string]filestore.File) (Author, error) {
-	return s.saveAuthor(ctx, id, create, in, pictures, "")
+	return s.saveAuthor(ctx, id, create, in, pictures, nil)
 }
 
-func (s *Service) CreateAuthorForKey(ctx context.Context, keyID string, in AuthorInput) (Author, error) {
-	return s.saveAuthor(ctx, newID("author"), true, in, nil, keyID)
-}
-
-func (s *Service) saveAuthor(ctx context.Context, id string, create bool, in AuthorInput, pictures map[string]filestore.File, keyID string) (Author, error) {
+func (s *Service) saveAuthor(ctx context.Context, id string, create bool, in AuthorInput, pictures map[string]filestore.File, onCreate func(*sql.Tx, string) error) (Author, error) {
 	if create && in.PlatformID == nil {
 		return Author{}, invalid("platformId")
 	}
@@ -206,12 +200,8 @@ func (s *Service) saveAuthor(ctx context.Context, id string, create bool, in Aut
 		return Author{}, err
 	}
 	var result Author
-	var added *[]string
-	if create {
-		added = &[]string{id}
-	}
 	var removed []filestore.File
-	granted, err := s.db.WriteAuthors(ctx, added, keyID, func(tx *sql.Tx) error {
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		var oldPlatform, platform, pk int64
 		var name string
 		edited := "[]"
@@ -307,14 +297,14 @@ func (s *Service) saveAuthor(ctx context.Context, id string, create bool, in Aut
 			}
 		}
 		result, err = author(ctx, tx, id)
+		if err == nil && onCreate != nil {
+			return onCreate(tx, id)
+		}
 		return err
 	})
-	if err == nil || errors.Is(err, store.ErrAuthorGrant) {
+	if err == nil {
 		s.removeFiles(id, "", removed)
 		s.changed([]string{id}, nil)
-		if granted {
-			s.bus.Publish(events.Change{Topic: events.MCPKeys, AuthorIDs: []string{id}})
-		}
 		if !create && (in.Handle != nil || in.PlatformID != nil) {
 			s.listsChanged([]string{id}, nil)
 		}

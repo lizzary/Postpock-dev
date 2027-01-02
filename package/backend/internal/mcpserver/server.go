@@ -15,7 +15,6 @@ import (
 	"postpock/internal/exporting"
 	"postpock/internal/ingest"
 	"postpock/internal/library"
-	"postpock/internal/store"
 	"postpock/internal/tasks"
 	"postpock/internal/workspace"
 )
@@ -32,6 +31,7 @@ type Scope struct {
 	Members           []Member
 	Owner             func(context.Context, string, string) (string, error)
 	Key               access.Key
+	Keys              *access.Keys
 	Tasks             *tasks.Scheduler
 	Language, BaseURL string
 }
@@ -116,8 +116,6 @@ func (s *server) toolError(err error) error {
 		return field
 	case errors.Is(err, library.ErrNotFound), errors.Is(err, access.ErrUnauthorized):
 		return library.ErrNotFound
-	case errors.Is(err, store.ErrAuthorGrant):
-		return store.ErrAuthorGrant
 	case errors.Is(err, library.ErrConflict):
 		return library.ErrConflict
 	case errors.Is(err, library.ErrTooLarge):

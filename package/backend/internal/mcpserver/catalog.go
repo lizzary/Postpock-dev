@@ -34,14 +34,14 @@ type editAuthor struct {
 
 func (s *server) catalog() {
 	add(s, "list_platforms", "List platforms.", access.PlatformRead, func(ctx context.Context, o Scope, _ struct{}) (any, error) {
-		platforms, err := o.libraries().VisiblePlatforms(ctx)
+		platforms, err := o.platforms(ctx)
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{"platforms": platforms.Platforms, "total": len(platforms.Platforms)}, nil
 	})
-	add(s, "create_platform", "Create a custom platform with a name.", access.PlatformCreate, func(ctx context.Context, o Scope, in createPlatform) (any, error) {
-		p, err := o.Library.CreatePlatform(ctx, in.PlatformInput)
+	add(s, "create_platform", "Create a custom platform and add it to this key's query scope.", access.PlatformCreate, func(ctx context.Context, o Scope, in createPlatform) (any, error) {
+		p, err := o.Keys.CreatePlatform(ctx, o.Key.ID, o.Library, in.PlatformInput)
 		return byID{p.ID}, err
 	})
 	add(s, "update_platform", "Edit a platform.", access.PlatformEdit, func(ctx context.Context, o Scope, in editPlatform) (any, error) {
@@ -51,30 +51,30 @@ func (s *server) catalog() {
 	add(s, "delete_platform", "Delete an empty custom platform.", access.PlatformDelete, func(ctx context.Context, o Scope, in byID) (any, error) {
 		return in, o.Library.DeleteEmptyPlatform(ctx, in.ID)
 	})
-	add(s, "list_authors", "List accessible authors with post and file counts.", access.AuthorRead, func(ctx context.Context, o Scope, _ struct{}) (any, error) {
+	add(s, "list_authors", "List authors with post and file counts.", access.AuthorRead, func(ctx context.Context, o Scope, _ struct{}) (any, error) {
 		list, err := o.authors(ctx)
 		return map[string]any{"authors": list, "total": len(list)}, err
 	})
-	add(s, "get_author", "Read one accessible author.", access.AuthorRead, func(ctx context.Context, o Scope, in byID) (any, error) {
+	add(s, "get_author", "Read one author.", access.AuthorRead, func(ctx context.Context, o Scope, in byID) (any, error) {
 		a, err := o.Library.Author(ctx, in.ID)
 		if err != nil || len(o.Members) == 1 {
 			return a, err
 		}
-		platforms, err := o.libraries().VisiblePlatforms(ctx)
+		platforms, err := o.platforms(ctx)
 		if err != nil {
 			return nil, err
 		}
 		platforms.Present(&a, o.Library.DatabaseID())
 		return a, nil
 	})
-	add(s, "create_author", "Create an author using name and platformId. Grants access to the new author.", access.AuthorCreate, func(ctx context.Context, o Scope, in createAuthor) (any, error) {
+	add(s, "create_author", "Create an author on a selected platform and add it to this key's query scope.", access.AuthorCreate, func(ctx context.Context, o Scope, in createAuthor) (any, error) {
 		if err := o.localPlatform(ctx, in.PlatformID); err != nil {
 			return nil, err
 		}
-		a, err := o.Library.CreateAuthorForKey(ctx, o.Key.ID, in.AuthorInput)
+		a, err := o.Keys.CreateAuthor(ctx, o.Key.ID, o.Library, in.AuthorInput)
 		return byID{a.ID}, err
 	})
-	add(s, "update_author", "Edit an accessible author.", access.AuthorEdit, func(ctx context.Context, o Scope, in editAuthor) (any, error) {
+	add(s, "update_author", "Edit an author.", access.AuthorEdit, func(ctx context.Context, o Scope, in editAuthor) (any, error) {
 		if err := o.localPlatform(ctx, in.PlatformID); err != nil {
 			return nil, err
 		}
@@ -100,7 +100,7 @@ func searchLibrary(ctx context.Context, o Scope, in keyword) (any, error) {
 		return nil, err
 	}
 	out := map[string]any{}
-	platforms, err := o.libraries().VisiblePlatforms(ctx)
+	platforms, err := o.platforms(ctx)
 	if err != nil {
 		return nil, err
 	}

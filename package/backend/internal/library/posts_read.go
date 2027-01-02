@@ -203,11 +203,11 @@ func (s *Service) Posts(ctx context.Context, authorID string, q PostQuery) (Post
 	return s.posts(ctx, authorID, "", q)
 }
 
-func (s *Service) PostsForKey(ctx context.Context, keyID string, q PostQuery) (PostPage, error) {
-	return s.posts(ctx, "", keyID, q)
+func (s *Service) PostsForKey(ctx context.Context, keyScope string, q PostQuery) (PostPage, error) {
+	return s.posts(ctx, "", keyScope, q)
 }
 
-func (s *Service) posts(ctx context.Context, authorID, keyID string, q PostQuery) (PostPage, error) {
+func (s *Service) posts(ctx context.Context, authorID, keyScope string, q PostQuery) (PostPage, error) {
 	if q.Page == 0 {
 		q.Page = 1
 	}
@@ -229,10 +229,10 @@ func (s *Service) posts(ctx context.Context, authorID, keyID string, q PostQuery
 		where := "WHERE p.author_id=?"
 		var arg any
 		var err error
-		if keyID != "" {
-			where = "WHERE p.author_id IN (" + KeyAuthorsSQL + ")"
-			arg = keyID
-			err = tx.QueryRowContext(ctx, "SELECT count(*) FROM posts p "+where, keyID).Scan(&result.Total)
+		if keyScope != "" {
+			where = "WHERE p.author_id IN (" + ScopeAuthorsSQL + ")"
+			arg = keyScope
+			err = tx.QueryRowContext(ctx, "SELECT count(*) FROM posts p "+where, keyScope).Scan(&result.Total)
 		} else {
 			var pk int64
 			err = tx.QueryRowContext(ctx, `SELECT a.pk,(SELECT count(*) FROM posts WHERE author_id=a.pk)

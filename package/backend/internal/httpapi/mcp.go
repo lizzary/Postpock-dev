@@ -102,12 +102,13 @@ func (a *API) mcpRequest(w http.ResponseWriter, r *http.Request) {
 			}
 			return mcpserver.Scope{}, nil, err
 		}
-		key, err := services.keyStore().Authenticate(ctx, token)
+		keys := services.keyStore()
+		key, err := keys.Authenticate(ctx, token)
 		if err != nil {
 			release()
 			return mcpserver.Scope{}, nil, err
 		}
-		scope := mcpserver.Scope{Key: key, Tasks: a.Tasks, Language: services.Prefs.Snapshot().Language, BaseURL: "http://" + r.Host}
+		scope := mcpserver.Scope{Key: key, Keys: keys, Tasks: a.Tasks, Language: services.Prefs.Snapshot().Language, BaseURL: "http://" + r.Host}
 		for _, db := range services.All() {
 			scope.Members = append(scope.Members, mcpserver.Member{Library: db.Library, Files: db.Files, Exports: db.Exports})
 		}

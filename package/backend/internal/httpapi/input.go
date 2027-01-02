@@ -97,9 +97,6 @@ func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 503, Code: "modelRuntime", Message: "The CPU inference runtime is unavailable."}
 	case errors.Is(err, library.ErrNotFound), errors.Is(err, connect.ErrPlatform), errors.Is(err, models.ErrUnknown):
 		p = notFound
-	case errors.Is(err, store.ErrAuthorGrant):
-		w.(*response).cause = err
-		p = &problem{status: 503, Code: "mcpGrantFailed", Message: "The author was saved. Update the MCP key grants after the primary database is available."}
 	case errors.Is(err, library.ErrTooLarge):
 		p = &problem{status: 413, Code: "tooLarge", Message: "Post body exceeds 2 MiB.", Fields: []string{"body"}}
 	case errors.Is(err, workspace.ErrSwitching):

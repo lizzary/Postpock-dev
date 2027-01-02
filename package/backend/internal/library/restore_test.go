@@ -38,7 +38,6 @@ func seedCatalogFiles(t *testing.T, s *Service) (Author, Post, string) {
             INSERT INTO listed_posts(author_id,remote_id,reason) VALUES(1,'remote','gone');
             INSERT INTO post_updates VALUES(1,'update_1',5,'hash','{"Post":{"title":"“新”"}}','[{"id":"file_2"}]','{}');
             INSERT INTO mcp_keys(id,name,digest,suffix,permissions,created_at) VALUES('key','Key',x'01','001','[]',10);
-            INSERT INTO mcp_key_authors VALUES(1,1);
             INSERT INTO connections(platform_id,account) VALUES(1,'{"id":"1","name":"account","handle":"user"}');
             INSERT INTO account_authors(platform_id,remote_id,handle,name) VALUES(1,'r','user','Author');`)
 		return err
@@ -239,7 +238,7 @@ func TestPermanentDeletion(t *testing.T) {
 	if _, err := s.RestorePosts(ctx, undo.Token); !errors.Is(err, ErrConflict) {
 		t.Fatalf("undo: %v", err)
 	}
-	assertRecordCount(t, s, 0, "authors", "posts", "listed_posts", "post_lists", "post_updates", "mcp_key_authors", "deleted_posts")
+	assertRecordCount(t, s, 0, "authors", "posts", "listed_posts", "post_lists", "post_updates", "deleted_posts")
 	assertRecordCount(t, s, 1, "mcp_keys", "connections")
 	if err := s.Delete(ctx, "platform", "fanbox"); err != nil {
 		t.Fatal(err)

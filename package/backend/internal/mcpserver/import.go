@@ -17,7 +17,7 @@ func importPosts(ctx context.Context, o Scope, in ingest.ImportRequest) (any, er
 
 func importStatus(_ context.Context, o Scope, in taskID) (any, error) {
 	for _, v := range o.Tasks.List() {
-		if v.ID == in.TaskID && v.Type == "import" && v.OwnerID == o.Key.ID && o.Key.AllowsIn(v.DatabaseID, v.AuthorID) {
+		if v.ID == in.TaskID && v.Type == "import" && v.OwnerID == o.Key.ID && o.Key.AllowsAuthor(v.DatabaseID, v.AuthorID) {
 			return struct {
 				TaskID  string               `json:"taskId"`
 				State   string               `json:"state"`

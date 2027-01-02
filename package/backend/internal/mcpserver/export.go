@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"io"
+	"slices"
 	"time"
 
 	"postpock/internal/access"
@@ -13,7 +14,7 @@ import (
 
 type selection struct {
 	Mode       string           `json:"mode,omitempty" jsonschema:"posts (default, Markdown and all attachments, requires post.read) or files (originals only)."`
-	AuthorIDs  []string         `json:"authorIds" jsonschema:"One or more accessible authors."`
+	AuthorIDs  []string         `json:"authorIds" jsonschema:"One or more authors in the query scope."`
 	From       string           `json:"from,omitempty" jsonschema:"First publication day, YYYY-MM-DD."`
 	To         string           `json:"to,omitempty" jsonschema:"Last publication day, YYYY-MM-DD."`
 	PostIDs    []string         `json:"postIds,omitempty" jsonschema:"Optional selection when from and to are the same day."`
@@ -27,7 +28,7 @@ func exportPosts(ctx context.Context, o Scope, in selection) (any, error) {
 		return nil, library.ErrNotFound
 	}
 	for _, id := range in.AuthorIDs {
-		if !o.Key.Allows(id) {
+		if !slices.Contains(o.Key.AuthorIDs, id) {
 			return nil, library.ErrNotFound
 		}
 	}
@@ -79,11 +80,11 @@ func (o Scope) export(id string, now time.Time) (result, error) {
 		if v.ExportMode == exporting.ModePosts && !o.Key.Can(access.PostRead) {
 			return result{}, library.ErrNotFound
 		}
-		if v.AuthorID != "" && !o.Key.Allows(v.AuthorID) {
+		if v.AuthorID != "" && !o.Key.AllowsAuthor(v.DatabaseID, v.AuthorID) {
 			return result{}, library.ErrNotFound
 		}
 		for _, author := range v.Authors {
-			if !o.Key.Allows(author.ID) {
+			if !slices.Contains(o.Key.AuthorIDs, author.ID) {
 				return result{}, library.ErrNotFound
 			}
 		}

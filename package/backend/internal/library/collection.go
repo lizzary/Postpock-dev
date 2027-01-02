@@ -80,11 +80,23 @@ func (m *PlatformMap) Missing(databaseID, id string) *Platform {
 }
 
 func (c Collection) VisiblePlatforms(ctx context.Context) (*PlatformMap, error) {
+	return c.PlatformsInScope(ctx, nil)
+}
+
+// Filter the sources before merging. Otherwise a same-name platform from
+// outside the selection could supply the displayed ID or metadata.
+func (c Collection) PlatformsInScope(ctx context.Context, allow func(string, string) bool) (*PlatformMap, error) {
 	lists := make([][]Platform, len(c))
 	for i, s := range c {
 		list, err := s.Platforms(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if allow != nil {
+			list = slices.DeleteFunc(list, func(p Platform) bool { return !allow(s.DatabaseID(), p.ID) })
+			for j := range list {
+				list[j].Position = j
+			}
 		}
 		lists[i] = list
 	}
@@ -95,7 +107,7 @@ func (c Collection) mergePlatforms(ctx context.Context, lists [][]Platform) (*Pl
 	if len(c) == 1 {
 		return &PlatformMap{Platforms: lists[0]}, nil
 	}
-	m := &PlatformMap{display: make(map[string]string)}
+	m := &PlatformMap{Platforms: []Platform{}, display: make(map[string]string)}
 	names := map[string]string{}
 	indices := map[string]int{}
 	for i, list := range lists {
