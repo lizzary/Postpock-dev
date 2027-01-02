@@ -1,4 +1,41 @@
+.tools { position: sticky; top: var(--stick); z-index: 20; display: flex; align-items: center; gap: 10px 14px; padding: 10px max(var(--gutter), calc((100% - var(--maxw)) / 2)); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(10px) saturate(1.1); }
+.rest { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.sort { width: max-content; }
+.sep { flex-shrink: 0; width: 1px; height: 20px; margin: 0 4px; background: var(--line-2); }
+.options { display: flex; flex-direction: column; gap: 2px; min-width: 200px; padding: 8px; font-size: 14px; }
+.options > label { padding: 7px 10px; border-radius: var(--r-2); }
+.options > label:hover { background: var(--hover); }
 .kinds small { margin-left: 6px; font-size: 11.5px; font-weight: 500; color: var(--ink-3); }
+.size { display: inline-flex; align-items: center; gap: 10px; font-size: 12.5px; white-space: nowrap; color: var(--ink-3); }
 .sizes { padding: 4px 10px 6px; }
+
+@media (max-width: 1240px) {
+  .tools { flex-wrap: wrap; }
+  .rest { flex: 1 0 100%; margin: 0 calc(var(--gutter) * -1); padding: 0 var(--gutter); overflow-x: auto; scrollbar-width: none; }
+  .rest > * { flex-shrink: 0; }
+  .rest::-webkit-scrollbar { display: none; }
+}
+@media (pointer: coarse) {
+  .options { min-width: 240px; font-size: 15.5px; }
+  .options > label { min-height: 48px; }
+  .size { font-size: 14px; }
+}
 /* five kinds are more than fit beside the rest there: they give way, and can be pushed along */
 @media (max-width: 1000px), (max-width: 1100px) and (pointer: coarse) { .kinds[role] { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; } }
+/* what is searched for goes with the page, what is shown of it stays (SEARCH in FavoritesPage.jsx) */
+@media (max-width: 700px) {
+  .tools { top: calc(var(--stick) - 52px); flex-wrap: wrap; gap: 8px; padding-block: 8px; }
+  .rest { flex: 1 1 100%; gap: 4px; min-width: 0; margin: 0; padding: 0; overflow: visible; }
+  .kinds { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .kinds button { flex: 1 0 auto; padding: 0 clamp(8px, 2.9vw, 13px); }
+  .gap { flex: 1; }
+  .rest > :last-child { margin-right: -8px; }
+
+  .options { gap: 0; padding: 0 8px 12px; }
+  .options > label { padding: 0 12px; }
+  .line { display: flex; gap: 8px; margin: 0 12px 12px; }
+  .line > * { flex: 1; justify-content: center; }
+  .line .sort { height: 46px; margin: 0; }
+  .size { justify-content: space-between; }
+  .size input { flex: 1; width: auto; }
+}

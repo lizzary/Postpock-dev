@@ -1,11 +1,12 @@
 import { ViewTransition, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { libraryActions, onDataEvent, postsOn, useAuthorView, usePosts } from '../../../bridge/index.js';
+import { PAGE_SIZES, libraryActions, onDataEvent, postsOn, useAuthorView, usePosts } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { Link, cameBack, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
 import { useFormat } from '../../lib/format.js';
 import { scrollsUnlessHeld } from '../../lib/hold.js';
+import { pageCountOf, pageOf } from '../../lib/pages.js';
 import { pageWidth, stickTop } from '../../lib/stick.js';
 import { useGlide } from '../../lib/useGlide.js';
 import { useKept } from '../../lib/useKept.js';
@@ -17,12 +18,13 @@ import { Button, Tick } from '../../components/controls.jsx';
 import { Empty } from '../../components/feedback.jsx';
 import { Picture } from '../../components/media.jsx';
 import { useEscape } from '../../components/overlay.jsx';
+import { PageFoot } from '../../components/paging.jsx';
 import { SelectionBar } from '../../components/SelectionBar.jsx';
 import { useDeletePosts } from '../../features/deletion/useDeletePosts.js';
 import { KeepButton } from '../../features/favorites/KeepButton.jsx';
 import { Star } from '../../features/favorites/Star.jsx';
-import { LEAST, cropFor, hangRows, mostPerRow, pageOf, textFor } from './arrange.js';
-import { PageFoot, Tools } from './Tools.jsx';
+import { LEAST, cropFor, hangRows, mostPerRow, textFor } from './arrange.js';
+import { Tools } from './Tools.jsx';
 import { useRearrange } from './useRearrange.js';
 import s from './Posts.module.css';
 
@@ -142,8 +144,8 @@ export function Posts({ author, deleting }) {
   latest.current = menuOf;
   const subject = useCallback((post) => latest.current(post), []);
 
-  const pageCount = Math.max(1, Math.ceil(data.total / view.pageSize));
-  const paging = { page: Math.min(asked.page, pageCount), pageCount, pageSize: view.pageSize, total: data.total, onPage: (page) => show({ page }), onPageSize: (pageSize) => set({ pageSize }) };
+  const pageCount = pageCountOf(data.total, view.pageSize);
+  const paging = { texts: 'author.pages', page: Math.min(asked.page, pageCount), pageCount, pageSize: view.pageSize, sizes: PAGE_SIZES, total: data.total, onPage: (page) => show({ page }), onPageSize: (pageSize) => set({ pageSize }) };
   return (
     <section ref={section} className={s.posts}>
       <div ref={start} aria-hidden="true" />

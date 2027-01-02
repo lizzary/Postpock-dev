@@ -30,9 +30,5 @@ export function hangRows(ratios, n, phone = false) {
   });
 }
 
-/** The page on which the i-th of all posts is (from 0), with so many to a page. */
-export const pageOf = (i, pageSize) => Math.floor(i / pageSize) + 1;
-/** The posts on a page, counted from 1: [first, last]. */
-export const rangeOf = (page, pageSize, total) => [Math.min(total, (page - 1) * pageSize + 1), Math.min(total, page * pageSize)];
 /** What covers are cut to. Large ones are flat, so that a row does not fill the window; of a small one that would leave next to nothing. */
 export const cropFor = (n, phone) => (phone || n > 3 ? 1.5 : n === 3 ? 1.78 : 2);

@@ -2,17 +2,21 @@
 // high as it takes for the row to be as wide as the wall; cropped, all are squares. What comes from one post hangs
 // closer together, under its title.
 
+import { postAt } from './plan.js';
+
 const GAP = 6, APART = 18;       // px between the files of a post, and between posts
 const BELOW = 16, TITLE = 28;    // px under a row, and for the titles over it
 const NARROWEST = 0.38, WIDEST = 2.8;          // what is longer still is shown whole on a ground of its own
 const USUAL = 1.15;              // proportions a row is counted on that has too few files to go by
+const LIKELY = [0.72, 1.4, 1, 0.75, 1.5, 0.8, 1.3];           // such as they come, for a place that is kept for some
+const HEAD = 48, BETWEEN = 34;   // px: the heading of a wall, and what is between two walls
 
 export const proportionsOf = (file) => (file?.width && file.height ? file.width / file.height : 1);
 export const isExtreme = (ratio) => ratio < NARROWEST || ratio > WIDEST;
 
 /**
  * files: [{ ratio, post }]: what has the same `post` belongs together · tallest: the most a row may be high
- * → { height, rows: [{ y, h }], tiles: [{ x, y, w, h }] for every file, titles: [{ at, to, x, y, w }] from file `at` to `to` }
+ * → { height, rows: [{ y, h, from, to }], tiles: [{ x, y, w, h }] for every file, titles: [{ at, to, x, y, w }] from file `at` to `to` }
  */
 export function layWall(files, { width, columns, crop, titled, tallest }) {
   const out = { height: 0, rows: [], tiles: [], titles: [] };
@@ -35,11 +39,51 @@ export function layWall(files, { width, columns, crop, titled, tallest }) {
       else out.titles.push({ at: first + i, to: first + i, x: left, y: y - TITLE, w: right - left });
       x += shares[i] * h;
     });
-    out.rows.push({ y, h });
+    out.rows.push({ y, h, from: first, to: first + row.length });
     y += Math.round(h) + BELOW;
   }
   out.height = Math.max(0, y - BELOW);
   return out;
+}
+
+/**
+ * All walls of a page, one under the other. sections: see layPage · headed: each has a heading · gone: a Set of files that are not in the
+ * library any more · hang: see layWall
+ * → { height, walls: [{ …section, y, height, head (px for its heading), files: [{ i (its place in the list), ratio, post }], laid: see layWall }] }
+ */
+export function layWalls(found, sections, { headed, gone, ...hang }) {
+  const { ids, ratios, starts } = found, head = headed ? HEAD : 0;
+  let y = 0;
+  const walls = sections.map((section) => {
+    const { from, to, rows } = section, files = [];
+    if (rows) for (let k = 0; k < rows * hang.columns; k++) files.push({ i: -1, ratio: LIKELY[k % LIKELY.length], post: k });
+    else for (let i = from, { k: post } = postAt(found, from); i < to; i++) {
+      if (starts[post + 1] === i) post++;
+      if (!gone.has(ids[i])) files.push({ i, ratio: ratios[i] || 1, post });
+    }
+    const laid = layWall(files, hang), wall = { ...section, y, height: head + laid.height, head, files, laid };
+    y += wall.height + BETWEEN;
+    return wall;
+  });
+  return { height: Math.max(0, y - BETWEEN), walls };
+}
+
+/** Where the i-th file of the list hangs: { top, height } in px from the top of the first wall; null if it is not on the page. */
+export function placeIn({ walls }, i) {
+  const wall = walls.find((w) => i >= w.from && i < w.to), k = wall ? wall.files.findIndex((f) => f.i === i) : -1;
+  if (k < 0) return null;
+  const { y, h } = wall.laid.tiles[k];
+  return { top: wall.y + wall.head + y, height: h };
+}
+
+/** Which files of a wall are in the rows between two heights: [first, last + 1]. */
+export function filesBetween({ y, head, laid: { rows } }, [from, to]) {
+  const top = y + head;
+  let lo = 0, hi = rows.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (top + rows[mid].y + rows[mid].h < from) lo = mid + 1; else hi = mid; }
+  let end = lo;
+  while (end < rows.length && top + rows[end].y < to) end++;
+  return lo < end ? [rows[lo].from, rows[end - 1].to] : [0, 0];
 }
 
 /** The file next to file i in a direction ('ArrowLeft' …), as the wall hangs; i itself at its edges. */

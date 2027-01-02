@@ -14,6 +14,9 @@ import (
 	"postpock/internal/store"
 )
 
+// How many articles and pictures an answer has at most.
+const mostSimilarPosts, mostPictures = 40, 40
+
 type MeaningResult struct {
 	Total int          `json:"total"`
 	Posts []MeaningHit `json:"posts"`
@@ -160,7 +163,7 @@ func (q Words) Meaning(ctx context.Context, lib *library.Service, vector store.V
 				return true
 			}
 			seen[n.Post] = true
-			if len(top) < 40 {
+			if len(top) < mostSimilarPosts {
 				top = append(top, n)
 			}
 			return true
@@ -201,17 +204,23 @@ func (q Words) Meaning(ctx context.Context, lib *library.Service, vector store.V
 
 // Text-to-image deduplicates originals. Searching by a picture keeps them,
 // because where else the same picture was posted is part of the answer.
-func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Vector, picture bool) ([]ImageHit, error) {
+// only: limits it to media files, without standalone covers. nil for all.
+func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Vector, picture bool, only *MediaFilter) ([]ImageHit, error) {
 	hits := []ImageHit{}
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
 		scope, err := q.scope(ctx, tx)
 		if err != nil || scope.empty() {
 			return err
 		}
+		where, args := "f.pk=?", []any{nil}
+		if only != nil {
+			filter, more := only.conditions()
+			where, args = where+" AND "+filter, append(args, more...)
+		}
 		details, err := tx.PrepareContext(ctx, `SELECT f.id,f.kind,f.name,f.extension,f.role,p.id,p.title,a.id,a.name,l.id,coalesce(f.width,0),coalesce(f.height,0),
 			CASE WHEN coalesce(f.sample_hash,'')='' THEN f.id ELSE f.size||':'||f.sample_hash||':'||coalesce(f.crc32,0) END
 			FROM files f JOIN posts p ON p.pk=f.post_id JOIN authors a ON a.pk=f.author_id
-			JOIN platforms l ON l.pk=a.platform_id WHERE f.pk=?`)
+			JOIN platforms l ON l.pk=a.platform_id WHERE `+where)
 		if err != nil {
 			return err
 		}
@@ -228,8 +237,13 @@ func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Ve
 			files[n.File] = true
 			item := ImageHit{Score: n.Score}
 			var key string
-			readErr = details.QueryRowContext(ctx, n.File).Scan(&item.ID, &item.Kind, &item.Name, &item.Extension, &item.Role, &item.PostID, &item.Title, &item.AuthorID, &item.AuthorName,
+			args[0] = n.File
+			readErr = details.QueryRowContext(ctx, args...).Scan(&item.ID, &item.Kind, &item.Name, &item.Extension, &item.Role, &item.PostID, &item.Title, &item.AuthorID, &item.AuthorName,
 				&item.PlatformID, &item.Width, &item.Height, &key)
+			if only != nil && readErr == sql.ErrNoRows {
+				readErr = nil
+				return true
+			}
 			if readErr != nil {
 				return false
 			}
@@ -242,7 +256,7 @@ func (q Words) Images(ctx context.Context, lib *library.Service, vector store.Ve
 				hits = append(hits, item)
 				seen[key] = true
 			}
-			return len(hits) < 40
+			return len(hits) < mostPictures
 		})
 		if err != nil {
 			return err

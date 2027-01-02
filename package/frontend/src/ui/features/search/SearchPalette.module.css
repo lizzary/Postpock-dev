@@ -20,29 +20,11 @@
 .lead { margin-right: 10px; }
 .input { flex: 1; min-width: 0; height: 36px; margin-right: 6px; border: 0; background: none; font-size: 19px; color: var(--ink); }
 .input:focus, .input:focus-visible { box-shadow: none; }
-/* the ways to search other than by the letters: by meaning, and with a picture */
-.way { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 34px; padding: 0 10px 0 8px; border-radius: var(--r-2); font-size: 13px; font-weight: 520; white-space: nowrap; color: var(--ink-2); transition: background-color var(--dur-2), color var(--dur-2), box-shadow var(--dur-2), transform var(--dur-1) var(--ease-out); }
-.wayIcon { justify-content: center; width: 36px; padding: 0; }
-.way:hover { background: var(--hover); color: var(--ink); }
-.way:active { transform: scale(0.96); }
-.way[aria-pressed='true'] { background: var(--star-soft); color: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--star) 55%, transparent) inset; }
-.way[aria-pressed='true'] svg { color: var(--star-ink); }
-.way[aria-disabled='true'] { color: var(--ink-4); cursor: default; }
-.way[aria-disabled='true']:hover { background: none; }
-.way[aria-disabled='true']:active { transform: none; }
-.picture { position: relative; flex-shrink: 0; margin-right: 8px; animation: pictureIn 420ms var(--ease-back) both; }
-@keyframes pictureIn { from { opacity: 0; transform: scale(0.6) rotate(-8deg); } }
-.picture img { width: 46px; height: 36px; object-fit: cover; border-radius: var(--r-2); box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3px var(--star); }
-.picture button { position: absolute; top: -8px; right: -9px; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: var(--ink); color: var(--bg); box-shadow: 0 0 0 2px var(--bg-raised); }
 .esc { margin-left: 6px; padding: 3px 8px; border-radius: var(--r-1); box-shadow: 0 0 0 1px var(--line-2) inset; font: 500 11.5px/1.4 var(--font-sans); color: var(--ink-3); cursor: pointer; }
 
 .domains { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 10px 18px; }
 .lanes { flex-shrink: 0; margin: 0 18px; }
 .domainRow { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.fields { display: inline-flex; padding: 2px; border-radius: var(--r-2); background: var(--field); }
-.field { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 5px; font-size: 12.5px; color: var(--ink-3); transition: background-color var(--dur-1), color var(--dur-1); }
-.field:hover { color: var(--ink); }
-.field[aria-pressed='true'] { background: var(--bg-raised); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--shadow-1); }
 .sep { width: 1px; height: 18px; margin: 0 4px; background: var(--line-2); }
 .scopeBtn { display: inline-flex; align-items: center; gap: 6px; max-width: 180px; height: 30px; padding: 0 8px 0 10px; border-radius: var(--r-2); box-shadow: 0 0 0 1px var(--line-2) inset; font-size: 12.5px; color: var(--ink-2); }
 .scopeBtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -69,9 +51,6 @@
 @keyframes dropIn { from { opacity: 0; transform: scale(0.985); } }
 
 @media (pointer: coarse) {
-  .way { height: 42px; }
-  .wayIcon { width: 44px; }
-  .field { height: 36px; font-size: 13.5px; }
   .scopeBtn { height: 42px; padding: 0 11px 0 13px; font-size: 14px; }
   .reset { height: 42px; font-size: 14px; }
   .pickedAuthor { height: 34px; }
@@ -84,19 +63,14 @@
   .palette { width: 100%; height: calc(100dvh - var(--keyboard)); max-height: none; padding-top: var(--safe-t); border-radius: 0; box-shadow: none; }
   .inputRow { gap: 2px; padding: 8px 6px 6px 18px; }
   .input { height: 44px; font-size: 17px; }
-  .picture { margin: 0 12px 0 2px; }
   .domains { gap: 8px; padding: 0 var(--gutter) 10px; }
   .lanes { margin: 0 var(--gutter); }
   .domainRow { flex-wrap: wrap; gap: 8px 5px; }
-  .fields { flex: 1 0 100%; }
-  .field { flex: 1 1 auto; justify-content: center; gap: 0; padding: 0 4px; white-space: nowrap; }
-  .field svg, .sep { display: none; }
+  .sep { display: none; }
   .scopeBtn { flex: 1; max-width: none; min-width: 0; }
   .scopeBtn > span { flex: 1; text-align: left; }
   .scopeBtn > svg:first-child { display: none; }
-  .way { width: 42px; justify-content: center; padding: 0; box-shadow: 0 0 0 1px var(--line-2) inset; }
-  .way > span { display: none; }
   .refused { margin: 0 var(--gutter) 10px; }
   .hint { padding: 40px 20px; font-size: 15px; text-align: center; }
 }
-@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) { .palette { padding-inline: var(--safe-l) var(--safe-r); } .inputRow { padding-block: 2px; } .domainRow { flex-wrap: nowrap; } .fields { flex: 0 1 auto; } .field { padding: 0 11px; } .scopeBtn { flex: 0 1 auto; } }
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) { .palette { padding-inline: var(--safe-l) var(--safe-r); } .inputRow { padding-block: 2px; } .domainRow { flex-wrap: nowrap; } .scopeBtn { flex: 0 1 auto; } }

@@ -24,8 +24,7 @@
 .way[aria-disabled='true'], .way[aria-disabled='true']:hover { background: none; color: var(--ink-4); }
 
 /* the other choices, for as long as the field is in use */
-.panel { position: absolute; top: calc(100% + 8px); left: 0; z-index: 2; min-width: max(100%, min(344px, 100vw - 2 * var(--gutter))); border-radius: var(--r-3); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line), var(--shadow-3); animation: unroll 240ms var(--ease-out); }
-.panel[data-wide='true'] { min-width: max(100%, min(676px, 100vw - 2 * var(--gutter))); }
+.panel { position: absolute; top: calc(100% + 8px); left: 0; z-index: 2; min-width: max(100%, min(676px, 100vw - 2 * var(--gutter))); border-radius: var(--r-3); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line), var(--shadow-3); animation: unroll 240ms var(--ease-out); }
 @keyframes unroll { from { opacity: 0; transform: translateY(-6px); } }
 .lanes { --basis: auto; padding: 4px 12px 0; }
 .offers { padding: 6px 6px 2px; }

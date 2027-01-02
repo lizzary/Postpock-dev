@@ -88,7 +88,7 @@ func TestVideoNoteFrameAPI(t *testing.T) {
 		{[]float32{1, 0, 0, 0}, "/media/" + id + "/medium", false},
 		{[]float32{0, 1, 0, 0}, url, true},
 	} {
-		results, err := q.Images(t.Context(), d.library, store.Vector{Model: "siglip2_224", Values: tc.vector, Threshold: .95}, false)
+		results, err := q.Images(t.Context(), d.library, store.Vector{Model: "siglip2_224", Values: tc.vector, Threshold: .95}, false, nil)
 		if err != nil || len(results) != 1 || results[0].ThumbnailURL != tc.want {
 			t.Fatalf("wanted %s, got %+v, %v", tc.want, results, err)
 		}

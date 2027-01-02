@@ -1,10 +1,10 @@
 import { PENS } from '../domain/media.js';
+import { mediaView } from '../domain/mediaView.js';
 import { optional } from './catalog.js';
 import { events } from './events.js';
 import { fileUrl, frameUrl, previewUrl } from './files.js';
 import { request } from './http.js';
 import { library, readView, saveOrder } from './library.js';
-import { uploadId } from './uploads.js';
 
 export { PENS };
 
@@ -123,28 +123,27 @@ async function download(ids) {
 // and its notes, and skips whichever of them is up to date.
 const submitIndex = (fileIds) => request('/index/runs', { method: 'POST', body: { fileIds: [...new Set(fileIds)] } });
 
-function query({ platforms, authors, sort = 'library', fields, like, ...filters }) {
+function query({ platforms, authors, sort = 'library', ...filters }) {
   const [field, order] = sort.split('-');
   return {
     ...filters, platformIds: platforms, authorIds: authors, order,
     sort: ({ published: 'publishedAt', archived: 'archivedAt' })[field] ?? field,
-    fields: fields && [...(fields.title ? ['title', 'author'] : []), ...(fields.name ? ['name'] : []), ...(fields.notes ? ['notes'] : [])],
-    pictureId: like && (uploadId(like) ?? like.match(/^\/media\/([^/]+)/)?.[1]),
   };
 }
 
+/** Files in their order: { ids, ratios: width to height of each, 0 where that is not known, starts: where the files of another post begin }. */
+export const toFiles = ({ ids, ratios, postStarts, continuedAt = [] }) => ({
+  ids, ratios, starts: Object.values(postStarts).concat(continuedAt).sort((a, b) => a - b),
+});
+
+/**
+ * All files of a scope: { platforms, authors, postId, kind, noted, unindexed, sort, seed } → toFiles and
+ * { counts: of each kind, and how many authors, groups: [{ start, count, posts, author or month }], parts: what the scope is made of }
+ */
 async function find(input) {
   const body = query(input);
   const result = await request('/media/query', { method: 'POST', reads: true, body });
-  const starts = Object.values(result.postStarts).concat(result.continuedAt ?? []).sort((a, b) => a - b);
-  const found = {
-    ids: result.ids, counts: { ...result.counts, authors: result.authors?.length ?? 0 }, starts, groups: [], parts: [],
-    similar: result.similarCount, searched: result.hasIndexedPictures, moments: {},
-  };
-  for (const [id, frame] of Object.entries(result.frames ?? {})) {
-    const moment = toMoment(frame);
-    if (moment) found.moments[id] = moment;
-  }
+  const found = { ...toFiles(result), counts: { ...result.counts, authors: result.authors?.length ?? 0 }, groups: [], parts: [] };
   if (body.postId || !result.ids.length) return found;
   const catalog = await owners();
   if (!body.authorIds?.length && (body.platformIds?.length ?? 0) <= 1) {
@@ -154,10 +153,7 @@ async function find(input) {
       ...catalog[type + 's'].get(id), type, id, name, count, preview: previewUrl(fileUrl(previewId), 400),
     }));
   }
-  // Relevance can return to the same author or month repeatedly. The wall
-  // stays flat in that order, with navigation available above it.
-  if (body.pictureId || body.fuzzy || (body.sort === 'library' && body.text) || !result.groups.length) return found;
-  const authors = byId(result.authors);
+  const authors = byId(result.authors), { starts } = found;
   let p = 0;
   for (const { authorId, month, start, count } of result.groups) {
     const first = p;
@@ -183,9 +179,7 @@ const viewPath = (scope) => scope === 'all' ? '/views/media' : '/views/media:' +
 export const multimediaView = {
   async get(scope) {
     const [all, own] = await Promise.all([readView(viewPath('all')), scope === 'all' ? null : readView(viewPath(scope), optional)]);
-    const view = { ...all, ...own };
-    const columns = Number.isInteger(view.columns) && view.columns >= 2 && view.columns <= 12 ? view.columns : null;
-    return { columns, crop: !!view.crop, titles: view.titles !== false };
+    return mediaView({ ...all, ...own });
   },
   save: (scope, view) => saveOrder(viewPath(scope), view),
 };

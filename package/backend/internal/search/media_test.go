@@ -42,23 +42,26 @@ func TestMediaQuery100000Files(t *testing.T) {
             INSERT INTO posts(id,author_id,title,title_key,published_at,archived_at,body,language)
             SELECT printf('post_%026d',i),(i%500)+1,'Title '||i,'title'||i,i,i,'[]','en' FROM seq;
         WITH media(i) AS (VALUES(1),(2),(3),(4),(5))
-            INSERT INTO files(id,author_id,post_id,position,size,role,kind,name,extension)
-            SELECT printf('file_%025d%d',p.pk,i),p.author_id,p.pk,i,1024,'image','image','Picture '||i,'jpg'
-            FROM posts p CROSS JOIN media;`)
+            INSERT INTO files(id,author_id,post_id,position,size,role,kind,name,extension,width,height)
+            SELECT printf('file_%025d%d',p.pk,i),p.author_id,p.pk,i,1024,'image','image','Picture '||i,'jpg',800,600
+            FROM posts p CROSS JOIN media;
+        INSERT INTO fts_posts(rowid,title,body) SELECT pk,title_key,'' FROM posts;
+        INSERT INTO fts_files(rowid,name,text,notes) SELECT pk,lower(name)||'.jpg','','' FROM files;`)
 	start := time.Now()
 	got, err := (MediaQuery{}).Run(t.Context(), lib)
 	elapsed := time.Since(start)
 	if err != nil || len(got.IDs) != 100000 || len(got.Authors) != 500 || len(got.Groups) != 500 ||
-		len(got.PostStarts) != 20000 || got.Counts["image"] != 100000 || got.Groups[499].Start != 99800 {
+		len(got.PostStarts) != 20000 || got.Counts["image"] != 100000 || got.Groups[499].Start != 99800 || len(got.Ratios) != 100000 || got.Ratios[99999] != 1.333 {
 		t.Fatalf("incomplete results: %d files, %d groups, %d posts, %v", len(got.IDs), len(got.Groups), len(got.PostStarts), err)
 	}
 	t.Logf("500 authors, 20000 posts, 100000 media files: %s", elapsed)
-	start = time.Now()
-	filtered, err := (MediaQuery{Text: "Writer ２.jpg"}).Run(t.Context(), lib)
-	if err != nil || len(filtered.IDs) != 20000 || len(filtered.PostStarts) != 20000 {
-		t.Fatalf("text query: %d files, %d posts, %v", len(filtered.IDs), len(filtered.PostStarts), err)
+	for text, want := range map[string]int{"TITLE ２.jpg": 20000, "title": 100000} {
+		start = time.Now()
+		if found, _ := searchMedia(t, lib, MediaSearch{WordQuery: WordQuery{Text: text}}); len(found.IDs) != want || len(found.PostStarts) != 20000 {
+			t.Fatalf("%q: %d files, %d posts", text, len(found.IDs), len(found.PostStarts))
+		}
+		t.Logf("%q in %d files: %s", text, want, time.Since(start))
 	}
-	t.Logf("author and filename filter: %s", time.Since(start))
 	items, err := lib.MediaItems(t.Context(), got.IDs[:500])
 	if err != nil || len(items) != 500 {
 		t.Fatalf("full batch: %d files, %v", len(items), err)
@@ -104,23 +107,19 @@ func TestMediaSortScopeAndPicks(t *testing.T) {
 		got.Authors[1].Count != 3 || got.Authors[1].PreviewID != "f3" || len(got.ContinuedAt) != 0 {
 		t.Fatalf("media navigation: %+v", got)
 	}
-	got = check(MediaQuery{Kind: "image", AuthorIDs: []string{"a"}, PlatformIDs: []string{"x"}}, "f2", "f1", "f5")
+	got = check(MediaQuery{MediaFilter: MediaFilter{Kind: "image"}, AuthorIDs: []string{"a"}, PlatformIDs: []string{"x"}}, "f2", "f1", "f5")
 	if got.Counts["video"] != 1 || got.Counts["image"] != 3 || got.Counts["audio"] != 0 {
 		t.Fatalf("kind counts: %+v", got)
 	}
-	check(MediaQuery{Noted: true}, "f1")
-	check(MediaQuery{Unindexed: true, Kind: "image"}, "f1", "f5")
+	check(MediaQuery{MediaFilter: MediaFilter{Noted: true}}, "f1")
+	check(MediaQuery{MediaFilter: MediaFilter{Unindexed: true, Kind: "image"}}, "f1", "f5")
 	check(MediaQuery{PostID: "p1"}, "f2", "f1")
-	check(MediaQuery{Text: "ＡＲＴＩＳＴ 夕焼.PNG 天空 10話"}, "f1")
-	check(MediaQuery{Text: "天空", Fields: []string{"name"}})
-	check(MediaQuery{Text: "天空", Fields: []string{"notes"}}, "f1")
 	got = check(MediaQuery{Sort: "publishedAt", Order: "asc"}, "f5", "f4", "f3", "f2", "f1")
 	if len(got.Groups) != 4 || got.Groups[3].Count != 2 || got.Groups[3].Month != "2023-11" {
 		t.Fatalf("month groups: %+v", got.Groups)
 	}
 	check(MediaQuery{Sort: "archivedAt"}, "f5", "f2", "f1", "f4", "f3")
 	check(MediaQuery{Sort: "size"}, "f5", "f4", "f3", "f2", "f1")
-	check(MediaQuery{Picture: imageQuery, AuthorIDs: []string{"b"}})
 	q := MediaQuery{Sort: "random", Seed: 17}
 	random, err := q.Run(ctx, lib)
 	if err != nil || len(random.IDs) != 5 {
@@ -165,9 +164,5 @@ func TestMediaRunsAndNotesStatus(t *testing.T) {
 	if err != nil || len(items) != 4 || items[0].TextIndex.Revision != 1 || items[0].NoteRevision != 2 || items[1].TextIndex.Status != "none" ||
 		items[1].ImageIndex.Status != "indexed" || items[2].TextIndex != nil || items[3].TextIndex != nil {
 		t.Fatalf("note indices: %+v, %v", items, err)
-	}
-	empty, err := (MediaQuery{Picture: imageQuery, AuthorIDs: []string{"a"}}).Run(ctx, lib)
-	if err != nil || !empty.HasIndexedPictures || len(empty.IDs) != 0 {
-		t.Fatalf("indexed but no similar pictures: %+v, %v", empty, err)
 	}
 }

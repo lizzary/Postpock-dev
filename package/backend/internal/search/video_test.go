@@ -4,8 +4,6 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-
-	"postpock/internal/library"
 )
 
 // Image source IDs deliberately differ from file IDs. Both videos have a
@@ -42,7 +40,7 @@ func TestBestVideoFrameInImageSearchAndFavorites(t *testing.T) {
 	}
 	q = q.ForDatabase("db_a", nil)
 	for _, picture := range []bool{false, true} {
-		hits, err := q.Images(ctx, lib, imageQuery, picture)
+		hits, err := q.Images(ctx, lib, imageQuery, picture, nil)
 		if err != nil || len(hits) != 2 {
 			t.Fatalf("picture=%v: %+v, %v", picture, hits, err)
 		}
@@ -59,7 +57,7 @@ func TestBestVideoFrameInImageSearchAndFavorites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all, err := everywhere.Images(ctx, lib, imageQuery, false)
+	all, err := everywhere.Images(ctx, lib, imageQuery, false, nil)
 	if err != nil || len(all) != 3 || all[1].ID != "photo" || all[1].AtMS != nil || all[1].ThumbnailURL != "" {
 		t.Fatalf("wrong photo metadata: %+v, %v", all, err)
 	}
@@ -80,41 +78,6 @@ func TestBestVideoFrameInImageSearchAndFavorites(t *testing.T) {
 	}
 	if h := hits[2]; h.FileID != "attachment" || h.AtMS != nil || h.ThumbnailURL != "/media/attachment/medium?databaseId=db_a" {
 		t.Fatalf("favorite lost cover: %+v", h)
-	}
-}
-
-func TestBestVideoFrameInMedia(t *testing.T) {
-	ctx := t.Context()
-	lib := mediaLibrary(t, videoSearchFixture)
-	q := MediaQuery{Picture: imageQuery}
-	result, err := q.Run(ctx, lib)
-	if err != nil || !result.HasIndexedPictures || !slices.Equal(result.IDs, []string{"clip", "photo", "attachment"}) ||
-		result.Counts["image"] != 1 || result.Counts["video"] != 2 || len(result.Frames) != 2 {
-		t.Fatalf("mixed media: %+v, %v", result, err)
-	}
-	if f := result.Frames["clip"]; f.AtMS == nil || *f.AtMS != 0 || f.ThumbnailURL != "/media/clip/frames/0" {
-		t.Fatalf("media lost frame: %+v", f)
-	}
-	if f := result.Frames["attachment"]; f.AtMS != nil || f.ThumbnailURL != "/media/attachment/medium" {
-		t.Fatalf("media lost cover: %+v", f)
-	}
-	q.Kind = "video"
-	result, err = q.RunAll(ctx, library.Collection{lib, mediaLibrary(t, "")})
-	if err != nil || !slices.Equal(result.IDs, []string{"clip", "attachment"}) ||
-		result.Frames["clip"].ThumbnailURL != "/media/clip/frames/0?databaseId="+lib.DatabaseID() {
-		t.Fatalf("multi-database media: %+v, %v", result, err)
-	}
-	q.AuthorIDs = []string{"a"}
-	q.Kind = "image"
-	result, err = q.Run(ctx, lib)
-	if err != nil || result.HasIndexedPictures || len(result.IDs) != 0 || result.Counts["video"] != 2 || len(result.Frames) != 0 {
-		t.Fatalf("video in image-only filter: %+v, %v", result, err)
-	}
-	q.Kind = "video"
-	q.Picture.Threshold = 1.1
-	result, err = q.Run(ctx, lib)
-	if err != nil || !result.HasIndexedPictures || len(result.IDs) != 0 || len(result.Frames) != 0 {
-		t.Fatalf("video availability below threshold: %+v, %v", result, err)
 	}
 }
 
@@ -139,7 +102,7 @@ func TestNoteFrameTextHitsAndMissingModels(t *testing.T) {
 	if err != nil || len(semantic.Posts) != 1 || semantic.Posts[0].ThumbnailURL != url || semantic.Posts[0].AtMS == nil || *semantic.Posts[0].AtMS != 0 {
 		t.Fatal(semantic, err)
 	}
-	filter := MediaQuery{Unindexed: true, Kind: "video", TextModel: "qwen3_06b"}
+	filter := MediaQuery{MediaFilter: MediaFilter{Unindexed: true, Kind: "video", TextModel: "qwen3_06b"}}
 	for _, tc := range []struct {
 		model string
 		ids   []string
@@ -164,30 +127,37 @@ func TestNoteMomentsInMediaAndFavorites(t *testing.T) {
 		INSERT INTO text_chunks(post_id,file_id,field,at_ms,position,text,hash) VALUES(1,2,3,222,0,'forest','a'),(2,4,3,70,0,'Verse sea','b');
 		INSERT INTO vec_qwen3_06b_int8(rowid,vector,author_id,field) VALUES(1,vec1_from_json('[1,0,0,0]'),1,3),(2,vec1_from_json('[2,1,0,0]'),2,3);
 		INSERT INTO favorites(id,post_id,file_id,added_at,batch_order) VALUES('p2',2,NULL,1,3),('song',2,4,1,4);`)
-	frames := func(q MediaQuery, want map[string]VideoFrame) {
+	frames := func(in MediaSearch, want map[string]VideoFrame) {
 		t.Helper()
-		got, err := q.Run(ctx, lib)
-		if err != nil || !reflect.DeepEqual(got.Frames, want) {
-			t.Fatalf("%q in %v: %+v, %v", q.Text, q.Fields, got, err)
+		exact, similar := searchMedia(t, lib, in)
+		got := map[string]VideoFrame{}
+		for _, hits := range []map[string]MediaHit{exact.Hits, similar.Hits} {
+			for id, h := range hits {
+				if h.AtMS != nil {
+					got[id] = h.VideoFrame
+				}
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%q in %v: %+v", in.Text, in.Fields, got)
 		}
 	}
 	clip := VideoFrame{new(int64(300)), "/media/clip/frames/300"}
 	unsaved := VideoFrame{AtMS: new(int64(500))}
 	song := VideoFrame{AtMS: new(int64(70))}
-	frames(MediaQuery{Text: "sky"}, map[string]VideoFrame{"clip": clip, "attachment": unsaved, "song": song})
-	frames(MediaQuery{Text: "sky SEA"}, map[string]VideoFrame{"song": song})
-	frames(MediaQuery{Text: "sky", Kind: "video"}, map[string]VideoFrame{"clip": clip, "attachment": unsaved})
-	frames(MediaQuery{Text: "sky", Fields: []string{"title", "name"}}, nil)
-	frames(MediaQuery{Text: "first"}, nil)
+	about := func(text string, fields ...string) MediaSearch {
+		return MediaSearch{WordQuery: WordQuery{Text: text, Fields: fields}}
+	}
+	frames(about("sky"), map[string]VideoFrame{"clip": clip, "attachment": unsaved, "song": song})
+	frames(about("sky SEA"), map[string]VideoFrame{"song": song})
+	frames(MediaSearch{WordQuery{Text: "sky"}, MediaFilter{Kind: "video"}}, map[string]VideoFrame{"clip": clip, "attachment": unsaved})
+	frames(about("sky", "title", "image"), map[string]VideoFrame{})
+	frames(about("first"), map[string]VideoFrame{})
 	// Of several notes the one with the most words counts, then the earliest.
 	forest := VideoFrame{new(int64(222)), "/media/attachment/frames/222"}
-	frames(MediaQuery{Text: "forest clear sky"}, map[string]VideoFrame{"attachment": unsaved})
-	frames(MediaQuery{Text: "forest sky"}, map[string]VideoFrame{"attachment": forest})
-	// With a picture to compare, its closest frame is shown and not the note.
-	frames(MediaQuery{Text: "sky", Picture: imageQuery}, map[string]VideoFrame{
-		"clip": {new(int64(0)), "/media/clip/frames/0"}, "attachment": {nil, "/media/attachment/medium"},
-	})
-	frames(MediaQuery{Text: "woods", Meaning: textQuery}, map[string]VideoFrame{"attachment": forest, "song": song})
+	frames(about("forest clear sky"), map[string]VideoFrame{"attachment": unsaved})
+	frames(about("forest sky"), map[string]VideoFrame{"attachment": forest})
+	frames(MediaSearch{WordQuery: WordQuery{Text: "woods", Fuzzy: true}}, map[string]VideoFrame{"attachment": forest, "song": song})
 
 	find := func(text string) Words {
 		t.Helper()

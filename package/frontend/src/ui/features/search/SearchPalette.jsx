@@ -11,12 +11,13 @@ import { IconButton } from '../../components/controls.jsx';
 import { PlatformMark } from '../../components/platform.jsx';
 import { PlatformPicker } from '../../components/PlatformPicker.jsx';
 import { AuthorSelector } from '../../components/AuthorSelector.jsx';
-import { Popover, Portal, Tooltip, useEscape, usePresence, useScrollLock } from '../../components/overlay.jsx';
+import { Popover, Portal, useEscape, usePresence, useScrollLock } from '../../components/overlay.jsx';
 import { toast } from '../../components/feedback.jsx';
 import { Avatar } from '../../components/media.jsx';
 import { showPlatform } from '../../pages/home/Library.jsx';
 import { showInPost } from '../lightbox/showInPost.js';
 import { MissingModel } from './MissingModel.jsx';
+import { Brought, Fields, Ways } from './parts.jsx';
 import { SearchLanes, SearchMark } from './SearchProgress.jsx';
 import { SearchResults, notesOf } from './SearchResults.jsx';
 import { usePicture } from './usePicture.js';
@@ -123,17 +124,7 @@ export default function SearchPalette({ open, onClose, authorId, text: given = '
       .map((a) => ({ key: `a:${a.id}`, name: a.name, mark: <Avatar src={a.avatar} name={a.name} size={18} />, remove: () => toggleAuthor(a.id) })),
   ];
   const goIndex = (props) => { onClose(); openOverlay('index', props); };
-  // the ways to search other than by the letters
-  const others = (
-    <>
-      <Tooltip label={t(ready.text ? 'search.fuzzyTip' : 'search.fuzzyNeeds')}>
-        <button type="button" className={s.way} aria-label={t('search.fuzzy')} aria-pressed={fuzzy} aria-disabled={!ready.text} onClick={toggleFuzzy}><Icon name="fuzzy" size={17} /><span>{t('search.fuzzy')}</span></button>
-      </Tooltip>
-      <Tooltip label={t(ready.image ? 'search.byImage' : 'search.imageNeeds')}>
-        <button type="button" className={`${s.way} ${s.wayIcon}`} aria-label={t('search.byImage')} aria-disabled={!ready.image} onClick={bring.choose}><Icon name="image-search" size={19} /></button>
-      </Tooltip>
-    </>
-  );
+  const others = <Ways can={ready} fuzzy={fuzzy} onFuzzy={toggleFuzzy} onPicture={bring.choose} />;
   const nothing = question && found.done && !items.length, failed = found.ways.some((w) => w.state === 'failed');
 
   return (
@@ -143,12 +134,7 @@ export default function SearchPalette({ open, onClose, authorId, text: given = '
         <div className={s.palette} role="dialog" aria-modal="true" aria-label={t('bar.search')} onKeyDown={onKey}>
           <div className={s.inputRow}>
             <SearchMark ways={found.ways} className={s.lead} />
-            {picture && (
-              <span className={s.picture}>
-                <img src={url} alt={picture.name} draggable={false} />
-                <button type="button" onClick={() => { bring.clear(); input.current?.focus(); }} aria-label={t('search.removeImage')}><Icon name="close" size={11} stroke={2.4} /></button>
-              </span>
-            )}
+            {picture && <Brought picture={picture} onClear={() => { bring.clear(); input.current?.focus(); }} />}
             <input ref={input} className={s.input} value={text} onChange={(e) => setText(e.target.value)} onPaste={bring.paste} placeholder={t(url ? 'search.withImage' : 'search.placeholder')} spellCheck={false} enterKeyHint="go" />
             {!narrow && others}
             {narrow ? <IconButton icon="close" label={t('common.close')} onClick={onClose} /> : <kbd className={s.esc} onClick={onClose}>Esc</kbd>}
@@ -157,13 +143,7 @@ export default function SearchPalette({ open, onClose, authorId, text: given = '
 
           <div className={s.domains}>
             <div className={s.domainRow}>
-              <span className={s.fields} role="group" aria-label={t('search.domains')}>
-                {FIELDS.map(([k, icon]) => (
-                  <button key={k} type="button" className={s.field} aria-pressed={domains[k]} onClick={() => toggle(k)}>
-                    <Icon name={icon} size={14} />{t(`search.${k}`)}
-                  </button>
-                ))}
-              </span>
+              <Fields fields={FIELDS} chosen={domains} onToggle={toggle} />
               <span className={s.sep} />
               <button ref={platformBtn} type="button" className={s.scopeBtn} data-on={domains.platforms.length > 0} aria-expanded={pickPlatforms} onClick={() => setPickPlatforms((v) => !v)}>
                 <Icon name="globe" size={14} />

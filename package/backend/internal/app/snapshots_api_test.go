@@ -205,7 +205,9 @@ func TestSnapshotPortableArchiveAndDelete(t *testing.T) {
 	}
 	next.snapshotJob(t, "POST snapshots/"+saved+"/load", "{}")
 	next.call(t, "GET views/author:"+author, "", 200, `"columns":3`)
-	next.call(t, "POST media/query", `{"text":"Important"}`, 200, file)
+	if words := next.stream(t, "media/search", `{"text":"Important"}`)["words"]; !strings.Contains(words, file) {
+		t.Fatal(words)
+	}
 	if got := next.fetch(t, "/api/files/"+file+"/download", "", 200).Body.String(); got != pic {
 		t.Fatal("import mismatch")
 	}

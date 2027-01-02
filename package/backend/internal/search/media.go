@@ -5,33 +5,70 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
 	"time"
 
-	"postpock/internal/content"
 	"postpock/internal/library"
-	"postpock/internal/store"
 )
 
+// MediaFilter narrows the media files of a library, whether they are only
+// listed or searched.
+type MediaFilter struct {
+	Kind      string `json:"kind"`
+	Noted     bool   `json:"noted"`
+	Unindexed bool   `json:"unindexed"`
+
+	// What is still to be indexed depends on the models that are in use.
+	TextModel, ImageModel string `json:"-"`
+}
+
 type MediaQuery struct {
+	MediaFilter
 	PlatformIDs []string `json:"platformIds"`
 	AuthorIDs   []string `json:"authorIds"`
 	PostID      string   `json:"postId"`
-	Kind        string   `json:"kind"`
-	Noted       bool     `json:"noted"`
-	Unindexed   bool     `json:"unindexed"`
-	Text        string   `json:"text"`
-	Fuzzy       bool     `json:"fuzzy"`
-	PictureID   string   `json:"pictureId"`
-	Fields      []string `json:"fields"`
 	Sort        string   `json:"sort"`
 	Order       string   `json:"order"`
 	Seed        int64    `json:"seed"`
+}
 
-	TextModel, ImageModel string       `json:"-"`
-	Meaning, Picture      store.Vector `json:"-"`
+// MediaFiles lists files in the order they are shown. Details are read on
+// demand (see library.MediaItems), except for the proportions: a page needs
+// those of every file to know where the ones after it are.
+type MediaFiles struct {
+	IDs         []string       `json:"ids"`
+	Ratios      []float64      `json:"ratios"` // width to height, 0 if unknown
+	PostStarts  map[string]int `json:"postStarts"`
+	ContinuedAt []int          `json:"continuedAt,omitempty"`
+	lastPost    string
+}
+
+func newMediaFiles(n int) MediaFiles {
+	return MediaFiles{IDs: make([]string, 0, n), Ratios: make([]float64, 0, n), PostStarts: map[string]int{}}
+}
+
+func (m *MediaFiles) add(f mediaFile, post string) {
+	if _, ok := m.PostStarts[post]; !ok {
+		m.PostStarts[post] = len(m.IDs)
+	} else if m.lastPost != post {
+		// Size, random and relevance order may split one article into multiple runs.
+		m.ContinuedAt = append(m.ContinuedAt, len(m.IDs))
+	}
+	m.lastPost = post
+	m.IDs = append(m.IDs, f.id)
+	ratio := 0.0
+	if f.width > 0 && f.height > 0 {
+		ratio = math.Round(float64(f.width)/float64(f.height)*1000) / 1000
+	}
+	m.Ratios = append(m.Ratios, ratio)
+}
+
+type mediaFile struct {
+	id            string
+	width, height int
 }
 
 type MediaGroup struct {
@@ -61,16 +98,19 @@ type MediaAuthor struct {
 }
 
 type MediaResult struct {
-	Frames             map[string]VideoFrame `json:"frames,omitempty"`
-	IDs                []string              `json:"ids"`
-	PostStarts         map[string]int        `json:"postStarts"`
-	ContinuedAt        []int                 `json:"continuedAt,omitempty"`
-	Groups             []MediaGroup          `json:"groups"`
-	Counts             map[string]int        `json:"counts"`
-	Platforms          []MediaPart           `json:"platforms"`
-	Authors            []MediaAuthor         `json:"authors"`
-	SimilarCount       int                   `json:"similarCount"`
-	HasIndexedPictures bool                  `json:"hasIndexedPictures"`
+	MediaFiles
+	Groups    []MediaGroup   `json:"groups"`
+	Counts    map[string]int `json:"counts"`
+	Platforms []MediaPart    `json:"platforms"`
+	Authors   []MediaAuthor  `json:"authors"`
+}
+
+func (f MediaFilter) Validate() error {
+	switch f.Kind {
+	case "", "image", "video", "audio":
+		return nil
+	}
+	return library.InvalidField("kind")
 }
 
 func (q MediaQuery) Validate() error {
@@ -82,18 +122,6 @@ func (q MediaQuery) Validate() error {
 	if q.Order != "" && q.Order != "asc" && q.Order != "desc" {
 		return library.InvalidField("order")
 	}
-	switch q.Kind {
-	case "", "image", "video", "audio":
-	default:
-		return library.InvalidField("kind")
-	}
-	for _, field := range q.Fields {
-		switch field {
-		case "title", "author", "name", "notes":
-		default:
-			return library.InvalidField("fields")
-		}
-	}
 	for _, id := range q.PlatformIDs {
 		if strings.TrimSpace(id) == "" {
 			return library.InvalidField("platformIds")
@@ -104,13 +132,7 @@ func (q MediaQuery) Validate() error {
 			return library.InvalidField("authorIds")
 		}
 	}
-	if strings.ContainsRune(q.Text, 0) {
-		return library.InvalidField("text")
-	}
-	if q.PictureID != "" && strings.TrimSpace(q.PictureID) == "" {
-		return library.InvalidField("pictureId")
-	}
-	return nil
+	return q.MediaFilter.Validate()
 }
 
 type mediaOrder struct {
@@ -164,14 +186,11 @@ func mediaOrderByAuthor(ctx context.Context, tx *sql.Tx, merged bool) (map[int64
 }
 
 type mediaRow struct {
-	found                     *VideoFrame // what the search found in a video or a recording
-	pk                        int64
-	id, post, titleKey        string
+	mediaFile
+	post, titleKey            string
 	position                  int
 	size, published, archived int64
 	owner                     *mediaOrder
-	score                     float32
-	fuzzyOnly                 bool
 	preview                   bool
 }
 
@@ -216,8 +235,8 @@ func (q MediaQuery) Run(ctx context.Context, lib *library.Service) (MediaResult,
 	return q.RunAll(ctx, library.Collection{lib})
 }
 
-// Vector indexes and row numbers are local. Accumulate eligible files
-// before ranking, limiting and computing article offsets across libraries.
+// Row numbers are local. Accumulate the files of all libraries before they
+// are put in order and article offsets are computed.
 func (q MediaQuery) RunAll(ctx context.Context, libs library.Collection) (MediaResult, error) {
 	var platforms *library.PlatformMap
 	var ranks map[string]int
@@ -250,11 +269,19 @@ func (q MediaQuery) RunAll(ctx context.Context, libs library.Collection) (MediaR
 			return MediaResult{}, err
 		}
 	}
-	return q.sorted(ctx, files, result)
+	if q.Sort == "random" {
+		rand.New(rand.NewPCG(uint64(q.Seed), 0)).Shuffle(len(files), func(i, j int) { files[i], files[j] = files[j], files[i] })
+	} else {
+		slices.SortFunc(files, q.compare)
+	}
+	if err := ctx.Err(); err != nil {
+		return MediaResult{}, err
+	}
+	result.collect(files, q.Sort)
+	return result, nil
 }
 
 func (q MediaQuery) readMedia(ctx context.Context, lib *library.Service, platforms *library.PlatformMap, ranks map[string]int, result *MediaResult, files []mediaRow) ([]mediaRow, error) {
-	terms := splitTerms(q.Text)
 	err := lib.Read(ctx, func(tx *sql.Tx) error {
 		owners, err := mediaOrderByAuthor(ctx, tx, platforms != nil)
 		if err != nil {
@@ -272,201 +299,37 @@ func (q MediaQuery) readMedia(ctx context.Context, lib *library.Service, platfor
 				}
 			}
 		}
-		scores, err := q.mediaScores(ctx, tx, owners)
-		if err != nil {
-			return err
-		}
-		rows, err := q.rows(ctx, tx, len(terms) > 0)
+		rows, err := q.rows(ctx, tx)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		var row mediaRow
-		var noted []int // files found by one of their notes, by their place in the result
-		var author, postPK int64
-		var attachment, indexed bool
-		var kind, title, name, notes string
-		fields := []any{&row.pk, &row.id, &kind, &row.size, &row.position, &row.post, &row.published, &row.archived, &author, &row.titleKey}
-		if scores != nil {
-			fields = append(fields, &postPK, &attachment)
-		}
-		if q.Picture.Model != "" {
-			fields = append(fields, &indexed)
-		}
-		if len(terms) > 0 {
-			fields = append(fields, &title, &name, &notes)
-		}
+		var author int64
+		var kind string
 		for rows.Next() {
-			if err := rows.Scan(fields...); err != nil {
+			if err := rows.Scan(&row.id, &row.width, &row.height, &kind, &row.size, &row.position, &row.post, &row.published, &row.archived, &author, &row.titleKey); err != nil {
 				return err
 			}
-			row.owner = owners[author]
-			row.preview = kind != "audio"
-			selected := q.Kind == "" || q.Kind == kind
-			if indexed && selected && (kind == "image" || kind == "video") {
-				result.HasIndexedPictures = true
-			}
-			row.found = nil
-			row.fuzzyOnly = len(terms) > 0 && !q.matches(terms, title, row.owner.author.Name, name, notes)
-			byNote := kind != "image" && slices.ContainsFunc(terms, func(term string) bool { return strings.Contains(notes, term) })
-			if row.fuzzyOnly {
-				if scores == nil {
-					continue
-				}
-				note := scores.notes[row.pk]
-				row.score = max(scores.posts[postPK], note.score)
-				if attachment {
-					row.score = max(row.score, scores.names[row.pk])
-				}
-				if row.score == 0 {
-					continue
-				}
-				if !byNote && note.atMS != nil && note.score == row.score {
-					byNote, row.found = true, &VideoFrame{AtMS: note.atMS}
-				}
-			}
-			if q.Picture.Model != "" {
-				best, ok := scores.pictures[row.pk]
-				if !ok || kind != "image" && kind != "video" {
-					continue
-				}
-				// The frame that looks most alike says more than the words.
-				row.score, row.found, byNote = best.score, nil, false
-				if kind == "video" {
-					frame := videoFrame(row.owner.author.DatabaseID, row.id, best.atMS)
-					row.found = &frame
-				}
-				if selected {
-					result.HasIndexedPictures = true
-				}
-			}
 			result.Counts[kind]++
-			if selected {
-				if byNote {
-					noted = append(noted, len(files))
-				}
+			if q.Kind == "" || q.Kind == kind {
+				row.owner = owners[author]
+				row.preview = kind != "audio"
 				files = append(files, row)
 			}
 		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		return foundNotes(ctx, tx, files, noted, terms)
+		return rows.Err()
 	})
 	return files, err
 }
 
-// foundNotes gives files that were found by a note the moment of that note:
-// the one that is closest in meaning, or else the one with the most words.
-func foundNotes(ctx context.Context, tx *sql.Tx, files []mediaRow, noted []int, terms []string) error {
-	if len(noted) == 0 {
-		return nil
-	}
-	places := make(map[int64]int, len(noted))
-	keys := make([]int64, len(noted))
-	for i, at := range noted {
-		keys[i] = files[at].pk
-		places[keys[i]] = at
-	}
-	data, err := json.Marshal(keys)
-	if err != nil {
-		return err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT n.file_id,json_extract(n.data,'$.atMs'),coalesce(json_extract(n.data,'$.title'),''),
-        json_extract(n.data,'$.text'),`+hasFrameSQL+`
-        FROM notes n WHERE n.file_id IN (SELECT value FROM json_each(?)) ORDER BY n.file_id,n.position`, string(data))
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	most := map[int64]int{}
-	for rows.Next() {
-		var pk int64
-		var note library.Note
-		var stored bool
-		if err := rows.Scan(&pk, &note.AtMS, &note.Title, &note.Text, &stored); err != nil {
-			return err
-		}
-		f := &files[places[pk]]
-		words := 0
-		if most[pk] == 0 && f.found != nil {
-			if f.found.AtMS == nil || note.AtMS == nil || *f.found.AtMS != *note.AtMS {
-				continue
-			}
-			words = len(terms) + 1
-		} else {
-			text := content.Normalize(note.PlainText())
-			for _, term := range terms {
-				if strings.Contains(text, term) {
-					words++
-				}
-			}
-		}
-		if words > most[pk] {
-			most[pk] = words
-			frame := noteFrame(f.owner.author.DatabaseID, f.id, note.AtMS, stored)
-			f.found = &frame
-		}
-	}
-	return rows.Err()
-}
-
-func (q MediaQuery) sorted(ctx context.Context, files []mediaRow, result MediaResult) (MediaResult, error) {
-	if q.Sort == "random" {
-		rand.New(rand.NewPCG(uint64(q.Seed), 0)).Shuffle(len(files), func(i, j int) { files[i], files[j] = files[j], files[i] })
-	} else {
-		slices.SortFunc(files, q.compare)
-	}
-	if q.Picture.Model != "" {
-		slices.SortStableFunc(files, func(a, b mediaRow) int { return cmp.Compare(b.score, a.score) })
-		files = files[:min(240, len(files))]
-		// Counts describe the available results for each kind before the
-		// kind filter, even when only one kind is currently selected.
-		for kind, count := range result.Counts {
-			result.Counts[kind] = min(240, count)
-		}
-	} else if q.Meaning.Model != "" {
-		// Preserve the chosen library order among literal matches and ties.
-		slices.SortStableFunc(files, func(a, b mediaRow) int {
-			if a.fuzzyOnly != b.fuzzyOnly {
-				if a.fuzzyOnly {
-					return 1
-				}
-				return -1
-			}
-			if a.fuzzyOnly {
-				return cmp.Compare(b.score, a.score)
-			}
-			return 0
-		})
-	}
-	if err := ctx.Err(); err != nil {
-		return MediaResult{}, err
-	}
-	result.collect(files, q.Sort)
-	return result, nil
-}
-
-func (q MediaQuery) rows(ctx context.Context, tx *sql.Tx, text bool) (*sql.Rows, error) {
-	var args []any
-	query := `SELECT f.pk,f.id,f.kind,f.size,coalesce(f.position,0),p.id,p.published_at,p.archived_at,p.author_id,p.title_key`
-	if q.Meaning.Model != "" || q.Picture.Model != "" {
-		query += ",p.pk,f.role='attachment'"
-	}
-	if q.Picture.Model != "" {
-		// The vector search itself omits pictures below the similarity threshold.
-		query += ",EXISTS(SELECT 1 FROM index_entries WHERE file_id=f.pk AND kind='image' AND model=? AND status='indexed')"
-		args = append(args, q.Picture.Model)
-	}
-	if text {
-		query += `,p.title||' '||p.subtitle,f.name||CASE WHEN f.extension='' THEN '' ELSE '.'||f.extension END`
-		if len(q.Fields) == 0 || slices.Contains(q.Fields, "notes") {
-			query += ",iif(" + notedFileSQL + ",(SELECT notes FROM fts_files WHERE rowid=f.pk),'')"
-		} else {
-			query += ",''"
-		}
-	}
-	query += " FROM files f JOIN posts p ON p.pk=f.post_id WHERE " + library.MediaFileSQL
+func (q MediaQuery) rows(ctx context.Context, tx *sql.Tx) (*sql.Rows, error) {
+	// The list also counts the files of the other kinds.
+	everyKind := q.MediaFilter
+	everyKind.Kind = ""
+	filter, args := everyKind.conditions()
+	query := `SELECT f.id,coalesce(f.width,0),coalesce(f.height,0),f.kind,f.size,coalesce(f.position,0),p.id,p.published_at,p.archived_at,p.author_id,p.title_key
+        FROM files f JOIN posts p ON p.pk=f.post_id WHERE ` + filter
 	if len(q.AuthorIDs)+len(q.PlatformIDs) > 0 {
 		authors, err := json.Marshal(q.AuthorIDs)
 		if err != nil {
@@ -484,78 +347,56 @@ func (q MediaQuery) rows(ctx context.Context, tx *sql.Tx, text bool) (*sql.Rows,
 		query += " AND p.id=?"
 		args = append(args, q.PostID)
 	}
-	if q.Noted {
-		query += " AND EXISTS (SELECT 1 FROM notes WHERE file_id=f.pk)"
-	}
-	if q.Unindexed {
-		// A completed text entry cannot hide a missing video frame, or vice versa.
-		var missing []string
-		if q.ImageModel != "" {
-			missing = append(missing, `(f.kind IN ('image','video') AND NOT EXISTS (
-				SELECT 1 FROM index_entries e WHERE e.file_id=f.pk AND e.kind='image'
-				AND e.status='indexed' AND e.model=? AND e.text_revision=iif(f.kind='video',f.note_revision,1)))`)
-			args = append(args, q.ImageModel)
-		} else {
-			missing = append(missing, `(f.kind='image' AND NOT `+library.HasNoteTextSQL+` AND NOT EXISTS (
-				SELECT 1 FROM index_entries WHERE file_id=f.pk AND kind='image' AND status='indexed'))`)
-		}
-		if q.TextModel != "" {
-			missing = append(missing, "("+library.HasNoteTextSQL+` AND NOT EXISTS (
-				SELECT 1 FROM index_entries e WHERE e.file_id=f.pk AND e.kind='text'
-				AND e.status='indexed' AND e.model=? AND e.text_revision=f.note_revision))`)
-			args = append(args, q.TextModel)
-		} else if q.ImageModel == "" {
-			missing = append(missing, "("+library.HasNoteTextSQL+" AND NOT EXISTS (SELECT 1 FROM index_entries WHERE file_id=f.pk AND kind='text' AND status='indexed' AND text_revision=f.note_revision))")
-		}
-		query += " AND (" + strings.Join(missing, " OR ") + ")"
-	}
 	if q.Sort == "random" {
 		query += " ORDER BY f.pk"
 	}
 	return tx.QueryContext(ctx, query, args...)
 }
 
-func (q MediaQuery) matches(terms []string, title, author, name, notes string) bool {
-	values := [...]string{title, author, name, notes}
-	for i, key := range [...]string{"title", "author", "name", "notes"} {
-		if len(q.Fields) != 0 && !slices.Contains(q.Fields, key) {
-			values[i] = ""
-		} else if key != "notes" {
-			values[i] = content.Normalize(values[i])
-		}
+// conditions limits a query to the media files f that pass the filter.
+func (f MediaFilter) conditions() (string, []any) {
+	query := library.MediaFileSQL
+	var args []any
+	if f.Kind != "" {
+		query += " AND f.kind=?"
+		args = append(args, f.Kind)
 	}
-	for _, term := range terms {
-		if !slices.ContainsFunc(values[:], func(value string) bool { return strings.Contains(value, term) }) {
-			return false
-		}
+	if f.Noted {
+		query += " AND EXISTS (SELECT 1 FROM notes WHERE file_id=f.pk)"
 	}
-	return true
+	if f.Unindexed {
+		// A completed text entry cannot hide a missing video frame, or vice versa.
+		var missing []string
+		if f.ImageModel != "" {
+			missing = append(missing, `(f.kind IN ('image','video') AND NOT EXISTS (
+				SELECT 1 FROM index_entries e WHERE e.file_id=f.pk AND e.kind='image'
+				AND e.status='indexed' AND e.model=? AND e.text_revision=iif(f.kind='video',f.note_revision,1)))`)
+			args = append(args, f.ImageModel)
+		} else {
+			missing = append(missing, `(f.kind='image' AND NOT `+library.HasNoteTextSQL+` AND NOT EXISTS (
+				SELECT 1 FROM index_entries WHERE file_id=f.pk AND kind='image' AND status='indexed'))`)
+		}
+		if f.TextModel != "" {
+			missing = append(missing, "("+library.HasNoteTextSQL+` AND NOT EXISTS (
+				SELECT 1 FROM index_entries e WHERE e.file_id=f.pk AND e.kind='text'
+				AND e.status='indexed' AND e.model=? AND e.text_revision=f.note_revision))`)
+			args = append(args, f.TextModel)
+		} else if f.ImageModel == "" {
+			missing = append(missing, "("+library.HasNoteTextSQL+" AND NOT EXISTS (SELECT 1 FROM index_entries WHERE file_id=f.pk AND kind='text' AND status='indexed' AND text_revision=f.note_revision))")
+		}
+		query += " AND (" + strings.Join(missing, " OR ") + ")"
+	}
+	return query, args
 }
 
 func (r *MediaResult) collect(files []mediaRow, order string) {
-	r.IDs = make([]string, len(files))
-	r.PostStarts = map[string]int{}
+	r.MediaFiles = newMediaFiles(len(files))
 	r.Groups = []MediaGroup{}
 	r.Authors = []MediaAuthor{}
 	r.Platforms = []MediaPart{}
 	authors, platforms := map[string]int{}, map[string]int{}
 	for i, f := range files {
-		r.IDs[i] = f.id
-		if f.found != nil {
-			if r.Frames == nil {
-				r.Frames = make(map[string]VideoFrame)
-			}
-			r.Frames[f.id] = *f.found
-		}
-		if f.fuzzyOnly {
-			r.SimilarCount++
-		}
-		if _, ok := r.PostStarts[f.post]; !ok {
-			r.PostStarts[f.post] = i
-		} else if files[i-1].post != f.post {
-			// Size, random and relevance order may split one article into multiple runs.
-			r.ContinuedAt = append(r.ContinuedAt, i)
-		}
+		r.add(f.mediaFile, f.post)
 		a, p := f.owner.author, f.owner.platform
 		if _, ok := authors[a.ID]; !ok {
 			authors[a.ID] = len(r.Authors)

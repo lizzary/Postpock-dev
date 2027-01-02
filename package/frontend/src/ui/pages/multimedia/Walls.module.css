@@ -1,0 +1,4 @@
+.walls { position: relative; overflow-anchor: none; }
+
+/* with less motion everything still takes a moment to change (see base.css), but where the files hang is measured right away */
+@media (prefers-reduced-motion: reduce) { .walls, .walls * { transition: none !important; } }

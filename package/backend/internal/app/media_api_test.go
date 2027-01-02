@@ -12,7 +12,7 @@ import (
 
 func TestMediaAndNotesAPI(t *testing.T) {
 	c := client(t)
-	c.call(t, "POST media/query", "{}", 200, `"ids":[]`, `"groups":[]`, `"postStarts":{}`, `"platforms":[]`)
+	c.call(t, "POST media/query", "{}", 200, `"ids":[]`, `"ratios":[]`, `"groups":[]`, `"postStarts":{}`, `"platforms":[]`)
 	c.call(t, "GET media/picks", "", 200, "[]")
 	author := field(t, c.call(t, "POST authors", `{"name":"アキ","platformId":"x"}`, 200), "id")
 	png := uploadPNG(t)
@@ -30,7 +30,18 @@ func TestMediaAndNotesAPI(t *testing.T) {
 	c.call(t, notes, `{"notes":[{},{"text":" 星が降る夜 ","x":-0.32,"y":1.05,"strokes":[{"width":0.01,"color":"#336699","points":[[-0.1,1],[0.4,1.2]]}]}]}`,
 		200, `[{"text":"星が降る夜","x":-0.32,"y":1.05`, `"points":[[-0.1,1],[0.4,1.2]]`)
 	c.call(t, "GET posts/"+p.ID, "", 200, `"revision":1`, `"textRevision":1`, `"localModified":false`, `"editedAt":null`)
-	c.call(t, "POST media/query", `{"noted":true,"unindexed":true,"text":"アキ 冬日 星が降る ｍｏｏｎ"}`, 200, `"ids":["`+first+`"]`, `"image":1`)
+	c.call(t, "POST media/query", `{"noted":true,"unindexed":true}`, 200, `"ids":["`+first+`"]`, `"image":1`)
+	found := c.stream(t, "media/search", `{"noted":true,"unindexed":true,"text":"冬日 星が降る ｍｏｏｎ"}`)["words"]
+	for _, part := range []string{`"ids":["` + first + `"]`, `"ratios":[2]`, `"titles":{"` + p.ID + `":[{"start":0,"end":2}]}`, `"field":"notes","excerpt":{"text":"星が降る夜"`} {
+		if !strings.Contains(found, part) {
+			t.Fatalf("missing %s in %s", part, found)
+		}
+	}
+	// An author is found beside the files. The name doesn't count as a title.
+	found = c.stream(t, "media/search", `{"text":"アキ"}`)["words"]
+	if !strings.Contains(found, `"ids":[]`) || !strings.Contains(found, `"authors":[{"id":"`+author) {
+		t.Fatal(found)
+	}
 	c.call(t, "POST media/query", `{"postId":"`+p.ID+`"}`, 200, `"ids":["`+first+`","`+second+`"]`, `"image":2`)
 	items := fmt.Sprintf(`{"ids":[%q,%q,%q]}`, second, first, cover)
 	c.call(t, "POST media/items", items, 200, `[{"id":"`+second+`"`, `"thumbnailUrl":"/media/`+first+`/medium"`,
@@ -49,7 +60,10 @@ func TestMediaAndNotesAPI(t *testing.T) {
 	c.call(t, "POST media/query", `{"kind":"cover"}`, 400)
 	c.call(t, "POST media/query", `{"sort":"name"}`, 400)
 	c.call(t, "POST media/query", `{"order":"other"}`, 400)
-	c.call(t, "POST media/query", `{"fields":["body"]}`, 400)
+	c.call(t, "POST media/query", `{"text":"x"}`, 400)
+	c.call(t, "POST media/search", `{"text":"x","fields":["body"]}`, 400, `"fields"`)
+	c.call(t, "POST media/search", `{"text":"x","kind":"cover"}`, 400, `"kind"`)
+	c.call(t, "POST media/search", `{"kind":"image"}`, 400, `"text"`)
 	c.call(t, "POST media/items", `{"ids":[]}`, 400)
 	c.call(t, "POST media/items", `{"ids":[`+strings.Repeat(`"x",`, 500)+`"y"]}`, 400)
 	c.call(t, "GET media/picks?seed=bad", "", 400)
@@ -77,5 +91,6 @@ func TestMediaAndNotesAPI(t *testing.T) {
 	c.call(t, notes, `{"notes":[]}`, 401)
 	c.call(t, "POST media/items", items, 401)
 	c.call(t, "POST media/query", "{}", 401)
+	c.call(t, "POST media/search", `{"text":"x"}`, 401)
 	c.call(t, "GET media/picks", "", 401)
 }

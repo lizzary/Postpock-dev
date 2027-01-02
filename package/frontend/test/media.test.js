@@ -48,38 +48,30 @@ test('post boundaries follow file positions, independent of the JSON key order',
   let sent;
   serve(t, (path, body) => {
     sent = body;
-    return { ids: ['a', 'b', 'c'], postStarts: { b: 2, a: 0 }, counts: { image: 3 }, groups: [] };
+    return { ids: ['a', 'b', 'c'], ratios: [0.667, 0, 1.5], postStarts: { b: 2, a: 0 }, counts: { image: 3 }, groups: [], authors: [], platforms: [] };
   });
   const found = await media.find({ authors: ['author_1'], sort: 'published-asc', kind: 'image' });
   assert.deepEqual(sent, { authorIds: ['author_1'], sort: 'publishedAt', order: 'asc', kind: 'image' });
   assert.deepEqual(found.starts, [0, 2]);
+  assert.deepEqual(found.ratios, [0.667, 0, 1.5]);
 });
 
-test('interleaved results preserve every article boundary, server rank and scoped preview', async (t) => {
+test('interleaved results preserve every article boundary, the order of the service and the scoped preview', async (t) => {
   let sent;
   serve(t, (path, body) => {
     assert.equal(path, '/api/media/query');
     sent = body;
     return {
-      ids: ['a', 'b', 'c', 'd'], postStarts: { first: 0, second: 1 }, continuedAt: [3],
-      counts: { image: 4 }, similarCount: 2, hasIndexedPictures: true,
-      groups: [{ start: 0, count: 4, authorId: 'writer' }],
-      authors: [{ id: 'writer', name: 'Artist', platformId: 'x', count: 4, previewId: 'b' }],
+      ids: ['a', 'b', 'c', 'd'], ratios: [1, 1, 1, 1], postStarts: { first: 0, second: 1 }, continuedAt: [3], counts: { image: 4 },
+      groups: [{ start: 0, count: 4, authorId: 'writer' }], authors: [{ id: 'writer', name: 'Artist', platformId: 'x', count: 4, previewId: 'b' }],
     };
   });
-  const found = await media.find({
-    platforms: ['x'], sort: 'size-desc', text: 'Sky', fuzzy: true, like: '/media/file_x/large',
-    fields: { title: true, name: false, notes: true }, noted: true, unindexed: true,
-  });
-  assert.deepEqual(sent, {
-    platformIds: ['x'], sort: 'size', order: 'desc', text: 'Sky', fuzzy: true, pictureId: 'file_x',
-    fields: ['title', 'author', 'notes'], noted: true, unindexed: true,
-  });
+  const found = await media.find({ platforms: ['x'], sort: 'size-desc', noted: true, unindexed: true });
+  assert.deepEqual(sent, { platformIds: ['x'], sort: 'size', order: 'desc', noted: true, unindexed: true });
   assert.deepEqual(found.ids, ['a', 'b', 'c', 'd']);
   assert.deepEqual(found.starts, [0, 1, 3]);
-  assert.deepEqual(found.groups, []);
-  assert.equal(found.similar, 2);
-  assert.equal(found.searched, true);
+  assert.deepEqual(found.groups, [{ start: 0, count: 4, posts: 3, author: { id: 'writer', name: 'Artist', platformId: 'x', count: 4, previewId: 'b' }, month: undefined }]);
+  assert.deepEqual(found.counts, { image: 4, authors: 1 });
   assert.deepEqual(found.parts, [{ type: 'author', id: 'writer', name: 'Artist', count: 4, preview: '/media/b/small' }]);
 });
 
@@ -141,17 +133,6 @@ test('a file tells its indexes apart, and which notes have the picture of their 
   // a recording is only in the index for text, and only with notes
   assert.deepEqual(toMedia({ id: 'file_a', kind: 'audio', indexStatus: 'stale', textIndex: { status: 'stale' } }).index, { state: 'stale', image: null, text: { state: 'stale', error: undefined } });
   assert.equal(toMedia({ id: 'file_a', kind: 'audio', indexStatus: 'none' }).index, null);
-});
-
-test('what was found in a video or a recording is a moment, except for its cover', async (t) => {
-  serve(t, () => ({
-    ids: ['v', 'w', 'a', 'p'], postStarts: { first: 0 }, counts: {}, groups: [], frames: {
-      v: { atMs: 0, thumbnailUrl: '/media/v/frames/0?databaseId=db_1' }, w: { thumbnailUrl: '/media/w/medium' }, a: { atMs: 61500 },
-    },
-  }));
-  const { moments } = await media.find({ postId: 'first', like: '/media/file_x' });
-  assert.deepEqual(moments, { v: { at: 0, frame: '/media/v/frames/0?databaseId=db_1' }, a: { at: 61.5, frame: null } });
-  assert.deepEqual((await media.find({ postId: 'first' })).moments.v.at, 0);
 });
 
 test('successive edits are serialized per file and queued notes never cross a database switch', async (t) => {

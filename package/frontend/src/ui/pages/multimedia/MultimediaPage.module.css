@@ -1,23 +1,13 @@
 .page { padding-bottom: 110px; }
 .body { max-width: calc(var(--maxw) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
 .missing { margin: 14px 0 0; }
-.sum { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 30px; margin: 14px 0 2px; font-size: 13.5px; color: var(--ink-3); }
-.sum i { margin-left: 12px; font-style: normal; animation: looking 1.8s ease-in-out infinite; }
-@keyframes looking { 50% { opacity: 0.45; } }
-@media (prefers-reduced-motion: reduce) { .sum i { animation: none; } }
-.sum button { display: inline-flex; align-items: center; gap: 5px; height: 30px; margin-right: -8px; padding: 0 8px; border-radius: var(--r-2); font-size: 13px; transition: background-color var(--dur-1), color var(--dur-1); }
-.sum button:hover { background: var(--hover); color: var(--ink); }
-.hung { touch-action: pan-y; }              /* two fingers are for how many files there are to a row (see usePinch) */
-.walls { min-height: 40vh; transition: opacity 260ms var(--ease-out); }
-.walls:empty { min-height: 0; }
-.walls[data-pending='true'] { opacity: 0.55; }
-/* where what is still searched for is going to hang */
-.places { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
-.places > * { aspect-ratio: 4 / 3; }
-.pager { margin-top: 64px; }
-@media (pointer: coarse) { .sum button { height: 40px; font-size: 14px; } }
-@media (max-width: 700px) {
-  .page { padding-bottom: calc(var(--nav-h) + 48px); }
-  .sum { min-height: 40px; margin: 6px 0 0; }
-  .pager { margin-top: 40px; }
-}
+.lanes { margin-top: 12px; }
+.none { padding: 18px 0 0; font-size: 13.5px; color: var(--ink-3); }
+.hung { margin-top: 14px; touch-action: pan-y; }              /* two fingers are for how many files there are to a row (see usePinch) */
+.walls { transition: opacity 260ms var(--ease-out); }
+.walls[data-pending='true'] { opacity: 0.5; transition-delay: 90ms; }
+.left { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; margin-top: 34px; font-size: 13px; color: var(--ink-3); }
+.left button { padding: 3px 8px; border-radius: var(--r-1); font-weight: 600; color: var(--accent); }
+.left button:hover { background: var(--hover); }
+@media (pointer: coarse) { .left button { min-height: 40px; } }
+@media (max-width: 700px) { .page { padding-bottom: calc(var(--nav-h) + 48px); } .hung { margin-top: 10px; } }

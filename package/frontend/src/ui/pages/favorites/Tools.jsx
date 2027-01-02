@@ -8,8 +8,7 @@ import { Checkbox, IconButton, Segmented, Select, Slider } from '../../component
 import { Popover } from '../../components/overlay.jsx';
 import { SearchField } from '../../features/search/SearchField.jsx';
 import { FIELDS, SIZES, SORTS } from './plan.js';
-import own from './Tools.module.css';
-import s from '../multimedia/Tools.module.css';
+import s from './Tools.module.css';
 
 /**
  * What stays in view above the favorites: what is looked for among them, of which kind, and how they are arranged. counts: how many there are of each
@@ -21,12 +20,12 @@ export function Tools({ ref, state, set, setScope, counts, scope, view, setView,
   const narrow = useNarrow(), slim = useSlim();
   const kinds = ['all', ...FAVORITE_KINDS.filter((k) => counts[k] || state.kind === k)];
   const which = kinds.length > 2 && (
-    <Segmented size="sm" className={`${s.kinds} ${own.kinds}`} label={t('multimedia.kind')} value={state.kind ?? 'all'} onChange={(k) => set({ kind: k === 'all' ? null : k })}
+    <Segmented size="sm" className={s.kinds} label={t('multimedia.kind')} value={state.kind ?? 'all'} onChange={(k) => set({ kind: k === 'all' ? null : k })}
       options={kinds.map((value) => ({ value, label: <>{t(`favorites.kinds.${value}`)}<small className="num">{fmt.number(counts[value] ?? 0)}</small></> }))} />
   );
   const sort = <Select size="sm" icon="sort" className={s.sort} value={view.sort} label={t('author.sort.label')} onChange={(next) => setView({ sort: next })} options={SORTS.map((value) => ({ value, label: t(`favorites.sort.${value}`) }))} />;
   const sizes = (
-    <label className={s.perRow}>
+    <label className={s.size}>
       <Icon name="tiles" size={14} />
       <Slider min={1} max={SIZES} value={size} label={t('favorites.size')} onChange={(next) => setView({ size: next })} />
       <Icon name="image" size={19} />
@@ -41,7 +40,7 @@ export function Tools({ ref, state, set, setScope, counts, scope, view, setView,
       <div className={s.rest}>
         {which}
         {narrow ? <><span className={s.gap} />{select}<Show><div className={s.line}>{sort}</div><div className={s.line}>{sizes}</div>{titles}</Show></>
-          : <>{sort}<span className={s.sep} />{!slim && sizes}<Show>{slim && <div className={own.sizes}>{sizes}</div>}{titles}</Show><span className={s.sep} />{select}</>}
+          : <>{sort}<span className={s.sep} />{!slim && sizes}<Show>{slim && <div className={s.sizes}>{sizes}</div>}{titles}</Show><span className={s.sep} />{select}</>}
       </div>
     </div>
   );

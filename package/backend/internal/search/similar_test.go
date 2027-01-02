@@ -2,7 +2,6 @@ package search
 
 import (
 	"fmt"
-	"slices"
 	"sync"
 	"testing"
 
@@ -113,7 +112,7 @@ func TestScenesDeduplicateAndPictureScope(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hits, err := words.Images(t.Context(), lib, imageQuery, picture)
+		hits, err := words.Images(t.Context(), lib, imageQuery, picture, nil)
 		if err != nil || len(hits) != len(want) {
 			t.Fatalf("hits %+v: %v", hits, err)
 		}
@@ -153,28 +152,6 @@ func TestPictureAvailabilityBeforeThreshold(t *testing.T) {
 	}
 }
 
-func TestMediaExactBeforeMeaningAndSimilarImages(t *testing.T) {
-	lib := mediaLibrary(t, similarFixture)
-	check := func(q MediaQuery, want ...string) {
-		t.Helper()
-		got, err := q.Run(t.Context(), lib)
-		if err != nil || !slices.Equal(got.IDs, want) {
-			t.Fatalf("%+v %v, want %v", got, err, want)
-		}
-		if q.Text == "Moon" && got.SimilarCount != 3 || q.Picture.Model != "" && !got.HasIndexedPictures {
-			t.Fatalf("search metadata: %+v", got)
-		}
-	}
-	check(MediaQuery{Text: "Moon", Fuzzy: true, Meaning: textQuery}, "f3", "f2", "f4", "f1")
-	check(MediaQuery{Text: "天空", Fields: []string{"notes"}, Meaning: textQuery}, "f1")
-	check(MediaQuery{Text: "sky", Fields: []string{"notes"}, Meaning: textQuery}, "f1")
-	check(MediaQuery{Text: "fast", Fields: []string{"name"}, Meaning: textQuery}, "f2")
-	check(MediaQuery{Picture: imageQuery}, "f4", "f1", "f2")
-	check(MediaQuery{Picture: imageQuery, Noted: true}, "f1")
-	check(MediaQuery{Picture: imageQuery, AuthorIDs: []string{"a"}}, "f1", "f2")
-	check(MediaQuery{Picture: imageQuery, Text: "朝日"}, "f2")
-}
-
 // All of the first 300 neighbors are outside the selected scope. An
 // overfetch-and-filter approach also fails when the first 300 are exact.
 func TestVectorStreamingAndPageLimits(t *testing.T) {
@@ -186,6 +163,7 @@ func TestVectorStreamingAndPageLimits(t *testing.T) {
         INSERT INTO fts_posts(rowid,title,body) SELECT pk,title,'' FROM posts;
         INSERT INTO files(id,author_id,post_id,position,size,role,kind,name)
           SELECT 'f'||pk,author_id,pk,1,pk,'image','image','photo'||pk FROM posts ORDER BY pk;
+        INSERT INTO fts_files(rowid,name,text,notes) SELECT pk,name,'','' FROM files;
         INSERT INTO text_chunks(post_id,field,position,text,hash) SELECT pk,1,1,title,'hash' FROM posts ORDER BY pk;
         INSERT INTO vec_qwen3_06b_int8(rowid,vector,author_id,field)
           SELECT pk,vec1_from_json(json_array(1000,pk,0,0)),author_id,1 FROM posts;
@@ -203,13 +181,14 @@ func TestVectorStreamingAndPageLimits(t *testing.T) {
 		t.Fatalf("meaning %+v %v", semantic, err)
 	}
 	words, _ = (WordQuery{Text: "word", PlatformIDs: []string{"x"}}).Prepare()
-	images, err := words.Images(ctx, lib, imageQuery, true)
+	images, err := words.Images(ctx, lib, imageQuery, true, nil)
 	if err != nil || len(images) != 40 || images[0].ID != "f301" || images[39].ID != "f340" {
 		t.Fatal(images, err)
 	}
-	media, err := (MediaQuery{Picture: imageQuery, PlatformIDs: []string{"x"}}).Run(ctx, lib)
-	if err != nil || len(media.IDs) != 240 || media.IDs[0] != "f301" || media.IDs[239] != "f540" || media.Counts["image"] != 240 {
-		t.Fatal(media, err)
+	// The same articles and pictures as in the library, in the same order.
+	exact, similar := searchMedia(t, lib, MediaSearch{WordQuery: WordQuery{Text: "word", Fuzzy: true}})
+	if len(exact.IDs) != 300 || exact.IDs[0] != "f300" || len(similar.IDs) != 40 || similar.IDs[0] != "f301" || similar.IDs[39] != "f340" {
+		t.Fatalf("media: %+v, %+v", exact, similar)
 	}
 }
 

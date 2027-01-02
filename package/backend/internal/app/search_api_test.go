@@ -73,6 +73,24 @@ func (c *libraryClient) words(t *testing.T, q search.WordQuery) search.WordResul
 	return result
 }
 
+// stream sends a search and returns its frames by method, "start" among them.
+func (c *libraryClient) stream(t *testing.T, path, body string) map[string]string {
+	t.Helper()
+	r := httptest.NewRequest("POST", testOrigin+"/api/"+path, strings.NewReader(body))
+	r.Header.Set("Origin", testOrigin)
+	w := httptest.NewRecorder()
+	c.ServeHTTP(w, r)
+	lines := strings.Split(strings.TrimSpace(w.Body.String()), "\n")
+	if w.Code != 200 || len(lines) < 2 || field(t, lines[0], "type") != "start" || field(t, lines[len(lines)-1], "type") != "end" {
+		t.Fatalf("%s %s: %d %.350s", path, body, w.Code, w.Body)
+	}
+	frames := map[string]string{"start": lines[0]}
+	for _, line := range lines[1 : len(lines)-1] {
+		frames[field(t, line, "method")] = line
+	}
+	return frames
+}
+
 func TestSearchAcrossFields(t *testing.T) {
 	c := client(t)
 	author := field(t, c.call(t, "POST authors", `{"platformId":"x","name":"Ａlice 🌸"}`, 200), "id")
@@ -218,10 +236,14 @@ func TestPictureAndFuzzyWithoutModels(t *testing.T) {
 		!strings.Contains(w.Body.String(), `"type":"end"`) {
 		t.Fatal(w.Body)
 	}
-	c.call(t, "POST media/query", `{"pictureId":"upload_query"}`, 409, `"code":"modelMissing"`)
-	c.call(t, "POST media/query", `{"pictureId":" "}`, 400, `"pictureId"`)
-	c.call(t, "POST media/query", `{"text":"kitten","fuzzy":true}`, 200, `"ids":[]`)
-	c.call(t, "POST media/query", `{"Meaning":{"Model":"qwen3_06b"}}`, 400)
+	if f := c.stream(t, "media/search", `{"pictureId":"upload_query"}`); len(f) != 1 || !strings.Contains(f["start"], `"picture":"modelMissing"`) {
+		t.Fatal(f)
+	}
+	c.call(t, "POST media/search", `{"pictureId":" "}`, 400, `"pictureId"`)
+	if f := c.stream(t, "media/search", `{"text":"kitten","fuzzy":true}`); !strings.Contains(f["words"], `"ids":[]`) || !strings.Contains(f["start"], `"meaning":"modelMissing"`) || !strings.Contains(f["start"], `"scenes":"modelMissing"`) {
+		t.Fatal(f)
+	}
+	c.call(t, "POST media/search", `{"text":"x","TextModel":"qwen3_06b"}`, 400)
 }
 
 func TestSearchFailureStillEndsStream(t *testing.T) {

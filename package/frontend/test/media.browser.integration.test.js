@@ -8,9 +8,11 @@ import { watchPage, withBackend } from '../test-support/backend.js';
 import { blank, png } from '../test-support/pictures.js';
 import { request } from '../src/data/api/http.js';
 import { media, multimediaView } from '../src/data/api/media.js';
+import { mediaSearch } from '../src/data/api/search.js';
 import { readTasks, waitTask } from '../src/data/api/tasks.js';
 
 const post = (path, body) => request(path, { method: 'POST', body });
+const find = (query) => new Promise((resolve) => mediaSearch.run(query, (found) => { if (found.done) resolve(found); }));
 
 test('Long author names and titles fit touch screens, and failed large previews use a small thumbnail', {
   skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 45_000,
@@ -113,9 +115,11 @@ test('multimedia, lightbox notes, index requests and downloads use the Go servic
     assert.equal(queries.length, 1, 'the unfiltered wall already contains room totals');
     const viewer = desktop.getByRole('dialog');
     const saved = desktop.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/api/views/media'));
+    await desktop.getByRole('button', { name: /^排列方式/ }).click();
     await desktop.getByRole('radio', { name: '裁切为方形' }).click();
     assert.ok((await saved).ok());
     assert.equal((await multimediaView.get('all')).crop, true);
+    await desktop.keyboard.press('Escape');
     await tile(desktop, lily).click();
     await annotate(desktop, 'White lily');
     await click(viewer, '下一个');
@@ -125,7 +129,7 @@ test('multimedia, lightbox notes, index requests and downloads use the Go servic
     assert.deepEqual(await readFile(await (await single).path()), png);
     await click(viewer, '关闭 (Esc)');
     await viewer.waitFor({ state: 'hidden' });
-    const search = desktop.getByPlaceholder('搜索文章标题、文件名或备注');
+    const search = desktop.getByPlaceholder('搜索标题、图像或备注');
     await search.fill('White');
     await tile(desktop, rose).waitFor({ state: 'hidden' });
     assert.equal(await tile(desktop, lily).count(), 1);
@@ -145,7 +149,9 @@ test('multimedia, lightbox notes, index requests and downloads use the Go servic
     const phone = await openPage(true, 'multimedia/author/' + first.authorId);
     await tile(phone, rose).tap();
     await annotate(phone, 'Red rose');
-    assert.deepEqual((await media.find({ authors: [first.authorId], noted: true, text: 'Red' })).ids, [rose.id]);
+    const red = await find({ text: 'Red', fields: { title: true, image: true, notes: true, platforms: [], authors: [first.authorId] }, noted: true });
+    assert.deepEqual(red.ids, [rose.id]);
+    assert.deepEqual([red.reasons[rose.id].field, red.reasons[rose.id].ranges], ['notes', [[0, 3]]]);
     await phone.goto(base + '/#/post/' + first.id);
     await phone.locator(`article button[data-media="${rose.id}"]`).tap();
     const dialog = phone.getByRole('dialog');
@@ -156,6 +162,86 @@ test('multimedia, lightbox notes, index requests and downloads use the Go servic
   } finally {
     await browser.close();
   }
+}));
+
+test('the multimedia page is turned over at both of its ends, has everything on one page if asked to, and searches what it shows', {
+  skip: !(process.env.POSTPOCK_TEST_EXE && process.env.POSTPOCK_BROWSER_TEST), timeout: 70_000,
+}, (t) => withBackend(t, async ({ base, dir }) => {
+  await cp('dist', join(dir, 'frontend'), { recursive: true });
+  await post('/setup', {});
+  const names = (n, what) => Array.from({ length: n }, (_, i) => `${what}${i + 1}.png`);
+  const garden = await createArticle('fanbox', 'Garden', names(20, 'rose')), sky = await createArticle('x', 'Sky', names(15, 'cloud'));
+  const ids = [...garden.files, ...sky.files].map((f) => f.id);
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const errors = [];
+  try {
+    const page = await browser.newPage({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(8000);
+    watchPage(page, base, errors);
+    await page.goto(base + '/#/multimedia');
+    const foot = page.locator('main footer'), top = page.getByRole('group', { name: '分页' }), first = page.locator('main [data-pick]').first();
+    const shows = (range) => foot.getByText(range, { exact: true }).waitFor();
+    const press = (where, name) => where.getByRole('button', { name, exact: true }).click();
+    await shows('第 1–35 个，共 35 个');
+
+    // fewer to a page, and at its lower end on to the next one, which begins with its first file
+    await press(top, '第 1 页，共 1 页');
+    await page.getByRole('radio', { name: '30', exact: true }).click();
+    await shows('第 1–30 个，共 35 个');
+    await page.keyboard.press('Escape');
+    await foot.scrollIntoViewIfNeeded();
+    await page.getByText('第 1–10 个，共 15 个', { exact: true }).waitFor();      // the second author goes on on the next page
+    await press(foot, '下一页');
+    await shows('第 31–35 个，共 35 个');
+    assert.equal(await first.getAttribute('data-pick'), ids[30]);
+    assert.ok(await first.evaluate((el) => el.getBoundingClientRect().top > 0), 'its first row is in view');
+    // with more to a page again what was looked at is still there
+    await press(foot, '每页数量');
+    assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['每页 30 个', '全部'], 'sizes that make no difference are not offered');
+    await page.getByRole('option', { name: '全部' }).click();
+    await shows('第 1–35 个，共 35 个');
+    const stays = page.locator(`main [data-pick="${ids[30]}"]`);
+    assert.ok(await stays.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; }), 'and where it was');
+    await press(foot, '每页数量');
+    await page.getByRole('option', { name: '每页 30 个' }).click();
+    await shows('第 31–35 个，共 35 个');
+    // at the upper end: back, and everything at once
+    await press(top, '上一页');
+    await shows('第 1–30 个，共 35 个');
+    await press(top, '第 1 页，共 2 页');
+    await page.getByRole('radio', { name: '全部', exact: true }).last().click();
+    await shows('第 1–35 个，共 35 个');
+    await top.getByRole('button', { name: '全部在一页' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await shows('第 1–35 个，共 35 个');
+    assert.equal((await multimediaView.get('all')).pageSize, 'all');
+
+    // what is searched for takes the place of the list, in the fields that are chosen
+    const box = page.getByRole('search'), input = box.getByRole('textbox');
+    await input.fill('sky');
+    const words = page.getByRole('region', { name: '文字相符' });
+    await words.getByText('15 个文件').waitFor();
+    assert.equal(await page.locator('main [data-pick]').evaluateAll((all, mine) => all.every((el) => mine.includes(el.dataset.pick)), ids.slice(20)), true);
+    await press(box, '标题');
+    await page.getByText('没有包含这些文字的内容').waitFor();
+    await page.getByRole('navigation', { name: '平台与作者' }).getByRole('link', { name: /Sky author/ }).waitFor();         // the name of an author does, and leads there
+    await input.fill('cloud12');
+    await words.getByText('1 个文件').waitFor();                                // the name of a picture belongs to the pictures
+    await input.press('Enter');
+    await page.waitForFunction((id) => document.activeElement.closest('[data-pick]')?.dataset.pick === id, ids[31]);
+
+    // and only in what the page is about, until that is taken off
+    await page.goto(base + '/#/multimedia/author/' + garden.authorId);
+    await page.locator(`main [data-pick="${ids[0]}"]`).waitFor();
+    await input.fill('cloud12');
+    await page.getByText('没有找到相关内容').waitFor();
+    await box.getByRole('button', { name: /查看全部多媒体/ }).click();
+    await page.locator(`main [data-pick="${ids[31]}"]`).waitFor();
+    assert.equal(await input.inputValue(), 'cloud12');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
 }));
 
 test('a text box that was put beside a picture stays there, for reading and for writing', {

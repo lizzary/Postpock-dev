@@ -20,9 +20,10 @@ let round = 0;
 
 /**
  * The room at the entrance: a few pictures of the scope on a painted wall, others every day, and what there is to see.
- * scope: { platforms, authors } · author, platform: whose files these are, if not everyone's · onView(files, id) · search({ url, name }): look for pictures like it
+ * scope: { platforms, authors } · author, platform: whose files these are, if not everyone's · onView(files, id) · onPlay(): a slideshow of
+ * all that hangs under it, null when that is nothing · search({ url, name }): look for pictures like it
  */
-export function Room({ ref, scope, totals, author, platform, onView, search }) {
+export function Room({ ref, scope, totals, author, platform, onView, onPlay, search }) {
   const t = useT();
   const fmt = useFormat();
   const [size, setSize] = useState(null);
@@ -71,7 +72,10 @@ export function Room({ ref, scope, totals, author, platform, onView, search }) {
           <h1 className={`${s.title} kai`} data-ready={titleReady}>{title}</h1>
           {whose && <p className={s.whose}>{whose.mark}<span>{whose.name}</span><DatabaseMark id={whose.database} /></p>}
           <p className={`${s.says} num`}>{says}</p>
-          {files?.length > 1 && !narrow && <Button tone="art" size="sm" icon="shuffle" className={s.others} onClick={() => { round++; setTurn(round); }}>{t('multimedia.others')}</Button>}
+          <div className={s.acts}>
+            {onPlay && <Button tone="art" size="sm" icon="slides" onClick={onPlay}>{t('multimedia.slideshow')}</Button>}
+            {files?.length > 1 && !narrow && <Button tone="art" size="sm" icon="shuffle" onClick={() => { round++; setTurn(round); }}>{t('multimedia.others')}</Button>}
+          </div>
         </div>
       </div>
       {hung.map(({ x, y, pictures }, i) => (

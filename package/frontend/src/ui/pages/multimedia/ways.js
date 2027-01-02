@@ -19,11 +19,10 @@ export function keep(address, state) {
 }
 /** What the page is set to on arriving at an address. now: what it is set to so far, when it only goes on to another part */
 export function arrive(part, now = null) {
-  const start = opened(part), before = cameBack() && kept.get(paths.multimedia(part));
+  const before = cameBack() && kept.get(paths.multimedia(part)), scope = scopeOf(part);
   if (before) return before;
-  if (!now) return { ...start, ...brought };
-  const { platforms, authors } = start;
-  return { ...now, scope: scopeOf(part), platforms, authors, page: 1, unfolded: {} };
+  // the words stay on the way out to the whole library. Who goes on into a part of it has found that by its name
+  return now ? { ...now, scope, text: scope === 'all' ? now.text : '', page: 1, whole: {} } : { ...opened(part), ...brought };
 }
 export const arrived = () => { brought = null; };
 

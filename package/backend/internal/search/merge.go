@@ -36,7 +36,7 @@ func MergeMeaning(parts []MeaningResult) MeaningResult {
 		result.Posts = append(result.Posts, part.Posts...)
 	}
 	slices.SortStableFunc(result.Posts, func(a, b MeaningHit) int { return cmp.Compare(b.Score, a.Score) })
-	result.Posts = result.Posts[:min(len(result.Posts), 40)]
+	result.Posts = result.Posts[:min(len(result.Posts), mostSimilarPosts)]
 	return result
 }
 
@@ -52,7 +52,7 @@ func MergeImages(hits []ImageHit, picture bool) []ImageHit {
 			return false
 		})
 	}
-	return hits[:min(len(hits), 40)]
+	return hits[:min(len(hits), mostPictures)]
 }
 
 func MergeFavorites(hits []FavoriteHit) []FavoriteHit {

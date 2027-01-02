@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { emit } from '../src/data/api/events.js';
 import { library, views } from '../src/data/api/library.js';
 import { PAGE_SIZES, authorView } from '../src/data/domain/authorView.js';
-import { LEAST, MOST, hangRows, mostPerRow, pageOf, rangeOf, textFor } from '../src/ui/pages/author/arrange.js';
+import { LEAST, MOST, hangRows, mostPerRow, textFor } from '../src/ui/pages/author/arrange.js';
 
 const FIRST = { sort: 'published-desc', layout: 'grid', perRow: 5, perRowPhone: 2, crop: true, pageSize: 30 };
 
@@ -95,13 +95,4 @@ test('as many cards to a row as their titles can be read in, and never fewer tha
     for (const n of [LEAST - 1, most + 1]) assert.equal(authorView({ [key]: n })[key], FIRST[key]);
   }
   assert.deepEqual([[1310, 2], [1310, 3], [1310, 5], [1310, 8], [358, 2]].map(([w, n]) => textFor(w, n)), ['l', 'm', 's', 'xs', 'xs']);
-});
-
-test('a post is found again on the page it goes to when there are more or fewer on each', () => {
-  for (const from of PAGE_SIZES) for (const to of PAGE_SIZES) for (let i = 0; i < 400; i += 7) {
-    const page = pageOf(i, to), [first, last] = rangeOf(page, to, 400);
-    assert.ok(first <= i + 1 && i + 1 <= last, `${i} of ${from} → ${to}`);
-  }
-  assert.deepEqual(rangeOf(5, 30, 128), [121, 128]);
-  assert.deepEqual(rangeOf(1, 30, 0), [0, 0]);
 });

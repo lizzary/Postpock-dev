@@ -15,7 +15,7 @@ const MANY = 3;                  // platforms and authors that are named in the 
 const norm = (x) => (x || '').normalize('NFKC').toLowerCase();
 
 /**
- * Searching a page: where (the platforms and authors in the field), for which words, by meaning, or for what looks
+ * Searching the favorites: where (the platforms and authors in the field), for which words, by meaning, or for what looks
  * like a picture. Names of authors and platforms are offered while they are typed. The rest of the choices are out of
  * the way until the field is in use.
  * label: what is searched · fields: [{ id, icon, label }], the places where words can be looked for · platforms, authors: those there are to choose from ·
@@ -92,10 +92,10 @@ export function SearchField({ label, fields, platforms, authors, state, ways, se
         <Tooltip label={t(can.image ? 'search.byImage' : 'search.imageNeeds')}><button type="button" className={s.way} aria-label={t('search.byImage')} aria-disabled={!can.image} onClick={() => (can.image ? onPicture() : refuse('image'))}><Icon name="image-search" size={18} /></button></Tooltip>
       </div>
       {open && (
-        <div className={s.panel} data-wide={fields.length > 3}>
+        <div className={s.panel}>
           {ways.length > 0 && <SearchLanes ways={ways} className={s.lanes} />}
           {offers.length > 0 && (
-            <ul className={s.offers} role="listbox" aria-label={t('multimedia.scopes')}>
+            <ul className={s.offers} role="listbox" aria-label={t('search.scopes')}>
               {offers.map((x, i) => (
                 <li key={x.id} role="option" aria-selected={i === at} onPointerEnter={() => setAt(i)} onPointerDown={(e) => e.preventDefault()} onClick={() => take(x)}>
                   {x.type === 'platform' ? <PlatformMark platform={x} size={22} /> : <Avatar src={x.avatar} name={x.name} size={24} />}<span>{x.name}</span>

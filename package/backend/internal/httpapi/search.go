@@ -30,8 +30,11 @@ type searchSession struct {
 	models     queryModels
 	cache      *search.Cache
 	generation uint64
-	favorites  bool
 	databaseID string
+
+	// What is searched, if it is not the library.
+	favorites bool
+	media     *search.MediaFilter
 }
 
 func (a *API) beginSearch(w http.ResponseWriter, r *http.Request, in any) (searchSession, error) {
@@ -136,6 +139,24 @@ func (a *API) search(favorites bool) http.HandlerFunc {
 	}
 }
 
+// The same search for the multimedia page: every answer is a list of files.
+func (a *API) searchMedia(w http.ResponseWriter, r *http.Request) {
+	var in search.MediaSearch
+	s, err := a.beginSearch(w, r, &in)
+	if err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+	words, err := in.Prepare()
+	if err != nil {
+		writeProblem(w, r, err)
+		return
+	}
+	in.TextModel, in.ImageModel = s.models.Current("text").ID, s.models.Current("image").ID
+	s.media = &in.MediaFilter
+	s.stream(w, r, in.WordQuery, words)
+}
+
 type searchMethod struct {
 	name string
 	spec models.Spec
@@ -171,6 +192,7 @@ type searchUpdate struct {
 type exactMatches struct {
 	words     map[string]search.WordResult
 	favorites map[string][]search.FavoriteHit
+	files     map[string]map[int64]bool
 }
 
 func (s searchSession) stream(w http.ResponseWriter, r *http.Request, in search.WordQuery, words search.Words) {
@@ -293,10 +315,11 @@ func (s searchSession) searchLibraries(ctx context.Context, services Services, m
 		}
 	}
 	if method == "words" {
-		exact = exactMatches{words: make(map[string]search.WordResult), favorites: make(map[string][]search.FavoriteHit)}
+		exact = exactMatches{make(map[string]search.WordResult), make(map[string][]search.FavoriteHit), make(map[string]map[int64]bool)}
 	}
 	var literal []search.WordResult
 	var similar []search.MeaningResult
+	var media [][]search.MediaMatch
 	favorites := []search.FavoriteHit{}
 	images := []search.ImageHit{}
 	picture := method == "picture"
@@ -316,6 +339,20 @@ func (s searchSession) searchLibraries(ctx context.Context, services Services, m
 				hits, err = q.FavoriteVectors(ctx, db.Library, v, method == "meaning", exact.favorites[db.ID])
 			}
 			favorites = append(favorites, hits...)
+		case s.media != nil && method == "words":
+			var authors search.WordResult
+			authors, err = q.Authors(ctx, db.Library)
+			if err != nil {
+				return exact, err
+			}
+			literal = append(literal, authors)
+			var hits []search.MediaMatch
+			hits, exact.files[db.ID], err = q.MediaWords(ctx, db.Library, *s.media)
+			media = append(media, hits)
+		case s.media != nil && method == "meaning":
+			var hits []search.MediaMatch
+			hits, err = q.MediaMeaning(ctx, db.Library, v, *s.media, exact.files[db.ID])
+			media = append(media, hits)
 		case method == "words":
 			var hits search.WordResult
 			hits, err = q.Run(ctx, db.Library)
@@ -327,7 +364,7 @@ func (s searchSession) searchLibraries(ctx context.Context, services Services, m
 			similar = append(similar, hits)
 		default:
 			var hits []search.ImageHit
-			hits, err = q.Images(ctx, db.Library, v, picture)
+			hits, err = q.Images(ctx, db.Library, v, picture, s.media)
 			images = append(images, hits...)
 		}
 		if picture && err == nil && !hasPictures {
@@ -345,7 +382,12 @@ func (s searchSession) searchLibraries(ctx context.Context, services Services, m
 		frame["total"], frame["favorites"] = len(favorites), search.MergeFavorites(favorites)
 	case method == "words":
 		hits := search.MergeWords(literal)
-		frame["total"], frame["posts"], frame["authors"] = hits.Total, hits.Posts, hits.Authors
+		frame["authors"] = hits.Authors
+		if s.media != nil {
+			frame["files"] = search.MergeMedia(media, false)
+		} else {
+			frame["total"], frame["posts"] = hits.Total, hits.Posts
+		}
 		matches := []library.Platform{}
 		for _, p := range platforms.Platforms {
 			if words.MatchesPlatform(p) {
@@ -353,9 +395,13 @@ func (s searchSession) searchLibraries(ctx context.Context, services Services, m
 			}
 		}
 		frame["platforms"] = matches
+	case s.media != nil && method == "meaning":
+		frame["files"] = search.MergeMedia(media, true)
 	case method == "meaning":
 		hits := search.MergeMeaning(similar)
 		frame["total"], frame["posts"] = hits.Total, hits.Posts
+	case s.media != nil:
+		frame["files"] = search.MediaOf(search.MergeImages(images, picture))
 	default:
 		frame["images"] = search.MergeImages(images, picture)
 	}

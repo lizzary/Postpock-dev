@@ -22,47 +22,6 @@
 .add > :last-child:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary); }
 .plus, .plus:hover:not(:disabled) { background: var(--primary); color: var(--on-primary); }
 
-/* ------------------------------------------------------------------ pages */
-.pages { display: inline-flex; flex-shrink: 0; height: 30px; border-radius: var(--r-2); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-2) inset; }
-.pages > button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 29px; border-radius: var(--r-2); font-size: 13px; color: var(--ink-3); transition: background-color var(--dur-1), color var(--dur-1); }
-.pages > button:nth-child(2) { padding: 0 6px; }
-.pages > button:hover:not(:disabled), .pages > button[aria-expanded='true'] { background: var(--hover); color: var(--ink); }
-.pages > button:active:not(:disabled) { background: var(--press); }
-.pages > button:disabled { color: var(--ink-4); }
-.pages b { font-weight: 600; color: var(--ink); }
-.pages i { font-style: normal; color: var(--ink-4); }
-
-.paging { width: 300px; padding: 14px; }
-.numbers { position: relative; display: grid; grid-template-columns: repeat(var(--across), minmax(0, 1fr)); gap: 2px; max-height: 198px; margin: -4px -4px 10px; overflow: auto; }
-.numbers button { height: 34px; border-radius: var(--r-2); font-size: 13.5px; color: var(--ink-2); transition: background-color var(--dur-1), color var(--dur-1); }
-.numbers button:hover { background: var(--hover); color: var(--ink); }
-.numbers button[aria-current] { background: var(--star-soft); font-weight: 620; color: var(--ink); }
-.numbers button:focus-visible { box-shadow: 0 0 0 2px var(--accent) inset; }
-.field { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 34px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
-.numbers + .field { padding-top: 12px; border-top: 1px solid var(--line); }
-
-.foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px 20px; margin-top: 56px; }
-.range { font-size: 13px; color: var(--ink-3); }
-.per { grid-column: 3; justify-self: end; }
-
-/* ------------------------------------------------------------------ how the posts are shown */
-.arrangement { display: flex; flex-direction: column; gap: 6px; width: 318px; padding: 14px; }
-.layouts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 6px; }
-.layout { padding: 11px 11px 9px; border-radius: var(--r-3); box-shadow: 0 0 0 1px var(--line-2) inset; text-align: left; color: var(--ink-2); transition: background-color var(--dur-2), box-shadow var(--dur-2), color var(--dur-2); }
-.layout b { display: block; margin-top: 9px; font-size: 13px; font-weight: 560; }
-.layout:hover { box-shadow: 0 0 0 1px var(--ink-4) inset; }
-.layout[aria-checked='true'] { background: var(--star-soft); box-shadow: 0 0 0 1.5px var(--star) inset; color: var(--ink); }
-.field > span { transition: opacity var(--dur-2); }
-.field[data-off='true'] > span { opacity: 0.4; }
-.field > input { width: 176px; }
-
-/* the page, very small: covers with a line for the title under them, or beside them */
-.miniature { position: relative; display: block; overflow: hidden; --tone: color-mix(in srgb, var(--ink) 30%, transparent); }
-.miniature i { position: absolute; border-radius: 1.5px; background: var(--tone); transition: left 360ms var(--ease-out), top 360ms var(--ease-out), width 360ms var(--ease-out), height 360ms var(--ease-out), background-color var(--dur-2); }
-.miniature i::after { content: ''; position: absolute; top: calc(100% + 1.6px); left: 0; width: 74%; height: 1.4px; border-radius: 1px; background: var(--tone); opacity: 0.6; }
-.miniature[data-layout='single'] i::after { top: 5px; left: calc(100% + 8px); width: 140%; height: 2px; box-shadow: 0 6px 0 -0.3px var(--tone); }
-.layout[aria-checked='true'] .miniature { --tone: color-mix(in srgb, var(--star) 74%, transparent); }
-
 /* ------------------------------------------------------------------ where there is no room for one row
    The headings go with the page, the tools stay (HEADINGS in Posts.jsx) */
 @media (max-width: 1000px), (max-width: 1100px) and (pointer: coarse) {
@@ -71,32 +30,12 @@
   .tools { padding: 8px 0 10px; }
   .gap { flex: 1; }
 }
-@media (pointer: coarse) {
-  .pages { height: 40px; }
-  .pages > button { min-width: 40px; font-size: 14px; }
-  .add > :last-child { width: 44px; height: 38px; }
-  .paging { width: 340px; }
-  .numbers { max-height: 254px; }
-  .numbers button { height: 44px; font-size: 15px; }
-  .arrangement { width: 360px; }
-  .field { min-height: 46px; font-size: 14.5px; }
-}
+@media (pointer: coarse) { .add > :last-child { width: 44px; height: 38px; } }
 @media (max-width: 700px) {
   .toolbar { margin-bottom: 18px; }
   .views { gap: 22px; }
   .title, .toMultimedia { font-size: 20px; }
   .toMultimedia { gap: 8px; min-height: 44px; }
   .tools { gap: 6px; padding: 6px 0 8px; }
-
-  .paging, .arrangement { width: auto; padding: 4px 18px 16px; }
-  .numbers { max-height: 46vh; margin: 0 -6px 12px; }
-  .arrangement { gap: 8px; }
-  .arrangement .sort { height: 46px; margin-bottom: 6px; }
-  .layout { padding: 13px 13px 11px; }
-  .layout b { font-size: 14.5px; }
-  .field > input { flex: 1; max-width: 220px; }
-
-  .foot { grid-template-columns: minmax(0, 1fr) auto; margin-top: 36px; }
-  .foot > nav { grid-area: 1 / 1 / auto / -1; }
-  .per { grid-column: 2; }
+  .sort { height: 46px; margin-bottom: 6px; }
 }

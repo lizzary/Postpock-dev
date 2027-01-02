@@ -12,7 +12,7 @@ export { hasPreview, previewUrl } from '../data/api/files.js';
 export const onDataEvent = api.events.subscribe;
 export const useStartup = () => useLive(api.startup);
 export const initialize = api.initialize;
-export { useFavoritesSearch, useSearch } from './search.js';
+export { useFavoritesSearch, useMediaSearch, useSearch } from './search.js';
 export const FILE_KINDS = api.FILE_KINDS;
 export const kindOfExt = api.kindOfExt;
 export const NOTE_LIMITS = api.NOTE_LIMITS;
@@ -43,10 +43,10 @@ const PAGE_DATA = {
     const [found, view] = await Promise.all([api.media.find(query), api.multimediaView.get(scope), preloadQuery(...PLATFORMS), preloadQuery(...AUTHORS)]);
     if (first) await loadMedia(first(found, view));
     return { found, view };
-  }, query.unindexed || query.like ? ['library', 'index'] : ['library']],
+  }, query.unindexed ? ['library', 'index'] : ['library']],
 };
 const PLATFORMS = ['platforms', api.library.platforms, ['library', 'connectionChange']], AUTHORS = ['authors', api.library.authors, ['library']];
-export const PAGE_SIZES = api.PAGE_SIZES;
+export const { PAGE_SIZES, MEDIA_PAGE_SIZES } = api;
 /** What there is to read for a page of an author's posts, the way they are shown (see useAuthorView): the query for usePosts. */
 export const postsOn = (page, { pageSize, sort, crop }) => ({ page, pageSize, sort, whole: !crop });
 export const useHome = () => useSuspenseQuery(...PAGE_DATA.home());
@@ -61,17 +61,10 @@ export function useFavoriteOrder(sort) {
   const { data } = useQuery(sort ? 'favorite-order:' + sort : null, () => api.favorites.order(sort), ['favorites', 'library'], { retain: false });
   return sort ? data : null;
 }
-/**
- * What the multimedia page finds for a query, and how it is set: { found (see api.media.find), view, … }. For what is close
- * in meaning a model takes its time, so what has the words is there before it. done: that was all · failed: the rest could
- * not be found
- */
-export function useMultimedia({ fuzzy, ...words }, scope, first) {
-  const all = fuzzy ? [`multimedia-all:${JSON.stringify(words)}`, () => api.media.find({ ...words, fuzzy }), ['library', 'index']] : [null];
-  if (fuzzy) preloadQuery(...all);                       // at the same time as the words, not after them
-  const { found, view } = useSuspenseQuery(...PAGE_DATA.multimedia(words, scope, first));
-  const { data, settled, error } = useQuery(...all);
-  return { found: useSteady(settled && !error ? data : found), done: !fuzzy || settled || !!error, failed: !!error, view };
+/** What hangs on the multimedia page as long as nothing is searched for, and how: { found (see api.media.find), view } */
+export function useMultimedia(query, scope, first) {
+  const { found, view } = useSuspenseQuery(...PAGE_DATA.multimedia(query, scope, first));
+  return { found: useSteady(found), view };
 }
 export const preloadMultimedia = (...asked) => preloadSuspense(...PAGE_DATA.multimedia(...asked));
 /** Load a page's data before it is shown, so that it opens whole (the first page of a visit, or after signing in). */

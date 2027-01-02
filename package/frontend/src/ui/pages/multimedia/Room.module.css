@@ -16,7 +16,7 @@
 .whose { display: inline-flex; max-width: 100%; align-items: center; gap: 9px; margin-top: 10px; font-size: 17px; font-weight: 540; text-shadow: 0 1px 10px rgba(6, 10, 30, 0.9); }
 .whose > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .says { margin-top: 8px; font-size: 14.5px; line-height: 1.6; color: rgba(246, 240, 222, 0.92); text-shadow: 0 1px 10px rgba(6, 10, 30, 0.95), 0 0 3px rgba(6, 10, 30, 0.7); text-wrap: balance; }
-.others { margin-top: 14px; pointer-events: auto; }
+.acts { display: flex; gap: 8px; margin-top: 14px; pointer-events: auto; }
 
 /* from its nail, where it also swings when it is pointed at (see sway) */
 .hung { position: absolute; width: 0; height: 0; transform-origin: 0 0; animation: put 900ms var(--ease-out) calc(120ms + var(--i) * 90ms) backwards; }

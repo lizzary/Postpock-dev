@@ -197,7 +197,9 @@ func TestIndexDuringSearchCPU(t *testing.T) {
 	c.call(t, "GET index/posts/"+post.ID+"/files", "", 200, `"status":"indexed"`)
 	c.call(t, "GET index", "", 200, `"indexed":1`, `"indexedFiles":1`)
 	picture := post.Files[0].ID
-	c.call(t, "POST media/query", fmt.Sprintf(`{"pictureId":%q}`, picture), 200, picture)
+	if f := c.stream(t, "media/search", fmt.Sprintf(`{"pictureId":%q}`, picture)); !strings.Contains(f["picture"], `"ids":["`+picture) {
+		t.Fatal(f)
+	}
 	combined := fmt.Sprintf(`{"text":"black square","fields":["title","image"],"fuzzy":true,"pictureId":%q}`, picture)
 	r := httptest.NewRequest("POST", testOrigin+"/api/search", strings.NewReader(combined))
 	r.Header.Set("Origin", testOrigin)

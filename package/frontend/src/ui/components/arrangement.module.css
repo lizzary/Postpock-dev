@@ -1,0 +1,30 @@
+.arrangement { display: flex; flex-direction: column; gap: 6px; width: 318px; padding: 14px; }
+
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 34px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.setting > span { transition: opacity var(--dur-2); }
+.setting[data-off='true'] > span { opacity: 0.4; }
+.setting > input { width: 176px; }
+
+.looks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 6px; }
+.look { padding: 11px 11px 9px; border-radius: var(--r-3); box-shadow: 0 0 0 1px var(--line-2) inset; text-align: left; color: var(--ink-2); transition: background-color var(--dur-2), box-shadow var(--dur-2), color var(--dur-2); }
+.look b { display: block; margin-top: 9px; font-size: 13px; font-weight: 560; }
+.look:hover { box-shadow: 0 0 0 1px var(--ink-4) inset; }
+.look[aria-checked='true'] { background: var(--star-soft); box-shadow: 0 0 0 1.5px var(--star) inset; color: var(--ink); }
+
+/* data-kind: posts have a line for the title under their cover, or beside it where they stand one under the other; files have nothing */
+.miniature { position: relative; display: block; overflow: hidden; --tone: color-mix(in srgb, var(--ink) 30%, transparent); }
+.miniature i { position: absolute; border-radius: 1.5px; background: var(--tone); transition: left 360ms var(--ease-out), top 360ms var(--ease-out), width 360ms var(--ease-out), height 360ms var(--ease-out), background-color var(--dur-2); }
+.miniature:not([data-kind='files']) i::after { content: ''; position: absolute; top: calc(100% + 1.6px); left: 0; width: 74%; height: 1.4px; border-radius: 1px; background: var(--tone); opacity: 0.6; }
+.miniature[data-kind='single'] i::after { top: 5px; left: calc(100% + 8px); width: 140%; height: 2px; box-shadow: 0 6px 0 -0.3px var(--tone); }
+.look[aria-checked='true'] .miniature { --tone: color-mix(in srgb, var(--star) 74%, transparent); }
+
+@media (pointer: coarse) {
+  .arrangement { width: 360px; }
+  .setting { min-height: 46px; font-size: 14.5px; }
+}
+@media (max-width: 700px) {
+  .arrangement { gap: 8px; width: auto; padding: 4px 18px 16px; }
+  .look { padding: 13px 13px 11px; }
+  .look b { font-size: 14.5px; }
+  .setting > input { flex: 1; max-width: 220px; }
+}

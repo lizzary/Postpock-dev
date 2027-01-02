@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -132,6 +133,7 @@ type queryFrame struct {
 	Total                             int
 	Platforms                         []library.Platform
 	Posts, Images, Authors, Favorites []struct{ ID, DatabaseID, PlatformID string }
+	Files                             struct{ IDs []string }
 }
 
 func runQuery(t *testing.T, s searchSession, in search.WordQuery) []queryFrame {
@@ -217,6 +219,46 @@ func TestQueryStreamWithUploadedPicture(t *testing.T) {
 	f = runQuery(t, s, search.WordQuery{PictureID: other.ID})
 	if f[1].Code != "invalid" {
 		t.Fatal(f)
+	}
+}
+
+// The multimedia page is searched in the same ways. Its answers are files.
+func TestMediaStream(t *testing.T) {
+	s, _, _ := queryFixture(t)
+	if err := s.dbs.(queryDatabase).services.DB.Write(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO fts_files(rowid,name,text,notes) SELECT pk,name||'.png','','' FROM files;
+			INSERT INTO files(id,author_id,post_id,position,size,role,kind,name,extension) VALUES('cover',1,1,2,104,'cover','image','cover','png');
+			INSERT INTO image_sources(pk,file_id) VALUES(3,3);
+			INSERT INTO vec_siglip2_base(rowid,vector,author_id,field) VALUES(3,vec1_from_json('[1,0,0,0]'),1,0);`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	find := func(only search.MediaFilter, in search.WordQuery) map[string][]string {
+		t.Helper()
+		s.media = &only
+		found := map[string][]string{}
+		for _, f := range runQuery(t, s, in) {
+			if f.Status == "failed" || f.Posts != nil || f.Images != nil {
+				t.Fatalf("%+v", f)
+			}
+			if f.Type == "result" {
+				found[f.Method] = f.Files.IDs
+			}
+		}
+		return found
+	}
+	q := search.WordQuery{Text: "cat", Fuzzy: true, Fields: []string{"title", "image", "notes"}}
+	if got := find(search.MediaFilter{}, q); !maps.EqualFunc(got, map[string][]string{"words": {"f1"}, "meaning": {"f2"}, "scenes": {"f1", "f2"}}, slices.Equal) {
+		t.Fatal(got)
+	}
+	q.Fields = []string{"title"}
+	if got := find(search.MediaFilter{}, q); !maps.EqualFunc(got, map[string][]string{"words": {"f1"}, "meaning": {"f2"}}, slices.Equal) {
+		t.Fatal(got)
+	}
+	q.Fields = []string{"image"}
+	if got := find(search.MediaFilter{Kind: "video"}, q); !maps.EqualFunc(got, map[string][]string{"words": {}, "meaning": {}, "scenes": {}}, slices.Equal) {
+		t.Fatal(got)
 	}
 }
 

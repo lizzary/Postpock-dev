@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { mediaActions, useIndexing } from '../../../bridge/index.js';
+import { useEffect, useMemo, useState } from 'react';
+import { mediaActions, useIndexing, useMediaItems } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { download } from '../../lib/files.js';
@@ -9,14 +9,17 @@ import { toast } from '../../components/feedback.jsx';
 import { SelectionBar } from '../../components/SelectionBar.jsx';
 import { KeepButton } from '../../features/favorites/KeepButton.jsx';
 
+const MANY = 500;                // files that are read to say how large they are together
+
 /** What can be done with the files that are chosen. picked: a Set of ids · ids: everything that is found */
-export function ChosenFiles({ picked, ids, get, onAll, onDone }) {
+export function ChosenFiles({ picked, ids, onAll, onDone }) {
   const t = useT();
   const fmt = useFormat();
   const { open } = useOverlays();
   const { ready } = useIndexing();
   const [busy, setBusy] = useState(null);
   useEffect(() => { if (!picked.size) setBusy(null); }, [picked]);
+  const get = useMediaItems(useMemo(() => [...picked].slice(0, MANY), [picked]));
   const known = [...picked].map(get), bytes = known.every(Boolean) ? known.reduce((sum, f) => sum + f.size, 0) : null;
 
   const index = async () => {

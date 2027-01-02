@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { emit } from '../src/data/api/events.js';
-import { favoriteSearch, search } from '../src/data/api/search.js';
+import { favoriteSearch, mediaSearch, search } from '../src/data/api/search.js';
 
 const query = { text: '山', domains: { title: true, files: true, image: true, authors: ['a'], platforms: ['x'] }, fuzzy: true, picture: '/media/file_2/small' };
 const lines = (...frames) => frames.map((f) => JSON.stringify(f)).join('\r\n');
@@ -105,6 +105,50 @@ test('notes and frames that were found lead to their file and moment', async (t)
   assert.deepEqual(scenes.map((x) => [x.kind, x.moment]), [['video', { at: 0, frame }], ['video', null]]);
   const { hits } = await collect(favoriteSearch, { ...query, fields: query.domains }).done;
   assert.deepEqual(hits.map((h) => [h.id, h.fileId, h.moment]), [['post_a', 'file_v', { at: 0, frame }], ['file_w', 'file_w', null]]);
+});
+
+const MEDIA = { text: '山', fields: { title: true, image: true, notes: true, platforms: ['x'], authors: [] }, fuzzy: true, picture: '/media/file_2/small', kind: 'image' };
+const found = (ids, postStarts, more) => ({ ids, ratios: ids.map((_, i) => i + 0.5), postStarts, hits: {}, titles: {}, ...more });
+const called = { authors: [{ id: 'b', name: { text: '山本', ranges: [{ start: 0, end: 1 }] } }], platforms: [{ id: 'x', name: 'Mountain X' }, { id: 'y', name: 'Mountain Y' }] };
+
+test('files that several ways have found hang once: with the words if they have them, else where they come first', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    calls.push([url, JSON.parse(opts.body)]);
+    return new Response(lines(start,
+      { type: 'result', method: 'picture', files: found(['p1', 'w2', 'p2'], { c: 0, a: 1, d: 2 }), hasIndexedPictures: true },
+      { type: 'result', method: 'words', files: found(['w1', 'w2', 'w3'], { a: 0, b: 2 }, { titles: { a: [{ start: 2, end: 3 }] } }), ...called },
+      { type: 'result', method: 'scenes', files: found(['p2', 'w1'], { d: 0, a: 1 }) },
+      { type: 'result', method: 'meaning', files: found(['w3', 'm1'], { b: 0 }) }, end));
+  });
+  const run = collect(mediaSearch, MEDIA), last = await run.done;
+  assert.deepEqual(calls, [['/api/media/search', { text: '山', fuzzy: true, kind: 'image', pictureId: 'file_2', fields: ['title', 'image', 'notes'], platformIds: ['x'], authorIds: [] }]]);
+  assert.deepEqual(last.groups, [{ way: 'picture', start: 0, count: 2 }, { way: 'words', start: 2, count: 3 }, { way: 'meaning', start: 5, count: 1 }]);
+  assert.deepEqual(last.ids, ['p1', 'p2', 'w1', 'w2', 'w3', 'm1']);
+  assert.deepEqual(last.ratios, [0.5, 2.5, 0.5, 1.5, 2.5, 1.5]);
+  // another post begins wherever one does among what hangs there, also when its first file hangs somewhere else
+  assert.deepEqual(last.starts, [0, 1, 2, 4, 5]);
+  assert.deepEqual(last.titles, { a: [[2, 3]] });
+  assert.equal(last.searched, true);
+  // what is counted is what hangs there. All that fits the words hung there before
+  const ways = Object.fromEntries(last.ways.map(({ id, ...w }) => [id, [w.found, w.repeated]]));
+  assert.deepEqual(ways, { words: [5, undefined], meaning: [1, false], scenes: [0, true], picture: [2, false] });
+  // the page is about the platform already, so that is nothing that was found
+  assert.deepEqual([last.platforms.map((p) => p.id), last.authors], [['y'], ['b']]);
+  // before the words were there, the file with them hung among those that look like the picture
+  assert.deepEqual(run.states.find((x) => x.ways[3].state === 'done').ids, ['p1', 'w2', 'p2']);
+});
+
+test('a file on the multimedia page says by which words and at which moment it was found', async (t) => {
+  const frame = '/media/v/frames/0?databaseId=db_1';
+  t.mock.method(globalThis, 'fetch', async () => new Response(lines(start,
+    { type: 'result', method: 'words', authors: [], files: found(['v', 'p'], { a: 0 }, { hits: { v: { atMs: 0, thumbnailUrl: frame, field: 'notes', excerpt: { text: 'a 山', offset: 9, ranges: [{ start: 2, end: 3 }] } }, p: { field: 'image', excerpt: { text: '山.png', offset: 0, ranges: [{ start: 0, end: 1 }] } } } }) },
+    { type: 'result', method: 'meaning', files: found([], {}) },
+    { type: 'result', method: 'scenes', files: found(['w', 'a'], { b: 0 }, { hits: { w: { thumbnailUrl: '/media/w/medium' }, a: { atMs: 61500 } } }) },
+    { type: 'result', method: 'picture', files: found([], {}) }, end)));
+  const { moments, reasons } = await collect(mediaSearch, MEDIA).done;
+  assert.deepEqual(moments, { v: { at: 0, frame }, a: { at: 61.5, frame: null } });           // the cover of w is no moment
+  assert.deepEqual(reasons, { v: { field: 'notes', text: 'a 山', ranges: [[2, 3]] }, p: { field: 'image', text: '山.png', ranges: [[0, 1]] } });
 });
 
 test('skipped methods, HTTP failures, malformed and interrupted responses all settle', async (t) => {

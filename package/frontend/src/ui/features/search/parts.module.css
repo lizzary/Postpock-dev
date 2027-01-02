@@ -1,0 +1,35 @@
+.fields { display: inline-flex; padding: 2px; border-radius: var(--r-2); background: var(--field); }
+.field { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 5px; font-size: 12.5px; color: var(--ink-3); transition: background-color var(--dur-1), color var(--dur-1); }
+.field:hover { color: var(--ink); }
+.field[aria-pressed='true'] { background: var(--bg-raised); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--shadow-1); }
+
+.way { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 34px; padding: 0 10px 0 8px; border-radius: var(--r-2); font-size: 13px; font-weight: 520; white-space: nowrap; color: var(--ink-2); transition: background-color var(--dur-2), color var(--dur-2), box-shadow var(--dur-2), transform var(--dur-1) var(--ease-out); }
+.wayIcon { justify-content: center; width: 36px; padding: 0; }
+.way:hover { background: var(--hover); color: var(--ink); }
+.way:active { transform: scale(0.96); }
+.way[aria-pressed='true'] { background: var(--star-soft); color: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--star) 55%, transparent) inset; }
+.way[aria-pressed='true'] svg { color: var(--star-ink); }
+.way[aria-disabled='true'] { color: var(--ink-4); cursor: default; }
+.way[aria-disabled='true']:hover { background: none; }
+.way[aria-disabled='true']:active { transform: none; }
+
+.picture { position: relative; flex-shrink: 0; margin-right: 8px; animation: pictureIn 420ms var(--ease-back) both; }
+@keyframes pictureIn { from { opacity: 0; transform: scale(0.6) rotate(-8deg); } }
+.picture img { width: 46px; height: 36px; object-fit: cover; border-radius: var(--r-2); box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 3px var(--star); }
+.picture button { position: absolute; top: -8px; right: -9px; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: var(--ink); color: var(--bg); box-shadow: 0 0 0 2px var(--bg-raised); }
+
+@media (pointer: coarse) {
+  .way { height: 42px; }
+  .wayIcon { width: 44px; }
+  .field { height: 36px; font-size: 13.5px; }
+}
+/* on a phone the fields share a row, and the ways are their icons */
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
+  .fields { flex: 1 0 100%; }
+  .field { flex: 1 1 auto; justify-content: center; gap: 0; padding: 0 4px; white-space: nowrap; }
+  .field svg { display: none; }
+  .way { width: 42px; justify-content: center; padding: 0; box-shadow: 0 0 0 1px var(--line-2) inset; }
+  .way > span { display: none; }
+  .picture { margin: 0 12px 0 2px; }
+}
+@media (max-height: 500px) and (min-width: 701px) and (pointer: coarse) { .fields { flex: 0 1 auto; } .field { padding: 0 11px; } }

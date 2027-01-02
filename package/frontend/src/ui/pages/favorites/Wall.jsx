@@ -4,6 +4,7 @@ import { Link, navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
 import { about } from '../../lib/about.js';
 import { FILE_ICON } from '../../lib/files.js';
+import { useNear } from '../../lib/useNear.js';
 import { useReorder } from '../../lib/useReorder.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Tick } from '../../components/controls.jsx';
@@ -18,23 +19,6 @@ import { Look } from './Look.jsx';
 import { TITLES, layRows, shapeOf } from './plan.js';
 import s from './Wall.module.css';
 
-const AROUND = 900, STEP = 300;  // px beyond the window in which there is something already, and that are scrolled before it is looked again
-
-/** Which part of a box is near the window: [from, to], px from its top. */
-function useNear(box) {
-  const [near, setNear] = useState([-AROUND, 2 * AROUND + 1200]);
-  const look = () => {
-    const from = Math.floor(-box.current.getBoundingClientRect().top / STEP) * STEP - AROUND, to = from + innerHeight + 2 * AROUND + STEP;
-    setNear((cur) => (cur[0] === from && cur[1] === to ? cur : [from, to]));
-  };
-  useLayoutEffect(look);                                  // what is over it has changed
-  useLayoutEffect(() => {
-    for (const type of ['scroll', 'resize']) window.addEventListener(type, look, { passive: true });
-    return () => { for (const type of ['scroll', 'resize']) window.removeEventListener(type, look); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return near;
-}
-
 /**
  * Favorites in rows, posts and files side by side. However many there are, only those near the window are on the page. When
  * their order changes everything glides to its new place. One stop for the Tab key; the arrows go from one to the next.
@@ -46,7 +30,7 @@ export function Wall({ ref, items, width, size, titled, hits, picked, selecting,
   const box = useRef(null);
   const [at, setAt] = useState(0);                         // the one the Tab key stops at
   const laid = useMemo(() => layRows(items.map(shapeOf), { width, size, titled }), [items, width, size, titled]);
-  const [from, to] = useNear(box);
+  const [[from, to]] = useNear(box);
   const here = () => [...box.current.querySelectorAll('[data-reorder-id]')].map((el) => el.dataset.reorderId);
   const drag = useReorder({ listRef: box, mode: 'grid', axis: 'y', inset: { top: covered }, disabled: !movable || selecting, onDrop: (id, index) => on.move(id, here(), index) });
   const stop = Math.min(at, items.length - 1);

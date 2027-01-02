@@ -32,13 +32,13 @@ export function SearchMark({ ways, size = 21, className = '' }) {
 /**
  * The lower edge of a search box: a line with a stretch for every way to search. A star runs along it until the way is
  * done; when all of them are, the stretches join up again. With more than one way each says its name, and what it has found
- * (found: null when that cannot be told).
+ * (found: null when that cannot be told · repeated: only what others have found as well).
  * onGo(id): lead to what a way has found
  */
 export function SearchLanes({ ways, onGo, className = '' }) {
   const t = useT();
   const fmt = useFormat();
-  const says = ({ id, state, found }) => (state !== 'done' ? t(`search.states.${state}`) : found ? t(`search.found.${id}`, { n: fmt.number(found) }) : found === 0 && t('search.states.none'));
+  const says = ({ id, state, found, repeated }) => (state !== 'done' ? t(`search.states.${state}`) : found ? t(`search.found.${id}`, { n: fmt.number(found) }) : found === 0 && t(`search.states.${repeated ? 'repeated' : 'none'}`));
   return (
     <div className={`${s.lanes} ${className}`} data-many={ways.length > 1} data-busy={ways.some((w) => !isOver(w))}>
       {(ways.length ? ways : [{ id: 'none' }]).map((w) => {

@@ -1,0 +1,55 @@
+/* --rest: how wide it is among the tools, if that is not 300px. In use it is as wide as the nearest element with a position */
+.box { flex-shrink: 0; width: var(--rest, 300px); height: 38px; transition: width 340ms var(--ease-out); }
+.field { position: absolute; top: calc(50% - 19px); left: 0; z-index: 3; display: flex; align-items: center; gap: 6px; width: var(--rest, 300px); height: 38px; padding: 0 4px 0 13px; border-radius: var(--r-3); background: var(--field); box-shadow: 0 0 0 1px var(--line) inset; cursor: text; transition: width 340ms var(--ease-out), background-color var(--dur-2), box-shadow var(--dur-2); }
+.field:hover { background: var(--field-hover); }
+.box[data-open='true'] .field { width: 100%; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--accent) inset, 0 0 0 4px var(--accent-soft); }
+.lead { margin-right: 6px; pointer-events: none; }
+.field > input { flex: 1; min-width: 40px; height: 100%; padding: 0; border: 0; background: none; font-size: 14px; color: var(--ink); text-overflow: ellipsis; }
+.field > input:focus-visible { box-shadow: none; }
+.field img { height: 28px; width: 38px; }
+
+/* the part of the library that is searched: at rest it is only a mark */
+.within { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 27px; margin-right: 2px; padding: 0 4px; border-radius: var(--r-2); background: var(--star-soft); font-size: 13px; }
+.within span:not(:first-child) { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.within > svg { flex-shrink: 0; color: var(--ink-3); }
+.within:hover > svg { color: var(--ink); }
+.clear { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; color: var(--ink-3); }
+.clear:hover { background: var(--hover); color: var(--ink); }
+.where, .ways { display: inline-flex; align-items: center; flex-shrink: 0; gap: 4px; }
+.where { margin: 0 4px 0 6px; }
+.ways > button { height: 30px; }
+
+/* what belongs to searching is out of the way until it is used */
+@media (min-width: 1241px) {
+  .box[data-open='false'] :is(.where, .within > span:not(:first-child), .within > svg, .ways > :first-child) { display: none; }
+  .box[data-open='true'] :is(.where, .ways) { animation: come 300ms var(--ease-out) 90ms backwards; }
+}
+@keyframes come { from { opacity: 0; } }
+
+/* in a row of its own (see Tools.module.css) there is always room for it */
+@media (max-width: 1240px) {
+  .box { flex: 1 0 100%; width: auto; }
+  .field, .box[data-open='true'] .field { position: relative; top: auto; width: 100%; }
+}
+@media (pointer: coarse) {
+  .box, .field { height: 44px; }
+  .field { padding-right: 2px; }
+  .field > input { font-size: 16px; }
+  .within { height: 32px; font-size: 14px; }
+  .clear { width: 34px; height: 40px; }
+  .ways > button { height: 40px; }
+}
+/* on a phone the fields are under it, for as long as it is used */
+@media (max-width: 700px) {
+  .box { min-width: 0; }
+  .field { gap: 2px; }
+  .lead { margin-right: 10px; }
+  .within { margin-right: 6px; }
+  .within > span:not(:first-child), .box[data-open='false'] .within > svg { display: none; }
+  .ways { gap: 0; }
+  .ways > button { box-shadow: none; }
+  .ways > button[aria-pressed='true'] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--star) 55%, transparent) inset; }
+  .where { position: absolute; top: calc(100% + 8px); left: 0; right: 0; display: flex; margin: 0; padding: 8px; border-radius: var(--r-3); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line), var(--shadow-3); animation: unroll 240ms var(--ease-out); }
+  .box[data-open='false'] .where { display: none; }
+}
+@keyframes unroll { from { opacity: 0; transform: translateY(-6px); } }

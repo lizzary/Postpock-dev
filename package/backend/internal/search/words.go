@@ -151,6 +151,11 @@ func (q Words) Run(ctx context.Context, lib *library.Service) (WordResult, error
 	return q.run(ctx, lib, "", true, true)
 }
 
+// Authors finds only those, by their names.
+func (q Words) Authors(ctx context.Context, lib *library.Service) (WordResult, error) {
+	return q.run(ctx, lib, "", true, false)
+}
+
 // The authorization boundary applies in addition to the chosen platforms
 // and authors, before anything is counted.
 func (q Words) RunForKey(ctx context.Context, lib *library.Service, keyScope string, authors, posts bool) (WordResult, error) {

@@ -1,6 +1,7 @@
 // Searching while somebody types: several ways to search, each of which is done in its own time.
-import { useEffect, useMemo, useState } from 'react';
-import { events, favorites, search } from '../data/api/index.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { events, favorites, mediaSearch, search } from '../data/api/index.js';
+import { loadMedia } from './media.js';
 import { useDebounced } from './query.js';
 
 const REST = 1500;             // between two looks at a library that keeps changing, as it does during a sync
@@ -13,10 +14,12 @@ const OVER = { ways: [], done: true, searched: null };
  * found: what there is so far, how far each way is, and whether that was all. What was found for the words
  *   before stays until the new ones have been looked for; only `ways` and `done` are already about those.
  * question, text: what the results that are shown were found for. question: null as long as there are none
+ * before: what this gave when it was last there. Whoever comes back to the same question finds that again, while it is looked up once more
  */
-function useRunning(one, query, { idle, forget, concerns }) {
+function useRunning(one, query, { idle, forget, concerns }, before = null) {
   const asked = query && JSON.stringify(query);
-  const [state, setState] = useState(idle);
+  const [state, setState] = useState(asked && before?.question === asked ? before : idle);
+  const resumed = useRef(state.question);
   useEffect(() => {
     if (!asked) { setState(idle); return undefined; }
     const now = JSON.parse(asked), about = { question: asked, text: now.text, picture: now.picture };
@@ -37,7 +40,8 @@ function useRunning(one, query, { idle, forget, concerns }) {
         if (!busy) rest = setTimeout(() => { rest = 0; if (changed) ask(true); }, REST);
       });
     };
-    ask(false);
+    ask(resumed.current === asked);
+    resumed.current = null;
     const quit = events.subscribe((topic) => {
       if (topic !== 'refresh' && !concerns(topic, now)) return;
       if (busy || rest) changed = true; else ask(true);
@@ -82,4 +86,45 @@ const FAVORITES = {
 export function useFavoritesSearch(text, fields, { fuzzy = false, picture = null } = {}) {
   const words = text.trim(); // SearchField already debounces after composition ends.
   return useRunning(favorites.search, words || picture ? { text: words, fields, fuzzy, picture } : null, FAVORITES);
+}
+
+const AHEAD = 24;              // files of every way that are read before it is told that they were found
+const MEDIA = {
+  idle: { question: null, text: '', picture: null, found: { ...OVER, ids: [], ratios: [], starts: [], groups: [], moments: {}, reasons: {}, titles: {}, platforms: [], authors: [] } },
+  forget: (found) => found,                 // the files of the picture before hang there until those of the new one are found
+  concerns: (topic, query) => topic === 'library' || topic === 'settings' || (query.unindexed && topic === 'index') || indexCounts(topic, query, query.fields),
+};
+/** …so that what was found is there as a whole, and does not come in file by file. */
+const mediaFiles = {
+  run(query, tell) {
+    let latest = 0;
+    const stop = mediaSearch.run(query, async (found) => {
+      const turn = ++latest;
+      await loadMedia(found.groups.flatMap(({ start, count }) => found.ids.slice(start, start + Math.min(count, AHEAD)))).catch(() => { /* they come in one by one then */ });
+      if (turn === latest) tell(found);
+    });
+    return () => { latest = 0; stop(); };
+  },
+};
+let left = null;               // what was found when the multimedia page was left
+events.subscribe((topic) => { if (topic === 'reset') left = null; });
+/**
+ * The files of the multimedia page (see api.mediaSearch). query: { text, fields, platforms, authors, fuzzy, picture, kind, noted, unindexed }, null for nothing ·
+ * authors: all there are → as useSearch, and pending: the results are not those of this query yet. found.parts: the platforms
+ * and authors that are called by the words, with the number of their files
+ */
+export function useMediaSearch(query, authors) {
+  const { platforms, authors: by, fields, ...rest } = query ?? {};
+  const asked = query && { ...rest, fields: { ...fields, platforms, authors: by } };
+  const result = useRunning(mediaFiles, asked, MEDIA, left);
+  useEffect(() => { if (result.found.done) left = result; }, [result]);
+  const found = useMemo(() => {
+    const { platforms: called, authors: named } = result.found;
+    const parts = [
+      ...called.map((p) => ({ ...p, type: 'platform', count: authors?.reduce((n, a) => n + (a.platformId === p.id ? a.stats.media : 0), 0) })),
+      ...named.map((id) => { const a = authors?.find((x) => x.id === id); return { ...a, type: 'author', count: a?.stats.media }; }),
+    ];
+    return { ...result.found, parts: parts.filter((x) => x.count) };
+  }, [result.found, authors]);
+  return { ...result, found, pending: !!asked && result.question !== JSON.stringify(asked) };
 }

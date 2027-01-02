@@ -76,7 +76,7 @@ export function Bookcase({ ref, items, on }) {
         <div className={r.text}>
           <h1 className={`${r.title} kai`} data-ready={titleReady}>{title}</h1>
           <p className={`${r.says} num`}>{says}</p>
-          {plan && items.length > cards.length && !size.narrow && <Button tone="art" size="sm" icon="shuffle" className={r.others} onClick={others}>{t('multimedia.others')}</Button>}
+          {plan && items.length > cards.length && !size.narrow && <div className={r.acts}><Button tone="art" size="sm" icon="shuffle" onClick={others}>{t('multimedia.others')}</Button></div>}
         </div>
       </div>
       <div className={s.cards} data-away={away}>{cards.map((c, i) => <Card key={`${turn}:${c.item.id}`} card={c} order={i} on={on} />)}</div>
